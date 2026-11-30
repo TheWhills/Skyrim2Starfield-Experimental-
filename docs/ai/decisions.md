@@ -3022,3 +3022,11 @@ cube model on the measured 75 (ENV_MATCHED_SCALE). **Why:** the owner's same-spo
 has our dark parts 1.7 - 2.5 stops under Skyrim's against each image's median; 35 was a taste setting made while the
 lights' radii were misread (XRDS). **Alternatives:** 75 (Riverwood's 16:12 match, with the old radii); per-room fixed
 exposure (not built). Rollback: -AmbientScale 35.
+
+## 2026-11-29: lights 165 mired warmer, RadiusFalloutExponent 2 (Claude)
+**Decision:** LIGHT_MIRED_SHIFT 95 -> 165 and LIGHT_RADIUS_EXPONENT 2 (Starfield's RadiusFalloutExponent on our
+lights; vanilla 4). **Why:** owner: Warmaiden's window light "so white" with an "obvious circular shape"; the same-spot
+Skyrim pair has both window-lit and hearth-lit walls too cool in ours (red / blue 1.05 vs 1.80, 1.85 vs 2.26), and the
+^4 window's rim is a hard circle where Skyrim fades out. **Alternatives:** warming only cool lights (no rule from one
+light); smaller radii (the rim stays); a calibration-cell row for the exponent first (slower; the owner's view tests
+it directly).

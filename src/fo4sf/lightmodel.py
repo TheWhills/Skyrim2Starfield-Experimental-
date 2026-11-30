@@ -117,8 +117,14 @@ SF_SOFT_M2 = 1.8
 NEAR_M = 0.1
 
 
-def starfield_falloff(d_m: float, radius_m: float = float("inf")) -> float:
-    win = max(0.0, 1 - (d_m / radius_m) ** 4) if math.isfinite(radius_m) else 1.0
+# the build's RadiusFalloutExponent (make_skyrim_interior LIGHT_RADIUS_EXPONENT, 2026-11-29): the window's exponent; the
+# calibration lights kept the vanilla 4 (supported hypothesis that the field is this exponent)
+SF_RADIUS_EXPONENT = 2.0
+
+
+def starfield_falloff(d_m: float, radius_m: float = float("inf"), exponent: float = None) -> float:
+    n = SF_RADIUS_EXPONENT if exponent is None else exponent
+    win = max(0.0, 1 - (d_m / radius_m) ** n) if math.isfinite(radius_m) else 1.0
     return win / (d_m * d_m + SF_SOFT_M2)
 
 

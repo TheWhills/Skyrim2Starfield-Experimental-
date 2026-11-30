@@ -115,14 +115,21 @@ def cmd_list(a):
 # what the lights had before, now warm and with the softer falloff)
 INTERIOR_LIGHTING = {"LIGHTING_TEMPLATE": "006658", "LIGHT_MERGE_M": "1", "IMAGE_SPACE": "1C6C37",
                      "CELL_AMBIENT": "skyrim", "LIGHT_POWER": "2", "OMNI_LIGHT": "3197A6",
-                     "LIGHT_TEMPERATURE": "warm", "LIGHT_MIRED_SHIFT": "95", "LIGHT_FLICKER": "subtle",
-                     "LIGHT_FLICKER_INTENSITY": "0.15", "LIGHT_FLICKER_PERIOD": "0.5", "LIGHT_FALLOFF": "skyrim"}
+                     "LIGHT_TEMPERATURE": "warm", "LIGHT_MIRED_SHIFT": "165", "LIGHT_FLICKER": "subtle",
+                     "LIGHT_FLICKER_INTENSITY": "0.15", "LIGHT_FLICKER_PERIOD": "0.5", "LIGHT_FALLOFF": "skyrim",
+                     "LIGHT_RADIUS_EXPONENT": "2"}
+# 2026-11-29 (owner, Warmaiden's: the window light "not the right color and has more of an obvious circular shape ...
+# so white and obviously doesnt fit a warm firelight room"; same-spot Skyrim pair): walls lit by the window light
+# red / blue 1.05 in ours vs 1.80 in Skyrim, hearth-lit walls 1.85 vs 2.26 (linearised screenshots); 95 -> 165 mired
+# puts both within about 0.1 (Starfield shows ~3600 K as white: the 2026-11-16 note). LIGHT_RADIUS_EXPONENT 2:
+# Starfield's RadiusFalloutExponent (4 on every vanilla light, its window (1 - (d/R)^4) has a hard rim) to Skyrim's own
+# window shape (1 - (d/r)^2); supported hypothesis that the field is that exponent, its effect not measured yet
 # 10:53 on that: "the flickering is still too much ... going from dark to light ... as opposed to a subtle flicker. It's
 # also slightly still too dark": LIGHT_FLICKER subtle (the base's flicker sequence removed, a plain 15 % flicker every
 # 0.5 s), LIGHT_POWER 2.5 (10000 lm). 11:05 (Faendal's house, subtle flicker accepted): "let's tone it back down, the
 # light seems very bright right at the source" -> LIGHT_POWER 2 (8000 lm)
 # earlier defaults: a stored value equal to one of these was written by an older export, not by hand, and is updated
-PREVIOUS_LIGHTING = {"LIGHT_POWER": {"4", "1.5", "2.5"}, "LIGHT_FLICKER": {"template"}}
+PREVIOUS_LIGHTING = {"LIGHT_POWER": {"4", "1.5", "2.5"}, "LIGHT_FLICKER": {"template"}, "LIGHT_MIRED_SHIFT": {"95"}}
 
 
 def write_lighting(work, cell, a):

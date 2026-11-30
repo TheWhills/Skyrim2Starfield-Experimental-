@@ -437,7 +437,7 @@ class InteriorLookTests(unittest.TestCase):
         from fo4sf import lightmodel as LM
         self.assertAlmostEqual(LM.match_scale({"radius": 560, "fade": 1.0}, 4.0), 1.0, places=6)   # 8 m, 4 m away
         small = LM.match_scale({"radius": 203, "fade": 1.5}, 1.5)      # Whiterun's median light: 2.9 m, fade 1.5
-        self.assertAlmostEqual(small, 0.475, places=3)                 # the rule before gave it 3x (fade x the 2x fit)
+        self.assertAlmostEqual(small, 0.482, places=3)                 # the rule before gave it 3x (fade x the 2x fit)
         self.assertLess(LM.match_scale({"radius": 203, "fade": 0.5}, 1.5), small / 8)   # fade under 1 now counts
         self.assertAlmostEqual(LM.match_scale({"radius": 203, "fade": 1.0, "ref_fade_delta": 0.5}, 1.5), small,
                                places=6)                               # the reference's XLIG fade offset adds
@@ -452,7 +452,7 @@ class InteriorLookTests(unittest.TestCase):
         self.assertEqual(LM.skyrim_seen(8.0, 8.0), 0.0)
         # Whiterun's fade-3 fill lights stay near the old rule's lumens (11 m, objects 5.1 m away: 6.8x, was about 7.4x);
         # the Underforge's XLIG offset +12.26 is held at fade 3
-        self.assertAlmostEqual(LM.match_scale({"radius": 770, "fade": 3.0}, 5.1), 6.81, places=2)
+        self.assertAlmostEqual(LM.match_scale({"radius": 770, "fade": 3.0}, 5.1), 6.62, places=2)
         self.assertEqual(LM.match_scale({"radius": 259, "fade": 1.0, "ref_fade_delta": 12.26}, 2.02),
                          LM.match_scale({"radius": 259, "fade": 3.0}, 2.02))
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:

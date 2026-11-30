@@ -588,3 +588,21 @@ Linearised, each region against its own image's median (Skyrim 0.0232, ours 0.01
   1.84 - 2.26 in both: our window light (205,218,217 -> 4194 K) dominates its wall more than Skyrim's does (+2.82 vs
   +1.67). Expected to ease with the ambient; the colour temperature rule is next if it does not.
 - Skyrim's whole picture is a little warmer (walls red / blue 2.2 vs 1.85).
+
+## Window lights: warmer and without the hard rim (2026-11-29, owner after ambient 150: "its better ... that white light near the stairs is still not the right color and has more of an obvious circular shape ... so white and obviously doesnt fit a warm firelight room")
+- The light is WRWindowFill (205,218,217, fade 1.5, 3.4 - 5.3 m with the XRDS offset). PluginSpike gives each light
+  McCamy's temperature of its colour plus LIGHT_MIRED_SHIFT: 6994 K + 95 mired = 4194 K. The 2026-11-16 note: Starfield
+  shows ~3600 K as white, so 4194 K is cold beside the hearths (2573 K).
+- From the same-spot pair (red / blue, linearised): window-lit wall 1.05 ours vs 1.80 Skyrim, hearth-lit walls 1.85 vs
+  2.26. Interpolating ours in mired (supported hypothesis: log(red / blue) about linear in mired over 238 - 389): +70
+  mired on both puts the window wall near 1.36 and the hearth walls near 2.4. LIGHT_MIRED_SHIFT 95 -> 165 (window light
+  3247 K, hearth 2178 K; make_skyrim_interior.INTERIOR_LIGHTING, an old stored 95 is updated).
+- The rim: Starfield's radius window (1 - (d/R)^4) (fitted on the calibration cell, every vanilla light carries
+  RadiusFalloutExponent 4) keeps 59 % of the light at 0.8 R and drops to 0 by R: a visible circle. Skyrim's seen light
+  ((1 - (d/r)^2)^2.2) is at 10 % there. Now RadiusFalloutExponent 2 on our lights (LIGHT_RADIUS_EXPONENT, PluginSpike;
+  lightmodel.SF_RADIUS_EXPONENT, so the lumens rule uses the same window): 36 % at 0.8 R, the rim much softer.
+  **Supported hypothesis** that the field is that exponent (the name, and 4 matching the fitted window); unmeasured in
+  game: the owner's next view of the window light shows it. Lumens: the median small light 0.475 -> 0.482 of the
+  reference, the 11 m fade-3 light 6.81 -> 6.62.
+- Not done: lights 3 cm from a wall (the window light by the ladder) still put their peak on that wall; moving such
+  lights off their surface from the cell's collision is the next step if the circle stays.
