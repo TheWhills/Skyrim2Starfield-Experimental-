@@ -117,7 +117,8 @@ INTERIOR_LIGHTING = {"LIGHTING_TEMPLATE": "006658", "LIGHT_MERGE_M": "1", "IMAGE
                      "CELL_AMBIENT": "skyrim", "LIGHT_POWER": "2", "OMNI_LIGHT": "3197A6",
                      "LIGHT_TEMPERATURE": "warm", "LIGHT_MIRED_SHIFT": "165", "LIGHT_FLICKER": "subtle",
                      "LIGHT_FLICKER_INTENSITY": "0.15", "LIGHT_FLICKER_PERIOD": "0.5", "LIGHT_FALLOFF": "skyrim",
-                     "LIGHT_RADIUS_EXPONENT": "2", "LIGHT_COLOUR_GEL_MIRED": "30"}
+                     "LIGHT_RADIUS_EXPONENT": "1", "LIGHT_COLOUR_GEL_MIRED": "30",
+                     "LIGHT_DISTANCE_ATTENUATION": "off"}
 # 2026-11-29 (owner, Warmaiden's: the window light "not the right color and has more of an obvious circular shape ...
 # so white and obviously doesnt fit a warm firelight room"; same-spot Skyrim pair): walls lit by the window light
 # red / blue 1.05 in ours vs 1.80 in Skyrim, hearth-lit walls 1.85 vs 2.26 (linearised screenshots); 95 -> 165 mired
@@ -133,7 +134,8 @@ INTERIOR_LIGHTING = {"LIGHTING_TEMPLATE": "006658", "LIGHT_MERGE_M": "1", "IMAGE
 # 0.5 s), LIGHT_POWER 2.5 (10000 lm). 11:05 (Faendal's house, subtle flicker accepted): "let's tone it back down, the
 # light seems very bright right at the source" -> LIGHT_POWER 2 (8000 lm)
 # earlier defaults: a stored value equal to one of these was written by an older export, not by hand, and is updated
-PREVIOUS_LIGHTING = {"LIGHT_POWER": {"4", "1.5", "2.5"}, "LIGHT_FLICKER": {"template"}, "LIGHT_MIRED_SHIFT": {"95"}}
+PREVIOUS_LIGHTING = {"LIGHT_POWER": {"4", "1.5", "2.5"}, "LIGHT_FLICKER": {"template"}, "LIGHT_MIRED_SHIFT": {"95"},
+                     "LIGHT_RADIUS_EXPONENT": {"2"}}
 
 
 def write_lighting(work, cell, a):
@@ -500,7 +502,7 @@ def parser():
     ap.add_argument("--meter-darks", type=float, default=90.0,
                     help="batch --exposure auto: %% of the darkest pixels the auto exposure ignores (vanilla 20; higher = "
                          "it meters brighter parts = a darker image)")
-    ap.add_argument("--adapt-speed", type=float, default=0.5,
+    ap.add_argument("--adapt-speed", type=float, default=0.1,
                     help="batch --exposure auto: how fast the exposure follows a change of view, both ways (template 2; "
                          "lower = slower)")
     ap.add_argument("--meter-brights", type=float, default=3.0,

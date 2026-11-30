@@ -633,3 +633,26 @@ Linearised, each region against its own image's median (Skyrim 0.0232, ours 0.01
   light 1.5 m (0.14 -> 0.87 m); Breezehome's hearth 0.84 m.
 - Cost (measured, same 26 cells): +92 s per batch (Dragonsreach alone 11 s, 51,000 collision triangles), the ray casts in
   numpy; a bounding-box cull per ray would cut it if it matters.
+
+## Flat lights: DisableDistanceAttenuation, window exponent 1 (2026-11-29, owner on Warmaiden's / the Bannered Mare / a hearth with a spit: "the whites are just too concentrated ... so bright right on the food ... right on the logs ... the room itself still isnt fully lit, very bright at the light spots and not so much in corners, and the exposure adjusting is making it hard to know what the lighting actually is")
+- Starfield's LIGH flags (Mutagen Light.Flag, verified by reflection on Mutagen.Bethesda.Starfield 0.48.1):
+  OffByDefault 32, DisableSpecular 64, **DisableDistanceAttenuation 128**, IsDirectSpotlight 256, UsePbrValue 512,
+  FocusSpotlightBeam 1024, ExternallyControlled 8192. Starfield.esm (SfInspect lightstats): 33 lights carry 128, mostly
+  with 64: the sun stand-in spotlights (LGT_Exterior_Sun_S_15k / _002 / _ExternalEmiitance), direct spots
+  (LGT_Generic_DSpot_DS_01K_DirectSpot), gobo samples. Supported hypothesis: it removes the inverse square (the sun does
+  not fall off), leaving the radius window.
+- Skyrim's light is that: colour x fade x (1 - (d/r)^2), no inverse square. Our lights now carry the flag
+  (LIGHT_DISTANCE_ATTENUATION off) and RadiusFalloutExponent 1 (LIGHT_RADIUS_EXPONENT 1): with no inverse square the
+  window is the whole shape, and 1 is the exponent closest to Skyrim's seen (1 - (d/r)^2)^2.2 (0.50 vs 0.53 at half the
+  radius, 0.20 vs 0.105 at 0.8; exponent 2 gives 0.75 / 0.36).
+- Near a source (a hearth light, 5.6 m): light at 0.3 m against 3 m was 8x with the inverse square (3 stops), now 2x;
+  Skyrim's 1.4x (fade 2, linear above 1). The audit's whole-room measure barely moves (spread 1.34 -> 1.27 stops at
+  ambient 150; it samples object tops, not the surfaces at a light).
+- Lumens: unresolved what the flag puts in place of 1 / (d^2 + 1.8); lightmodel.SF_FLAT_D2 assumes the near-field value
+  1.8 m^2, and match_scale holds the reference light's measured illuminance (8 m, 4 m away, with attenuation), so a flat
+  light gets the lumens that light its landing distance as the measured model said (the reference: x0.10). If flat
+  lights come out uniformly too bright or dark against the ambient, LIGHT_POWER is the one knob.
+- Exposure: AdaptSpeed 0.5 -> 0.1 (riverwood_doors -AdaptSpeed; lower = slower, supported), so walking up to a light
+  does not re-expose the room at once; with the hot spots gone the metering (the brightest 3 - 10 %) has less to chase.
+  A fixed exposure per room is the next step if it still pumps.
+- distance_fit (LIGHT_RULE "area", the old rule) keeps the measured model (inverse square, exponent 4).

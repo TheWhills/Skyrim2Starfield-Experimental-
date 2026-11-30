@@ -263,6 +263,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     // (2321 K) on Starfield's own fire lights' 1900 K (LGT_Fire_Candle / _Cauldron) and the fill lights at ~2700 K
     float miredShift = float.Parse(Setting(cell, "LIGHT_MIRED_SHIFT", "95"), CultureInfo.InvariantCulture);
     var radiusExp = Setting(cell, "LIGHT_RADIUS_EXPONENT", "keep");
+    var distAtt = Setting(cell, "LIGHT_DISTANCE_ATTENUATION", "on");
     var gelMired = double.Parse(Setting(cell, "LIGHT_COLOUR_GEL_MIRED", "0"), CultureInfo.InvariantCulture);
     // owner 2026-11-16 on LGT_Fire_Cauldron as the base: "very flickery and incredibly dark". LIGHT_FLICKER template: the
     // base's own flicker (Starfield's fire: period 1 s, its effect sequence) instead of Skyrim's (0.33 s, and a movement
@@ -282,7 +283,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     // 135x (the audit: his house 1.8 stops under the rest); LIGHT_MAX_SCALE, default 256
     double maxScale = double.Parse(Setting(cell, "LIGHT_MAX_SCALE", "256"), CultureInfo.InvariantCulture);
     var key = string.Create(CultureInfo.InvariantCulture,
-        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}");
+        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}");
     if (lightBases.TryGetValue(key, out var have)) return have;
     if (!SfCache().TryResolve<ILightGetter>(template, out var tpl))
         throw new InvalidOperationException($"OMNI_LIGHT {template} is not a LIGH in Starfield.esm");
@@ -302,6 +303,10 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     // base's 4) into RadiusFalloutExponent, the exponent of Starfield's radius window (1 - (d/R)^n): 2 is Skyrim's own
     // window shape, without the hard rim of 4 (supported hypothesis, fo4sf.lightmodel.SF_RADIUS_EXPONENT)
     if (radiusExp != "keep") SetProp(nl, "RadiusFalloutExponent", float.Parse(radiusExp, CultureInfo.InvariantCulture));
+    // 2026-11-29 (owner: "the whites are just too concentrated"): LIGHT_DISTANCE_ATTENUATION off sets the light's
+    // DisableDistanceAttenuation flag (Light.Flag 128; vanilla: the sun stand-in spots), so it is its radius window alone,
+    // Skyrim's flat shape (fo4sf.lightmodel.SF_DISTANCE_ATTENUATION)
+    if (distAtt == "off") nl.Flags |= Light.Flag.DisableDistanceAttenuation;
     if (tplLm > 0)
     {
         // bigger than the template: more lumens to reach as far; smaller: the template's (scaling down made the inn darker)
@@ -354,7 +359,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     if (lightBases.Count <= 12)
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"  light {nl.EditorID}: radius {tplRadius:0.##} -> {GetProp(nl, "Radius")} m, lumens {tplLm:0} -> {GetProp(nl, "PbrLuminousPowerLm")}, " +
-            $"colour {cr},{cg},{cb} -> {gr},{gg},{gb}, {GetProp(nl, "PbrLightTemperatureK")} K, falloff {GetProp(nl, "FalloffExponent")} / radius {GetProp(nl, "RadiusFalloutExponent")}, flicker {(flicker ? flickerMode : "none")} " +
+            $"colour {cr},{cg},{cb} -> {gr},{gg},{gb}, {GetProp(nl, "PbrLightTemperatureK")} K, falloff {GetProp(nl, "FalloffExponent")} / radius {GetProp(nl, "RadiusFalloutExponent")}{(distAtt == "off" ? " no distance attenuation" : "")}, flicker {(flicker ? flickerMode : "none")} " +
             $"{GetProp(nl, "FlickerPeriod")} s x{GetProp(nl, "FlickerIntensityAmplitude")} move {GetProp(nl, "FlickerMovementAmplitude")} " +
             $"({GetProp(nl, "FlickerEffect")}, {(GetProp(nl, "Components") as System.Collections.ICollection)?.Count ?? 0} components), " +
             $"area {nl.AreaLight?.Type} {nl.AreaLight?.Radius:0.##} m"));

@@ -203,8 +203,9 @@ class InteriorTests(unittest.TestCase):
             "LIGHTING_TEMPLATE": "006658", "LIGHT_MERGE_M": "1", "IMAGE_SPACE": "1C6C37", "CELL_AMBIENT": "skyrim",
             "LIGHT_POWER": "2", "OMNI_LIGHT": "3197A6", "LIGHT_TEMPERATURE": "warm", "LIGHT_MIRED_SHIFT": "165",
             "LIGHT_FLICKER": "subtle", "LIGHT_FLICKER_INTENSITY": "0.15", "LIGHT_FLICKER_PERIOD": "0.5",
-            "LIGHT_FALLOFF": "skyrim", "LIGHT_RADIUS_EXPONENT": "2",
-            "LIGHT_COLOUR_GEL_MIRED": "30"}})
+            "LIGHT_FALLOFF": "skyrim", "LIGHT_RADIUS_EXPONENT": "1",
+            "LIGHT_COLOUR_GEL_MIRED": "30",
+            "LIGHT_DISTANCE_ATTENUATION": "off"}})
         cfg = {"*": {"IMAGE_SPACE": "000123"}, "SleepingGiantInn": {"LIGHTING_TEMPLATE": "0ABCDE", "OMNI_LIGHT": "1",
                                                                      "LIGHT_POWER": "4"}}   # 4: the old default
         json.dump(cfg, open(path, "w"))
@@ -217,8 +218,9 @@ class InteriorTests(unittest.TestCase):
                                                    "LIGHT_TEMPERATURE": "warm", "LIGHT_MIRED_SHIFT": "165",
                                                    "LIGHT_FLICKER": "subtle", "LIGHT_FLICKER_INTENSITY": "0.15",
                                                    "LIGHT_FLICKER_PERIOD": "0.5", "LIGHT_FALLOFF": "skyrim",
-                                                   "LIGHT_RADIUS_EXPONENT": "2",
-            "LIGHT_COLOUR_GEL_MIRED": "30"})
+                                                   "LIGHT_RADIUS_EXPONENT": "1",
+            "LIGHT_COLOUR_GEL_MIRED": "30",
+            "LIGHT_DISTANCE_ATTENUATION": "off"})
         with contextlib.redirect_stdout(io.StringIO()):
             mi.main(["export", "--skyrim", self.esm, "--cell", "SleepingGiantInn", "--work", work,
                      "--lighting-template", "111111", "--light-merge-m", "0.5"])

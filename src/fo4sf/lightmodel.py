@@ -119,13 +119,26 @@ NEAR_M = 0.1
 
 # the build's RadiusFalloutExponent (make_skyrim_interior LIGHT_RADIUS_EXPONENT, 2026-11-29): the window's exponent; the
 # calibration lights kept the vanilla 4 (supported hypothesis that the field is this exponent)
-SF_RADIUS_EXPONENT = 2.0
+SF_RADIUS_EXPONENT = 1.0
+# with the distance attenuation off the window is the whole shape: 1 (a straight fade to R) is the closest exponent to
+# Skyrim's seen (1 - (d/r)^2)^2.2 (at 0.5 R 0.50 vs 0.53, at 0.8 R 0.20 vs 0.105; 2 gives 0.75 / 0.36)
+# 2026-11-29 (owner: "the whites are just too concentrated ... so bright right on the food ... the room itself still
+# isnt fully lit, very bright at the light spots and not so much in corners"): our lights carry Starfield's
+# DisableDistanceAttenuation flag (LIGH DATA flag 128, Mutagen Light.Flag; vanilla uses it on 33 lights: the sun stand-in
+# spots LGT_Exterior_Sun_S_*, direct spots, gobo samples), so the inverse square is gone and the light is its radius
+# window alone: (1 - (d/R)^2), Skyrim's own shape. Supported hypothesis (the flag's name and where vanilla uses it); what
+# it puts in place of 1 / (d^2 + 1.8) is unresolved: SF_FLAT_D2 assumes the near-field value (1.8 m^2), so a light keeps
+# its brightness right at the source and the lumens rule below holds the reference light's measured illuminance.
+SF_DISTANCE_ATTENUATION = False
+SF_FLAT_D2 = SF_SOFT_M2
 
 
-def starfield_falloff(d_m: float, radius_m: float = float("inf"), exponent: float = None) -> float:
+def starfield_falloff(d_m: float, radius_m: float = float("inf"), exponent: float = None,
+                      attenuation: bool = None) -> float:
     n = SF_RADIUS_EXPONENT if exponent is None else exponent
     win = max(0.0, 1 - (d_m / radius_m) ** n) if math.isfinite(radius_m) else 1.0
-    return win / (d_m * d_m + SF_SOFT_M2)
+    att = SF_DISTANCE_ATTENUATION if attenuation is None else attenuation
+    return win / (d_m * d_m + SF_SOFT_M2) if att else win / SF_FLAT_D2
 
 
 def starfield_point(lumens: float, radius_m: float, light_pos_units, p_units, n=(0.0, 0.0, 1.0)) -> float:
@@ -151,7 +164,7 @@ SKYRIM_GAMMA = 2.2
 
 
 def _g(d, r):
-    return max(1e-6, 1 - (d / r) ** 2) ** SKYRIM_GAMMA / max(1e-9, starfield_falloff(d, r)) if d < r else 0.0
+    return max(1e-6, 1 - (d / r) ** 2) ** SKYRIM_GAMMA / max(1e-9, starfield_falloff(d, r, 4.0, True)) if d < r else 0.0
 
 
 def distance_fit(light: dict, light_pos, points) -> tuple:
@@ -206,7 +219,8 @@ def match_scale(light: dict, d_m) -> float:
     d = r / 2 if d_m is None else min(max(d_m, 0.3), 0.9 * r)
     ref = MATCH_REF
     want = skyrim_seen(d, r, fade) / skyrim_seen(ref["d_m"], ref["radius_m"], ref["fade"])
-    have = starfield_falloff(d, r) / starfield_falloff(ref["d_m"], ref["radius_m"])
+    # the reference light as measured (with distance attenuation): flat lights keep its illuminance where they land
+    have = starfield_falloff(d, r) / starfield_falloff(ref["d_m"], ref["radius_m"], attenuation=True)
     f = want / have if have > 0 else 1.0
     return max(MATCH_LIMITS[0], min(MATCH_LIMITS[1], f))
 
@@ -324,7 +338,7 @@ def physical_env_scale() -> float:
     """Environment radiance per linear Skyrim unit if Starfield's cube lit diffuse surfaces physically (E = pi L) and
     its lumens were physical: the reference light's illuminance at 4 m / pi / Skyrim's seen light there."""
     ref = MATCH_REF
-    e_ref = FILL_REF_LM * starfield_falloff(ref["d_m"], ref["radius_m"]) / (4 * math.pi)
+    e_ref = FILL_REF_LM * starfield_falloff(ref["d_m"], ref["radius_m"], attenuation=True) / (4 * math.pi)
     return e_ref / (math.pi * skyrim_seen(ref["d_m"], ref["radius_m"], ref["fade"]))
 
 

@@ -434,7 +434,12 @@ class InteriorLookTests(unittest.TestCase):
         self.assertIs(sc.lift_along_normals(bare), bare)
 
     def test_matched_lumens_keep_the_reference_and_dim_small_lights(self):
+        from unittest import mock
         from fo4sf import lightmodel as LM
+        # the rule as built until the flat lights (distance attenuation on, window exponent 2)
+        patches = mock.patch.multiple(LM, SF_DISTANCE_ATTENUATION=True, SF_RADIUS_EXPONENT=2.0)
+        patches.start()
+        self.addCleanup(patches.stop)
         self.assertAlmostEqual(LM.match_scale({"radius": 560, "fade": 1.0}, 4.0), 1.0, places=6)   # 8 m, 4 m away
         small = LM.match_scale({"radius": 203, "fade": 1.5}, 1.5)      # Whiterun's median light: 2.9 m, fade 1.5
         self.assertAlmostEqual(small, 0.482, places=3)                 # the rule before gave it 3x (fade x the 2x fit)
@@ -458,6 +463,18 @@ class InteriorLookTests(unittest.TestCase):
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
             cs = fh.read()
         self.assertIn('Setting(cell, "LIGHT_RULE", "match") == "match" && F("match_scale", -1f) > 0f', cs)
+
+    def test_flat_lights_keep_the_reference_illuminance_and_light_the_corners(self):
+        from fo4sf import lightmodel as LM
+        self.assertFalse(LM.SF_DISTANCE_ATTENUATION)
+        # no inverse square: the light right at the source is no brighter than its window; the window is the shape
+        self.assertAlmostEqual(LM.starfield_falloff(0.1, 4.0), (1 - 0.1 / 4) / LM.SF_FLAT_D2, places=9)
+        self.assertAlmostEqual(LM.starfield_falloff(3.2, 4.0) / LM.starfield_falloff(0.8, 4.0), 0.25, places=9)
+        # the reference light (8 m, fade 1) gets the lumens that give its measured illuminance at 4 m
+        want = LM.starfield_falloff(4.0, 8.0, attenuation=True) / LM.starfield_falloff(4.0, 8.0)
+        self.assertAlmostEqual(LM.match_scale({"radius": 560, "fade": 1.0}, 4.0), want, places=6)
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
+            self.assertIn("nl.Flags |= Light.Flag.DisableDistanceAttenuation", fh.read())
 
     def test_a_light_that_fills_the_room_becomes_ambient_and_a_smaller_light(self):
         from fo4sf import lightmodel as LM

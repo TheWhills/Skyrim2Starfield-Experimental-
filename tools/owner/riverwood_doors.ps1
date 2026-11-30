@@ -91,7 +91,8 @@ param(
     [double]$MeterBrights = 3,
     # how fast the auto exposure follows a change of view (owner 17:26: "every time I go into a dark or light area it
     # immediately changes"). DefaultImageSpace's 2 both ways; lower = a slower, eye-like adjustment
-    [double]$AdaptSpeed = 0.5,
+    # 2026-11-29 (owner, Whiterun: "itll be bright and then you walk close and its not so bright"): 0.5 -> 0.1
+    [double]$AdaptSpeed = 0.1,
     # 2026-11-15 (owner: "are we running more steps than needed for the test again"): models / materials / textures
     # only. Re-converts what changed (flame changes: the candles and hearths) and repacks the archives; skips the
     # interior export, navmesh, NPCs, furniture and the plugin build. Needs one full build before it (the plugin is

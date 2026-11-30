@@ -3038,3 +3038,11 @@ lights of 2.5 m or more closer than 0.35 x radius (max 1 m) to the cell's collis
 effect (4194 -> 3242 K: red / blue 1.07 -> 1.09), so only the colour can warm a light; Warmaiden's window light sits 3 cm
 from a wall and draws a tight disc. **Alternatives:** recolour only cool lights (no general rule); move lights by hand
 per cell; a calibration row for the temperature flag first. Cost: +92 s per Whiterun batch (ray casts).
+
+## 2026-11-29: flat lights (DisableDistanceAttenuation, window exponent 1), slower exposure (Claude)
+**Decision:** our converted lights carry Starfield's DisableDistanceAttenuation flag (128) with RadiusFalloutExponent
+1; lumens hold the measured reference illuminance; auto exposure AdaptSpeed 0.1. **Why:** owner: whites "too
+concentrated", "so bright right on the food", corners dark, exposure pumping; Skyrim's lights have no inverse square
+(colour x fade x (1 - (d/r)^2)); near a source the inverse square put 8x the light at 0.3 m against 3 m where Skyrim
+has 1.4x. **Alternatives:** sphere area lights (unmeasured, the calibration rows never read); splitting lights; a fixed
+exposure per room (next if the exposure still pumps).

@@ -79,13 +79,13 @@ class StarfieldMeasuredTest(unittest.TestCase):
     1.5 m 1.39 - 1.43, 3 m 0.45 - 0.64, 4 m 0.27 - 0.33, 6 m 0.107 - 0.114 (radius 8 m)."""
 
     def test_fits_the_measurements(self):
-        rel = {d: LM.starfield_falloff(d, 8.0, 4) / LM.starfield_falloff(2.0, 8.0, 4) for d in (1.0, 1.5, 3.0, 4.0, 6.0)}
+        rel = {d: LM.starfield_falloff(d, 8.0, 4, True) / LM.starfield_falloff(2.0, 8.0, 4, True) for d in (1.0, 1.5, 3.0, 4.0, 6.0)}
         for d, lo, hi in ((1.0, 1.9, 2.25), (1.5, 1.38, 1.46), (3.0, 0.45, 0.64), (4.0, 0.27, 0.33), (6.0, 0.10, 0.12)):
             self.assertTrue(lo <= rel[d] <= hi, (d, rel[d]))
 
     def test_point_light(self):
         a = LM.starfield_point(4000, 8.0, (0, 0, 70), (0, 0, 0))
-        self.assertAlmostEqual(a, 4000 * (1 - (1 / 8) ** LM.SF_RADIUS_EXPONENT) / (1 + LM.SF_SOFT_M2) / (4 * math.pi), places=6)
+        self.assertAlmostEqual(a, 4000 * LM.starfield_falloff(1.0, 8.0) / (4 * math.pi), places=6)
         self.assertEqual(LM.starfield_point(4000, 8.0, (0, 0, 8 * 70), (0, 0, 0)), 0.0)
 
 
@@ -283,7 +283,8 @@ class PlacedLightsTest(unittest.TestCase):
         # one big Skyrim light (radius 20 m), an object under it (4 m) and one 15 m away. Skyrim's gamma-space light,
         # linearised (^2.2), drops from 0.90 to 0.014 (x63); Starfield's measured falloff (with its (1 - (d/R)^4)
         # window) about as much here: the spread between the two objects was under a tenth of a stop; with the build's
-        # (1 - (d/R)^2) window (2026-11-29, LIGHT_RADIUS_EXPONENT 2) the far object reads 0.4 stops darker
+        # (1 - (d/R)^2) window (2026-11-29, LIGHT_RADIUS_EXPONENT 2) the far object read 0.4 stops darker; flat lights
+        # (no distance attenuation, window exponent 1) are flatter than Skyrim's seen curve: the far object 1.8 brighter
         exp = {"cell": "Hall", "lighting": {"ambient": [0, 0, 0]},
                "refs": [{"type": "Light", "pos": [0, 0, 300], "formkey": "L", "base_editor_id": "Fill",
                          "light": light(radius=1400.0)},
@@ -292,7 +293,7 @@ class PlacedLightsTest(unittest.TestCase):
                          "base_editor_id": "B"}]}
         c = light_audit.audit_cell(exp, dict(light_audit.DEFAULTS))
         self.assertEqual(c["points"], 2)
-        self.assertAlmostEqual(c["ours_vs_skyrim"]["spread_stops"], 0.41, delta=0.15)
+        self.assertAlmostEqual(c["ours_vs_skyrim"]["spread_stops"], 1.83, delta=0.15)
 
 
 if __name__ == "__main__":
