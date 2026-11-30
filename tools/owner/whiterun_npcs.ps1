@@ -19,6 +19,10 @@ param(
     [string]$Work = "C:\Modding\work\s2s\whiterun_npcs",
     [string]$Interiors = "C:\Modding\work\s2s\whiterun_interiors",
     [string]$City = "C:\Modding\staging\sky_whiterunworld",
+    # the race build's own folder (2026-11-30): its race_heads.json lists the elves' / Orc's own skin tones (Dunmer
+    # grey-blue ...); the copy in MO2's "S2S Race Test" is from the build before tones (Nov 11), so face_fit read none
+    # and gave Irileth, Jenassa, Athis a human tone. The plugin is the same file in both places (verified, md5)
+    [string]$Races = "C:\Modding\work\races\heads\S2SRaceTest.esm",
     [switch]$ListOnly,
     [switch]$NoRiverwood,
     [switch]$NoWhiterun
@@ -33,6 +37,7 @@ if (-not $ListOnly -and (Get-Process Starfield -ErrorAction SilentlyContinue)) {
 }
 $mods = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods"
 $face = "$mods\S2S Face Test"
+if (-not (Test-Path (Join-Path (Split-Path $Races) "race_heads.json"))) { $Races = "$mods\S2S Race Test\S2SRaceTest.esm" }
 New-Item -ItemType Directory -Force $Work | Out-Null
 
 # the children mods, found as docs/OWNER-SETUP.md 7k does
@@ -73,7 +78,7 @@ foreach ($n in ($children | Select-Object -Unique)) { $fa += @("--child-shape-np
 & python -I scripts\npc\face_fit.py --skyrim-data $SKY --starfield $SF --out $face @fa --test-plugin `
     --hairs-plugin "$mods\S2S Skyrim Hairs\S2SSkyrimHairs.esm" --items-plugin "$mods\S2S Clothes\S2SClothes.esm" `
     --outfits-plugin "$mods\S2S Armor Test\S2SArmorTest.esm" --beard-map C:\Modding\work\beards\beard_match.json `
-    --voice-lines C:\Modding\work\voice --races-plugin "$mods\S2S Race Test\S2SRaceTest.esm" `
+    --voice-lines C:\Modding\work\voice --races-plugin $Races `
     --texconv C:\Modding\tools\texconv.exe @skyargs --shape-npc Faendal
 if ($LASTEXITCODE -ne 0) { Fail "face_fit" }
 

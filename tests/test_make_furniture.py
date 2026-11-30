@@ -334,6 +334,59 @@ class BedAlongXTests(unittest.TestCase):
         self.assertEqual(cs.count("Rotation = FurnRot("), 2)          # indoor and outdoor furniture
 
 
+class OwnerTests(unittest.TestCase):
+    """2026-11-30 (owner: Irileth sat on Balgruuf's throne): Skyrim's reference ownership carried over."""
+
+    class Ix:
+        def __init__(self, recs):
+            self.recs = recs                                   # fid -> (kind, edid, subs)
+
+        def subs(self, fid):
+            return self.recs.get(fid, (None, None, []))[2]
+
+        def kind(self, fid):
+            return self.recs.get(fid, (None,))[0]
+
+        def edid(self, fid):
+            return self.recs.get(fid, (None, None))[1]
+
+    def test_ref_owner(self):
+        ix = self.Ix({
+            0x10: ("REFR", None, [(b"XOWN", struct.pack("<I", 0x20)), (b"XRNK", struct.pack("<i", 2))]),
+            0x11: ("REFR", None, [(b"XOWN", struct.pack("<I", 0x30))]),
+            0x12: ("REFR", None, []),
+            0x13: ("REFR", None, [(b"XOWN", struct.pack("<I", 0x40))]),                 # a global: not an owner
+            0x20: ("FACT", "JobJarlFaction", []),
+            0x30: ("NPC_", "Dagny", []),
+            0x40: ("GLOB", "SomeGlobal", []),
+        })
+        self.assertEqual(M.ref_owner(ix, 0x10), {"edid": "JobJarlFaction", "type": "FACT", "rank": 2})
+        self.assertEqual(M.ref_owner(ix, 0x11), {"edid": "Dagny", "type": "NPC_"})
+        self.assertIsNone(M.ref_owner(ix, 0x12))
+        self.assertIsNone(M.ref_owner(ix, 0x13))
+
+    def test_plugin_spike_writes_ownership(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            cs = fh.read()
+        self.assertEqual(cs.count("SetOwner(fo"), 1)                   # indoor furniture
+        self.assertEqual(cs.count("SetOwner(fpo"), 1)                  # outdoor furniture
+        self.assertIn("new Ownership { Owner = new FormLink<IOwnerGetter>(", cs)
+        self.assertIn("placedNpc.Factions.Add(new RankPlacement", cs)
+
+    def test_outdoor_furniture_world(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "tools", "owner", "riverwood_doors.ps1"), encoding="utf-8") as fh:
+            ps = fh.read()
+        self.assertEqual(ps.count('"--exterior-world", $NavWorld'), 2)
+        with open(os.path.join(root, "tools", "owner", "whiterun_interiors.ps1"), encoding="utf-8") as fh:
+            wr = fh.read()
+        self.assertNotIn("-NoOutdoorFurniture", wr.split("param(")[1])     # Whiterun's stalls and forge are furniture
+        import make_skyrim_interior as MSI
+        import inspect
+        self.assertIn("world", inspect.signature(MSI.exterior_furniture).parameters)
+
+
 class ExtraKeywordsCsTest(unittest.TestCase):
     def test_plugin_spike_reads_extra_keywords(self):
         """2026-11-16: PluginSpike adds make_furniture's extra_keywords (Starfield EditorIDs) to the furniture copy."""

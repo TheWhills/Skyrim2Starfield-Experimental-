@@ -504,7 +504,10 @@ def main(argv=None):
                     notes.append(f"{edid}: none of its packages converted; a sandbox around its own spot instead")
             name = npc.get("full_name") or edid
             ac = {"skyrim": edid, "skyrim_form": f"{fid:08X}", "name": name, "female": npc["female"],
-                  "template_npc": tpl, "template_why": why, **spot, "packages": [p for p in pk if p]}
+                  "template_npc": tpl, "template_why": why, **spot, "packages": [p for p in pk if p],
+                  # 2026-11-30: its Skyrim factions, so furniture a faction owns (the throne: JobJarlFaction; household
+                  # beds) is its own as in Skyrim (PluginSpike adds those that own furniture)
+                  "factions": [{"skyrim": sky.edid(f), "rank": r} for f, r in npc["factions"] if sky.edid(f)]}
             fn = face_npc(faces, edid, a.faces, a.face_plugin) if a.faces else None
             if fn:
                 ac["face_npc"] = fn

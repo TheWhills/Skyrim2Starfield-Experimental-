@@ -497,6 +497,26 @@ def parse_shift(items):
 EXTERIOR = "exterior"     # the "cell" of an outdoor reference (exterior_furniture.json; PluginSpike puts it outside)
 
 
+def ref_owner(ix, fid):
+    """The reference's own owner (XOWN; XRNK the faction rank): {"edid", "type": "NPC_" | "FACT", "rank"?} or None.
+    2026-11-30 (owner: Irileth sat on Balgruuf's throne): Skyrim's throne belongs to JobJarlFaction, most beds to a
+    person (Dagny, Hrongar, Fianna ...) or a household faction; none of it was carried over, so any NPC took any seat
+    or bed. Cell-level ownership (the whole house) is left out: it would close every chair to the NPCs not in it."""
+    subs = ix.subs(fid)
+    own = next((d for s, d in subs if s == b"XOWN" and len(d) >= 4), None)
+    if own is None:
+        return None
+    o = struct.unpack_from("<I", own)[0]
+    kind = ix.kind(o)
+    if kind not in ("NPC_", "FACT") or not ix.edid(o):
+        return None
+    out = {"edid": ix.edid(o), "type": kind}
+    rank = next((struct.unpack_from("<i", d)[0] for s, d in subs if s == b"XRNK" and len(d) >= 4), None)
+    if rank is not None and kind == "FACT":
+        out["rank"] = rank
+    return out
+
+
 def build(ix, cells, archives, marker_z="floor", targets=(), shift=None, crafting=True, ext_refs=(), turn=None,
           skip_kinds=(), bed_layout="along_x"):
     cell_ids = {}
@@ -532,6 +552,9 @@ def build(ix, cells, archives, marker_z="floor", targets=(), shift=None, craftin
         refs.append({"formkey": key, "cell": cell_ids[c], "base": skyrimrefs.formkey(b, "Skyrim.esm"),
                      "pos": [round(x, 3) for x in v[:3]], "rot": [round(x, 5) for x in v[3:]], "scale": round(scale, 4),
                      "persistent": key in targets})
+        owner = ref_owner(ix, r)
+        if owner:
+            refs[-1]["owner"] = owner
     # outdoor ones (2026-11-13, make_skyrim_interior.py batch --exterior-furniture): placed by PluginSpike in the
     # exterior world, in its persistent cell (always loaded; no Starfield cell lookup needed)
     for e in ext_refs:
@@ -546,6 +569,13 @@ def build(ix, cells, archives, marker_z="floor", targets=(), shift=None, craftin
         refs.append({"formkey": e["formkey"], "cell": EXTERIOR, "base": skyrimrefs.formkey(b, "Skyrim.esm"),
                      "pos": [round(x, 3) for x in e["pos"]], "rot": [round(x, 5) for x in e["rot"]],
                      "scale": round(e.get("scale") or 1.0, 4), "persistent": True})
+        try:
+            efid = int(e["formkey"].split(":")[0], 16)
+        except (KeyError, ValueError):
+            efid = None
+        owner = ref_owner(ix, efid) if efid is not None and efid in ix.records else None
+        if owner:
+            refs[-1]["owner"] = owner
     bases, skipped = {}, []
     for b, rec in base_recs.items():
         kind = kind_of(rec, crafting)

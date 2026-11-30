@@ -38,10 +38,15 @@ $extra = @{}
 if ($NoActors) { $extra.NoActors = $true } else { $extra.Actors = $Actors }
 # Skyrim's WhiterunWorld navmesh: 44 records in cells x 4..7, y -3..0 (verified 2026-11-30: 60 Starfield navmeshes,
 # 37 door links, nothing unreadable)
-if (-not $NoCityNavmesh) { $extra.Navmesh = $true; $extra.NavWorld = "WhiterunWorld"; $extra.NavAround = "6,-1"; $extra.NavRadius = 2 }
+# the city's outdoor furniture too (2026-11-30, owner: the market NPCs don't use their stalls): Warmaiden's forge,
+# grindstones, smelter, workbench and tanning rack, the Skyforge, the stalls' counter-lean spots, wall leans, browse
+# markers, benches - each with our Skyrim animations as indoors. Its world and area are the navmesh's (-NavWorld /
+# -NavAround / -NavRadius), so it is set even with -NoCityNavmesh
+$extra.NavWorld = "WhiterunWorld"; $extra.NavAround = "6,-1"; $extra.NavRadius = 2
+if (-not $NoCityNavmesh) { $extra.Navmesh = $true }
 # @args: the other switches, passed on as switches (a plain param block, no [Parameter()]: PowerShell keeps them in $args)
 & (Join-Path $PSScriptRoot "riverwood_doors.ps1") -Plugin SkyrimWhiterun.esm -FromWorld WhiterunWorld -Depth 1 `
-    -Exterior $City -Work $Work -NoSpin -Furniture -Items -NoOutdoorFurniture -NoOutdoorItems @extra @args
+    -Exterior $City -Work $Work -NoSpin -Furniture -Items -NoOutdoorItems @extra @args
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host "`nIn game: walk in through Whiterun's gate and use a house door (Warmaiden's, then Breezehome, on the left; the" -ForegroundColor Green
 Write-Host "Drunken Huntsman on the right); or coc FO4Port_WhiterunBreezehome / FO4Port_WhiterunBanneredMare." -ForegroundColor Green
