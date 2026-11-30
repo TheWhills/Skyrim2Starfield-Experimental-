@@ -409,6 +409,10 @@ def main(argv=None):
                          "without checking how it was made: fits from before the cache, or from a stopped run")
     ap.add_argument("--dry-run", action="store_true", help="list each item's meshes per sex; write nothing")
     a = ap.parse_args(argv)
+    from fo4sf import gearfit as _gf
+    note = _gf.scipy_note()
+    if note:
+        print(note)
     if os.path.abspath(a.out).lower().startswith(os.path.abspath(REPO).lower()):
         sys.exit("--out must be outside the repository")
     sexes = [s.strip() for s in a.sexes.split(",") if s.strip() in SEXES]

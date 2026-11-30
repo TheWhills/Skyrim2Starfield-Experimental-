@@ -1470,6 +1470,9 @@ def main(argv=None):
                     help="the old layout: all gear in one NIF and addon (its morph record is the nightwear's)")
     ap.add_argument("--gap", type=float, default=gearfit.GAP, help="metres outside the body (default %(default)s)")
     a = ap.parse_args(argv)
+    note = gearfit.scipy_note()
+    if note:
+        print(note)
     if not a.npc and not (a.sex and a.armor):
         ap.error("--npc, or --sex with --armor")
     if a.stage and (a.one_nif or a.morph_test or a.test_variants):

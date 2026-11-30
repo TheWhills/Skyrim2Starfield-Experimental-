@@ -121,3 +121,11 @@ uses scipy's k-d tree when installed, numpy otherwise): 15 s, and the fit's outp
 largest: skyrimhair.nearest_surface (5 s, full distance matrix). item_convert's fit key now uses FIT_VERSION numbers
 (gearfit.py, gear_fit.py, item_convert.py) instead of the source, so a change like this does not refit everything; a
 change to what a fit produces must bump one.
+
+Speed (2026-11-30, owner: "why the outfit converter takes so long ... without losing the shape or quality"). Profiled
+on scripts/armor/fit_bench.py (real-size synthetic fit + slider morphs, neck steps included): the time was spread over
+repeated work, not one costly step: the same meshes' seam links rebuilt 27 times per fit, per-vertex Python loops
+(smoothing, arm shares of the whole body that were then dropped), full distance matrices for nearest points. Without
+scipy, 55 % was the nearest-vertex search alone. Fixed without changing the result (docs/ai/optimization.md
+2026-11-30): 97 s -> 73 s numpy-only, 40 s -> 18 s with scipy. Install scipy (`python -m pip install scipy`; the tools
+print a note when it is missing).
