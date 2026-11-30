@@ -459,6 +459,60 @@ class InteriorLookTests(unittest.TestCase):
             cs = fh.read()
         self.assertIn('Setting(cell, "LIGHT_RULE", "match") == "match" && F("match_scale", -1f) > 0f', cs)
 
+    def test_a_light_that_fills_the_room_becomes_ambient_and_a_smaller_light(self):
+        from fo4sf import lightmodel as LM
+        # a hearth light (11 m, fade 2) at the origin; twenty objects 0.5 .. 10 m away along x
+        pts = [(70.0 * (0.5 * k), 0.0, 0.0) for k in range(1, 21)]
+        hearth = {"radius": 770, "fade": 2.0, "color": [255, 255, 255]}
+        sp = LM.fill_split(hearth, (0.0, 0.0, 0.0), pts)
+        self.assertEqual(sp["cover"], 1.0)
+        far = sp["far_m"]
+        self.assertEqual(far, 9.5)                                     # the 90 % distance of the objects inside
+        # Skyrim's light splits exactly: even part + the smaller light (radius far, fade 2 (far / r)^2), 3 m away
+        r, d = 11.0, 3.0
+        even = 2.0 * (1 - (far / r) ** 2)
+        rest = sp["fade"] * (1 - (d / far) ** 2)
+        self.assertAlmostEqual(even + rest, 2.0 * (1 - (d / r) ** 2), places=3)
+        self.assertAlmostEqual(sp["radius"], far * 70, places=2)
+        # the ambient: the even part x the mean N.L, gamma 2.2 under 1
+        self.assertAlmostEqual(sp["ambient"][0], (even * LM.FILL_NDL) ** 2.2, places=4)
+        self.assertLess(sp["match_m"], far / 2)                       # its lumens matched near the hearth
+        # not fills: a small light, a light that reaches few objects, a light that is off by default
+        self.assertIsNone(LM.fill_split(dict(hearth, radius=350), (0.0, 0.0, 0.0), pts))
+        self.assertIsNone(LM.fill_split(hearth, (70.0 * 20, 0.0, 0.0), pts))
+        self.assertIsNone(LM.fill_split(dict(hearth, off_by_default=True), (0.0, 0.0, 0.0), pts))
+        self.assertIsNone(LM.fill_split(hearth, (0.0, 0.0, 0.0), pts[:LM.FILL_MIN_POINTS - 1]))   # too few objects
+        # the cube: the cell's ambient plus the fills' at FILL_ENV_SCALE
+        self.assertEqual(LM.fill_env([0.1, 0.2, 0.0]), (15.0, 30.0, 0.0))
+
+    def test_plugin_cell_moves_the_fill_into_the_cube(self):
+        from fo4sf import skyriminterior
+        sys.path.insert(0, os.path.join(REPO, "scripts", "interior"))
+        import make_skyrim_interior as MSI
+        objs = [{"formkey": f"{k:06X}:Skyrim.esm", "type": "Static", "base_editor_id": "Chair", "model": "chair.nif",
+                 "pos": [70.0 * (0.5 * k), 0.0, 0.0], "rot": [0, 0, 0], "scale": 1.0, "disabled": 0}
+                for k in range(1, 21)]
+        light = {"formkey": "000100:Skyrim.esm", "type": "Light", "base_editor_id": "WRFireLightShadow01", "model": "",
+                 "pos": [0.0, 0.0, 0.0], "rot": [0, 0, 0], "scale": 1.0, "disabled": 0,
+                 "light": {"radius": 770, "fade": 2.0, "color": [216, 170, 101]}}
+        switched = dict(light, formkey="000101:Skyrim.esm", disabled=1)
+        lighting = {"ambient": [57, 53, 49], "directional_ambient": None}
+        export = {"cell": "House", "refs": objs + [light, switched], "lighting": lighting, "navmeshes": []}
+        cell = skyriminterior.plugin_cell(export, objs)
+        lit = {r["formkey"]: r["light"] for r in cell["refs"] if r["type"] == "Light"}
+        self.assertEqual(lit["000100:Skyrim.esm"]["skyrim_radius"], 770)
+        self.assertLess(lit["000100:Skyrim.esm"]["radius"], 770)
+        self.assertIn("match_scale", lit["000100:Skyrim.esm"])
+        self.assertNotIn("fill", lit["000101:Skyrim.esm"])             # a switched light keeps its point light
+        self.assertEqual(cell["fill_ambient"], lit["000100:Skyrim.esm"]["fill"]["ambient"])
+        self.assertEqual(light["light"]["radius"], 770)                 # the export is not changed
+        with tempfile.TemporaryDirectory() as work:
+            MSI.write_ambient_cube(work, cell)
+        from fo4sf import lightmodel as LM
+        base = LM.ambient_env(lighting, cell["light_scale"])
+        self.assertEqual(cell["env_ambient"], [round(a + b, 5) for a, b in zip(base, cell["env_fill"])])
+        self.assertGreater(cell["env_fill"][0], base[0])
+
 
 class SoundTests(unittest.TestCase):
     def test_skyrim_sound_markers_become_vanilla_ones(self):

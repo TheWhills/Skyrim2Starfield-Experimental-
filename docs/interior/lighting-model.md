@@ -492,3 +492,34 @@ exposes about 2 stops darker before the tone map; vanilla 20 / 20). Supported hy
   auto exposure, the ambient cube's share larger. Not changed: the disc's edge (Starfield's window is sharper than
   Skyrim's near the radius; RadiusFalloutExponent 4 on every vanilla light and DisableDistanceAttenuation are the
   unmeasured controls, a calibration-cell row each when needed), the auto exposure (range EV 0 .. 10).
+
+## Room fills become ambient (2026-11-29, owner after the matched lumens: "it doesnt rlly look like a lit room, rather that theres a spotlight and few spots emitting light", Warmaiden's)
+- The owner's screenshot (verified, its pixels linearised): median 0.0096, p97 0.127; the patch on the wall behind the
+  ladder 0.096 against the left wall 0.0049 (4.3 stops). That patch is Warmaiden's WRWindowFill (2.9 m, fade 1.5,
+  205,218,217) 0.1 m from the ladder, 2 m up; the house's own light, its hearth (WRFireLightNS 11 m fade 3 and
+  WRFireLightShadow01 11 m fade 2), is 10 - 12 m away.
+- Every Whiterun house is lit by such a hearth light: 11 m, fade 1.5 - 3, reaching 60 - 100 % of the house's objects
+  (verified, the batch's exports; the halls' 7 - 12 m lights reach 2 - 40 %). Skyrim's light is nearly flat over its
+  radius; a Starfield light is inverse-square (measured). The model (light_audit, whole-room measure below): 317 of the
+  batch's 400 points that sit 1.3+ stops over their room's median are within about 2 m of such a light.
+- Rule (lightmodel.fill_split, skyriminterior.plugin_cell): a light of 6 m or more that reaches 60 % of the room's
+  objects (and at least 8 of them) splits, exactly in Skyrim's gamma-space model, into an even part, fade (1 - (F/r)^2) at F = the 90 % distance
+  of the objects inside it, x 0.5 (mean N.L, supported hypothesis), which goes into the cell's environment cube at 150
+  per linear unit; and a smaller light of radius F and fade fade (F/r)^2, its lumens matched at the 25 % distance of the
+  objects inside it. Switched (initially disabled) and off-by-default lights stay as they are.
+- Why 150 for the even part (not the cell ambient's 35): 150 is the scale whose owner's screen pairs (14:06 above) put
+  the dark ends within about 1 stop of Skyrim and the contrast within 0.1 - 0.6 (verified). The physical estimate (lumens
+  physical, a uniform cube giving E = pi L) is 20.1 per unit, 7.5x less: unresolved why (ambient occlusion, units). The
+  cell's own ambient keeps 35 (the owner's darker taste).
+- light_audit "whole room" (new): point lights + the cube (lightmodel.env_illuminance, the cube's effect scaled by what
+  150 measured), against Skyrim's whole light, both linear, summed over a surface facing up and four facing sideways; the
+  dark end (p10) and bright end (p90) of ours / Skyrim's against the room's median, in stops. Variants run (far /
+  match quantile): 0.75 / 0.5, 0.75 / 0.25, 0.9 / 0.25 (best), 0.9 / 0.1, 0.6 / 0.1.
+- Before / after on the 14 Whiterun houses with a fill (medians): bright end +1.69 -> +1.08 stops, spread 2.50 -> 1.78,
+  dark end -0.69 -> -0.72; the 12 other rooms unchanged (spread 1.72). Per house (spread): Ysolda's 2.4 -> 0.7, Olava's
+  2.9 -> 0.8, Battle-Born 2.7 -> 1.3, Breezehome 2.4 -> 1.7, Uthgerd's 2.6 -> 1.7, Severio's 2.8 -> 1.9, Warmaiden's
+  2.9 -> 2.6 (its window fills stay); worse: Belethor's 2.4 -> 3.2, the Drunken Huntsman 2.1 -> 2.8. A model, not the
+  game: in game pending (the same spot in Warmaiden's, and Breezehome).
+- Not changed: the window fills' near-wall patch (a 2.9 m light 0.3 m from a wall: about 0.8 stops over Skyrim
+  relative to where it lands), the auto exposure (metering the brightest 3 - 10 % of the screen keeps any such patch near
+  the top of the picture and the rest under it), the cell's ambient 35.

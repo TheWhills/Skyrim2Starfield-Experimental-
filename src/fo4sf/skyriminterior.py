@@ -647,9 +647,26 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None) -> dict
     # each light's lumens fitted at the distance its light lands (lightmodel.distance_fit; PluginSpike multiplies by
     # "fit_scale" unless LIGHT_DISTANCE_FIT is 0)
     pts = lightmodel.sample_points(export["refs"])
+    # 2026-11-29: a light that lights the whole room (lightmodel.fill_split) leaves its even part to the cell's
+    # environment cube ("fill_ambient", make_skyrim_interior.write_ambient_cube) and stays a smaller light; not for
+    # lights the game switches (initially disabled), whose ambient could not follow them
+    fill = [0.0, 0.0, 0.0]
+    for r in refs:
+        if r.get("type") == "Light" and isinstance(r.get("light"), dict) and not r.get("disabled"):
+            sp = lightmodel.fill_split(r["light"], r["pos"], pts)
+            if sp:
+                fill = [a + b for a, b in zip(fill, sp["ambient"])]
+                r["light"] = dict(r["light"], radius=sp["radius"], fade=sp["fade"], ref_fade_delta=0.0,
+                                  fill={k: sp[k] for k in ("cover", "far_m", "ambient", "match_m")},
+                                  skyrim_radius=r["light"].get("radius"), skyrim_fade=r["light"].get("fade"),
+                                  skyrim_ref_fade_delta=r["light"].get("ref_fade_delta", 0.0))
+    if any(fill):
+        out["fill_ambient"] = [round(v, 5) for v in fill]
     for r in refs:
         if r.get("type") == "Light" and isinstance(r.get("light"), dict):
             f, dm = lightmodel.distance_fit(r["light"], r["pos"], pts)
+            if r["light"].get("fill"):              # a room fill's smaller light: matched nearer (FILL_MATCH_Q)
+                dm = r["light"]["fill"]["match_m"]
             # 2026-11-29: the matched rule (lightmodel.match_scale; PluginSpike LIGHT_RULE "match", the default); the old
             # fit stays in the JSON for LIGHT_RULE "area"
             r["light"] = dict(r["light"], fit_scale=round(f, 2), fit_distance_m=None if dm is None else round(dm, 2),

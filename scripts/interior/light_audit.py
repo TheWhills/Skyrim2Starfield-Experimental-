@@ -35,6 +35,7 @@ BEFORE = {"LIGHT_MAX_SCALE": "16", "LIGHT_ADAPT": "0", "LIGHT_DISTANCE_FIT": "0"
 # the base the build copies (OMNI_LIGHT 3197A6 LGT_Fire_Cauldron): verified values, the owner's SfInspect 2026-11-16
 TEMPLATE_LM, TEMPLATE_RADIUS_M = 4000.0, 8.0
 SKIP_BASES = {"COCMarkerHeading"}
+WHOLE_NORMALS = ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0))
 
 
 def settings(work, cell):
@@ -105,6 +106,23 @@ def audit_cell(export, s, image_spaces=None):
     room_scale = lightmodel.adaptation_scale(mean)
     placed, merged = placed_lights(refs, s, room_scale)
     before, _m = placed_lights(refs, dict(s, **BEFORE))
+    # 2026-11-29, the whole picture under auto exposure (no per-room scale): point lights + the environment cube
+    # (lightmodel.env_illuminance), without and with the room fills (lightmodel.fill_split, as skyriminterior.plugin_cell
+    # writes the cell), against Skyrim's whole light, both linear, summed over a surface facing up and four facing
+    # sideways (a uniform ambient lights every face, Skyrim's lights only the faces towards them)
+    env0 = lightmodel.luma(lightmodel.ambient_env(lighting, 1.0, float(s.get("ENV_AMBIENT_SCALE",
+                                                                              lightmodel.ENV_AMBIENT_SCALE))))
+    nofill, _m = placed_lights(refs, dict(s, LIGHT_ADAPT="0"))
+    fcell = skyriminterior.plugin_cell(dict(export, navmeshes=[]), [])
+    withfill, _m = placed_lights(fcell["refs"], dict(s, LIGHT_ADAPT="0"))
+    env1 = env0 + lightmodel.luma(lightmodel.fill_env(fcell.get("fill_ambient")))
+    fills = [{"light": r["base_editor_id"], **r["light"]["fill"], "rest_radius_m": round(r["light"]["radius"] / 70, 2),
+              "rest_fade": r["light"]["fade"]} for r in fcell["refs"] if (r.get("light") or {}).get("fill")]
+
+    def whole(lights_, p):
+        return sum(sum(lightmodel.starfield_point(lm, rad, q["pos"], p, n) for q, rad, lm in lights_
+                       if not q.get("disabled")) for n in WHOLE_NORMALS)
+
     rows = []
     for p in lightmodel.sample_points(refs):
         sky = lightmodel.skyrim_light_at(lighting, sky_lights, p)
@@ -113,7 +131,11 @@ def audit_cell(export, s, image_spaces=None):
         # what Skyrim shows: its light x its eye adaptation (the room's scale), linearised
         rows.append({"sky": lightmodel.luma(sky["total"]), "amb": lightmodel.luma(sky["ambient"]),
                      "dir": lightmodel.luma(sky["directional"]), "pts": lightmodel.luma(sky["points"]),
-                     "sky_pts_linear": lightmodel.srgb_to_linear(lightmodel.luma(sky["points"])), "sf": sf, "sf0": sf0})
+                     "sky_pts_linear": lightmodel.srgb_to_linear(lightmodel.luma(sky["points"])), "sf": sf, "sf0": sf0,
+                     "sky_whole": sum(lightmodel._seen_linear(lightmodel.luma(
+                         lightmodel.skyrim_light_at(lighting, sky_lights, p, n)["total"])) for n in WHOLE_NORMALS),
+                     "all0": whole(nofill, p) + len(WHOLE_NORMALS) * lightmodel.env_illuminance(env0),
+                     "all1": whole(withfill, p) + len(WHOLE_NORMALS) * lightmodel.env_illuminance(env1)})
     lit = [x for x in rows if x["sky_pts_linear"] > 1e-4]
     # ours against what Skyrim's screen shows (its light x the adaptation, the same for every point of the room)
     ratios = [x["sf"] / (x["sky_pts_linear"] * room_scale) for x in lit if x["sf"] > 0]
@@ -164,7 +186,21 @@ def audit_cell(export, s, image_spaces=None):
                            "spread_stops": round(math.log2(pct(ratios, 0.9) / pct(ratios, 0.1)), 2)
                            if len(ratios) > 1 and pct(ratios, 0.1) > 0 else None,
                            "lit_in_skyrim_dark_here": dark},
+        # 2026-11-29: the whole picture (point lights + environment cube) against Skyrim's whole light, both linear:
+        # how far the room's dark end (p10) and bright end (p90) sit from its median, in stops; without / with fills
+        "whole_room": {"no_fill": _ends(rows, "all0"), "fill": _ends(rows, "all1"), "fills": fills,
+                       "env_luma": [round(env0, 3), round(env1, 3)]},
     }
+
+
+def _ends(rows, key):
+    rs = sorted(x[key] / x["sky_whole"] for x in rows if x["sky_whole"] > 1e-4 and x[key] > 0)
+    if len(rs) < 2:
+        return None
+    med = statistics.median(rs)
+    return {"dark_end_stops": round(math.log2(pct(rs, 0.1) / med), 2),
+            "bright_end_stops": round(math.log2(pct(rs, 0.9) / med), 2),
+            "spread_stops": round(math.log2(pct(rs, 0.9) / pct(rs, 0.1)), 2)}
 
 
 def summarise(cells):
@@ -236,6 +272,14 @@ def main(argv=None):
             print("    directional ambient " + " ".join(f"{k}{v}" for k, v in sk["directional_ambient"].items()))
         print(f"    Skyrim radius m min/med/max {sk['radius_m']}  colour x fade {sk['brightness']}  "
               f"disabled {sk['disabled']} off {sk['off_by_default']}; ours lumens {c['ours']['lumens']}")
+        wr = c["whole_room"]
+        if wr["no_fill"] and wr["fill"]:
+            print(f"    whole room vs Skyrim (dark end / bright end / spread, stops): without fills "
+                  f"{wr['no_fill']['dark_end_stops']:+.1f} / {wr['no_fill']['bright_end_stops']:+.1f} / "
+                  f"{wr['no_fill']['spread_stops']:.1f}; with {wr['fill']['dark_end_stops']:+.1f} / "
+                  f"{wr['fill']['bright_end_stops']:+.1f} / {wr['fill']['spread_stops']:.1f}"
+                  + "".join(f"; fill {f['light']} cover {f['cover']} at {f['far_m']} m -> rest {f['rest_radius_m']} m "
+                            f"fade {f['rest_fade']}" for f in wr["fills"]))
         if c["ours"]["merged"]:
             print("    merged away: " + ", ".join(f"{m['light']} -> {m['into']}" for m in c["ours"]["merged"][:8]))
     out = a.out or (os.path.join(a.work, "light_audit.json") if a.work else "light_audit.json")

@@ -249,6 +249,10 @@ def write_ambient_cube(work, cell, scale=None):
         return None
     rgb = lightmodel.ambient_env(cell["skyrim_lighting"], cell.get("light_scale", 1.0),
                                  lightmodel.ENV_AMBIENT_SCALE if scale is None else scale)
+    if cell.get("fill_ambient"):        # the room fills' even part (lightmodel.fill_split, skyriminterior.plugin_cell)
+        fe = lightmodel.fill_env(cell["fill_ambient"], cell.get("light_scale", 1.0))
+        cell["env_fill"] = list(fe)
+        rgb = tuple(round(a + b, 5) for a, b in zip(rgb, fe))
     rel = f"{AMBIENT_CUBE_DIR}/{cell['cell']}.dds"
     path = os.path.join(work, "convert", *rel.split("/"))
     os.makedirs(os.path.dirname(path), exist_ok=True)

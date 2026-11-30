@@ -2997,3 +2997,14 @@ template's lumens. Skyrim decal shapes are lifted 5 mm along their normals. **Wh
 the rugs' coplanar decal layers flickered (owner). **Alternatives:** keep the rule and narrow the distance fit's limits
 (still floors small lights); Starfield's 1LayerStandardDecal shader model for decals (IsDecal; unmeasured in our
 pipeline, 119 models at stake); area lights for the near field (calibration rows built, never measured).
+
+## 2026-11-29: a Skyrim light that fills its room becomes the room's ambient plus a smaller light (Claude)
+**Decision:** a Skyrim light of 6 m or more that reaches 60 % of its room's objects splits, exactly in Skyrim's
+gamma-space model, into an even part (at the 90 % distance of its objects) that goes into the cell's environment cube at
+150 per linear unit, and a smaller light (radius that distance, fade scaled down) matched near the source
+(lightmodel.fill_split). **Why:** Whiterun's houses are lit by one flat 11 m hearth light; as one inverse-square
+Starfield light it blazes near the hearth and leaves the house dark (owner: "doesnt rlly look like a lit room"); the
+model puts the houses' bright end 1.69 -> 1.08 stops, spread 2.50 -> 1.78. 150 is the ambient scale the owner's screen
+pairs matched to Skyrim (2026-11-21 14:06), not the physical estimate (20.1). **Alternatives:** several Starfield lights
+spread over the room (more lights, their own hot spots); a higher cell ambient (does not touch the hearth's hot spot:
+model spread 2.50 -> 2.29 at 150); DisableDistanceAttenuation / RadiusFalloutExponent on the light itself (unmeasured).

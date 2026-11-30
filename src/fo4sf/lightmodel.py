@@ -269,3 +269,87 @@ def ambient_env(lighting: dict, room_scale: float = 1.0, scale: float = ENV_AMBI
         a = (lighting or {}).get("ambient") or (0, 0, 0)
         g = [a[ch] / 255.0 for ch in range(3)]
     return tuple(round(srgb_to_linear(v) * room_scale * scale, 5) for v in g)
+
+
+# --- room fills: a Skyrim light that lights the whole room becomes the room's ambient (2026-11-29) -------------------
+# Owner on Whiterun's interiors (after the matched lumens): "it doesnt rlly look like a lit room, rather that theres a
+# spotlight and few spots emitting light". Every Whiterun house is lit by one hearth light (WRFireLightShadow01 /
+# WRFireLightNS: 11 m, fade 1.5 - 3) that reaches 60 - 100 % of the house's objects (verified, the batch's exports).
+# Skyrim's light is nearly flat across its radius (fade x (1 - (d/r)^2): 1.98 at 1 m, 1.59 at 5 m, fade 2), so it lights
+# the house evenly; one Starfield light is inverse-square (measured, starfield_falloff): matched at 5 m, it is 10x that at
+# 1 m and the rest of the house sits in the dark (the model: 317 of the batch's 400 points that are 1.3+ stops over their
+# room's median are within about 2 m of such a light). Skyrim's light splits exactly (in its gamma-space model) into an
+# even part and a smaller light: fade (1 - (d/r)^2) = fade (1 - (F/r)^2) + fade (F/r)^2 (1 - (d/F)^2) for d < F. The even
+# part, at F = the FILL_FAR_Q distance of the room's objects in the radius, goes into the cell's environment cube; the
+# rest stays a point light of radius F and fade fade (F/r)^2, its lumens matched at the FILL_MATCH_Q distance of the
+# objects inside it, so the hearth still glows. A light is a room fill when its radius is at least FILL_MIN_RADIUS_M and
+# FILL_MIN_COVER of the room's objects are inside it (Whiterun's halls, where a 7 - 12 m light reaches 2 - 40 %, keep
+# their point lights). FILL_FAR_Q / FILL_MATCH_Q: the best of the variants the audit's whole-room measure was run on
+# (0.75 / 0.5, 0.75 / 0.25, 0.9 / 0.25, 0.9 / 0.1, 0.6 / 0.1).
+FILL_MIN_RADIUS_M = 6.0
+FILL_MIN_COVER = 0.6
+FILL_MIN_POINTS = 8          # objects inside it: its distances' quantiles mean nothing over fewer (Whiterun's houses: 100+)
+FILL_FAR_Q = 0.9
+FILL_MATCH_Q = 0.25
+# a uniform ambient lights every face; Skyrim's light only the faces towards it, max(0, N.L): 0.5 is its mean over the
+# faces towards a light (supported hypothesis; the faces away get the ambient too, which Skyrim's light does not give)
+FILL_NDL = 0.5
+# environment radiance per linear Skyrim unit for the even part: 150, the ambient scale whose owner's screen pairs
+# (2026-11-21 14:06, Riverwood's inn, docs/interior/lighting-model.md) put the dark ends within about 1 stop of Skyrim and
+# the contrast within 0.1 - 0.6 stops (verified). The physical estimate (physical_env_scale: Starfield's lumens physical,
+# E = lm x falloff / 4 pi, a uniform cube of radiance L giving E = pi L) is 20.1, 7.5x less: Starfield's cube lights
+# diffuse surfaces less than that (ambient occlusion, or another unit; unresolved). The cell's own ambient keeps
+# ENV_AMBIENT_SCALE (35, the owner's darker taste of 2026-11-21 17:18).
+FILL_ENV_SCALE = 150.0
+FILL_REF_LM = 8000.0             # the reference light's lumens in the build: the template 4000 x LIGHT_POWER 2
+
+
+def physical_env_scale() -> float:
+    """Environment radiance per linear Skyrim unit if Starfield's cube lit diffuse surfaces physically (E = pi L) and
+    its lumens were physical: the reference light's illuminance at 4 m / pi / Skyrim's seen light there."""
+    ref = MATCH_REF
+    e_ref = FILL_REF_LM * starfield_falloff(ref["d_m"], ref["radius_m"]) / (4 * math.pi)
+    return e_ref / (math.pi * skyrim_seen(ref["d_m"], ref["radius_m"], ref["fade"]))
+
+
+def env_illuminance(radiance: float) -> float:
+    """What a cube radiance adds on the scale of starfield_point: pi L, times what the owner's screens measured the cube
+    to do against the physical estimate (physical_env_scale / FILL_ENV_SCALE)."""
+    return math.pi * radiance * physical_env_scale() / FILL_ENV_SCALE
+
+
+def _seen_linear(v: float) -> float:
+    v = max(0.0, v)
+    return v ** SKYRIM_GAMMA if v <= 1.0 else v
+
+
+def fill_split(light: dict, light_pos, points):
+    """None, or {"cover", "far_m", "ambient" (linear RGB, Skyrim units), "radius" (units), "fade", "match_m"} for a
+    Skyrim light that lights the room (points: sample_points, game units): the even part as ambient and the smaller light
+    that stays. Off-by-default lights are not fills."""
+    if light.get("off_by_default") or not points:
+        return None
+    r = float(light.get("radius") or 0.0) / UNITS_PER_M
+    if r < FILL_MIN_RADIUS_M:
+        return None
+    ds = sorted(math.dist(light_pos, p) / UNITS_PER_M for p in points)
+    inside = [d for d in ds if d < r]
+    cover = len(inside) / len(ds)
+    if cover < FILL_MIN_COVER or len(inside) < FILL_MIN_POINTS:
+        return None
+    far = max(inside[min(len(inside) - 1, int(FILL_FAR_Q * len(inside)))], 1.0)
+    fade = max(0.0, float(light.get("fade", 1.0)) + float(light.get("ref_fade_delta", 0.0)))
+    fade = min(fade, MATCH_FADE_MAX)
+    even = fade * (1 - (far / r) ** 2) * FILL_NDL
+    c = light.get("color") or (255, 255, 255)
+    amb = tuple(round(_seen_linear(c[ch] / 255.0 * even), 5) for ch in range(3))
+    near = [d for d in inside if d < far] or [far / 2]
+    match_m = near[min(len(near) - 1, int(FILL_MATCH_Q * len(near)))]
+    return {"cover": round(cover, 3), "far_m": round(far, 2), "ambient": list(amb),
+            "radius": round(far * UNITS_PER_M, 2), "fade": round(fade * (far / r) ** 2, 4), "match_m": round(match_m, 2)}
+
+
+def fill_env(fill_ambient, room_scale: float = 1.0) -> tuple:
+    """The room fills' share of the environment cube (linear RGB radiance) from their summed "ambient"."""
+    k = FILL_ENV_SCALE * room_scale
+    return tuple(round(float(v) * k, 5) for v in (fill_ambient or (0.0, 0.0, 0.0)))
