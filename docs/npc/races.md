@@ -881,3 +881,22 @@ why the mod needs no clothes of its own.
   Sigrid ClothesMerchantClothes clean): their item_convert fit reports (owner's S2S Clothes jsons) show nothing out
   of line against FarmClothes04 (skin_through 0, similar push-out / lift counts). Next: outfit_probe on Hilde /
   Gerdur / Ysolda (diffuse alpha at the shoulders; openings over Skyrim's own body piece, i.e. skin Skyrim shows too).
+
+- 2026-11-30 **Skyrim's own eyes** (owner: "get the eye textures themselves converted, elf eyes in skyrim have
+  different colors i.e. black eyes, big iris's, red eyes"; "vanilla skyrim eyes for now unless they will look super
+  low res"). Verified: Starfield's eye colour is a name - an NPC's ECOL names an entry (LNAM) of SimpleGroup_EyeColor
+  (AVMD 0377DC; the character-creation twin 2DAA57), whose VNAM is a 1024 BC1 sRGB iris texture (12 vanilla:
+  Dead ... BrownDark), the eyeball seen from the front, iris radius 124 px on every vanilla colour whose edge
+  stands out. Skyrim: one 256 texture per eyes head part (TXST TX00), the eye in its lower half with its own sclera
+  (a Dunmer's dark red, a Bosmer's near black). The Eyes of Beauty plugins (main and Elves Edition) only add new eyes
+  for character creation; no NPC wears them and they replace no vanilla texture (verified: same bytes read with or
+  without them), so the NPCs' eyes are the vanilla ones.
+  fo4sf/eyeconvert.py: the Skyrim picture laid out as Starfield's - one scale around its pupil (its iris radius to
+  Starfield's, times its iris size against a human Skyrim eye: Athis's 1.33, Bosmer 1.36), its sclera beyond, the
+  rest of the eyeball its sclera colour; Starfield's grey iris lends its fine detail (luminance ratio) and rim shading;
+  one colour gain from both games' hazel eye white (1.0 / 0.98 / 0.94). Skyrim's DXT5 eyes are read as stored (into an
+  _SRGB format texconv brightens them, 123 -> 185). face_fit (default; --no-skyrim-eyes for the old name match):
+  each NPC's eyes head part (its own, else its race's default) -> its texture converted once to
+  textures/s2s/eyes/<name>_color.dds, appended to both lists as S2S_<name> (a mod's eyes outside Actors/Character/
+  Eyes keep their folder: S2S_ranaline_eyebrown, not vanilla EyeBrown), the NPC's ECOL set to it. Offline on the 78
+  NPCs (verified): 23 textures, every NPC on its own Skyrim eye. Unverified in game.
