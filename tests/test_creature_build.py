@@ -268,6 +268,13 @@ class MainTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 B.main(base + ["--creature", "dragon"])
 
+    def test_combat_events(self):
+        anns = [{"time": 0.033, "text": "NPCWolfAttackA"}, {"time": 0.2, "text": "weaponSwing"},
+                {"time": 0.267, "text": "preHitFrame"}, {"time": 0.433, "text": "HitFrame"},
+                {"time": 0.5, "text": "FootFront"}]
+        self.assertEqual([a["text"] for a in B.combat_events(anns)], ["weaponSwing", "preHitFrame", "HitFrame"])
+        self.assertEqual(B.combat_events(None), [])
+
     def test_guess_com(self):
         sk = retarget.Rig(["NPC Root [Root]", "Canine_COM", "Spine", "Leg", "Camera"], [-1, 0, 1, 1, 0],
                           [(0, 0, 0)] * 5, [(0, 0, 0, 1)] * 5)

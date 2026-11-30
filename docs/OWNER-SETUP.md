@@ -313,6 +313,16 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
+8t. B + C (2026-11-30): the wolf hostile, its bites landing on Skyrim's hit frames (docs/npc/creatures.md "Profiles").
+   Starfield closed. Same command as 8s (it rebuilds "S2S Creatures"; no Creation Kit step this time: no descriptor
+   was added or removed, "S2S Creature AnimInfo" stays as it is):
+   ```powershell
+   git pull
+   python -I scripts\npc\creature_build.py --skyrim-data "$sky" --starfield-data "$sf\Data" --calumi $calumi --out "$mods\S2S Creatures" --own-race --creature chicken --creature wolf
+   ```
+   In game: `player.placeatme <index>000807` a few metres off. Say: does it come at you without a command, which
+   attacks it plays (quick bite, lunge, a long power bite), whether the bites hurt you (health drops on the bite, not
+   before or after it), and whether it still dies limp. The chicken should stay neutral.
 8s. B + C (2026-11-30): the wolf as a race of its own, next to the chicken (docs/npc/creatures.md "Profiles").
    Starfield closed. This build replaces "S2S Chicken Race": disable that mod and "S2S Creature AnimInfo" first.
    ```powershell

@@ -78,10 +78,54 @@ def build_plugin(race, skin, addon, npc, info: Dict, old_prefix: str, new_prefix
 
 class CreatureRecords(tuple):
     """One creature's entry for build_plugin_multi: (race, skin, addon, npc) vanilla records, (old_prefix, new_prefix)
-    of its paths, its name, EditorID prefix and its four object indices in the plugin (creature_profile.form_objects:
-    a fixed slot per creature, so FormIDs do not move when creatures are added)."""
-    def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects):
-        return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects)))
+    of its paths, its name, EditorID prefix, its four object indices in the plugin (creature_profile.form_objects:
+    a fixed slot per creature, so FormIDs do not move when creatures are added), the NPC's AIDT bytes to set
+    ({byte index: value}, creature_profile.AI_FIELDS) and its factions (FormIDs; None keeps the copied NPC's)."""
+    def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None):
+        return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
+                                     dict(ai or {}), None if factions is None else tuple(factions)))
+
+
+def set_ai(subs, ai: Dict[int, int]):
+    """(subs, changes) with the AIDT bytes ai {index: value} set; raises ValueError without an AIDT long enough."""
+    if not ai:
+        return subs, []
+    out, ch, done = [], [], False
+    for s, d in subs:
+        if s == b"AIDT":
+            if max(ai) >= len(d):
+                raise ValueError(f"AIDT of {len(d)} bytes, byte {max(ai)} asked")
+            b = bytearray(d)
+            for i, v in sorted(ai.items()):
+                if b[i] != v:
+                    ch.append(f"AIDT[{i}] {b[i]} -> {v}")
+                b[i] = v
+            d, done = bytes(b), True
+        out.append((s, d))
+    if not done:
+        raise ValueError("the NPC has no AIDT")
+    return out, ch
+
+
+def set_factions(subs, factions):
+    """(subs, changes) with every SNAM (faction u32, rank s8) replaced by `factions` at rank 0, where the first stood
+    (after ACBS when there were none)."""
+    old = [struct.unpack_from("<I", d)[0] for s, d in subs if s == b"SNAM"]
+    new = [(b"SNAM", struct.pack("<Ib", f, 0)) for f in factions]
+    out, placed = [], False
+    for s, d in subs:
+        if s == b"SNAM":
+            if not placed:
+                out += new
+                placed = True
+            continue
+        out.append((s, d))
+        if s == b"ACBS" and not old:
+            out += new
+            placed = True
+    if not placed:
+        raise ValueError("the NPC has neither SNAM nor ACBS to place factions after")
+    return out, [f"SNAM {' '.join(f'{f:08X}' for f in old) or '-'} -> {' '.join(f'{f:08X}' for f in factions) or '-'}"]
 
 
 def _rebind(subs, sig: bytes, fid: int):
@@ -99,10 +143,12 @@ def _rebind(subs, sig: bytes, fid: int):
 def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
     """S2SCreatures.esm bytes with every creature's four records (CreatureRecords), and a report {form_ids, changes}.
     Each creature's copies point at each other only (its own FormID map). The NPC copied may belong to another race
-    than the template (Starfield.esm has no plain QuadrupedA NPC): its RNAM / WNAM are set to our race / skin."""
+    than the template (Starfield.esm has no plain QuadrupedA NPC): its RNAM / WNAM are set to our race / skin, and its
+    ATKR (the race whose attack data it uses) too when it has one: the borrowed trilobite's named CritterRace, whose
+    4 attacks (MeleeAttack01 / 02) are not QuadrupedA's 21 (MeleeAttack_Bite01 ...)."""
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
-    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects in creatures:
+    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -116,11 +162,19 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
                 (npc, news[3], prefix, name, ())):
             s2, ch = retarget_record(subs, fid_map, paths, old_prefix, new_prefix, edid, nm)
             if typ == b"NPC_":
-                for sig, fid in ((b"RNAM", news[0]), (b"WNAM", news[1])):
+                rebind = [(b"RNAM", news[0]), (b"WNAM", news[1])]
+                if any(s == b"ATKR" for s, _d in s2):
+                    rebind.append((b"ATKR", news[0]))
+                for sig, fid in rebind:
                     before = s2
                     s2 = _rebind(s2, sig, fid)
                     if s2 != before:
                         ch.append(f"{sig.decode()} -> {fid:08X} (rebound)")
+                s2, c2 = set_ai(s2, ai)
+                ch += c2
+                if factions is not None:
+                    s2, c2 = set_factions(s2, factions)
+                    ch += c2
             recs.append((typ, header, s2, new))
             rep["form_ids"][edid] = f"{new:08X}"
             rep["changes"][edid] = ch

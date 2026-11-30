@@ -399,3 +399,23 @@ keep mass conversion in mind. Probes run by Claude on the owner's install (game 
   the borrowed Traits_Critter_Trilobite NPC brings a critter's factions / aggression), and its sounds may not be a
   wolf's (unresolved: the QuadrupedA / critter sound data, nothing of Skyrim's wolf audio is converted). Attacks not
   seen yet (it never fights).
+* **Why it was neutral, and the fix (Claude, 2026-11-30, offline; not yet tested in game, OWNER-SETUP 8t):** read
+  from Starfield.esm (scratchpad npc_probe / fact_probe): the borrowed Traits_Critter_Trilobite has AIDT
+  `00 00 32 03 00 01 00` (aggression 0, unaggressive), one faction (CreatureFaction) and **ATKR = CritterRace**: the
+  wolf took its attack data from the critter race (4 attacks, MeleeAttack01 / 02) instead of its own QuadrupedA copy
+  (21 attacks, MeleeAttack_Bite01 ... whose descriptors our clips fill). Hostile vanilla creatures: a PCM predator
+  NPC (MantidARace) has AIDT `01 04 ...` and PredatorAFaction + PlayerEnemyFaction (PlayerEnemyFaction: enemy of
+  PlayerFaction; PredatorAFaction: enemy of PreyAFaction). AIDT layout = supported hypothesis (FO4's order:
+  aggression, confidence, energy, morality, mood, assistance; values fit every NPC looked at). Skyrim's EncWolf:
+  confidence 4 (foolhardy), CreatureFaction / PredatorFaction / WolfFaction. Now:
+  * profiles take `"ai"` (AIDT fields by name) and `"factions"` (Starfield FACT EditorIDs, replacing the NPC's); the
+    wolf: aggression 1, confidence 4, assistance 1, PredatorAFaction + PlayerEnemyFaction. The chicken keeps the
+    trilobite's (its plugin records unchanged);
+  * the NPC's ATKR, when it has one, is pointed at our race (the chicken's already was: its race copy is CritterRace's);
+  * QuadrupedA's claw / head / tail / turning attacks got bite clips (Attack1 / Attack2 / AttackPowerStanding):
+    left to the idle they stood 4.4 s with the hit mid-idle;
+  * Skyrim's HitFrame / preHitFrame / weaponSwing annotations go into the attack descriptors in place of the vanilla
+    ones, which were only scaled to our clip length: Attack1 hits at 0.433 s = frame 13 of 26 (the scaled vanilla
+    HitFrame fell on 9). MeleeAttackPower01's three vanilla hits are anchored on our one (18, then 20, 23).
+  Rebuild (chicken + wolf, 38 s): the chicken's files are byte-identical; 30 wolf clip files and the wolf's NPC changed.
+  Still open: the wolf's sounds (Skyrim's NPCWolfAttackA ... are sound annotations, not converted), combat style.

@@ -31,6 +31,18 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(ps["wolf"].own_prefix(), ("meshes/actors/quadrupeda/", "meshes/actors/s2s/wolf/"))
         for p in ps.values():
             self.assertIn(p.template, CP.TEMPLATES)
+        self.assertEqual(ch.ai, {})                                          # the chicken keeps the trilobite's AI
+        self.assertIsNone(ch.factions)
+        self.assertEqual(ps["wolf"].ai["aggression"], 1)
+        self.assertEqual(ps["wolf"].factions, ["PredatorAFaction", "PlayerEnemyFaction"])
+        with self.assertRaisesRegex(ValueError, "ai fields"):
+            CP.from_dict({"name": "x", "template": "critter", "form_slot": 9, "ai": {"rage": 3}})
+        with self.assertRaisesRegex(ValueError, "ai fields"):
+            CP.from_dict({"name": "x", "template": "critter", "form_slot": 9, "ai": {"aggression": 300}})
+        # every QuadrupedA attack has a clip candidate (none left to the idle)
+        q = dict(CP.TEMPLATE_CLIPS["quadrupeda"])
+        for d in ("meleeattack_claw01", "meleeattack_tail02", "meleeattack_left180", "meleeattackpower_head01"):
+            self.assertTrue(q[d][-1].startswith("Attack"), d)
 
     def test_load_dir_refuses_shared_slot(self):
         with tempfile.TemporaryDirectory() as d:

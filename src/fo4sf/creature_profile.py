@@ -23,6 +23,10 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
 RECORDS_PER_CREATURE = 4            # race, skin, skin addon, NPC (creature_race.build_plugin)
+# NPC_ AIDT bytes (7 in Starfield): supported hypothesis, the FO4 order read against Starfield.esm (2026-11-30):
+# Traits_Critter_Trilobite 00 00 32 03 00 01 00 (unaggressive), a PCM predator 01 04 32 03 00 01 00 (aggressive,
+# foolhardy), aggro turrets 02 .. (very aggressive); energy 0x32 = 50 and morality 3 everywhere.
+AI_FIELDS = {"aggression": 0, "confidence": 1, "energy": 2, "morality": 3, "mood": 4, "assistance": 5}
 
 
 @dataclass(frozen=True)
@@ -100,6 +104,15 @@ TEMPLATE_CLIPS: Dict[str, List[Tuple[str, List[str]]]] = {
         ("threat_intimidate01", ["AggroWarning1"]), ("threat_assess01", ["AggroWarning2", "AggroWarning1"]),
         ("meleeattack_bite01", ["Attack1"]), ("meleeattack_bite02", ["Attack2", "Attack1"]),
         ("meleeattackpower01", ["AttackPowerStanding"]), ("meleeattackpower_bite01", ["AttackPowerForward"]),
+        # QuadrupedARace's attack data names claw, head, tail and turning attacks too (21 ATKE, 2026-11-30): a creature
+        # without such clips bites instead (left to the idle, the attack stood still for 4 s, its hit mid-idle)
+        ("meleeattack_claw01", ["Attack1"]), ("meleeattack_claw02", ["Attack2", "Attack1"]),
+        ("meleeattack_head01", ["Attack1"]), ("meleeattack_head02", ["Attack2", "Attack1"]),
+        ("meleeattack_tail01", ["Attack2", "Attack1"]), ("meleeattack_tail02", ["Attack1"]),
+        ("meleeattack_left90", ["Attack1"]), ("meleeattack_right90", ["Attack1"]),
+        ("meleeattack_left180", ["Attack2", "Attack1"]), ("meleeattack_right180", ["Attack2", "Attack1"]),
+        ("meleeattackpower_claw01", ["AttackPowerStanding"]), ("meleeattackpower_head01", ["AttackPowerStanding"]),
+        ("meleeattackpower_tail01", ["AttackPowerStanding"]),
     ],
 }
 
@@ -117,6 +130,8 @@ class Profile:
     death_droop: List[Tuple[str, float]] = field(default_factory=list)
     ragdoll_kg: Optional[float] = None    # total ragdoll mass; None keeps Skyrim's
     template_clips: bool = True      # add TEMPLATE_CLIPS after the profile's own
+    ai: Dict[str, int] = field(default_factory=dict)       # AIDT fields set on the NPC (AI_FIELDS); others kept
+    factions: Optional[List[str]] = None  # Starfield FACT EditorIDs replacing the NPC's; None keeps the borrowed ones
     notes: str = ""
 
     @property
@@ -163,11 +178,17 @@ def from_dict(d: Dict) -> Profile:
             raise ValueError(f"{d.get('name')}: clip entry {e!r} is not [descriptor, clip or [clips]]")
         desc, cand = e
         clips.append((desc.lower(), [cand] if isinstance(cand, str) else list(cand)))
+    ai = {k.lower(): int(v) for k, v in (d.get("ai") or {}).items()}
+    bad = sorted(set(ai) - set(AI_FIELDS)) + [k for k, v in ai.items() if not 0 <= v <= 255]
+    if bad:
+        raise ValueError(f"{d.get('name')}: ai fields {bad} (have {sorted(AI_FIELDS)}, 0-255)")
+    factions = d.get("factions")
     return Profile(name=d["name"].lower(), display=d.get("display", d["name"].title()), template=d["template"],
                    form_slot=int(d["form_slot"]), skyrim=dict(d.get("skyrim", {})), clips=clips,
                    mirrored=_pairs(d.get("mirrored")), deaths=_pairs(d.get("deaths"), int),
                    death_droop=_pairs(d.get("death_droop"), float), ragdoll_kg=d.get("ragdoll_kg"),
-                   template_clips=bool(d.get("template_clips", True)), notes=d.get("notes", ""))
+                   template_clips=bool(d.get("template_clips", True)), ai=ai,
+                   factions=None if factions is None else [str(f) for f in factions], notes=d.get("notes", ""))
 
 
 def load(path: str) -> Profile:

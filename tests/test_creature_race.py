@@ -112,6 +112,41 @@ class RaceTests(unittest.TestCase):
                                   R.CreatureRecords(qrace, qskin, qaddon, NPC, "a", "b", "W", "S2S_W", (3, 4, 5, 6))],
                                  info)
 
+    def test_npc_hostility(self):
+        # the borrowed trilobite: unaggressive, CreatureFaction, attacks from CritterRace (ATKR). On a QuadrupedA copy
+        # ATKR follows our race, AIDT takes the profile's bytes, the factions are replaced
+        npc = (b"NPC_", HDR, [(b"EDID", z("Traits_Critter_Trilobite")), (b"ACBS", bytes(16)),
+                              (b"SNAM", u(0x22B31) + b"\0"), (b"RNAM", u(0x176B6)), (b"WNAM", u(0x100)),
+                              (b"ATKR", u(0x176B6)), (b"AIDT", bytes.fromhex("00003203000100"))], 0x2C180F)
+        qrace = (b"RACE", HDR, [(b"EDID", z("QuadrupedARace")), (b"WNAM", u(0x300))], 0x50301)
+        qskin = (b"ARMO", HDR, [(b"EDID", z("S")), (b"MODL", u(0x400))], 0x300)
+        qaddon = (b"ARMA", HDR, [(b"EDID", z("A"))], 0x400)
+        info = {"hedr_version": 0.96, "form_version": 555}
+        data, rep = R.build_plugin_multi([R.CreatureRecords(
+            qrace, qskin, qaddon, npc, "Actors\\QuadrupedA", "Actors\\S2S\\Wolf", "Wolf", "S2S_Wolf", (4, 5, 6, 7),
+            ai={0: 1, 1: 4}, factions=[0x2C0B3D, 0x106C2F])], info)
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "S2SCreatures.esm")
+            open(p, "wb").write(data)
+            subs = next(r[2] for r in sfplugin.records(p, [b"NPC_"]))
+        get = lambda sig: [d for s, d in subs if s == sig]  # noqa: E731
+        self.assertEqual(get(b"ATKR"), [u(0x01000804)])
+        self.assertEqual(get(b"AIDT"), [bytes.fromhex("01043203000100")])
+        self.assertEqual(get(b"SNAM"), [u(0x2C0B3D) + b"\0", u(0x106C2F) + b"\0"])
+        self.assertEqual([s for s, _d in subs][:4], [b"EDID", b"FULL", b"ACBS", b"SNAM"])   # factions where they were
+        self.assertIn("AIDT[0] 0 -> 1", rep["changes"]["S2S_Wolf"])
+        # no ATKR: none added; factions None: kept; empty list: all removed
+        bare = (b"NPC_", HDR, [s for s in npc[2] if s[0] != b"ATKR"], 0x2C180F)
+        _d, rep2 = R.build_plugin_multi([R.CreatureRecords(qrace, qskin, qaddon, bare, "a", "b", "W", "S2S_W",
+                                                           (4, 5, 6, 7))], info)
+        self.assertFalse(any(c.startswith("ATKR") or c.startswith("SNAM") for c in rep2["changes"]["S2S_W"]))
+        out, ch = R.set_factions(npc[2], [])
+        self.assertFalse(any(s == b"SNAM" for s, _d in out))
+        self.assertEqual(ch, ["SNAM 00022B31 -> -"])
+        with self.assertRaisesRegex(ValueError, "byte 9"):
+            R.set_ai(npc[2], {9: 1})
+
 
 if __name__ == "__main__":
     unittest.main()

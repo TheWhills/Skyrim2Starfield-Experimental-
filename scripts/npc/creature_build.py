@@ -313,7 +313,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             lt, lq = creature.death_clip(cr, st[0], sq[0], int(src_clip[len(DEATH_SRC):]), droop=droop)
             vafx = sf_read(key)
             stem = os.path.splitext(agx.read_descriptor(vafx)["filename"] or posixpath.basename(key))[0]
-            return lt, lq, None, None, False, vafx, stem
+            return lt, lq, None, None, False, vafx, stem, []
         clip = retarget.resample(skyrimhkx.decode_clip(sky._read(src_clip), sk_desc["bones"]))
         lt, lq = creature.clip_locals(clip, sk, cr)
         clip_stem = posixpath.basename(src_clip.replace("\\", "/"))[:-len(".hkx")].lower()
@@ -327,14 +327,14 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                 rt, rq = lt[:, 0].copy(), lq[:, 0].copy()
         vafx = sf_read(key)
         stem = os.path.splitext(agx.read_descriptor(vafx)["filename"] or posixpath.basename(key))[0]
-        return lt, lq, rt, rq, moving, vafx, stem
+        return lt, lq, rt, rq, moving, vafx, stem, combat_events(clip.get("annotations"))
 
     # The rig first: CALUMI writes it with the first clip; its per-bone mirror / level / weight fields are set
     # (creature.set_rig_fields) before any clip is written against it. Without them the whole creature froze a few
     # feet off (owner, 2026-11-17: the vanilla rig copied by CALUMI froze the trilobite; restoring them fixed it).
     rig_file = None
     if plan:
-        lt, lq, _rt, _rq, moving, vafx, stem = prepared(*plan[0])
+        lt, lq, _rt, _rq, moving, vafx, stem, _ev = prepared(*plan[0])
         # the vanilla template rig lends its rig package (Root / COM bone-map keys, precision, mannequin flag): the
         # sf_animation_io add-on maps at least Root when it exports a rig; ours had none (whole chicken froze afar)
         vanilla_rig = os.path.join(work, f"{t.key}_vanilla.rig")
@@ -361,10 +361,10 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         put(dest["rig"], rig_bytes)
     rep["clips"] = []
     for key, src_clip in plan:
-        lt, lq, rt, rq, moving, vafx, stem = prepared(key, src_clip)
+        lt, lq, rt, rq, moving, vafx, stem, events = prepared(key, src_clip)
         r = af_writer.write(a.calumi, anim_out, stem, cr.names, cr.parents, cr.t, cr.q, lt, lq, rig_path=rig_file,
                             rig_name=rig_name, like_afx=vafx, file_name=stem,
-                            omit=() if moving else (creature.ROOT,))
+                            omit=() if moving else (creature.ROOT,), events=events or None)
         if moving:
             rootmotion.patch_header(os.path.join(anim_out, stem + ".af"), rt[-1], rq[-1])
         for ext in (".af", ".afx"):
@@ -372,9 +372,22 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                 put(dest["anims"] + stem + ext, fh.read())
         rep["clips"].append({"descriptor": key, "skyrim": src_clip, "mirrored": key in mirrored_keys,
                              "frames": r["frames"], "keys": r["keys"],
+                             "events": sorted({(int(round(e["time"] * 30)), e["text"]) for e in events}) or None,
                              "root_motion_m_deg": None if not moving else
                              [round(float(v), 3) for v in rt[-1]] + [round(rootmotion.yaw_degrees(rq[-1]), 1)]})
     return rep
+
+
+# Skyrim annotations an attack's descriptor takes from the clip (af_writer.map_events -> HitFrame, PreHitFrame,
+# WeaponSwing; retime_descriptor puts them in place of the vanilla descriptor's, which were only scaled to our length:
+# the wolf's Attack1 hits at 0.433 s, frame 13 of 26, where the scaled vanilla HitFrame fell on 9). Others (footsteps,
+# Skyrim's sound events NPCWolfAttackA ...) are left out until their Starfield counterpart is known.
+COMBAT_EVENTS = ("hitframe", "prehitframe", "weaponswing")
+
+
+def combat_events(annotations):
+    """The annotations ({"time", "text"}) that are COMBAT_EVENTS (case-insensitive)."""
+    return [a for a in annotations or () if a["text"].strip().lower() in COMBAT_EVENTS]
 
 
 def plugin_entries(profiles, starfield_data: str, reps: dict):
@@ -382,8 +395,10 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
     from fo4sf import creature_race, sfplugin
     esm = os.path.join(starfield_data, "Starfield.esm")
     by_type = {}
-    for r in sfplugin.records(esm, [b"RACE", b"ARMO", b"ARMA", b"NPC_"]):
+    for r in sfplugin.records(esm, [b"RACE", b"ARMO", b"ARMA", b"NPC_"] + ([b"FACT"] if any(
+            p.factions for p in profiles) else [])):
         by_type.setdefault(r[0], []).append(r)
+    fact = {sfplugin.edid(r[2]).lower(): r[3] for r in by_type.get(b"FACT", [])}
     entries = []
     for p in profiles:
         t = CP.TEMPLATES[p.template]
@@ -392,8 +407,13 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
         if ("meshes/" + mod2.replace("\\", "/")).lower() != t.model:
             reps[p.name]["notes"].append(f"the template skin's model {mod2} is not {t.model}: the race would point "
                                          "at a body this build did not write")
-        entries.append(creature_race.CreatureRecords(race, skin, addon, npc, t.plugin_prefix, p.plugin_folder,
-                                                     p.display, p.edid_prefix, p.form_objects()))
+        missing = [f for f in p.factions or () if f.lower() not in fact]
+        if missing:
+            raise ValueError(f"{p.name}: factions not in Starfield.esm: {missing}")
+        entries.append(creature_race.CreatureRecords(
+            race, skin, addon, npc, t.plugin_prefix, p.plugin_folder, p.display, p.edid_prefix, p.form_objects(),
+            ai={CP.AI_FIELDS[k]: v for k, v in p.ai.items()},
+            factions=None if p.factions is None else [fact[f.lower()] for f in p.factions]))
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
 
 

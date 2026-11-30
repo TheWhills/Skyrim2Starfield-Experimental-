@@ -3,12 +3,14 @@
  "display": "Wolf",
  "template": "quadrupeda",
  "form_slot": 1,
- "notes": "first quadruped (2026-11-30): offline build only. Paths come from Skyrim.esm's WolfRace; clips from the quadrupeda template defaults, the _Wolf variants first. Its ragdoll's 12 limited-hinge leg joints go on QuadrupedA's hinge joint; 11 parent pivots moved onto the joints. Attacks play but carry no hit events yet.",
+ "notes": "first quadruped (2026-11-30): paths come from Skyrim.esm's WolfRace; clips from the quadrupeda template defaults, the _Wolf variants first. Its ragdoll's 12 limited-hinge leg joints go on QuadrupedA's hinge joint; 11 parent pivots moved onto the joints. In game (owner): walks, runs, dies limp; was neutral with the borrowed trilobite's AI. Now hostile like a Starfield predator: aggressive, foolhardy (as Skyrim's EncWolf), PredatorAFaction + PlayerEnemyFaction (the pair a vanilla PCM predator NPC has).",
  "skyrim": {
   "race": "WolfRace",
   "com": "Canine_COM",
   "suffixes": "_Wolf"
  },
+ "ai": {"aggression": 1, "confidence": 4, "assistance": 1},
+ "factions": ["PredatorAFaction", "PlayerEnemyFaction"],
  "clips": [
   ["relaxed_idle_flavor01", ["Wolf_Idle_Spice"]],
   ["ready_idle_taunt01", ["IdleCombat1"]]
