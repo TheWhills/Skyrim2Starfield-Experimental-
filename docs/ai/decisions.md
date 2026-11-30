@@ -3030,3 +3030,11 @@ Skyrim pair has both window-lit and hearth-lit walls too cool in ours (red / blu
 ^4 window's rim is a hard circle where Skyrim fades out. **Alternatives:** warming only cool lights (no rule from one
 light); smaller radii (the rim stays); a calibration-cell row for the exponent first (slower; the owner's view tests
 it directly).
+
+## 2026-11-29: light warmth in the colour (a fixed gel), lights moved off their surfaces (Claude)
+**Decision:** LIGHT_COLOUR_GEL_MIRED 30 multiplies each light's colour by a black-body gel (PluginSpike.ColourGel);
+lights of 2.5 m or more closer than 0.35 x radius (max 1 m) to the cell's collision move into open space
+(lightmodel.clear_of_surfaces). **Why:** the owner's same-spot screenshots show PbrLightTemperatureK has no visible
+effect (4194 -> 3242 K: red / blue 1.07 -> 1.09), so only the colour can warm a light; Warmaiden's window light sits 3 cm
+from a wall and draws a tight disc. **Alternatives:** recolour only cool lights (no general rule); move lights by hand
+per cell; a calibration row for the temperature flag first. Cost: +92 s per Whiterun batch (ray casts).

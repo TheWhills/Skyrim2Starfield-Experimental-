@@ -217,6 +217,30 @@ static uint ColourTemperature(int r8, int g8, int b8)
     double x = X / sum, y = Y / sum, n = (x - 0.3320) / (0.1858 - y);
     return (uint)Math.Clamp(449 * n * n * n + 3525 * n * n + 6823.3 * n + 5520.33, 1000, 10000);
 }
+// 2026-11-29 (owner, Warmaiden's: the window light "still looks white and fluorescent"): PbrLightTemperatureK has no
+// visible effect on our lights (verified, same-spot screenshots: 4194 K -> 3242 K moved the lit wall's red / blue 1.07 ->
+// 1.09, its colour mix unchanged), so the light's colour is all Starfield uses. LIGHT_COLOUR_GEL_MIRED: a fixed warming gel
+// on the colour, the ratio of a black body `mired` warmer than 6500 K to 6500 K (Tanner Helland's fit, linear sRGB),
+// normalised to its red: 30 mired = (1, 0.849, 0.751)
+static double[] BlackBodyLinear(double kelvin)
+{
+    double t = kelvin / 100;
+    double r = t <= 66 ? 255 : 329.698727446 * Math.Pow(t - 60, -0.1332047592);
+    double g = t <= 66 ? 99.4708025861 * Math.Log(t) - 161.1195681661 : 288.1221695283 * Math.Pow(t - 60, -0.0755148492);
+    double b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.Log(t - 10) - 305.0447927307;
+    static double Lin(double v) { v = Math.Clamp(v, 0, 255) / 255; return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4); }
+    return new[] { Lin(r), Lin(g), Lin(b) };
+}
+static (int, int, int) ColourGel(int r8, int g8, int b8, double mired)
+{
+    if (mired == 0) return (r8, g8, b8);
+    var a = BlackBodyLinear(1e6 / (1e6 / 6500 + mired)); var w = BlackBodyLinear(6500);
+    double[] gel = { a[0] / w[0], a[1] / w[1], a[2] / w[2] };
+    var m = gel.Max();
+    static double Lin(int c) { var v = c / 255.0; return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4); }
+    static int Srgb(double v) { v = Math.Clamp(v, 0, 1); return (int)Math.Round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.Pow(v, 1 / 2.4) - 0.055)); }
+    return (Srgb(Lin(r8) * gel[0] / m), Srgb(Lin(g8) * gel[1] / m), Srgb(Lin(b8) * gel[2] / m));
+}
 // a temperature shifted by `mired` (1e6 / K) towards warm, clamped to 1000..10000 K
 static uint WarmerTemperature(uint kelvin, float mired) =>
     (uint)Math.Clamp(Math.Round(1e6 / (1e6 / Math.Max(kelvin, 1u) + mired)), 1000, 10000);
@@ -239,6 +263,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     // (2321 K) on Starfield's own fire lights' 1900 K (LGT_Fire_Candle / _Cauldron) and the fill lights at ~2700 K
     float miredShift = float.Parse(Setting(cell, "LIGHT_MIRED_SHIFT", "95"), CultureInfo.InvariantCulture);
     var radiusExp = Setting(cell, "LIGHT_RADIUS_EXPONENT", "keep");
+    var gelMired = double.Parse(Setting(cell, "LIGHT_COLOUR_GEL_MIRED", "0"), CultureInfo.InvariantCulture);
     // owner 2026-11-16 on LGT_Fire_Cauldron as the base: "very flickery and incredibly dark". LIGHT_FLICKER template: the
     // base's own flicker (Starfield's fire: period 1 s, its effect sequence) instead of Skyrim's (0.33 s, and a movement
     // in Skyrim units that was written as metres: 2 - 16 m of jitter); LIGHT_FALLOFF skyrim: Skyrim's falloff exponent
@@ -257,7 +282,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     // 135x (the audit: his house 1.8 stops under the rest); LIGHT_MAX_SCALE, default 256
     double maxScale = double.Parse(Setting(cell, "LIGHT_MAX_SCALE", "256"), CultureInfo.InvariantCulture);
     var key = string.Create(CultureInfo.InvariantCulture,
-        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}");
+        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}");
     if (lightBases.TryGetValue(key, out var have)) return have;
     if (!SfCache().TryResolve<ILightGetter>(template, out var tpl))
         throw new InvalidOperationException($"OMNI_LIGHT {template} is not a LIGH in Starfield.esm");
@@ -269,7 +294,8 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     double tplRadius = ToDouble(GetProp(nl, "Radius")), tplLm = ToDouble(GetProp(nl, "PbrLuminousPowerLm"));
     SetProp(nl, "Radius", radius);
     var oldColour = GetProp(nl, "Color") is System.Drawing.Color oc ? oc : System.Drawing.Color.White;
-    SetProp(nl, "Color", System.Drawing.Color.FromArgb(oldColour.A, cr, cg, cb));
+    var (gr, gg, gb) = ColourGel(cr, cg, cb, gelMired);
+    SetProp(nl, "Color", System.Drawing.Color.FromArgb(oldColour.A, gr, gg, gb));
     if (temperature == "warm") SetProp(nl, "PbrLightTemperatureK", WarmerTemperature(ColourTemperature(cr, cg, cb), miredShift));
     else if (temperature != "keep") SetProp(nl, "PbrLightTemperatureK", ColourTemperature(cr, cg, cb));
     // 2026-11-29 (owner: the window light's "obvious circular shape"): LIGHT_RADIUS_EXPONENT (lighting.json; "keep" = the
@@ -328,7 +354,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     if (lightBases.Count <= 12)
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"  light {nl.EditorID}: radius {tplRadius:0.##} -> {GetProp(nl, "Radius")} m, lumens {tplLm:0} -> {GetProp(nl, "PbrLuminousPowerLm")}, " +
-            $"colour {cr},{cg},{cb}, {GetProp(nl, "PbrLightTemperatureK")} K, falloff {GetProp(nl, "FalloffExponent")} / radius {GetProp(nl, "RadiusFalloutExponent")}, flicker {(flicker ? flickerMode : "none")} " +
+            $"colour {cr},{cg},{cb} -> {gr},{gg},{gb}, {GetProp(nl, "PbrLightTemperatureK")} K, falloff {GetProp(nl, "FalloffExponent")} / radius {GetProp(nl, "RadiusFalloutExponent")}, flicker {(flicker ? flickerMode : "none")} " +
             $"{GetProp(nl, "FlickerPeriod")} s x{GetProp(nl, "FlickerIntensityAmplitude")} move {GetProp(nl, "FlickerMovementAmplitude")} " +
             $"({GetProp(nl, "FlickerEffect")}, {(GetProp(nl, "Components") as System.Collections.ICollection)?.Count ?? 0} components), " +
             $"area {nl.AreaLight?.Type} {nl.AreaLight?.Radius:0.##} m"));

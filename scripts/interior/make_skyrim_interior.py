@@ -117,13 +117,17 @@ INTERIOR_LIGHTING = {"LIGHTING_TEMPLATE": "006658", "LIGHT_MERGE_M": "1", "IMAGE
                      "CELL_AMBIENT": "skyrim", "LIGHT_POWER": "2", "OMNI_LIGHT": "3197A6",
                      "LIGHT_TEMPERATURE": "warm", "LIGHT_MIRED_SHIFT": "165", "LIGHT_FLICKER": "subtle",
                      "LIGHT_FLICKER_INTENSITY": "0.15", "LIGHT_FLICKER_PERIOD": "0.5", "LIGHT_FALLOFF": "skyrim",
-                     "LIGHT_RADIUS_EXPONENT": "2"}
+                     "LIGHT_RADIUS_EXPONENT": "2", "LIGHT_COLOUR_GEL_MIRED": "30"}
 # 2026-11-29 (owner, Warmaiden's: the window light "not the right color and has more of an obvious circular shape ...
 # so white and obviously doesnt fit a warm firelight room"; same-spot Skyrim pair): walls lit by the window light
 # red / blue 1.05 in ours vs 1.80 in Skyrim, hearth-lit walls 1.85 vs 2.26 (linearised screenshots); 95 -> 165 mired
 # puts both within about 0.1 (Starfield shows ~3600 K as white: the 2026-11-16 note). LIGHT_RADIUS_EXPONENT 2:
 # Starfield's RadiusFalloutExponent (4 on every vanilla light, its window (1 - (d/R)^4) has a hard rim) to Skyrim's own
-# window shape (1 - (d/r)^2); supported hypothesis that the field is that exponent, its effect not measured yet
+# window shape (1 - (d/r)^2); supported hypothesis that the field is that exponent, its effect not measured yet.
+# Owner's next view: the window light "still looks white and fluorescent": the temperature has no visible effect (red /
+# blue 1.07 -> 1.09 at 4194 -> 3242 K, verified), so LIGHT_MIRED_SHIFT does nothing; LIGHT_COLOUR_GEL_MIRED 30 warms the
+# colour itself (PluginSpike.ColourGel: x (1, 0.849, 0.751), red / blue x1.33: window wall 1.09 -> about 1.45, Skyrim's
+# ratio to the hearth walls)
 # 10:53 on that: "the flickering is still too much ... going from dark to light ... as opposed to a subtle flicker. It's
 # also slightly still too dark": LIGHT_FLICKER subtle (the base's flicker sequence removed, a plain 15 % flicker every
 # 0.5 s), LIGHT_POWER 2.5 (10000 lm). 11:05 (Faendal's house, subtle flicker accepted): "let's tone it back down, the
@@ -335,12 +339,23 @@ def cmd_batch(a):
     batch_nav = {n["formkey"] for e in exports for n in e["navmeshes"]}
     adapt_blob = write_adapt_imagespace(work, a, skyrim_grade)
     by_model, rows, cell_files = {}, [], []
+    archives, geo_cache = None, {}
     for e in exports:
         sub, skipped = exterior.select(e, skyrimrefs.CONVERT_TYPES)
         for r in sub["refs"]:
             by_model.setdefault(exterior.source_key(r["model"]), {"model": r["model"], "type": r["type"],
                                                                   "formkey": r["formkey"]})
-        cell = skyriminterior.plugin_cell(e, sub["refs"], batch_nav)
+        geometry = None
+        if not getattr(a, "keep_light_positions", False):        # lights off their surfaces (lightmodel.clear_of_surfaces)
+            if archives is None:
+                from fo4sf import bsa
+                archives = bsa.SkyrimArchives(os.path.dirname(os.path.abspath(a.skyrim)))
+            geometry = skyriminterior.collision_geometry(e["refs"], archives, geo_cache)
+        cell = skyriminterior.plugin_cell(e, sub["refs"], batch_nav, geometry=geometry)
+        moved = [(r["base_editor_id"], r["light"]["moved_m"]) for r in cell["refs"] if (r.get("light") or {}).get("moved_m")]
+        if moved:
+            print(f"  {e['cell']}: {len(moved)} lights moved off their surfaces: "
+                  + ", ".join(f"{n} {m:.2f} m" for n, m in moved[:6]) + (" ..." if len(moved) > 6 else ""))
         if adapt_blob is not None:          # Starfield adapts per view now: no per-room bake (skyrim_mean_light kept)
             cell["light_scale"] = 1.0
         write_ambient_cube(work, cell, a.ambient_scale)
@@ -459,6 +474,9 @@ def parser():
     ap.add_argument("--light-merge-m", type=float, help="export: merge lights closer than this many metres (default 1)")
     ap.add_argument("--navmesh-defaults", help="export: navmesh_defaults.json from navmesh_survey.py (values of the "
                                                "Starfield-only navmesh fields; default: zeros)")
+    ap.add_argument("--keep-light-positions", action="store_true",
+                    help="batch: leave lights where Skyrim has them (default: lights closer to a surface than "
+                         "lightmodel.CLEAR_M move into open space, from the cells' collision)")
     ap.add_argument("--ambient-scale", type=float, default=None,
                     help="batch: the environment cube's radiance per linear unit of Skyrim's ambient (default "
                          "fo4sf.lightmodel.ENV_AMBIENT_SCALE; docs/interior/lighting-model.md)")

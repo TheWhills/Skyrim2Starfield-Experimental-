@@ -369,3 +369,68 @@ def fill_env(fill_ambient, room_scale: float = 1.0) -> tuple:
     """The room fills' share of the environment cube (linear RGB radiance) from their summed "ambient"."""
     k = FILL_ENV_SCALE * room_scale
     return tuple(round(float(v) * k, 5) for v in (fill_ambient or (0.0, 0.0, 0.0)))
+
+
+# --- lights off their surfaces (2026-11-29) ------------------------------------------------------------------------------
+# Owner, Warmaiden's: the window light "still looks white and fluorescent and circular". The light (WRWindowFill) sits
+# 3 cm from a surface (the cell's collision, verified: median of 26 rays 0.3 m), its hearth 14 cm inside the fireplace.
+# Starfield's light on a wall facing it falls with distance and N.L: half its centre brightness 0.06 m out from the
+# centre when the light is 3 cm off the wall, 0.46 m at 0.3 m, 1 m at 1 m (starfield_falloff); Skyrim's flat window
+# spreads it. A light closer than CLEAR_M (CLEAR_FRAC of its radius, at most CLEAR_MAX_M) to the cell's collision moves
+# toward open space (the sum of the ray directions weighted by how far each runs) until it is that far, by at most
+# CLEAR_MAX_MOVE_M, never past half way to what lies ahead. Lights under CLEAR_MIN_RADIUS_M (candles, sconces) stay
+# on their flames. Lights inside collision (most rays hit within EMBEDDED_M) stay too.
+CLEAR_FRAC = 0.35
+CLEAR_MAX_M = 1.0
+CLEAR_MAX_MOVE_M = 1.5
+CLEAR_MIN_RADIUS_M = 2.5          # Warmaiden's fireplace light (2.71 m) moves; candles under 2.5 m stay
+EMBEDDED_M = 0.05
+CLEAR_RAYS = 64
+
+
+def ray_directions(n: int = CLEAR_RAYS):
+    """n unit vectors spread evenly over the sphere (a Fibonacci lattice)."""
+    out, ga = [], math.pi * (3 - math.sqrt(5))
+    for i in range(n):
+        z = 1 - 2 * (i + 0.5) / n
+        r = math.sqrt(max(0.0, 1 - z * z))
+        out.append((r * math.cos(ga * i), r * math.sin(ga * i), z))
+    return out
+
+
+def clear_of_surfaces(pos_units, radius_m: float, points_m, tris):
+    """(new position in units, moved m, clearance before m, after m) for a light at pos_units among the collision
+    triangles (points in metres, triangle indices). Unmoved when clear, small, embedded or without geometry."""
+    import numpy as np
+    from . import gearfit
+    pos = np.asarray(pos_units, float) / UNITS_PER_M
+    if points_m is None or not len(tris) or radius_m < CLEAR_MIN_RADIUS_M:
+        return list(pos_units), 0.0, None, None
+    want = min(CLEAR_MAX_M, CLEAR_FRAC * radius_m)
+    dirs = np.asarray(ray_directions(), float)
+
+    def cast(o):
+        h = gearfit.ray_hits(np.repeat(o[None], len(dirs), 0), dirs, points_m, tris)
+        return np.minimum(h, radius_m)
+
+    h = cast(pos)
+    before = float(h.min())
+    if before >= want or np.median(h) < EMBEDDED_M:
+        return list(pos_units), 0.0, round(before, 3), round(before, 3)
+    p, moved = pos.copy(), 0.0
+    for _ in range(6):
+        v = (dirs * h[:, None]).sum(0)
+        if np.linalg.norm(v) < 1e-6:
+            break
+        v /= np.linalg.norm(v)
+        ahead = float(gearfit.ray_hits(p[None], v[None], points_m, tris)[0])
+        step = min(want - float(h.min()) + 0.02, 0.5 * ahead, CLEAR_MAX_MOVE_M - moved)
+        if step <= 1e-3:
+            break
+        p, moved = p + v * step, moved + step
+        h = cast(p)
+        if h.min() >= want:
+            break
+    if float(h.min()) <= before:          # no better (a hall's open side ran into something): stay
+        return list(pos_units), 0.0, round(before, 3), round(before, 3)
+    return [float(v) * UNITS_PER_M for v in p], round(moved, 3), round(before, 3), round(float(h.min()), 3)

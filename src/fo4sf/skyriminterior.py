@@ -612,7 +612,7 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
     return out
 
 
-def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None) -> dict:
+def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometry=None) -> dict:
     """The cell JSON PluginSpike reads (`cell`, `refs` with formkey / type / base_editor_id / model / pos / rot / scale /
     disabled): the references selected for conversion, every light (with its Skyrim "light" data: PluginSpike makes a
     Starfield light per distinct Skyrim light), the cell's "skyrim_lighting", and one COCMarkerHeading at the arrival
@@ -652,6 +652,16 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None) -> dict
     # each light's lumens fitted at the distance its light lands (lightmodel.distance_fit; PluginSpike multiplies by
     # "fit_scale" unless LIGHT_DISTANCE_FIT is 0)
     pts = lightmodel.sample_points(export["refs"])
+    # 2026-11-29: lights right against a surface move into open space (lightmodel.clear_of_surfaces; geometry =
+    # collision_geometry of the cell), before their lumens are fitted where their light lands
+    if geometry is not None:
+        for r in refs:
+            if r.get("type") == "Light" and isinstance(r.get("light"), dict):
+                rad = float(r["light"].get("radius") or 0.0) / lightmodel.UNITS_PER_M
+                new, moved, c0, c1 = lightmodel.clear_of_surfaces(r["pos"], rad, *geometry)
+                if moved > 0:
+                    r["light"] = dict(r["light"], moved_m=moved, clearance_m=[c0, c1], skyrim_pos=r["pos"])
+                    r["pos"] = [round(v, 2) for v in new]
     # 2026-11-29: a light that lights the whole room (lightmodel.fill_split) leaves its even part to the cell's
     # environment cube ("fill_ambient", make_skyrim_interior.write_ambient_cube) and stays a smaller light; not for
     # lights the game switches (initially disabled), whose ambient could not follow them
@@ -681,3 +691,39 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None) -> dict
         out["skyrim_mean_light"] = round(mean, 4)
         out["light_scale"] = round(lightmodel.adaptation_scale(mean), 4)
     return out
+
+
+def collision_geometry(refs, archives, cache=None):
+    """(points in metres (N x 3), triangles (M x 3)) of the Skyrim collision of every enabled, modelled, non-light
+    reference (2026-11-29, lightmodel.clear_of_surfaces), in world space; None when nothing has collision. archives:
+    bsa.SkyrimArchives; cache: model -> (points, triangles) or None, shared across cells."""
+    import numpy as np
+    from fo4sf import exterior, lightmodel, nif as nifmod, skyrimnif
+    cache = {} if cache is None else cache
+    pts, tris, n = [], [], 0
+    for r in refs:
+        m = r.get("model")
+        if not m or r.get("type") == "Light" or r.get("disabled"):
+            continue
+        if m not in cache:
+            cache[m] = None
+            data = archives.mesh(m)
+            if data:
+                try:
+                    p, t = skyrimnif.collision_triangles(nifmod.parse(data))
+                    if t:
+                        cache[m] = (np.asarray(p, float), np.asarray(t, int))
+                except Exception:              # noqa: BLE001  (a model we cannot read gives no collision)
+                    pass
+        g = cache[m]
+        if g is None:
+            continue
+        rot = np.asarray(exterior.ref_matrix(r.get("rot") or (0, 0, 0))).reshape(3, 3)
+        w = np.asarray(r["pos"], float) + float(r.get("scale") or 1.0) * g[0] @ rot.T
+        tris.append(g[1] + n)
+        pts.append(w / lightmodel.UNITS_PER_M)
+        n += len(w)
+    if not tris:
+        return None
+    return np.vstack(pts), np.vstack(tris)
+

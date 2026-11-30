@@ -514,6 +514,47 @@ class InteriorLookTests(unittest.TestCase):
         self.assertGreater(cell["env_fill"][0], 0.0)
 
 
+    def test_lights_against_a_surface_move_into_the_room(self):
+        from fo4sf import lightmodel as LM, skyriminterior
+        # a 6 m x 6 m x 4 m box room (metres), walls facing in
+        c = [(x, y, z) for x in (0.0, 6.0) for y in (0.0, 6.0) for z in (0.0, 4.0)]
+        idx = {v: i for i, v in enumerate(c)}
+        def quad(a, b, cc, d):
+            return [(idx[a], idx[b], idx[cc]), (idx[a], idx[cc], idx[d])]
+        tris = []
+        for x in (0.0, 6.0):
+            tris += quad((x, 0, 0), (x, 6, 0), (x, 6, 4), (x, 0, 4))
+        for y in (0.0, 6.0):
+            tris += quad((0, y, 0), (6, y, 0), (6, y, 4), (0, y, 4))
+        for z in (0.0, 4.0):
+            tris += quad((0, 0, z), (6, 0, z), (6, 6, z), (0, 6, z))
+        pts, tris = np.asarray(c, float), np.asarray(tris, int)
+        near_wall = [0.03 * 70, 3 * 70, 2 * 70]                   # 3 cm from the x = 0 wall
+        new, moved, before, after = LM.clear_of_surfaces(near_wall, 3.5, pts, tris)
+        self.assertAlmostEqual(before, 0.03, places=2)
+        self.assertGreaterEqual(after, min(LM.CLEAR_MAX_M, LM.CLEAR_FRAC * 3.5) - 0.01)
+        self.assertGreater(new[0] / 70, 1.0)                     # moved off the wall, into the room
+        self.assertAlmostEqual(new[1] / 70, 3.0, places=1)
+        # a light in the middle, a candle by the wall: unchanged
+        self.assertEqual(LM.clear_of_surfaces([210, 210, 140], 3.5, pts, tris)[1], 0.0)
+        self.assertEqual(LM.clear_of_surfaces(near_wall, 1.8, pts, tris)[1], 0.0)
+        # plugin_cell moves it before fitting its lumens, keeps Skyrim's position; the export is not changed
+        light = {"formkey": "000100:Skyrim.esm", "type": "Light", "base_editor_id": "WRWindowFill", "model": "",
+                 "pos": list(near_wall), "rot": [0, 0, 0], "scale": 1.0, "disabled": 0,
+                 "light": {"radius": 245, "fade": 1.5, "color": [205, 218, 217]}}
+        export = {"cell": "Room", "refs": [light], "lighting": {"ambient": [57, 53, 49]}, "navmeshes": []}
+        cell = skyriminterior.plugin_cell(export, [], geometry=(pts, tris))
+        L = cell["refs"][0]
+        self.assertEqual(L["light"]["skyrim_pos"], near_wall)
+        self.assertGreater(L["pos"][0], 70)
+        self.assertIn("match_scale", L["light"])
+        self.assertEqual(light["pos"], near_wall)
+        with open(os.path.join(REPO, "scripts", "interior", "make_skyrim_interior.py"), encoding="utf-8-sig") as fh:
+            msi = fh.read()
+        self.assertIn('"LIGHT_COLOUR_GEL_MIRED": "30"', msi)
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
+            self.assertIn("ColourGel(cr, cg, cb, gelMired)", fh.read())
+
 class SoundTests(unittest.TestCase):
     def test_skyrim_sound_markers_become_vanilla_ones(self):
         from fo4sf import skyrimsound

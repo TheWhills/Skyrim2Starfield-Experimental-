@@ -606,3 +606,30 @@ Linearised, each region against its own image's median (Skyrim 0.0232, ours 0.01
   reference, the 11 m fade-3 light 6.81 -> 6.62.
 - Not done: lights 3 cm from a wall (the window light by the ladder) still put their peak on that wall; moving such
   lights off their surface from the cell's collision is the next step if the circle stays.
+
+## Correction: PbrLightTemperatureK does nothing visible on our lights; the warmth goes into the colour (2026-11-29)
+- Owner after the 165-mired build: the window light "still looks white and fluorescent and circular". Same spot, same
+  ambient (150), window light 4194 K -> 3242 K (verified in the build log): the lit wall's red / blue 1.07 -> 1.09, its
+  colour mix unchanged (0.94, 1, 0.87, green highest); the hearth-lit wall 1.82 -> 1.77 at 2573 -> 2181 K. **Verified
+  (two screenshots): the temperature field has no visible effect; the light's Color is what Starfield uses.** So the
+  "warm" rule (LIGHT_MIRED_SHIFT, 2026-11-16) never did anything; its 2026-11-16 reading ("near-white at their own
+  temperature") was the colour itself. The fluorescent look is Skyrim's 205,218,217 (green-cyan white).
+- Now LIGHT_COLOUR_GEL_MIRED 30 (lighting.json, PluginSpike.ColourGel): the colour x a fixed warming gel, the ratio of
+  a black body 30 mired warmer than 6500 K to 6500 K (Helland's fit, linear sRGB), normalised to red: x (1, 0.849,
+  0.751), red / blue x1.33, the green no longer above the red (window light 205,218,217 -> about 205,201,190). Chosen so
+  the window-lit wall goes 1.09 -> about 1.45 (Skyrim's ratio of that wall to its hearth-lit walls, 0.80, on ours) and
+  the hearth-lit walls 1.77 -> about 2.3 (Skyrim 2.26). LIGHT_MIRED_SHIFT stays written (no effect).
+
+## Lights moved off their surfaces (2026-11-29, the same view: "circular")
+- Warmaiden's window light is 3 cm from the cell's collision, its fireplace light 14 cm (verified, rays against the
+  collision). A light that close puts a tight bright disc on the surface: half the centre's brightness 6 cm out at 3 cm
+  away, 1 m out at 1 m away (the measured falloff with a wall's N.L).
+- Now (lightmodel.clear_of_surfaces, skyriminterior.collision_geometry, make_skyrim_interior batch; --keep-light-positions
+  turns it off): a light of 2.5 m or more closer than 0.35 x its radius (at most 1 m) to the cell's Skyrim collision moves
+  toward open space (64 rays; the ray directions weighted by how far each runs) until it is that far, at most 1.5 m and
+  never past half way to what is ahead; a move that does not improve the clearance is undone. The cell JSON keeps
+  "skyrim_pos", "moved_m", "clearance_m". Before the lumens are fitted, so they are fitted where the light now is.
+- Whiterun: 115 lights moved over 26 cells; Warmaiden's window light 0.99 m (clearance 0.03 -> 1.11 m), its fireplace
+  light 1.5 m (0.14 -> 0.87 m); Breezehome's hearth 0.84 m.
+- Cost (measured, same 26 cells): +92 s per batch (Dragonsreach alone 11 s, 51,000 collision triangles), the ray casts in
+  numpy; a bounding-box cull per ray would cut it if it matters.
