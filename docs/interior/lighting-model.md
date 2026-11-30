@@ -523,3 +523,27 @@ exposes about 2 stops darker before the tone map; vanilla 20 / 20). Supported hy
 - Not changed: the window fills' near-wall patch (a 2.9 m light 0.3 m from a wall: about 0.8 stops over Skyrim
   relative to where it lands), the auto exposure (metering the brightest 3 - 10 % of the screen keeps any such patch near
   the top of the picture and the rest under it), the cell's ambient 35.
+
+## Correction: a light reference's XRDS is an offset to its base's radius (2026-11-29)
+- Owner after the room fills (Warmaiden's): "the room overall is lit better. But theres still that white, spotlight
+  looking light ... and the hearth is also like this bright centred light as opposed to how a hearth lights in skyrim".
+- Looking at Warmaiden's lights: its hearth WRFireLightNS carries XRDS -578.6, WRFireLightShadow01 -397.5, a candle
+  -12.79. No radius is negative. Survey of Skyrim.esm (every interior REFR whose base is a LIGH, 2 s): 9,717 carry
+  XRDS, 2,474 of them negative, and base radius + XRDS is above 0 in all of them; per base the values centre near 0
+  (base 256: -203 .. median +123; base 512: -427.5 .. median -156; base 128: -57 .. median +49), not on the base
+  radius. **Supported hypothesis (strong): XRDS is added to the base's radius.** UESP and xEdit name the field
+  "Radius"; the CK's own meaning is unresolved. (One value, 3,736,737, is junk.)
+- What the build did until now (skyriminterior, since 2026-10-15): XRDS >= 64 units replaced the radius, smaller
+  values were ignored (the Sleeping Giant's "pinpricks" were small offsets read as radii). So Whiterun's hearths came
+  out 11 m where Skyrim draws them 2.7 - 9.8 m, and every light with an XRDS had the wrong radius. Now
+  radius = max(20, base + XRDS) (the CK's minimum), "base_radius" and "ref_radius" kept in the export.
+- What this corrects above: the room-fill numbers (the 11 m hearths reaching 60 - 100 % of their houses) were measured
+  on the wrong radii. With the corrected radii only 5 Whiterun rooms have a fill (Arcadia's, the Drunken Huntsman,
+  Heimskr's, the temple, Ysolda's); the model (whole-room measure) gives the houses' spread 2.06 stops median (21 rooms
+  without a fill) and 1.44 (the 5 with), the fill split changing them by 0 .. 0.9. Riverwood's rules (eye adaptation
+  reference, ambient scale 150 against the owner's screens, the distance fit) were tuned on Riverwood's radii as read
+  then; FO4Port.esm is unchanged until it is rebuilt, and those tunings need re-checking then.
+- Not changed: lights right against a surface (Warmaiden's window fill 3 cm from one, its hearth 14 cm inside the
+  fireplace, measured on the cell's collision): a light that close puts a tight disc on the surface (half-brightness
+  radius 0.06 m at 3 cm, 1 m at 1 m away, the measured falloff with a wall's N.L). Moving such lights into open space
+  from the cell's collision (loads in 0.2 s per cell) is the next step if discs remain.

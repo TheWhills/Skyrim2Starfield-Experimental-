@@ -20,7 +20,13 @@ from fo4sf import fo4land, skyrimrefs
 
 INTERIOR = 0x1                     # CELL DATA flag
 COC_MARKER = "COCMarkerHeading"
-MIN_REF_RADIUS = 64.0             # units (~0.9 m): smaller XRDS values on light references are ignored
+# A light reference's XRDS is an offset to its base's radius (2026-11-29, supported hypothesis: 124 of the 346 light
+# references in the Riverwood and Whiterun batches carry a negative XRDS, which no radius can be; per base the values
+# centre on 0, not on the base radius (WRFireLightShadow01, base 768: -460 .. -47; WRCandleFlickerNS, base 128:
+# -57 .. +316; WRWindowFill, base 200: -69 .. +306), and base + XRDS is never below 0. Read as an absolute radius (the
+# build until now; values under 64 ignored) it gave Whiterun's hearths 11 m where Skyrim draws 2.7 - 9 m.) UESP / xEdit
+# call the field "Radius"; the CK's own meaning is unresolved. MIN_LIGHT_RADIUS: the CK's own minimum (20 units).
+MIN_LIGHT_RADIUS = 20.0
 LIGHT_FLICKER, LIGHT_PULSE, LIGHT_OFF_BY_DEFAULT = 0x8, 0x80, 0x20      # LIGH DATA flags (xEdit wbDefinitionsTES5)
 
 
@@ -455,10 +461,9 @@ class Source:
                 xr = _xrds(data)
                 if xr is not None:
                     light["ref_radius"] = round(xr, 2)
-                    # the reference's own radius override; values under MIN_REF_RADIUS are not lighting radii (owner's
-                    # Sleeping Giant Inn: ~10 units on several lights turned them into 0.14 m pinpricks)
-                    if xr >= MIN_REF_RADIUS:
-                        light["radius"] = round(xr, 2)
+                    light["base_radius"] = light["radius"]
+                    # the reference's offset to its base's radius (MIN_LIGHT_RADIUS above)
+                    light["radius"] = round(max(MIN_LIGHT_RADIUS, light["radius"] + xr), 2)
                 xl = _xlig(data)
                 if xl:
                     light["ref_fade_delta"] = xl["fade_delta"]     # recorded only; the build does not use it yet

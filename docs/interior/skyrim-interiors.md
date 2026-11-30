@@ -61,7 +61,7 @@ compiler in the cloud workspace (nuget blocked): first build on the owner's PC.
 
 Owner's first run with translated lights (Test A): it built and set every field (no light notes), but the inn got
 darker. Two of my mistakes: several light references carry an XRDS of ~10 units, which became a 0.14 m light with a
-quarter of the lumens (XRDS under 64 units is now ignored, `ref_radius` keeps the raw value), and lights smaller than the
+quarter of the lumens (XRDS under 64 units is now ignored, `ref_radius` keeps the raw value) [corrected 2026-11-29: XRDS is an offset added to the base's radius, see docs/interior/lighting-model.md], and lights smaller than the
 8 m / 2000 lm template had their lumens scaled down (now never below the template; only bigger lights get more).
 
 ### Settled defaults (owner's tests, 2026-10-15)

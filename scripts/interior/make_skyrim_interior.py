@@ -293,7 +293,7 @@ def cmd_export(a):
     for r in cell["refs"]:
         if r["type"] == "Light" and "light" in r:
             L = r["light"]
-            ref = "" if L.get("ref_radius") is None else f" (reference override {L['ref_radius']:g})"
+            ref = "" if L.get("ref_radius") is None else f" (base {L.get('base_radius', 0):g} + reference {L['ref_radius']:+g})"
             flick = " flicker" if L.get("flicker") else ""
             print(f"  light {r['base_editor_id'][:32]:32} radius {L['radius']:7.1f}{ref} colour {L['color']} "
                   f"fade {L['fade']:g}{flick}")

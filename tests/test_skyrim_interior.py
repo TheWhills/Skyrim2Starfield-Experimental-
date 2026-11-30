@@ -58,7 +58,7 @@ def build():
         ref(0x2001, WALL, (100.0, 0.0, 0.0)), ref(0x2002, WALL, (300.0, 0.0, 0.0), (0.0, 0.0, 1.57)),
         ref(0x2003, TORCH, (150.0, 50.0, 200.0)),
         ref(0x2004, TORCH, (160.0, 50.0, 200.0), extra=[(b"XRDS", struct.pack("<f", 800.0))]),
-        ref(0x2006, TORCH, (400.0, 50.0, 200.0), extra=[(b"XRDS", struct.pack("<f", 9.68))]),   # not a radius
+        ref(0x2006, TORCH, (400.0, 50.0, 200.0), extra=[(b"XRDS", struct.pack("<f", 9.68))]),   # an offset
         ref(INN_DOOR, DOOR_B, (0.0, 0.0, 0.0), flags=PERSISTENT, extra=[xtel(OUT_DOOR, (5000.0, 6000.0, 700.0))]),
         rec(b"ACHR", 0x2005, [(b"NAME", struct.pack("<I", NPC_B)), (b"DATA", struct.pack("<6f", 1, 2, 3, 0, 0, 0))]),
         rec(b"NAVM", 0x2007, [(b"NVNM", test_skyrimnavmesh.skyrim_nvnm(cell=INN))]),
@@ -135,10 +135,10 @@ class InteriorTests(unittest.TestCase):
     def test_lights_and_cell_lighting(self):
         exp = skyriminterior.export_interior(self.esm, "SleepingGiantInn")
         a, b, c = [r["light"] for r in exp["refs"] if r["type"] == "Light"]
-        self.assertEqual((c["radius"], c["ref_radius"]), (512.0, 9.68))         # tiny override ignored
+        self.assertEqual((c["radius"], c["ref_radius"], c["base_radius"]), (521.68, 9.68, 512.0))   # XRDS adds
         self.assertEqual((a["radius"], a["color"], a["fade"], a["flicker"]), (512.0, [255, 160, 80], 1.5, True))
         self.assertAlmostEqual(a["flicker_period"], 0.2, places=5)
-        self.assertEqual(b["radius"], 800.0)                                   # XRDS on the reference wins
+        self.assertEqual(b["radius"], 1312.0)                                  # base 512 + XRDS 800
         lt = exp["lighting"]
         self.assertEqual((lt["ambient"], lt["directional"], lt["fog_far_color"]), ([90, 70, 50], [200, 150, 100],
                                                                                    [10, 20, 30]))
@@ -146,7 +146,7 @@ class InteriorTests(unittest.TestCase):
         self.assertEqual(lt["template"], "005000:Skyrim.esm")
         cell = skyriminterior.plugin_cell(exp, [])
         self.assertEqual(cell["skyrim_lighting"]["ambient"], [90, 70, 50])
-        self.assertEqual(sorted(r["light"]["radius"] for r in cell["refs"] if r["type"] == "Light"), [512.0, 512.0, 800.0])
+        self.assertEqual(sorted(r["light"]["radius"] for r in cell["refs"] if r["type"] == "Light"), [512.0, 521.68, 1312.0])
         self.assertIsNone(skyriminterior.export_interior(self.esm, "TestHouse")["lighting"])
 
     def test_plugin_cell_keeps_selected_refs_lights_and_adds_arrival(self):

@@ -3008,3 +3008,10 @@ model puts the houses' bright end 1.69 -> 1.08 stops, spread 2.50 -> 1.78. 150 i
 pairs matched to Skyrim (2026-11-21 14:06), not the physical estimate (20.1). **Alternatives:** several Starfield lights
 spread over the room (more lights, their own hot spots); a higher cell ambient (does not touch the hearth's hot spot:
 model spread 2.50 -> 2.29 at 150); DisableDistanceAttenuation / RadiusFalloutExponent on the light itself (unmeasured).
+
+## 2026-11-29: a light reference's XRDS is read as an offset to its base's radius (Claude)
+**Decision:** radius = max(20 units, base radius + XRDS), replacing "XRDS >= 64 replaces the radius". **Why:** 2,474 of
+Skyrim.esm's 9,717 interior light references with XRDS are negative and base + XRDS is above 0 in every one; per base
+the values centre near 0 (docs/interior/lighting-model.md). The old reading gave Whiterun's hearths 11 m for 2.7 - 9.8 m.
+**Alternatives:** keep the absolute reading for large values (no explanation for the negatives or the bound);
+ignore XRDS (loses Skyrim's per-reference sizes).
