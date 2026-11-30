@@ -23,6 +23,10 @@ param(
     # grey-blue ...); the copy in MO2's "S2S Race Test" is from the build before tones (Nov 11), so face_fit read none
     # and gave Irileth, Jenassa, Athis a human tone. The plugin is the same file in both places (verified, md5)
     [string]$Races = "C:\Modding\work\races\heads\S2SRaceTest.esm",
+    # NPCs with a head of their own (face_fit --shape-npc, docs/npc/races.md "Own heads for adults": their Skyrim face
+    # fitted, the eye openings at their own Skyrim slant, their own hair): Faendal since 2026-11-19; 2026-11-30 (owner:
+    # "elves for now") Whiterun's elves - Irileth, Athis, Jenassa (Dunmer), Elrindir, Anoriath (Bosmer)
+    [string[]]$ShapeNpcs = @("Faendal", "Irileth", "Athis", "HirelingJenassa", "Elrindir", "Anoriath"),
     [switch]$ListOnly,
     [switch]$NoRiverwood,
     [switch]$NoWhiterun
@@ -75,11 +79,12 @@ $town = (Get-Content (Join-Path $Work "town_npcs.json") -Raw | ConvertFrom-Json)
 $children = @("Frodnar", "Dorthe") + @($town | Where-Object { $_.status -eq "child" } | ForEach-Object edid)
 $fa = @(); foreach ($n in $plan.face_fit_npcs) { $fa += @("--npc", $n) }
 foreach ($n in ($children | Select-Object -Unique)) { $fa += @("--child-shape-npc", $n) }
+foreach ($n in (($ShapeNpcs -join ",").Split(",") | Where-Object { $_.Trim() })) { $fa += @("--shape-npc", $n.Trim()) }
 & python -I scripts\npc\face_fit.py --skyrim-data $SKY --starfield $SF --out $face @fa --test-plugin `
     --hairs-plugin "$mods\S2S Skyrim Hairs\S2SSkyrimHairs.esm" --items-plugin "$mods\S2S Clothes\S2SClothes.esm" `
     --outfits-plugin "$mods\S2S Armor Test\S2SArmorTest.esm" --beard-map C:\Modding\work\beards\beard_match.json `
     --voice-lines C:\Modding\work\voice --races-plugin $Races `
-    --texconv C:\Modding\tools\texconv.exe @skyargs --shape-npc Faendal
+    --texconv C:\Modding\tools\texconv.exe @skyargs
 if ($LASTEXITCODE -ne 0) { Fail "face_fit" }
 
 if (-not $NoRiverwood) {
