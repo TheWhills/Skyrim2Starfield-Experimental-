@@ -20,6 +20,19 @@ class DeploymentRollbackTests(unittest.TestCase):
         with patch.object(deploy, "plugins_txt_path", return_value=str(plugins_path)):
             deploy.uninstall(args)
 
+    def test_another_plugin_has_its_own_archives_and_manifest(self):
+        # a city's interiors (SkyrimWhiterun.esm) install next to FO4Port.esm, not over it
+        try:
+            deploy.use_plugin("SkyrimWhiterun.esm")
+            self.assertEqual((deploy.PLUGIN, deploy.ARCHIVE, deploy.TEX_ARCHIVE, deploy.MANIFEST),
+                             ("SkyrimWhiterun.esm", "SkyrimWhiterun - Main.ba2", "SkyrimWhiterun - Textures.ba2",
+                              "SkyrimWhiterun.deploy.json"))
+            self.assertNotIn("FO4Port.esm", deploy.DEPLOYED_FILES)
+            self.assertEqual(deploy.plan_plugin_activation(["*FO4Port.esm"])[0], ["*FO4Port.esm", "*SkyrimWhiterun.esm"])
+        finally:
+            deploy.use_plugin("FO4Port.esm")
+        self.assertEqual(deploy.MANIFEST, "FO4Port.deploy.json")
+
     def test_uninstall_rejects_manifest_paths_outside_deployment_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

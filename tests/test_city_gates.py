@@ -361,5 +361,37 @@ class PackTests(unittest.TestCase):
         self.assertEqual(skip, {"skipped": 2, "skipped_bytes": 11, "replaced": 2})
 
 
+class UninstallTests(unittest.TestCase):
+    def test_city_plugin_patched_by_apply_ref_overrides_is_still_removed(self):
+        # a city's interiors plugin hides the city's door statics in the installed city plugin (apply_ref_overrides.py,
+        # backup = the file as installed): uninstall removes the patched plugin and the backup; a file changed by
+        # anything else is kept
+        with tempfile.TemporaryDirectory() as tmp:
+            data = os.path.join(tmp, "Data")
+            os.makedirs(data)
+            city, other = "SkyrimTerrainCity.esm", "SkyrimWorlds_Register.esm"
+            for name, body in ((city, b"installed"), (other, b"installed too")):
+                with open(os.path.join(data, name), "wb") as fh:
+                    fh.write(body)
+            pt = os.path.join(tmp, "Plugins.txt")
+            with open(pt, "wb") as fh:
+                fh.write(b"*Other.esm\r\n*SkyrimTerrainCity.esm\r\n*SkyrimWorlds_Register.esm\r\n")
+            m = {"files": [city, other], "plugins_txt": pt, "plugins_added": ["*" + city, "*" + other], "hide": [],
+                 "artifacts": {n: DSC.dse.sha256(os.path.join(data, n)) for n in (city, other)}}
+            with open(os.path.join(data, DSC.MANIFEST), "w", encoding="utf-8") as fh:
+                json.dump(m, fh)
+            shutil.copy2(os.path.join(data, city), os.path.join(data, city) + DSC.dse.REF_OVERRIDES_BACKUP)
+            with open(os.path.join(data, city), "wb") as fh:
+                fh.write(b"patched!!")                      # same size: hidden statics
+            with open(os.path.join(data, other), "wb") as fh:
+                fh.write(b"owner's edit")
+            args = mock.Mock(starfield=tmp, dry_run=False)
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                DSC.uninstall(args)                           # the register plugin was edited: kept, manifest kept
+            self.assertEqual(sorted(os.listdir(data)), [DSC.MANIFEST, other])
+            with open(pt, "rb") as fh:
+                self.assertEqual(fh.read(), b"*Other.esm\r\n")
+
+
 if __name__ == "__main__":
     unittest.main()

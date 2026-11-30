@@ -2977,3 +2977,14 @@ scene-lit only (vanilla BitsAsh.mat, 1LayerEffect) looked wrong and vanished at 
 emittance settings made them very bright; no vanilla material control switches with the time of day (verified).
 **Alternatives:** emissive only at full strength (`EMITTANCE_SCALE["water"]` = 1, EmissiveOnlyEffect kept: the
 daytime look, with the night glow); scene-lit only (removed).
+
+## 2026-11-29: a city's interiors in a plugin of their own (Claude)
+**Decision:** Whiterun's interiors (the 24 cells with a load door into WhiterunWorld, and the 2 one door further) are
+built by the Riverwood interior pipeline into `SkyrimWhiterun.esm` (PluginSpike `PLUGIN_NAME`, deploy_starfield.py
+`--plugin`), mastering the city plugin, with its own archives, manifest and stable FormID map; FO4Port.esm (Riverwood)
+is not rebuilt. **Why:** PluginSpike links doors to one exterior plugin per build (Riverwood: Tamriel, Whiterun: the
+city's own world), and FO4Port.esm's FormIDs must stay stable for its NPCs and saves; a separate plugin needs no
+multi-exterior rewrite of the door block and cannot lose Riverwood's work. Each plugin's NAVI override lists only its
+own navmeshes (the game merges them, supported hypothesis as before). **Alternatives:** Whiterun's cells added to the
+FO4Port.esm batch (needs two exteriors in one PluginSpike run: a rewrite of its exterior block, and a Riverwood rebuild
+with every Whiterun change); the interiors in the city plugin itself (TerrainOverlays does not build interiors).

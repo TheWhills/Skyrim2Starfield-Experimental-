@@ -244,6 +244,8 @@ class Source:
                 self.cells.setdefault(_edid(fields).lower(), (fid, fields, rng))
                 self.names[fid] = _edid(fields)
         self._doors = None
+        self.door_world = {}                      # worldspace door fid -> its world's fid (filled by doors())
+        self.worlds = {}                          # lower world EditorID -> world fid (filled by doors())
         self._templates = None
         self._imgs = None
 
@@ -326,19 +328,23 @@ class Source:
         found = {}
         p = self.p
 
-        def walk(s, e):
+        def walk(s, e, world):
             for item in fo4land.iter_items(p.buf, s, e):
                 if item[0] == "GRUP":
-                    walk(item[1] + 24, item[2])
+                    # a world's children group (type 1) is labelled with the world's FormID
+                    walk(item[1] + 24, item[2], struct.unpack("<I", item[3])[0] if item[4] == 1 else world)
                     continue
                 typ, off, flags, fid = item
-                if typ == b"REFR" and flags & skyrimrefs.PERSISTENT and not flags & skyrimrefs.DELETED:
+                if typ == b"WRLD" and not flags & skyrimrefs.DELETED:
+                    self.worlds.setdefault(_edid(list(fo4land.iter_subrecords(fo4land.record_data(p.buf, off)))).lower(), fid)
+                elif typ == b"REFR" and flags & skyrimrefs.PERSISTENT and not flags & skyrimrefs.DELETED:
                     x = _xtel(fo4land.record_data(p.buf, off))
                     if x:
                         found[fid] = (None, x)
+                        self.door_world[fid] = world
         rng = p.top_group(b"WRLD")
         if rng:
-            walk(*rng)
+            walk(*rng, None)
         for cfid, _fields, crng in self.cells.values():
             for typ, flags, fid, pers, data in (_children(p, crng) if crng else ()):
                 if typ == b"REFR" and (pers or flags & skyrimrefs.PERSISTENT) and not flags & skyrimrefs.DELETED:
@@ -370,6 +376,29 @@ class Source:
                         nxt.append(there)
             frontier = nxt
         return [self.names[c] for c in seen]
+
+    def from_world(self, world: str, depth: int = 1) -> list:
+        """EditorIDs of the interior cells with a load door into the worldspace `world` (EditorID, e.g. WhiterunWorld:
+        a city's houses), sorted, then those `depth` interior-to-interior doors further on (a cellar, catacombs), ring by
+        ring. KeyError if no such world."""
+        doors = self.doors()
+        wfid = self.worlds.get(world.lower())
+        if wfid is None:
+            raise KeyError(f"worldspace {world!r} not found")
+        first = {cfid for cfid, x in doors.values() if cfid is not None and self.door_world.get(x[0]) == wfid}
+        out = sorted(first, key=lambda c: self.names[c].lower())
+        seen, frontier = set(first), first
+        for _ in range(max(depth, 0)):
+            nxt = set()
+            for cfid, x in doors.values():
+                if cfid in frontier:
+                    there = doors.get(x[0], (None,))[0]
+                    if there is not None and there not in seen:
+                        nxt.add(there)
+            out += sorted(nxt, key=lambda c: self.names[c].lower())
+            seen |= nxt
+            frontier = nxt
+        return [self.names[c] for c in out]
 
     def ref_count(self, cfid: int) -> int:
         """Placed records in an interior cell (cheap: headers only)."""
@@ -483,9 +512,11 @@ def export_interior(esm: str, edid: str, plugin_name: str = "Skyrim.esm", navmes
         return Source(p, plugin_name, navmesh_defaults).export(edid)
 
 
-def pick_cells(src: Source, names=(), find="", connected_from="", depth=1, limit=0, smallest_pair=False) -> list:
+def pick_cells(src: Source, names=(), find="", connected_from="", depth=1, limit=0, smallest_pair=False,
+               from_world="") -> list:
     """The batch's interior EditorIDs, in order, without repeats: `names`, then cells whose EditorID matches the regex
-    `find`, then the cells `depth` load doors from `connected_from`, then (`smallest_pair`) the smallest two rooms
+    `find`, then the cells `depth` load doors from `connected_from`, then the cells opening on the worldspace
+    `from_world` and those `depth` doors further (Source.from_world), then (`smallest_pair`) the smallest two rooms
     Skyrim joins by a load door (linked_pairs). Unknown names raise KeyError. `limit` > 0 caps."""
     out, seen = [], set()
 
@@ -505,6 +536,9 @@ def pick_cells(src: Source, names=(), find="", connected_from="", depth=1, limit
                 add(n)
     if connected_from:
         for n in src.connected(connected_from, depth):
+            add(n)
+    if from_world:
+        for n in src.from_world(from_world, depth):
             add(n)
     if smallest_pair:
         pairs = src.linked_pairs()
@@ -552,14 +586,19 @@ def link_load_doors(exports: list, exterior: bool = False) -> dict:
     return {"linked": linked, "to_exterior": linked_out, "unlinked": unlinked}
 
 
-def exterior_doors(src, exports: list) -> list:
+def exterior_doors(src, exports: list, world: str = "") -> list:
     """The worldspace's load doors that lead into a door placed in the batch: [{"src": exterior door form key,
     "teleport": {"door", "cell", "pos", "rot", "flags"}}] (Skyrim form keys and units). make_skyrim_objects.py stage
-    --interiors places these as load doors; PluginSpike (EXTERIOR_DOORS) sets their teleports."""
+    --interiors places these as load doors; PluginSpike (EXTERIOR_DOORS) sets their teleports. `world` (an EditorID):
+    only that worldspace's doors (a city's interiors: not the Tamriel doors that lead into the same cells)."""
     where = {r["formkey"]: e["cell"] for e in exports for r in e["refs"] if r["type"] == "Door"}
+    doors = src.doors()
+    wfid = src.worlds.get(world.lower()) if world else None
+    if world and wfid is None:
+        raise KeyError(f"worldspace {world!r} not found")
     out = []
-    for fid, (cfid, x) in sorted(src.doors().items()):
-        if cfid is not None:
+    for fid, (cfid, x) in sorted(doors.items()):
+        if cfid is not None or (wfid is not None and src.door_world.get(fid) != wfid):
             continue
         dest = skyrimrefs.formkey(x[0], src.plugin_name)
         if dest in where:

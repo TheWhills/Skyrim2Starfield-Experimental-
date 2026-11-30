@@ -8,6 +8,7 @@ install  : packs <staging>/{meshes,geometries,materials} into "FO4Port - Main.ba
 uninstall: removes exactly what the manifest lists, including the Plugins.txt line.
 
 usage: python deploy_starfield.py install|uninstall --staging <dir> --starfield <game dir> [--dry-run]
+       [--plugin <name>.esm]  (another plugin than FO4Port.esm: its own archives and manifest)
 """
 import argparse
 import base64
@@ -26,6 +27,16 @@ MANIFEST = "FO4Port.deploy.json"
 MAIN_DIRS = ("meshes", "geometries", "materials")
 DEPLOYED_FILES = frozenset((PLUGIN, ARCHIVE, TEX_ARCHIVE))
 _UNSET = object()
+
+
+def use_plugin(name):
+    """Deploy another plugin than FO4Port.esm (--plugin, 2026-11-29: a city's interiors in their own plugin, e.g.
+    SkyrimWhiterun.esm): its archives "<stem> - Main.ba2" / "<stem> - Textures.ba2" and manifest "<stem>.deploy.json",
+    so the two installs are independent."""
+    global PLUGIN, ARCHIVE, TEX_ARCHIVE, MANIFEST, DEPLOYED_FILES
+    stem = os.path.splitext(name)[0]
+    PLUGIN, ARCHIVE, TEX_ARCHIVE, MANIFEST = name, f"{stem} - Main.ba2", f"{stem} - Textures.ba2", f"{stem}.deploy.json"
+    DEPLOYED_FILES = frozenset((PLUGIN, ARCHIVE, TEX_ARCHIVE))
 
 
 def plugins_txt_path():
@@ -413,5 +424,7 @@ if __name__ == "__main__":
     ap.add_argument("--staging", default="")
     ap.add_argument("--starfield", required=True)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--plugin", default=PLUGIN, help="the staged plugin to deploy (default FO4Port.esm)")
     args = ap.parse_args()
+    use_plugin(args.plugin)
     (install if args.action == "install" else uninstall)(args)

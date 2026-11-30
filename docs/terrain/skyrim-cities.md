@@ -126,7 +126,7 @@ is 1 byte in another component); now only the list.
   (4, -1) Whiterun's wall pieces stand 2.0 - 3.9 m above Tamriel's land but 13 - 16 m above the city's own LAND);
 * `coc SKY_WhiterunWorldCell5M2Spawn` (Plains District) may land under a terrace mesh: the COC marker sits 2 m above
   the land, not above the city's floor meshes. The gate is the way in.
-* Whiterun's interiors (Dragonsreach, houses), NPCs, navmesh: not built; their doors are statics.
+* Whiterun's interiors (Dragonsreach, houses): built 2026-11-29 into SkyrimWhiterun.esm (docs/interior/skyrim-interiors.md "Whiterun's interiors"); NPCs, the city's navmesh: not built.
 
 ### In game: the market's ground (owner, 2026-11-25)
 The owner's screenshots show Whiterun loaded on Nirn (verified: the city world loads on Tamriel's planet; how the owner

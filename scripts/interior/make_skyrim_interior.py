@@ -307,7 +307,7 @@ def cmd_batch(a):
         src = skyriminterior.Source(p, navmesh_defaults=nav_defaults)
         try:
             picked = skyriminterior.pick_cells(src, names, a.find, a.connected_from or "", a.depth, a.limit,
-                                               a.smallest_linked_pair)
+                                               a.smallest_linked_pair, getattr(a, "from_world", "") or "")
             if a.smallest_linked_pair:
                 pairs = src.linked_pairs()
                 print("door test pair: " + (f"{pairs[0][0]} <-> {pairs[0][1]} ({pairs[0][2]} placed records)"
@@ -315,9 +315,10 @@ def cmd_batch(a):
         except KeyError as e:
             sys.exit(str(e))
         if not picked:
-            sys.exit("no interior cell matches (--cells / --find / --connected-from)")
+            sys.exit("no interior cell matches (--cells / --find / --connected-from / --from-world)")
         exports = [src.export(n) for n in picked]
-        ext_doors = skyriminterior.exterior_doors(src, exports) if a.exterior else []
+        ext_doors = (skyriminterior.exterior_doors(src, exports, getattr(a, "from_world", "") or "")
+                     if a.exterior else [])
         skyrim_grade = skyrim_grading(exports, src.image_spaces())
     doors = skyriminterior.link_load_doors(exports, exterior=a.exterior)
     batch_nav = {n["formkey"] for e in exports for n in e["navmeshes"]}
@@ -478,7 +479,11 @@ def parser():
     ap.add_argument("--find", default="", help="list / batch: regex on the EditorID")
     ap.add_argument("--cells", default="", help="batch: interior EditorIDs, comma-separated")
     ap.add_argument("--connected-from", default="", help="batch: this cell and the interiors behind its load doors")
-    ap.add_argument("--depth", type=int, default=1, help="batch with --connected-from: doors to follow (default 1)")
+    ap.add_argument("--depth", type=int, default=1,
+                    help="batch with --connected-from / --from-world: doors to follow (default 1)")
+    ap.add_argument("--from-world", default="",
+                    help="batch: the interiors with a load door into this worldspace (EditorID, e.g. WhiterunWorld: a "
+                         "city's houses) and those --depth doors further; with --exterior only that world's doors link")
     ap.add_argument("--limit", type=int, default=0, help="batch: at most this many cells (0: all)")
     ap.add_argument("--exterior-furniture", default="",
                     help="batch: also the outdoor furniture / idle markers around this exterior cell (e.g. Riverwood): "

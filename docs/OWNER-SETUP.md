@@ -60,6 +60,7 @@ Starfield must be closed while a script writes into the mods folders.
 | Installed cities (manifest; undo: `cities.ps1 -Uninstall`) | `$sf\Data\SkyrimCities.deploy.json` |
 | Interior batches (checklist step 11, Oct 23) | `C:\Modding\work\s2s\interiors`, `C:\Modding\work\s2s\checklist` |
 | Riverwood <-> inn door build | `C:\Modding\work\s2s\riverwood_doors` |
+| Whiterun's interiors (2026-11-29, `tools\owner\whiterun_interiors.ps1`; plugin SkyrimWhiterun.esm, manifest `$sf\Data\SkyrimWhiterun.deploy.json`) | `C:\Modding\work\s2s\whiterun_interiors` |
 | Exterior navmesh (export, survey, compare.html) | `C:\Modding\work\s2s\riverwood_doors\navmesh` |
 | Voice lines (skyrim_voice.py --out: lines.json + .wem / .ffxanim) | `C:\Modding\work\voice` |
 | Voice files as installed (face_fit copies them) | `$face\Sound\Voice\S2SFaceTest.esm\S2S_<voice type>_<NPC>` |

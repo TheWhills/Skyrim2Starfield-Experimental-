@@ -315,11 +315,18 @@ def uninstall(a):
             left.append(rel)
             continue
         if os.path.exists(p):
-            if dse.sha256(p) != m["artifacts"].get(rel):
+            # apply_ref_overrides.py (a city's interiors plugin hiding the city's door statics, 2026-11-29) patches
+            # the installed city plugin after a backup of it as installed: our change, removed too
+            why = dse.known_change(p, rel, m["artifacts"].get(rel))
+            if dse.sha256(p) != m["artifacts"].get(rel) and why is None:
                 print(f"  {rel} changed since install: kept")
                 left.append(rel)
                 continue
+            if why:
+                print(f"  {rel} changed since install by {why}: removed")
             os.remove(p)
+            if why == "apply_ref_overrides.py" and os.path.exists(p + dse.REF_OVERRIDES_BACKUP):
+                os.remove(p + dse.REF_OVERRIDES_BACKUP)
     pt = m["plugins_txt"]
     original, lines = dse.read_plugins(pt)
     drop = {x.lower() for x in m["plugins_added"]}

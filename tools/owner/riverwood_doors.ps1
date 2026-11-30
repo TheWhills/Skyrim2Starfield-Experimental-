@@ -9,6 +9,13 @@
 param(
     [string]$Cells = "RiverwoodSleepingGiantInn",
     [string]$Find = "",          # a regex of interior EditorIDs instead of -Cells, e.g. "^Riverwood"
+    # 2026-11-29 (owner: "can we do whiteruns interiors now"): the interiors whose load doors open on this worldspace
+    # (e.g. WhiterunWorld) and -Depth doors further, instead of -Cells / -Find; with -Exterior pointed at that city's
+    # staging (tools\owner\whiterun_interiors.ps1)
+    [string]$FromWorld = "",
+    [int]$Depth = 1,
+    # the plugin built and installed (2026-11-29): a city's interiors in their own plugin, FO4Port.esm (Riverwood) untouched
+    [string]$Plugin = "FO4Port.esm",
     [string]$Exterior = "C:\Modding\staging\skyrim_all",
     [string]$Work = "C:\Modding\work\s2s\riverwood_doors",
     [string]$SKY = "C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data",
@@ -101,6 +108,7 @@ param(
 $ErrorActionPreference = "Stop"
 $Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $Repo
+$DeployManifest = [IO.Path]::GetFileNameWithoutExtension($Plugin) + ".deploy.json"   # deploy_starfield.py --plugin's
 # output: every line into the log file; the window gets the lines tools\owner\log_noise.txt does not match (per-NPC
 # package lines, per-item / per-furniture records, notes ...), long lines cut; each step's time, and a table at the end
 $env:PYTHONUNBUFFERED = "1"          # lines as they come, not in chunks at the end (stdout is a pipe now)
@@ -161,6 +169,8 @@ function Fail($t) {
     try { notify "riverwood_doors: FAILED - $t" } catch {}
     exit 1
 }
+# install only with the game closed (never stop it): the build before this step is kept, rerun when it is closed
+function NoGame { if (Get-Process Starfield -ErrorAction SilentlyContinue) { Fail "Starfield is running: close it, then run again (the conversion is kept)" } }
 foreach ($p in @("$Exterior\formids.json", "$Exterior\overlays_params.json", "$SKY\Skyrim.esm", "$SF\Data\Starfield.esm", "$SF\Tools\ContentResources.zip")) {
     if (-not (Test-Path $p)) { Fail "missing $p" }
 }
@@ -175,16 +185,17 @@ if ($AssetsOnly -and ($ParticleFire -or $FlameStyle -eq "particles")) {
 }
 if ($AssetsOnly) {
     $staging = Join-Path $Work "convert"
-    if (-not (Test-Path (Join-Path $staging "FO4Port.esm")) -or -not (Test-Path (Join-Path $Work "convert_input.json"))) {
-        Fail "-AssetsOnly needs one full build first (no FO4Port.esm / convert_input.json in $Work)"
+    if (-not (Test-Path (Join-Path $staging $Plugin)) -or -not (Test-Path (Join-Path $Work "convert_input.json"))) {
+        Fail "-AssetsOnly needs one full build first (no $Plugin / convert_input.json in $Work)"
     }
     Step "2. convert the models (resumable; only changed ones are redone)"
     Run python -I scripts\terrain\make_skyrim_objects.py convert --work $Work --skyrim-data $SKY --content-resources "$SF\Tools\ContentResources.zip" --texconv $Texconv --starfield-data "$SF\Data" --resume --flame-style $FlameStyle --candle-style $CandleStyle --candle-exposure $CandleExposure.ToString([cultureinfo]::InvariantCulture)
     if ($LASTEXITCODE -ne 0) { Fail "convert" }
     if ($NoInstall) { Timings; Write-Host "converted in $staging (not installed: -NoInstall)"; exit 0 }
     Step "4. install (archives repacked, plugin unchanged)"
-    if (Test-Path "$SF\Data\FO4Port.deploy.json") { Run python -I scripts\deploy_starfield.py uninstall --starfield $SF }
-    Run python -I scripts\deploy_starfield.py install --staging $staging --starfield $SF
+    NoGame
+    if (Test-Path "$SF\Data\$DeployManifest") { Run python -I scripts\deploy_starfield.py uninstall --starfield $SF --plugin $Plugin }
+    Run python -I scripts\deploy_starfield.py install --staging $staging --starfield $SF --plugin $Plugin
     if ($LASTEXITCODE -ne 0) { Fail "install" }
     Timings
     Write-Host ("`nassets-only build: {0:N0} s" -f $clock.Elapsed.TotalSeconds) -ForegroundColor Green
@@ -196,7 +207,8 @@ Step "1. interior batch with doors to the exterior"
 # a search of all of C:\Modding (about 12 s, owner 2026-11-21): here, so -AssetsOnly does not pay for it
 $nav = Get-ChildItem C:\Modding -Recurse -Filter navmesh_defaults.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $args1 = @("batch", "--skyrim", "$SKY\Skyrim.esm", "--work", $Work, "--exterior")
-if ($Find) { $args1 += @("--find", $Find) } else { $args1 += @("--cells", $Cells) }
+if ($FromWorld) { $args1 += @("--from-world", $FromWorld, "--depth", $Depth) }
+elseif ($Find) { $args1 += @("--find", $Find) } else { $args1 += @("--cells", $Cells) }
 if ($nav) { $args1 += @("--navmesh-defaults", $nav.FullName) }
 $args1 += @("--ambient-scale", $AmbientScale.ToString([cultureinfo]::InvariantCulture))
 $args1 += @("--exposure", $Exposure, "--starfield-esm", "$SF\Data\Starfield.esm",
@@ -281,7 +293,7 @@ if ($LightCalib) {
     Run python -I scripts\interior\light_calib.py make --work $Work
     if ($LASTEXITCODE -ne 0) { Fail "light_calib" }
 }
-Step "3. FO4Port.esm with the doors linked both ways"
+Step "3. $Plugin with the doors linked both ways"
 $staging = Join-Path $Work "convert"
 Remove-Item Env:SPIN_PARTS -ErrorAction SilentlyContinue
 if (-not $NoSpin -and (Test-Path "$ExteriorWork\convert\manifest.json") -and (Test-Path "$Exterior\objects.json")) {
@@ -296,30 +308,32 @@ if ($Navmesh) { $env:EXTERIOR_NAVMESH = Join-Path $navWork "exterior_navmesh.jso
 if ($Actors.Count -gt 0) { $env:ACTORS = Join-Path $Work "actors.json" }
 if ($Furniture) { $env:FURNITURE = Join-Path $Work "furniture.json" }
 if ($Items) { $env:ITEMS = Join-Path $Work "items.json" }
+$env:PLUGIN_NAME = $Plugin
 Run dotnet run --project dotnet\PluginSpike -- $staging (Join-Path $staging "manifest.json") ("@" + (Join-Path $Work "cells.txt"))
 $rc = $LASTEXITCODE
-Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:SPIN_PARTS -ErrorAction SilentlyContinue
+Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:SPIN_PARTS, Env:PLUGIN_NAME -ErrorAction SilentlyContinue
 if ($rc -ne 0) { Fail "PluginSpike (paste its output: compile errors name the Mutagen property)" }
 
 if ($Navmesh) {
-    Step "3b. compare the navmesh in FO4Port.esm with Skyrim's"
-    Run python -I scripts\terrain\make_skyrim_navmesh.py compare --skyrim "$SKY\Skyrim.esm" --work $navWork --plugin (Join-Path $staging "FO4Port.esm")
+    Step "3b. compare the navmesh in $Plugin with Skyrim's"
+    Run python -I scripts\terrain\make_skyrim_navmesh.py compare --skyrim "$SKY\Skyrim.esm" --work $navWork --plugin (Join-Path $staging $Plugin)
     if ($LASTEXITCODE -ne 0) { Fail "navmesh compare" }
     Write-Host "open $navWork\compare.html in a browser" -ForegroundColor Green
 }
 if ($NoInstall) { Timings; Write-Host "built in $staging (not installed: -NoInstall)"; exit 0 }
-Step "4. install (replaces the Oct 23 FO4Port test)"
-if (Test-Path "$SF\Data\FO4Port.deploy.json") { Run python -I scripts\deploy_starfield.py uninstall --starfield $SF }
-Run python -I scripts\deploy_starfield.py install --staging $staging --starfield $SF
+Step "4. install $Plugin (replaces its previous install)"
+NoGame
+if (Test-Path "$SF\Data\$DeployManifest") { Run python -I scripts\deploy_starfield.py uninstall --starfield $SF --plugin $Plugin }
+Run python -I scripts\deploy_starfield.py install --staging $staging --starfield $SF --plugin $Plugin
 if ($LASTEXITCODE -ne 0) { Fail "install" }
 # 2026-11-14: the game ignores FO4Port.esm's overrides of the exterior's statics (in game, fresh coc: still there), so
 # the hidden ones are written into the exterior plugin itself, in place (docs/npc/furniture.md)
 Step "5. hide the replaced exterior statics in the exterior plugin"
 $extPlugin = (Get-Content "$Exterior\formids.json" -Raw | ConvertFrom-Json).plugin
 # only the installed copy: the build reads the staged one for the statics' places (load doors go where the static stood)
-Run python -I scripts\terrain\apply_ref_overrides.py --from "$SF\Data\FO4Port.esm" --into "$SF\Data\$extPlugin"
+Run python -I scripts\terrain\apply_ref_overrides.py --from "$SF\Data\$Plugin" --into "$SF\Data\$extPlugin"
 if ($LASTEXITCODE -ne 0) { Fail "apply_ref_overrides" }
 Timings
 Write-Host ("`nfull build: {0:N0} s" -f $clock.Elapsed.TotalSeconds) -ForegroundColor Green
-Write-Host "`nIn game: coc SKY_TamrielRiverwoodSpawn, walk to the Sleeping Giant Inn's door and use it; inside, use the front door back out." -ForegroundColor Green
+if (-not $FromWorld) { Write-Host "`nIn game: coc SKY_TamrielRiverwoodSpawn, walk to the Sleeping Giant Inn's door and use it; inside, use the front door back out." -ForegroundColor Green }
 try { notify "riverwood_doors: built and installed" } catch {}

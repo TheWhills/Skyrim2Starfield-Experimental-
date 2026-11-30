@@ -28,9 +28,10 @@ def door(fid, to, pos):
     return ref(fid, DOOR_B, pos, flags=PERSISTENT, extra=[xtel(to, (pos[0] + 50.0, pos[1], pos[2]))])
 
 
-def build():
+def build(city=False):
     """Riverwood-like: the inn (door out, door down to the cellar), the cellar (up, down to a crypt), the crypt (up),
-    a house reached only from the worldspace. Inn and cellar navmeshes."""
+    a house reached only from the worldspace. Inn and cellar navmeshes. city: the house's outside door stands in a
+    second world, CityWorld (a walled city's own worldspace), not in Tamriel."""
     tes4 = rec(b"TES4", 0, [(b"HEDR", struct.pack("<fII", 1.71, 0, 0x800))])
     stat = grup(b"STAT", 0, [rec(b"STAT", WALL, [(b"EDID", z("WRInnWall01")), (b"MODL", z("Architecture\\WRInnWall01.nif"))]),
                              rec(b"STAT", BARREL, [(b"EDID", z("Barrel01")), (b"MODL", z("Clutter\\Barrel01.nif"))])])
@@ -49,9 +50,14 @@ def build():
     cells = grup(b"CELL", 0, [grup(0, 2, [grup(0, 3, inn + cellar + crypt + house)])])
     wrld = rec(b"WRLD", 0x3C, [(b"EDID", z("Tamriel"))])
     pcell = rec(b"CELL", 0x3D, [(b"DATA", b"\x02\x00")])
-    world = grup(b"WRLD", 0, [wrld, grup(0x3C, 1, [pcell, grup(0x3D, 6, [grup(0x3D, 8, [
-        door(WORLD_INN, INN_OUT, (5000.0, 6000.0, 700.0)), door(WORLD_HOUSE, HOUSE_OUT, (5400.0, 6000.0, 700.0))])])])])
-    return tes4 + stat + doors + cells + world
+    house_door = door(WORLD_HOUSE, HOUSE_OUT, (5400.0, 6000.0, 700.0))
+    tamriel = [door(WORLD_INN, INN_OUT, (5000.0, 6000.0, 700.0))] + ([] if city else [house_door])
+    world = [wrld, grup(0x3C, 1, [pcell, grup(0x3D, 6, [grup(0x3D, 8, tamriel)])])]
+    if city:
+        world += [rec(b"WRLD", 0x50, [(b"EDID", z("CityWorld"))]),
+                  grup(0x50, 1, [rec(b"CELL", 0x51, [(b"DATA", b"\x02\x00")]),
+                                 grup(0x51, 6, [grup(0x51, 8, [house_door])])])]
+    return tes4 + stat + doors + cells + grup(b"WRLD", 0, world)
 
 
 def lighting_esm():
@@ -176,6 +182,25 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(out["teleport"]["cell"], "exterior")
         self.assertEqual(out["teleport"]["door"], "004001:Skyrim.esm")
         self.assertEqual(out["teleport"]["pos"], [50.0, 0.0, 0.0])              # its XTEL landing point, as written
+
+    def test_interiors_of_one_world(self):
+        # a walled city's houses: the interiors whose doors open on its own world, and only that world's doors linked
+        esm = os.path.join(self.tmp.name, "City.esm")
+        with open(esm, "wb") as f:
+            f.write(build(city=True))
+        with fo4land.Plugin(esm) as p:
+            src = self.source(p)
+            self.assertEqual(src.from_world("cityworld", 1), ["RiverwoodHouse"])
+            self.assertEqual(src.from_world("Tamriel", 0), ["RiverwoodInn"])
+            self.assertEqual(src.from_world("Tamriel", 2), ["RiverwoodInn", "RiverwoodInnCellar", "RiverwoodCrypt"])
+            self.assertEqual(skyriminterior.pick_cells(src, from_world="CityWorld"), ["RiverwoodHouse"])
+            with self.assertRaises(KeyError):
+                src.from_world("Nowhere")
+            exports = [src.export(n) for n in ("RiverwoodInn", "RiverwoodHouse")]
+            self.assertEqual([d["src"] for d in skyriminterior.exterior_doors(src, exports)],
+                             ["004001:Skyrim.esm", "004002:Skyrim.esm"])
+            self.assertEqual([d["src"] for d in skyriminterior.exterior_doors(src, exports, "CityWorld")],
+                             ["004002:Skyrim.esm"])
 
     def test_batch_navmesh_cut_uses_the_whole_batch(self):
         with fo4land.Plugin(self.esm) as p:

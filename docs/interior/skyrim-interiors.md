@@ -567,3 +567,27 @@ Owner's build (2026-11-21 10:59): "looping sounds removed from copies of: furnit
 WorkbenchIndustrial" (the alchemy tables' and the enchanting table's templates; no light carried one).
 Owner in game (2026-11-21 11:07): "buzzing sound is gone" - verified: the workbench templates' looping sounds.
 
+
+## Whiterun's interiors (2026-11-29, owner: "can we do whiteruns interiors now, then try to get NPCs")
+`tools\owner\whiterun_interiors.ps1` runs riverwood_doors.ps1 with `-FromWorld WhiterunWorld -Depth 1 -Plugin
+SkyrimWhiterun.esm -Exterior C:\Modding\staging\sky_whiterunworld -Furniture -Items -NoActors` (no outdoor furniture,
+items or spinning parts; those read Tamriel). Decision in docs/ai/decisions.md (a plugin of its own).
+* Cells (`batch --from-world`, `Source.from_world`): the interiors with a load door whose destination door stands in
+  WhiterunWorld (the world from the door's WRLD children group label), then one interior door further. Skyrim.esm:
+  24 + 2 cells (WhiterunHalloftheDeadCatacombs, WhiterunJorrvaskrBasement), 9,792 placed records in the 24 (Dragonsreach
+  1,440, its Jarl's quarters 958, the basement 648). **Verified** (export of Skyrim.esm, 2026-11-29).
+* Doors: `exterior_doors(..., world="WhiterunWorld")` lists only that world's doors; the batch reported 36 worldspace
+  doors into the batch, 38 batch doors out, 12 linked between the batch's own cells. PluginSpike reads the staged city
+  plugin (formids.json, the overlay frame: origin (400, 100) m, height offset 385 m, as Tamriel) and, in
+  SkyrimWhiterun.esm, overrides WhiterunWorld, its persistent cell and the cells of those doors: our persistent load
+  doors where the statics stood, the statics hidden; apply_ref_overrides.py then writes the hiding into the installed
+  city plugin, and `deploy_skyrim_city.py uninstall` now accepts that change (backup = the file as installed).
+* Install: deploy_starfield.py `--plugin SkyrimWhiterun.esm` ("SkyrimWhiterun - Main.ba2" / "- Textures.ba2",
+  SkyrimWhiterun.deploy.json), next to FO4Port.esm; the script refuses to install while Starfield runs.
+* First build (2026-11-29, `-NoInstall`, 6.3 min: batch 51 s, convert 283 s, plugin 32 s): SkyrimWhiterun.esm 1.37 MB,
+  26 cells, 10,175 of 10,520 selected references converted (Dragonsreach 1,145 / 1,242), 203 Starfield lights, 47
+  furniture and 406 item references, 37 navmeshes in its NAVI override, XNDP on 47 load doors. Doors: 35 of the
+  city's 36 made load doors, 35 interior doors out linked, 12 between the batch's cells. Not linked, as expected
+  (verified, Skyrim.esm): 0267E5 is a PrisonMarker (the jail's arrival), WhiterunDragonsreach's door to the Great
+  Porch leads into WhiterunDragonsreachWorld (not built), the Underforge's back door leads to Tamriel (another plugin).
+  Masters: Starfield.esm, SkyrimTerrainWhiterunWorld.esm, S2SStances.esm. **In game unverified.**

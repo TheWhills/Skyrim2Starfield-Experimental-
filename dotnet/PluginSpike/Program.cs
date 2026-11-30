@@ -24,7 +24,10 @@ const uint FirstId = 0x800;
 var outDir = args[0];
 Directory.CreateDirectory(outDir);
 
-var modKey = ModKey.FromNameAndExtension("FO4Port.esm");
+// PLUGIN_NAME (2026-11-29, owner: "can we do whiteruns interiors now"): a city's interiors in a plugin of their own
+// (SkyrimWhiterun.esm), so the installed FO4Port.esm (Riverwood) and its FormIDs stay as they are. Default FO4Port.esm.
+var pluginName = Environment.GetEnvironmentVariable("PLUGIN_NAME");
+var modKey = ModKey.FromNameAndExtension(string.IsNullOrWhiteSpace(pluginName) ? "FO4Port.esm" : pluginName);
 var sfEsm = ModKey.FromNameAndExtension("Starfield.esm");
 var release = StarfieldRelease.Starfield;
 var mod = new StarfieldMod(modKey, release);
