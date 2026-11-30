@@ -757,6 +757,21 @@ class SkinToneTests(unittest.TestCase):
         self.assertEqual(out[1][1], Z("Freckles"))
         self.assertEqual(H.without_layer(subs, "Nope"), subs)
 
+    def test_without_layer_drops_its_mnam_and_counts(self):
+        """2026-11-30: the layer's opening MNAM goes with it and EDCT counts what is left (vanilla: EDCT = TNAMs)."""
+        def layer(n):
+            return [(b"MNAM", b"\x01\0\0\0"), (b"TNAM", Z(n)), (b"QNAM", Z("q")), (b"VNAM", Z("v.dds")),
+                    (b"NNAM", b"\0" * 4), (b"INTV", b"\0" * 4)]
+        subs = [(b"EDID", Z("p")), (b"DPLT", b"x"), (b"EDCT", b"\x02")] + layer("Dermaesthetic") + layer("Lipstick1") \
+            + [(b"STON", b"\x2a")]
+        out = H.without_layer(subs, "Dermaesthetic")
+        self.assertEqual([x for x, _d in out], [b"EDID", b"DPLT", b"EDCT", b"MNAM", b"TNAM", b"QNAM", b"VNAM",
+                                                b"NNAM", b"INTV", b"STON"])
+        self.assertEqual(dict(out)[b"EDCT"], b"\x01")
+        self.assertEqual(dict(out)[b"TNAM"], Z("Lipstick1"))
+        only = [(b"EDCT", b"\x01")] + layer("Dermaesthetic") + [(b"STON", b"\x2a")]
+        self.assertEqual(H.without_layer(only, "Dermaesthetic"), [(b"EDCT", b"\x00"), (b"STON", b"\x2a")])
+
     def test_preset_tones(self):
         recs = [(b"NPC_", b"", [(b"EDID", Z("a")), (b"STON", b"\x02")], 1), (b"HDPT", b"", [], 2),
                 (b"NPC_", b"", [(b"EDID", Z("b")), (b"HCOL", b"h\0")], 3)]
