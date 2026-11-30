@@ -2544,6 +2544,8 @@ def main(argv=None):
                                                   parts_swapped=swapped)
                 rgb = (((row.get("dressed") or {}).get("face_colors") or {}).get("skin") or {}).get("skyrim_rgb")
                 subs, rskin, face_colour = race_skin(subs, conv_races[sky_race], row["female"], rgb)
+                if rskin:                    # 2026-11-30: reported for every NPC, not only those with their own head
+                    row["race"]["skin"] = rskin
             if isinstance(row.get("own_head"), dict) and row["own_head"].get("model"):
                 rh = None
                 if race_index is not None and sky_race in conv_races and row["female"] in conv_races[sky_race]["head"]:
