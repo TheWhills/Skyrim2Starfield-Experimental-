@@ -524,6 +524,17 @@ var pendingTeleports = new List<(PlacedObject obj, JsonElement teleport)>();
 static bool tele0(JsonElement r) => r.TryGetProperty("teleport", out var t) && t.ValueKind == JsonValueKind.Object;
 P3Float Pos(JsonElement p) => new(p[0].GetSingle() / UnitsPerMetre, p[1].GetSingle() / UnitsPerMetre, p[2].GetSingle() / UnitsPerMetre);
 P3Float Rot(JsonElement o) => new(o[0].GetSingle(), o[1].GetSingle(), o[2].GetSingle());
+// a furniture reference's rotation: its Skyrim one, plus its base's frame_turn_deg (make_furniture.py, 2026-11-30: a bed
+// whose model was turned to run along x stands turned back by the same angle, so it looks as before; Bethesda's z,
+// clockwise, radians in the record)
+P3Float FurnRot(JsonElement r, JsonElement bases)
+{
+    var rot = Rot(r.GetProperty("rot"));
+    if (bases.TryGetProperty(r.GetProperty("base").GetString()!, out var fb) && fb.TryGetProperty("frame_turn_deg", out var ft)
+        && ft.ValueKind == JsonValueKind.Number)
+        rot = new P3Float(rot.X, rot.Y, rot.Z + (float)(ft.GetDouble() * Math.PI / 180.0));
+    return rot;
+}
 
 // ---- NPCs with their schedules (2026-11-08, owner: "try an NPC with their schedule"; docs/npc/schedules.md) -----------
 // ACTORS = scripts/npc/make_schedule.py's actors.json: per NPC a vanilla Starfield NPC to copy (face_fit's template for
@@ -881,8 +892,12 @@ FormKey? FurnitureBase(string key)
         var src = "meshes\\" + b.GetProperty("model").GetString()!.TrimStart('\\');
         if (itemBySource.TryGetValue(src, out var it))
         {
-            f.Model = new Model { File = it.model };
-            modelNote = it.model;
+            // model_turned (make_furniture.py, 2026-11-30): a bed's model turned to run along x as Starfield's beds do
+            // (written next to ours in the staging, packed with it); its references are turned back (FurnRot)
+            var mfile = b.TryGetProperty("model_turned", out var mt) && mt.ValueKind == JsonValueKind.String
+                ? mt.GetString()! : it.model;
+            f.Model = new Model { File = mfile };
+            modelNote = mfile;
             // the marker-only templates (NPCInvChairSit_Free, NPCInvBenchSit) carry the record flag Is Marker (0x800000), and
             // the game does not draw markers: owner 2026-11-08, the benches were missing. Bounds as our statics (none) instead
             // of the invisible marker's.
@@ -1241,7 +1256,7 @@ foreach (var cellPath in cellPaths)
             if (fb is not FormKey fbk) continue;
             var src = r.GetProperty("formkey").GetString()!;
             var fo = new PlacedObject(Id($"REFR:{cellName}:{src}"), release)
-                { Base = new FormLinkNullable<IPlaceableObjectGetter>(fbk), Position = Pos(r.GetProperty("pos")), Rotation = Rot(r.GetProperty("rot")) };
+                { Base = new FormLinkNullable<IPlaceableObjectGetter>(fbk), Position = Pos(r.GetProperty("pos")), Rotation = FurnRot(r, frc.GetProperty("bases")) };
             var sc = r.GetProperty("scale").GetSingle();
             if (Math.Abs(sc - 1f) > 1e-4) fo.Scale = sc;
             // a reference an NPC package names is persistent, as package targets are (XMarker above)
@@ -1478,7 +1493,7 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
             var fpo = new PlacedObject(Id("EXTFURN:" + fsrc), release)
             {
                 Base = new FormLinkNullable<IPlaceableObjectGetter>(fbok),
-                Position = ExtPos(fr.GetProperty("pos")), Rotation = Rot(fr.GetProperty("rot")),
+                Position = ExtPos(fr.GetProperty("pos")), Rotation = FurnRot(fr, fre.GetProperty("bases")),
             };
             var fsc = fr.GetProperty("scale").GetSingle();
             if (Math.Abs(fsc - 1f) > 1e-4) fpo.Scale = fsc;

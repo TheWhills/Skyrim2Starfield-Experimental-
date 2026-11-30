@@ -228,6 +228,112 @@ class BoundsTests(unittest.TestCase):
             self.assertEqual(M.add_bounds(out, os.path.join(d, "nothing")), 0)
 
 
+def _bed_nif(root_collision=False):
+    """A converted-static-like bed: two shapes and one child collision body (sfnif.build_static_nif), 1 x 2 m."""
+    from fo4sf import nif as nifmod, sfnif
+    shapes = [sfnif.StaticShape(b"Frame", b"a" * 20 + b"\\" + b"b" * 20, 36, 8, "m.mat", (0, 0, 0.5, 1.2),
+                                (0, 0, 0.5, 0.5, 1.0, 0.5)),
+              sfnif.StaticShape(b"Pillow", b"c" * 20 + b"\\" + b"d" * 20, 36, 8, "m.mat", (0, 0.8, 0.6, 0.3),
+                                (0, 0.8, 0.6, 0.3, 0.2, 0.1))]
+    blob = b"\x01\x02\x03\x04"
+    n = sfnif.build_static_nif(b"bed", shapes, collision_blob=blob if root_collision else None,
+                               child_collision_blobs=[] if root_collision else [blob])
+    return nifmod.serialize(n)
+
+
+class BedAlongXTests(unittest.TestCase):
+    """2026-11-30 (owner: NPCs still sleep sideways; nobody sleeps in the double-bed houses): beds laid out as
+    Starfield's, running along x (model turned, reference turned back), double beds on Bed_Double01."""
+
+    def test_turned_copy_turns_every_root_child(self):
+        from fo4sf import nif as nifmod, sfnif
+        data = _bed_nif()
+        out = sfnif.turned_copy(data, -90.0)
+        n = nifmod.parse(out)
+        world = nifmod.world_transforms(n)
+        kids = nifmod.node_children(n, 0)
+        self.assertEqual(len(kids), 3)                                  # two shapes and the collision node
+        for i in kids:
+            _t, r, _s = world(i)
+            # (0, 1) -> (1, 0): the bed's length (Skyrim's y) along x
+            v = (r[0] * 0 + r[1] * 1, r[3] * 0 + r[4] * 1)
+            self.assertAlmostEqual(v[0], 1.0, places=5)
+            self.assertAlmostEqual(v[1], 0.0, places=5)
+        self.assertEqual(nifmod._av_transform(n.blocks[0])[1], (1, 0, 0, 0, 1, 0, 0, 0, 1))   # root untouched
+        self.assertEqual(len(out), len(data))
+        with self.assertRaises(ValueError):                            # root collision: cannot turn its children
+            sfnif.turned_copy(_bed_nif(root_collision=True), -90.0)
+
+    def test_turned_bounds(self):
+        from fo4sf import sfnif
+        self.assertEqual(sfnif.turned_bounds([[-0.7, -1.3, 0.0], [0.75, 1.3, 1.0]], -90.0),
+                         [[-1.3, -0.75, 0.0], [1.3, 0.7, 1.0]])
+
+    def test_single_and_double_layout(self):
+        single = {"edid": "CommonBed01L", "kind": "bed", "template": "001FEE01", "template_edid": "FoundCanvasCot01",
+                  "model": "Furniture\\CommonBed01.nif",
+                  "markers": [{"offset_m": [0.0, -0.16, 0.0], "rot_deg": 0.0, "entry": ["Left"]}]}
+        M.bed_along_x(single, -90.0)
+        self.assertEqual(single["frame_turn_deg"], -90.0)
+        self.assertEqual(single["markers"][0]["offset_m"], [-0.16, 0.0, 0.0])
+        self.assertEqual(single["markers"][0]["rot_deg"], 0.0)                 # Skyrim's heading, not turned
+        self.assertEqual(single["markers"][0]["entry"], ["Right", "Left"])     # the cot's sides
+        self.assertEqual(single["template_edid"], "FoundCanvasCot01")
+        double = {"edid": "CommonBedDouble01", "kind": "bed", "template": "001FEE01",
+                  "template_edid": "FoundCanvasCot01", "model": "Furniture\\CommonBedDouble01.nif",
+                  "markers": [{"offset_m": [-0.457, -0.16, 0.0], "rot_deg": 0.0, "entry": ["Left"]},
+                              {"offset_m": [0.457, -0.16, 0.0], "rot_deg": 0.0, "entry": ["Right"]}]}
+        M.bed_along_x(double, -90.0)
+        self.assertEqual((double["template"], double["template_edid"]), ("001E2800", "Bed_Double01"))
+        self.assertEqual([m["offset_m"] for m in double["markers"]], [[-0.16, 0.457, 0.0], [-0.16, -0.457, 0.0]])
+        self.assertEqual([m["entry"] for m in double["markers"]], [["Right"], ["Left"]])   # side by side along y
+
+    def test_markers_from_the_nif_then_laid_out(self):
+        rec_ = {"edid": "CommonBed01", "type": "FURN", "is_marker": False, "model": "Furniture\\CommonBed01.nif",
+                "nif_markers": [{"offset": [0.0, -11.2, 37.0], "heading_deg": 0.0, "entry": ["Left", "Right"]}]}
+        base = {"edid": "CommonBed01", "kind": "bed", "template": "001FEE01", "template_edid": "FoundCanvasCot01",
+                "model": rec_["model"], "markers": M.markers(rec_, "bed", "floor")}
+        M.bed_along_x(base, -90.0)
+        self.assertEqual(base["markers"][0]["offset_m"], [-0.16, 0.0, 0.0])
+        self.assertEqual(M.BED_LAYOUTS[0], "along_x")                  # the default
+
+    def test_add_turned_models_writes_twins_and_falls_back(self):
+        files = {"skyrim\\bed.nif": _bed_nif(), "skyrim\\rootcol.nif": _bed_nif(root_collision=True)}
+        written = {}
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "manifest.json"), "w", encoding="utf-8") as fh:
+                json.dump({"items": [{"source": "meshes\\Furniture\\Bed.nif", "model": "skyrim\\bed.nif"},
+                                     {"source": "meshes\\Furniture\\RootCol.nif", "model": "skyrim\\rootcol.nif"}]}, fh)
+            out = {"bases": {
+                "a": M.bed_along_x({"edid": "Bed", "kind": "bed", "model": "Furniture\\Bed.nif",
+                                    "bounds": [[-0.5, -1.0, 0.0], [0.5, 1.0, 1.0]],
+                                    "markers": [{"offset_m": [0.0, -0.16, 0.0], "rot_deg": 0.0, "entry": []}]}, -90.0),
+                "b": M.bed_along_x({"edid": "RootCol", "kind": "bed", "model": "Furniture\\RootCol.nif",
+                                    "markers": [{"offset_m": [0.0, -0.16, 0.0], "rot_deg": 0.0, "entry": []}]}, -90.0),
+                "c": {"edid": "Chair", "kind": "chair", "model": "Furniture\\Chair.nif", "markers": []}}}
+            n, notes = M.add_turned_models(out, d, read=lambda rel: files[rel],
+                                           write=lambda rel, data: written.__setitem__(rel, data))
+        self.assertEqual(n, 1)
+        self.assertEqual(out["bases"]["a"]["model_turned"], "skyrim\\bed_s2sbed.nif")
+        self.assertIn("skyrim\\bed_s2sbed.nif", written)
+        self.assertEqual(out["bases"]["a"]["bounds"], [[-1.0, -0.5, 0.0], [1.0, 0.5, 1.0]])
+        b = out["bases"]["b"]                                           # back to the 2026-11-15 marker turn
+        self.assertNotIn("frame_turn_deg", b)
+        self.assertEqual(b["turn_deg"], -90.0)
+        self.assertEqual(b["markers"][0]["offset_m"], [0.0, -0.16, 0.0])
+        self.assertEqual(b["markers"][0]["rot_deg"], -90.0)
+        self.assertEqual(len(notes), 1)
+        self.assertNotIn("model_turned", out["bases"]["c"])
+
+    def test_plugin_spike_turns_the_reference_and_uses_the_twin(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            cs = fh.read()
+        self.assertIn('b.TryGetProperty("model_turned"', cs)
+        self.assertIn('TryGetProperty("frame_turn_deg"', cs)
+        self.assertEqual(cs.count("Rotation = FurnRot("), 2)          # indoor and outdoor furniture
+
+
 class ExtraKeywordsCsTest(unittest.TestCase):
     def test_plugin_spike_reads_extra_keywords(self):
         """2026-11-16: PluginSpike adds make_furniture's extra_keywords (Starfield EditorIDs) to the furniture copy."""

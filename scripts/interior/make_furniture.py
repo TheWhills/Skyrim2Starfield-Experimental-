@@ -368,6 +368,107 @@ DEFAULT_SHIFT = {"bartender": [0.0, 0.30, 0.0], "lean_counter": [0.0, 0.30, 0.0]
 # Bethesda's clockwise z (supported; if the head ends at the foot, --turn bed=90).
 DEFAULT_TURN = {"bed": -90.0}
 
+# Beds along x (2026-11-30, owner: Riverwood's NPCs "still sleep at a horizontal angle as opposed to across the bed",
+# and in the two houses with a double bed - Alvor's, Gerdur's, where the children live - nobody sleeps at night).
+# The quarter turn above changed nothing in game: sideways with the markers at 0 and at -90 (the built plugins hold
+# -1.5708 rad, verified), and Delphine slept at getangle z 180 = her bed's own heading (furniture.json: 180), not bed +
+# marker. Verified on the game's files: every vanilla bed runs along its own x (FoundCanvasCot01 2.18 x 1.02 m,
+# marker 0; Bed_Single01 2.16 x 1.07 m, marker 180; Bed_Double01 2.31 x 2.10 m, two sleepers side by side at y
+# +-0.5, markers 180) and no vanilla bed turns its marker a quarter; Skyrim's run along y. So beds are laid out as
+# Starfield's: the model turned (sfnif.turned_copy, its shapes and collision bodies) so it runs along x, the reference
+# turned back by the same angle (PluginSpike: frame_turn_deg added to its z), so the bed stands where it stood, and the
+# markers at Skyrim's spots in that frame with Skyrim's own heading. Whatever the game reads the sleeper's facing
+# from (the reference, or reference + marker), it is now the vanilla layout (supported; unverified in game).
+# "marker_turn" = the 2026-11-15 rule (markers turned, model as is).
+BED_LAYOUTS = ("along_x", "marker_turn")
+TURNED_SUFFIX = "_s2sbed"
+# a Skyrim bed with two sleeping markers copies Starfield's own double bed, not the single cot: its record holds two
+# marker files (furniture_survey: marker_files 2, Bed_Seated_Marker.nif) and two markers, each entered from its own
+# side; the cot holds one of each (supported reason for the double beds nobody slept in; unverified in game)
+DOUBLE_BED_TEMPLATE = ("001E2800", "Bed_Double01")                 # AnimFurnBed, IsSleepFurniture (27 uses)
+SINGLE_BED_SIDES = ["Right", "Left"]                               # FoundCanvasCot01's own (furniture_survey)
+
+
+def _turn_xy(x, y, deg_ccw):
+    import math
+    c, s = math.cos(math.radians(deg_ccw)), math.sin(math.radians(deg_ccw))
+    return round(c * x - s * y, 3) + 0.0, round(s * x + c * y, 3) + 0.0
+
+
+def bed_along_x(base, turn_deg):
+    """Lay a bed base out as Starfield's run along x (BED_LAYOUTS): frame_turn_deg = turn_deg (Bethesda's clockwise z,
+    added to each reference; the model turned turn_deg counter-clockwise, sfnif.turned_copy, so it looks the same in
+    place), each marker's offset turned with the model, its heading kept (Skyrim's), entry sides as the vanilla
+    template's (one marker: the cot's Right / Left; two: Bed_Double01's one side each, mirrored for heading 0 instead of
+    its 180: the sleeper at +y enters from the Right, the one at -y from the Left). Two or more markers: the double-bed
+    template."""
+    ms = base["markers"]
+    base["frame_turn_deg"] = turn_deg
+    for m in ms:
+        x, y = m["offset_m"][0], m["offset_m"][1]
+        m["offset_m"] = [*_turn_xy(x, y, turn_deg), m["offset_m"][2]]
+        m["rot_deg"] = round((m["rot_deg"] + 180.0) % 360.0 - 180.0, 1) + 0.0
+    if len(ms) >= 2:
+        base["template"], base["template_edid"] = DOUBLE_BED_TEMPLATE
+        for m in ms:
+            m["entry"] = ["Right"] if m["offset_m"][1] >= 0 else ["Left"]
+    else:
+        for m in ms:
+            m["entry"] = list(SINGLE_BED_SIDES)
+    return base
+
+
+def add_turned_models(out, convert_dir, read=None, write=None):
+    """For each base laid out along x (frame_turn_deg): its converted model (convert/manifest.json) turned into
+    <model>_s2sbed.nif beside it (packed with the batch), "model_turned" for PluginSpike, the bounds turned with it.
+    A base whose model cannot be turned (none converted, root collision) goes back to the marker turn, noted.
+    Returns (turned, notes)."""
+    from fo4sf import sfnif
+    man = os.path.join(convert_dir, "manifest.json")
+    items = {}
+    if os.path.exists(man):
+        with open(man, encoding="utf-8") as fh:
+            items = {i["source"].replace("/", "\\").lower(): i["model"] for i in json.load(fh).get("items", [])}
+    if read is None:
+        def read(rel):
+            with open(os.path.join(convert_dir, "meshes", rel), "rb") as fh:
+                return fh.read()
+    if write is None:
+        def write(rel, data):
+            with open(os.path.join(convert_dir, "meshes", rel), "wb") as fh:
+                fh.write(data)
+    turned, notes = 0, []
+    for b in out["bases"].values():
+        t = b.get("frame_turn_deg")
+        if t is None:
+            continue
+        model = items.get(("meshes\\" + (b.get("model") or "").lstrip("\\")).lower()) if b.get("model") else None
+        why = None
+        if not model:
+            why = "no converted model"
+        else:
+            stem, ext = os.path.splitext(model)
+            twin = stem + TURNED_SUFFIX + ext
+            try:
+                write(twin, sfnif.turned_copy(read(model), t))
+            except (OSError, ValueError, struct.error) as e:
+                why = f"its model cannot be turned ({e})"
+        if why:
+            # back to the marker turn (the 2026-11-15 rule) for this base
+            for m in b["markers"]:
+                x, y = m["offset_m"][0], m["offset_m"][1]
+                m["offset_m"] = [*_turn_xy(x, y, -t), m["offset_m"][2]]
+                m["rot_deg"] = round((m["rot_deg"] + t + 180.0) % 360.0 - 180.0, 1) + 0.0
+            b.pop("frame_turn_deg")
+            b["turn_deg"] = t
+            notes.append(f"{b['edid']}: {why}; markers turned instead")
+            continue
+        b["model_turned"] = twin
+        if b.get("bounds"):
+            b["bounds"] = sfnif.turned_bounds(b["bounds"], t)
+        turned += 1
+    return turned, notes
+
 
 def parse_turn(items):
     """["bed=90", ...] -> {kind: degrees} on top of DEFAULT_TURN (a kind given replaces its default; "bed=0" off)."""
@@ -397,7 +498,7 @@ EXTERIOR = "exterior"     # the "cell" of an outdoor reference (exterior_furnitu
 
 
 def build(ix, cells, archives, marker_z="floor", targets=(), shift=None, crafting=True, ext_refs=(), turn=None,
-          skip_kinds=()):
+          skip_kinds=(), bed_layout="along_x"):
     cell_ids = {}
     for c in cells:
         f = ix.find_edid(b"CELL", c)
@@ -467,7 +568,10 @@ def build(ix, cells, archives, marker_z="floor", targets=(), shift=None, craftin
             bases[key]["skyrim_markers"] = skyrim_markers(rec, kind, marker_z)
         if (shift or {}).get(kind):
             bases[key]["shift_m"] = shift[kind]
-        if (turn or {}).get(kind):
+        bed_turn = (turn or {}).get("bed")
+        if kind == "bed" and bed_layout == "along_x" and bed_turn and bases[key]["model"] and bases[key]["markers"]:
+            bed_along_x(bases[key], bed_turn)
+        elif (turn or {}).get(kind):
             for m in bases[key]["markers"]:
                 m["rot_deg"] = round((m["rot_deg"] + turn[kind] + 180.0) % 360.0 - 180.0, 1) + 0.0
             bases[key]["turn_deg"] = turn[kind]
@@ -488,6 +592,9 @@ def main(argv=None):
     ap.add_argument("--turn", action="append", default=[], metavar="KIND=DEG",
                     help="turn every marker of a kind (degrees, Bethesda's clockwise z) on top of DEFAULT_TURN "
                          "(bed -90: Starfield's sleep animation lies across Skyrim's beds); bed=0 turns it off")
+    ap.add_argument("--bed-layout", choices=BED_LAYOUTS, default="along_x",
+                    help="along_x (default, 2026-11-30): beds laid out as Starfield's, the model turned to run along x "
+                         "and the reference turned back; marker_turn: the 2026-11-15 rule (markers turned)")
     ap.add_argument("--plain-stations", action="store_true",
                     help="A/B: work stations without FurnitureSpecial / IgnoreCollision and with the template's entry sides")
     ap.add_argument("--station-keyword", action="append", default=[], metavar="EDID",
@@ -520,7 +627,7 @@ def main(argv=None):
             with open(ext_path, encoding="utf-8") as fh:
                 ext_refs = json.load(fh)["refs"]
         out = build(ix, cells, archives, a.marker_z, actor_targets(a.work), shift, not a.no_crafting, ext_refs, turn,
-                    set(a.skip_kind))
+                    set(a.skip_kind), a.bed_layout)
     finally:
         ix.close()
     if a.anim_plugin:
@@ -534,13 +641,19 @@ def main(argv=None):
     nb = add_bounds(out, os.path.join(a.work, "convert"))
     if nb:
         print(f"object bounds from the converted models: {nb} bases")
+    nt, tnotes = add_turned_models(out, os.path.join(a.work, "convert"))
+    if nt or tnotes:
+        print(f"beds along x (model turned, reference turned back): {nt} bases")
+    for n in tnotes:
+        print("  bed: " + n)
     path = os.path.join(a.work, "furniture.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(out, fh, indent=1)
     by_kind = {}
     for b in out["bases"].values():
         n = sum(1 for r in out["refs"] if out["bases"].get(r["base"]) is b)
-        by_kind.setdefault(b["kind"], []).append(f"{b['edid']} x{n}")
+        tpl = f" ({b['template_edid']})" if b.get("template_edid") != TEMPLATES[b["kind"]][1] else ""
+        by_kind.setdefault(b["kind"], []).append(f"{b['edid']} x{n}{tpl}")
     n_out = sum(1 for r in out["refs"] if r["cell"] == EXTERIOR)
     if n_out:
         print(f"outdoors: {n_out} furniture references")
