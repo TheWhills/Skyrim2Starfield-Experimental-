@@ -522,6 +522,8 @@ def build_ragdoll(sky_skeleton_nif, vanilla_body, cr, rep: dict, com_source: str
     rep["ragdoll"] = [{"bone": b["bone"], "skyrim": b["node"], "parent": rb[b["parent"]]["bone"] if b["parent"] >= 0
                        else None, "mass": round(float(b["mass"]) * scale, 3),
                        "radius": round(float(b["radius"]), 4),
+                       "joint": (b["constraint"] or {}).get("kind"),
+                       "pivot_fix_mm": round(float(b.get("pivot_fix", 0.0)) * 1000, 1),
                        "offset_mm": round(float(np.linalg.norm(b["offset"])) * 1000, 2)} for b in rb]
     return blob, [b["bone"] for b in rb]
 

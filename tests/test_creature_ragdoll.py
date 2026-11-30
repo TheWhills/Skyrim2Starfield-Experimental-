@@ -23,9 +23,12 @@ def rot_x(deg):
     return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
 
 
-def skyrim_ragdoll_nif(joint: str = "bhkRagdollConstraint") -> bytes:
+def skyrim_ragdoll_nif(joint: str = "bhkRagdollConstraint", limits=(0.4, -0.3, 0.3, -0.7, 0.7, 10),
+                       pivot_b=(0, 0.1, 0.1), joint_type: str = "") -> bytes:
     """Root > Pelvis (pitched 60 deg about x, at (0, 0, 0.3) m) > Neck0 (at (0, 0.1, 0.1) in Pelvis, unrotated
-    relative to it); a capsule body on each, Neck0's constrained to Pelvis."""
+    relative to it); a capsule body on each, Neck0's constrained to Pelvis. The same 8 vectors read as a hinge: A
+    axis z, perp x; B axis y, perp x (right-handed both). pivot_b: the joint in Pelvis's frame (Neck0's origin, where
+    A's pivot is, unless moved)."""
     f = nif.NifFile(endian=1, user_version=12, bs_version=100, author=b"\x00", unknown_int=0,
                     export_script=b"\x00")
 
@@ -59,9 +62,9 @@ def skyrim_ragdoll_nif(joint: str = "bhkRagdollConstraint") -> bytes:
     rb1 = f.add_block("bhkRigidBody", body(cs1, [con]))
     co1 = f.add_block("bhkBlendCollisionObject", struct.pack("<iHi2f", neck, 0x89, rb1, 1, 1))
     vecs = [(0, 0, 1, 0), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 0),           # A: twist z, plane x, pivot 0
-            (0, 1, 0, 0), (1, 0, 0, 0), (0, 0, -1, 0), (0, 0.1, 0.1, 0)]      # B (Pelvis): twist y, pivot
-    f.add_block(joint, struct.pack("<I2iI", 2, rb1, rb0, 1)
-                + b"".join(struct.pack("<4f", *v) for v in vecs) + struct.pack("<6f", 0.4, -0.3, 0.3, -0.7, 0.7, 10)
+            (0, 1, 0, 0), (1, 0, 0, 0), (0, 0, -1, 0), (*pivot_b, 0)]          # B (Pelvis): twist y, pivot
+    f.add_block(joint_type or joint, struct.pack("<I2iI", 2, rb1, rb0, 1)
+                + b"".join(struct.pack("<4f", *v) for v in vecs) + struct.pack(f"<{len(limits)}f", *limits)
                 + b"\x00")
     f.blocks[root] = node(b"Skeleton.nif", (0, 0, 0), np.eye(3), -1, [pel])
     f.blocks[pel] = node(b"Pelvis", (0, 0, 0.3 * HS), Rp, co0, [neck])
@@ -83,10 +86,28 @@ class RagdollTests(unittest.TestCase):
         self.assertAlmostEqual(k["twist_max"], 0.7, 6)
         self.assertIsNone(bodies[0]["constraint"])
 
-    def test_hinge_joint_refused(self):
-        # a limited hinge (the wolf's legs) lays its data out differently: refused, not misread as a ragdoll joint
-        with self.assertRaisesRegex(ValueError, "bhkLimitedHingeConstraint"):
-            R.skyrim_bodies(skyrim_ragdoll_nif("bhkLimitedHingeConstraint"))
+    def test_hinge_joint(self):
+        # a limited hinge (the wolf's legs): two frames (axis, perp, axis x perp, pivot), then min, max, friction
+        bodies = R.skyrim_bodies(skyrim_ragdoll_nif("bhkLimitedHingeConstraint", limits=(-0.25, 0.6, 0.01)))
+        k = bodies[1]["constraint"]
+        self.assertEqual(k["kind"], "hinge")
+        np.testing.assert_allclose(k["axis_a"], (0, 0, 1))
+        np.testing.assert_allclose(k["perp_a"], (1, 0, 0))
+        np.testing.assert_allclose(k["axis_b"], (0, 1, 0))
+        np.testing.assert_allclose(k["pivot_b"], (0, 0.1, 0.1), atol=1e-6)
+        self.assertEqual((round(k["min"], 6), round(k["max"], 6), round(k["friction"], 6)), (-0.25, 0.6, 0.01))
+        self.assertEqual(bodies[1]["pivot_fix"], 0.0)
+        with self.assertRaisesRegex(ValueError, "bhkBallAndSocketConstraint"):
+            R.skyrim_bodies(skyrim_ragdoll_nif(joint_type="bhkBallAndSocketConstraint"))
+
+    def test_parent_pivot_moved_onto_the_joint(self):
+        # the wolf's B pivots sit up to 115 mm from the child's origin, where its A pivot is: B's is moved there
+        bodies = R.skyrim_bodies(skyrim_ragdoll_nif(pivot_b=(0, 0.1, 0.18)))
+        k = bodies[1]["constraint"]
+        np.testing.assert_allclose(k["pivot_b"], (0, 0.1, 0.1), atol=1e-6)
+        self.assertAlmostEqual(bodies[1]["pivot_fix"], 0.08, 5)
+        p = bodies[0]
+        np.testing.assert_allclose(p["world_t"] + p["world_R"] @ k["pivot_b"], bodies[1]["world_t"], atol=1e-6)
 
     def test_to_rig_frames_levelled_com(self):
         bodies = R.skyrim_bodies(skyrim_ragdoll_nif())
@@ -171,6 +192,44 @@ class RagdollTests(unittest.TestCase):
         self.assertAlmostEqual(light["bodyCinfos"][1]["mass"], 1.0, 6)
         self.assertAlmostEqual(light["constraintCinfos"][0]["constraintData"]["atoms"]["angFriction"]
                                ["maxFrictionTorque"], 10 * 0.25, 6)
+
+    def test_build_hinge_on_the_template_hinge(self):
+        import copy
+        cap = {"shape": {"$class": "hknpCapsuleShape", "convexRadius": 0.0, "hull": {"vertices": []}},
+               "collisionFilterInfo": 1, "materialId": 1, "motionPropertiesId": 1, "qualityId": 1, "flags": 1,
+               "mass": 2.0, "position": [0.0] * 4, "orientation": [0, 0, 0, 1.0],
+               "massDistribution": {"massDistribution": {"centerOfMassAndVolume": [0] * 4,
+                                                         "majorAxisSpace": [0, 0, 0, 1], "inertiaTensor": [0] * 4}}}
+        ragdoll = {"constraintData": {"$class": R.RAGDOLL_JOINT, "atoms": {
+            "transforms": {}, "twistLimit": {}, "coneLimit": {}, "planesLimit": {}, "angFriction": {}}}}
+        hinge = {"constraintData": {"$class": R.HINGE_JOINT, "atoms": {
+            "transforms": {}, "angLimit": {"limitAxis": 0, "cosineAxis": 1}, "angFriction": {"numFrictionAxes": 1}}}}
+        tpl = {"$class": "hknpRagdollData", "bodyCinfos": [cap, copy.deepcopy(cap)],
+               "constraintCinfos": [hinge, ragdoll],              # the hinge listed first: the ragdoll joint is still found
+               "skeleton": {"bones": [{}, {}], "referencePose": [{}, {}], "parentIndices": []}, "boneToBodyMap": []}
+        bodies = R.skyrim_bodies(skyrim_ragdoll_nif("bhkLimitedHingeConstraint", limits=(-0.25, 0.6, 0.5)))
+        rig = {"Pelvis": np.eye(4), "Neck0": np.eye(4)}
+        rig["Pelvis"][:3, :3], rig["Pelvis"][:3, 3] = bodies[0]["world_R"], bodies[0]["world_t"]
+        rig["Neck0"][:3, :3], rig["Neck0"][:3, 3] = bodies[1]["world_R"], bodies[1]["world_t"]
+        rb = R.to_rig_frames(bodies, rig, {"Pelvis": "Pelvis", "Neck0": "Neck0"})
+        np.testing.assert_allclose(rb[1]["constraint"]["axis_b"], (0, 1, 0), atol=1e-9)   # same frames: kept
+        got = {}
+        with mock.patch.object(hktagfile, "Tagfile", lambda _b: type("T", (), {"item_value": lambda s, k: tpl})()), \
+                mock.patch.object(R, "rewrite", lambda _b, root: got.setdefault("root", root) and b"blob"):
+            R.build_ragdoll(b"template", rb, total_mass=4.0)
+        c, = got["root"]["constraintCinfos"]
+        self.assertEqual(c["constraintData"]["$class"], R.HINGE_JOINT)
+        at = c["constraintData"]["atoms"]
+        self.assertEqual(at["transforms"]["transformA"][:12], [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0])  # axis, perp, cross
+        self.assertEqual([round(v, 6) for v in at["transforms"]["transformB"][:12]],
+                         [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0])
+        np.testing.assert_allclose(at["transforms"]["transformB"][12:15], (0, 0.1, 0.1), atol=1e-6)
+        self.assertEqual((round(at["angLimit"]["minAngle"], 6), round(at["angLimit"]["maxAngle"], 6)), (-0.25, 0.6))
+        self.assertAlmostEqual(at["angFriction"]["maxFrictionTorque"], 0.5 * 0.5, 6)       # 8 kg -> 4 kg
+        tpl["constraintCinfos"] = [ragdoll]                    # a template without a hinge cannot take one
+        with mock.patch.object(hktagfile, "Tagfile", lambda _b: type("T", (), {"item_value": lambda s, k: tpl})()):
+            with self.assertRaisesRegex(ValueError, "no hinge joint"):
+                R.build_ragdoll(b"template", rb)
 
 
 class WriterAlignTests(unittest.TestCase):

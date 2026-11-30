@@ -323,8 +323,8 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    "CreationKit (creatures)" executable, output to `C:\Modding\work\s2s\animinfo_creatures`, the same robocopy lines
    into "S2S Creature AnimInfo"), enable "S2S Creature AnimInfo". In game: `help S2S_Wolf 4` gives the NPC's FormID,
    `player.placeatme <id>`; the chicken should be as before. Say: does the wolf stand (or T-pose), idle, walk / trot /
-   run and turn, keep its legs moving a little way off, and how it dies (no ragdoll yet: it may freeze in the death
-   clip's pose). Send creature_build.wolf.json.
+   run and turn, keep its legs moving a little way off, and how it dies: it should go limp (its ragdoll: knees and
+   ankles bend only one way, as hinges), not freeze or fly apart. Send creature_build.wolf.json.
 8r. (2026-11-25) Snow on rocks, baked into the objects (verified in game on the RockL02 boulders). Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_bake.ps1
    (all 4,880 snowy variants; Claude staged it on 2026-11-25; rerunning is safe: existing variants are kept,

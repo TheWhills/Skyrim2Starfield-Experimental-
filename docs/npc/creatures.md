@@ -371,13 +371,25 @@ keep mass conversion in mind. Probes run by Claude on the owner's install (game 
   is still reproduced exactly. Mirrors match on all 73.
 * **Bodies with several shapes:** the wolf has a body and a fur shape (vanilla QuadrupedA bodies have five):
   creature.skinned_files_multi writes one geometry per shape on shared bone nodes, each with its own material.
-* **Ragdoll joints (verified):** the wolf's skeleton NIF has 9 bhkRagdollConstraint and 12 bhkLimitedHingeConstraint
-  (legs) joints; the reader took every joint as a ragdoll joint, so hinges would have come out as wrong axes and limits
-  without an error. It now refuses them; the wolf builds without a ragdoll (note in its json). Next: convert a limited
-  hinge to the ragdoll joint Starfield's template uses (hinge axis as the plane axis, the range as a cone).
+* **Ragdoll joints (verified offline):** the wolf's skeleton NIF has 9 bhkRagdollConstraint and 12
+  bhkLimitedHingeConstraint (legs) joints. A hinge holds the same 8 vectors as two frames, A's (axis, perp,
+  axis x perp, pivot) and B's, then min / max angle and friction (all 12: orthonormal, right-handed, axes agreeing in
+  world to about 2 deg, rest angles 0 - 6 deg inside the limits). Starfield's vanilla QuadrupedA ragdoll has an
+  hkpLimitedHingeConstraintData (1 of its 30 joints; angLimit about column 0 from column 1), so hinges are written on
+  that template joint (a template without one, the critter's, refuses them). Before this the reader took every joint
+  as a ragdoll joint: hinges would have come out with wrong axes and limits, without an error.
+* **Skyrim's wolf pivots disagree (verified):** every joint's A pivot is the child's origin (the joint), but 11 of the
+  21 B pivots sit 20 - 115 mm away in world (Spine3, both front legs' three joints, both back legs' upper two); the
+  bodies themselves sit on their nodes (0.00 mm). Supported guess: the ragdoll was authored on other bone lengths (the
+  dog's?). The B pivot is now moved onto A's when they differ by more than 1 mm (creature_build.json "pivot_fix_mm"), so
+  the solver does not yank the legs together when the ragdoll takes over. The chicken's agree (its build unchanged).
+* **The wolf's ragdoll as built, read back (2026-11-30):** 22 bodies (64 kg, Skyrim's masses), 12 hinges + 9 ragdoll
+  joints; both pivots of every joint meet within 0.001 mm in the body's space; hinge rest angles inside their limits;
+  the spine / shoulder ragdoll joints' twist axes differ by 6 - 9.5 deg at rest, inside their 15 - 25 deg cones (as in
+  Skyrim). Not tested in game.
 * **Behaviours for root motion:** the wolf's are in "behaviors wolf\", next to the dog's "behaviors\"; the build reads
   the character file's own behaviour folder (the old scan matched only "\behaviors\" and would have read the dog's).
 * **Wolf, offline build (2026-11-30):** 266 files, 129 clips, nothing missing; bind pose vs rig within 0.09 deg on
   every bone; rig package Root / COM keys from the vanilla QuadrupedA rig. Not tested in game (OWNER-SETUP 8s).
-  Known gaps before it is a real wolf: the ragdoll (hinges), attack hit events (attacks play but deal no damage),
+  Known gaps before it is a real wolf: attack hit events (attacks play but deal no damage),
   combat records (attack data, combat style), its sounds, the 75 idle-filled descriptors.

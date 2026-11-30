@@ -3,7 +3,7 @@
  "display": "Wolf",
  "template": "quadrupeda",
  "form_slot": 1,
- "notes": "first quadruped (2026-11-30): offline build only. Paths come from Skyrim.esm's WolfRace; clips from the quadrupeda template defaults, the _Wolf variants first. Its ragdoll has limited-hinge leg joints, not converted yet (built without a ragdoll). Attacks play but carry no hit events yet.",
+ "notes": "first quadruped (2026-11-30): offline build only. Paths come from Skyrim.esm's WolfRace; clips from the quadrupeda template defaults, the _Wolf variants first. Its ragdoll's 12 limited-hinge leg joints go on QuadrupedA's hinge joint; 11 parent pivots moved onto the joints. Attacks play but carry no hit events yet.",
  "skyrim": {
   "race": "WolfRace",
   "com": "Canine_COM",

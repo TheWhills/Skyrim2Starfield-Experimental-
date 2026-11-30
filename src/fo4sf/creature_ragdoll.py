@@ -18,6 +18,16 @@ unnamed ragdoll skeleton with the bodies' parent indices and boneToBodyMap 0..n-
 Built by editing the vanilla ragdoll (template types and settings: materials, motion properties, filter info, motors,
 friction atoms) through hktagwrite; the writer's round trip of the trilobite's ragdoll reads back value for value
 (its item order differs from Havok's own).
+
+Hinges (verified 2026-11-30 on the wolf's skeleton.nif, 12 of its 21 joints): bhkLimitedHingeConstraint has the same
+header and 8 vectors, read as two frames, A's (axis, perp, axis x perp, pivot) in A's body and B's in B's (every
+frame orthonormal and right-handed to 1e-7, the axes agree in world to about 2 deg, rest angles 0 - 6 deg inside the
+limits), then min angle, max angle, max friction. Starfield's vanilla QuadrupedA ragdoll has an
+hkpLimitedHingeConstraintData (transforms = those columns, angLimit about column 0 measured from column 1, one
+friction axis), so a hinge is written on that template joint; a template without one cannot take hinges.
+Pivots: every wolf joint's A pivot is the child body's origin, but 9 of the 21 B pivots sit 2 - 115 mm from that
+point in world (the chicken's agree); the B pivot is moved onto A's when they differ by more than PIVOT_TOLERANCE, so
+the solver does not yank the joints together when the ragdoll takes over ("pivot_fix" per body).
 """
 import copy
 import math
@@ -30,6 +40,9 @@ from . import hktagfile, hktagwrite
 from . import nif as nifmod
 
 RAGDOLL_TYPE = "hknpRagdollData"
+RAGDOLL_JOINT, HINGE_JOINT = "hkpRagdollConstraintData", "hkpLimitedHingeConstraintData"
+PIVOT_TOLERANCE = 0.001                    # havok units (metres): B pivots further than this from A's are moved
+DIRECTIONS_A, DIRECTIONS_B = ("twist_a", "plane_a", "axis_a", "perp_a"), ("twist_b", "plane_b", "axis_b", "perp_b")
 COLLISION_FLAGS = 0x80
 ARRAY_ALIGN, OBJECT_ALIGN = 16, 8          # the vanilla ragdoll's item alignment (hktagwrite.Writer)
 
@@ -53,9 +66,10 @@ def _name(n, i) -> Optional[str]:
 def skyrim_bodies(nif_bytes: bytes) -> List[Dict]:
     """The ragdoll of a Skyrim skeleton NIF: per body (parents first) {"node", "world_t" (3), "world_R" (3x3, v_world
     = R v_local), "radius", "a", "b" (capsule ends, node frame), "mass", "inertia" (3x3), "com" (3), "parent" (index
-    into the list or -1), "constraint": {twist_a, plane_a, pivot_a, twist_b, plane_b, pivot_b, cone, plane_min,
-    plane_max, twist_min, twist_max, friction} or None}. Non-capsule shapes and joints other than
-    bhkRagdollConstraint raise ValueError."""
+    into the list or -1), "constraint": None, or {kind "ragdoll", twist_a, plane_a, pivot_a, twist_b, plane_b,
+    pivot_b, cone, plane_min, plane_max, twist_min, twist_max, friction}, or {kind "hinge", axis_a, perp_a, pivot_a,
+    axis_b, perp_b, pivot_b, min, max, friction}; "pivot_fix" (metres the B pivot was moved onto A's, 0 if none)}.
+    Non-capsule shapes and other joint types raise ValueError."""
     n = nifmod.parse(nif_bytes)
     world = nifmod.world_transforms(n)
     raw, body_index = [], {}
@@ -87,18 +101,34 @@ def skyrim_bodies(nif_bytes: bytes) -> List[Dict]:
             ea, eb = struct.unpack_from("<2i", cb, 4)
             if ea != b["block"] or eb not in body_index:
                 continue
-            if n.type_of(c) != "bhkRagdollConstraint":
-                # bhkLimitedHingeConstraint (the wolf's legs: 12 of its 21 joints, 2026-11-30) lays its 8 vectors and
-                # limits out differently: read as a ragdoll joint it would give wrong axes and limits, silently
-                raise ValueError(f"{b['node']}: {n.type_of(c)} (only bhkRagdollConstraint joints are converted)")
+            kind = n.type_of(c)
             v = [np.array(struct.unpack_from("<4f", cb, 16 + 16 * k)) for k in range(8)]
-            lim = struct.unpack_from("<6f", cb, 144)
             b["parent"] = body_index[eb]
-            b["constraint"] = {"twist_a": _unit(v[0]), "plane_a": _unit(v[1]), "pivot_a": v[3][:3],
-                               "twist_b": _unit(v[4]), "plane_b": _unit(v[5]), "pivot_b": v[7][:3],
-                               "cone": lim[0], "plane_min": lim[1], "plane_max": lim[2], "twist_min": lim[3],
-                               "twist_max": lim[4], "friction": lim[5]}
+            if kind == "bhkRagdollConstraint":
+                lim = struct.unpack_from("<6f", cb, 144)
+                b["constraint"] = {"kind": "ragdoll", "twist_a": _unit(v[0]), "plane_a": _unit(v[1]),
+                                   "pivot_a": v[3][:3], "twist_b": _unit(v[4]), "plane_b": _unit(v[5]),
+                                   "pivot_b": v[7][:3], "cone": lim[0], "plane_min": lim[1], "plane_max": lim[2],
+                                   "twist_min": lim[3], "twist_max": lim[4], "friction": lim[5]}
+            elif kind == "bhkLimitedHingeConstraint":
+                lo, hi, fr = struct.unpack_from("<3f", cb, 144)
+                b["constraint"] = {"kind": "hinge", "axis_a": _unit(v[0]), "perp_a": _unit(v[1]), "pivot_a": v[3][:3],
+                                   "axis_b": _unit(v[4]), "perp_b": _unit(v[5]), "pivot_b": v[7][:3],
+                                   "min": lo, "max": hi, "friction": fr}
+            else:
+                raise ValueError(f"{b['node']}: {kind} (only ragdoll and limited-hinge joints are converted)")
         out.append(b)
+    for b in out:
+        b["pivot_fix"] = 0.0
+        k = b["constraint"]
+        if k is None:
+            continue
+        p = out[b["parent"]]
+        pa = b["world_t"] + b["world_R"] @ k["pivot_a"]
+        gap = float(np.linalg.norm(p["world_t"] + p["world_R"] @ k["pivot_b"] - pa))
+        if gap > PIVOT_TOLERANCE:                         # the joint is where the child's pivot says (its origin)
+            k["pivot_b"] = p["world_R"].T @ (pa - p["world_t"])
+            b["pivot_fix"] = gap
     for b in out:
         del b["block"]
     return out
@@ -129,9 +159,9 @@ def to_rig_frames(bodies: List[Dict], rig_worlds: Dict[str, np.ndarray], name_ma
         if k is None:
             continue
         p = out[c["parent"]]
-        c["constraint"] = dict(k, twist_a=c["frame"] @ k["twist_a"], plane_a=c["frame"] @ k["plane_a"],
-                               pivot_a=c["frame"] @ k["pivot_a"] + c["offset"],
-                               twist_b=p["frame"] @ k["twist_b"], plane_b=p["frame"] @ k["plane_b"],
+        moved = {key: c["frame"] @ k[key] for key in DIRECTIONS_A if key in k}
+        moved.update({key: p["frame"] @ k[key] for key in DIRECTIONS_B if key in k})
+        c["constraint"] = dict(k, **moved, pivot_a=c["frame"] @ k["pivot_a"] + c["offset"],
                                pivot_b=p["frame"] @ k["pivot_b"] + p["offset"])
     return out
 
@@ -174,7 +204,13 @@ def build_ragdoll(template_blob: bytes, bodies: List[Dict], total_mass: Optional
         raise ValueError("template is not a ragdoll with bodies and constraints")
     tpl_root = root["bodyCinfos"][0]
     tpl_cap = next(b for b in root["bodyCinfos"] if b["shape"].get("$class") == "hknpCapsuleShape")
-    tpl_con = root["constraintCinfos"][0]
+    by_class = {}
+    for c in root["constraintCinfos"]:
+        by_class.setdefault(c["constraintData"].get("$class"), c)
+    tpl_con = by_class.get(RAGDOLL_JOINT, root["constraintCinfos"][0])
+    tpl_hinge = by_class.get(HINGE_JOINT)
+    if tpl_hinge is None and any((b["constraint"] or {}).get("kind") == "hinge" for b in bodies):
+        raise ValueError("the template ragdoll has no hinge joint (hkpLimitedHingeConstraintData) to write hinges on")
     sk = root["skeleton"]
     cinfos, cons, parents = [], [], []
     for i, b in enumerate(bodies):
@@ -198,6 +234,17 @@ def build_ragdoll(template_blob: bytes, bodies: List[Dict], total_mass: Optional
         parents.append(int(b["parent"]))
         k = b["constraint"]
         if k is None:
+            continue
+        if k.get("kind") == "hinge":
+            c = copy.deepcopy(tpl_hinge)
+            at = c["constraintData"]["atoms"]
+            at["transforms"]["transformA"] = _transform(k["axis_a"], k["perp_a"], k["pivot_a"])
+            at["transforms"]["transformB"] = _transform(k["axis_b"], k["perp_b"], k["pivot_b"])
+            at["angLimit"]["minAngle"], at["angLimit"]["maxAngle"] = float(k["min"]), float(k["max"])
+            at["angFriction"]["maxFrictionTorque"] = float(k["friction"]) * k_mass
+            c["bodyA"] = {"serialAndIndex": i}
+            c["bodyB"] = {"serialAndIndex": int(b["parent"])}
+            cons.append(c)
             continue
         c = copy.deepcopy(tpl_con)
         at = c["constraintData"]["atoms"]
