@@ -285,8 +285,18 @@ def scale_linear(rgba, factors):
     """rgba with each channel multiplied (linear light) by factors; detail and alpha kept (2026-11-20: a baked face
     moved from its template's body tone to the NPC's by the ratio of the two body tone textures)."""
     f = np.asarray(factors, np.float32)
-    out = linear_to_srgb(np.clip(srgb_to_linear(rgba[..., :3]) * f[None, None, :], 0.0, 1.0))
+    out = linear_to_srgb(scaled_keeping_hue(srgb_to_linear(rgba[..., :3]), f))
     return np.concatenate([np.round(out).clip(0, 255).astype(np.uint8), rgba[..., 3:4]], -1)
+
+
+def scaled_keeping_hue(lin, f):
+    """lin (linear light, ..., 3) times f per channel; a pixel that would go past white is brought back by its
+    brightest channel instead of each channel cut at 1 (2026-11-30, owner: Olfina's face "yellowish": her pale
+    template face lifted 1.30 / 1.36 / 1.30 to tone 0 cut red at 255 - median (255, 200, 157) - while green and
+    blue kept rising, so the light skin turned yellow)."""
+    out = lin * np.asarray(f, np.float32)
+    peak = out.max(axis=-1, keepdims=True)
+    return np.where(peak > 1.0, out / np.maximum(peak, 1e-6), out).clip(0.0, 1.0)
 
 
 def tone_ratio(from_colour, to_colour):
@@ -301,5 +311,5 @@ def match_median(rgba, target):
     alpha kept (2026-11-12: a template's baked face recoloured to match the race's own face tone texture)."""
     have = srgb_to_linear(np.array(median_colour(rgba), np.float32))
     f = srgb_to_linear(np.array(target, np.float32)) / np.maximum(have, 1e-4)
-    out = linear_to_srgb(np.clip(srgb_to_linear(rgba[..., :3]) * f[None, None, :], 0.0, 1.0))
+    out = linear_to_srgb(scaled_keeping_hue(srgb_to_linear(rgba[..., :3]), f))
     return np.concatenate([np.round(out).clip(0, 255).astype(np.uint8), rgba[..., 3:4]], -1)

@@ -900,3 +900,15 @@ why the mod needs no clothes of its own.
   textures/s2s/eyes/<name>_color.dds, appended to both lists as S2S_<name> (a mod's eyes outside Actors/Character/
   Eyes keep their folder: S2S_ranaline_eyebrown, not vanilla EyeBrown), the NPC's ECOL set to it. Offline on the 78
   NPCs (verified): 23 textures, every NPC on its own Skyrim eye. Unverified in game.
+- 2026-11-30 owner's first look at Whiterun with the elf tones and Skyrim eyes built (17:45): Irileth, Athis,
+  Elrindir still a plain human face (Athis' body blue-grey: STON 42 works on the body), the elves' eyes not red,
+  Olfina's face "yellowish". Found, from the installed files: the elves' baked faces ARE written in their tone
+  (Irileth's 0000083a_color.dds median (82, 93, 82)) and S2SRaceTest.esm's FaceSkinTones lists hold the Dunmer face
+  tones (index 42 -> dunmer/face/female_sk6_color.dds, median (87, 105, 99)); no later plugin overrides them. But an
+  own head draws no baked face (children-mods.md, 2026-11-19), so the face is built from STON, and the one own head
+  verified with a face of its tone (Frodnar) keeps his Dermaesthetic layer, while the elves had it dropped (EDCT 0).
+  Changed (supported hypothesis): race_skin(runtime_face=True) for an NPC with its own head keeps the layer
+  (faces.json race.skin.skin_layer). Olfina (verified offline): her template face lifted 1.30 / 1.36 / 1.30 to
+  tone 0 clipped red - baked median (255, 200, 157) - so the light skin went yellow; skintone.scale_linear /
+  match_median now bring a pixel past white back by its brightest channel (scaled_keeping_hue). Eyes: unresolved -
+  the eye lists, texture paths and the race eye models' material (left_eye.mat, as vanilla) all check out offline.

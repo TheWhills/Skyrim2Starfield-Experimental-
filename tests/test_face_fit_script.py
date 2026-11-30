@@ -762,6 +762,11 @@ class RaceNpcTests(unittest.TestCase):
             # no Skyrim colour: the middle tone; a race without tones: unchanged
             self.assertEqual(S.race_skin(subs, {"tones": t}, False, None)[1]["slot"], 4)
             self.assertEqual(S.race_skin(subs, {"tones": None}, False, [1, 2, 3]), (subs, None, None))
+            # 2026-11-30: an own head's face is built from STON (no baked face on an own head): the layer stays
+            out, info, _c = S.race_skin(subs, {"tones": t}, False, [142, 104, 71], runtime_face=True)
+            self.assertEqual(dict(out)[b"STON"], bytes([30]))
+            self.assertEqual(dict(out)[b"QNAM"], Z("European_Male_md1_Sk3"))
+            self.assertTrue(info["skin_layer"].startswith("kept"))
 
     def test_human_face_colour(self):
         """2026-11-12: templates chosen by face ethnicity first; a template whose skin tone differs from the NPC's

@@ -211,23 +211,32 @@ def race_tone_rank(ramp, rgb):
     return min(range(len(ramp)), key=lambda k: abs(y(ramp[k]) - y(rgb)))
 
 
-def race_skin(subs, conv, female, rgb):
+def race_skin(subs, conv, female, rgb, runtime_face=False):
     """(subs, info, colour or None): an NPC of a converted race with tones of its own on the race's tone nearest its
     Skyrim skin (STON = the race's first tone + slot), without the human Dermaesthetic face skin layer; colour:
     bytes -> bytes recolouring its baked face to that tone's body texture (race_heads.face_tone, as the race's own
-    NPCs and presets). (subs, None, None) for a race without tones."""
+    NPCs and presets). (subs, None, None) for a race without tones.
+    runtime_face (an NPC with its own head): the Dermaesthetic layer is kept. 2026-11-30, owner: Irileth, Athis and
+    Elrindir, own heads, show a plain human face over a Dunmer / Bosmer body. The game does not draw baked face
+    textures on an own head (children-mods.md, 2026-11-19), so the face is built from STON's face tone; the one
+    own-head NPC verified with a face of its tone, Frodnar, keeps its Dermaesthetic layer (EDCT 1, QNAM
+    European_Male_Md1_Sk1, STON 6), while the elves, without it (EDCT 0), get the head material's default face
+    (supported hypothesis: the layer picks the phenotype's FaceSkinTones list, which S2SRaceTest.esm extends)."""
     t = conv.get("tones")
     if not t or female not in t["ramp"]:
         return subs, None, None
     import race_heads as rh
     k = race_tone_rank(t["ramp"][female], rgb)
-    subs = rh.without_layer(rh.with_ston(subs, t["first"] + k), rh.SKIN_LAYER)
+    subs = rh.with_ston(subs, t["first"] + k)
+    if not runtime_face:
+        subs = rh.without_layer(subs, rh.SKIN_LAYER)
     try:
         target = rh.face_targets(t["textures"], t["folder"], rank=k).get(female)
     except OSError:                   # the tone textures are not beside race_heads.json (point at race_heads' --out)
         target = None
     info = {"slot": k, "ston": t["first"] + k, "menu_tone": t["first"] + k + 1, "skyrim_rgb": rgb,
-            "face_target": list(target) if target else None}
+            "face_target": list(target) if target else None,
+            "skin_layer": "kept (own head: face from STON)" if runtime_face else "dropped"}
     return subs, info, (rh.face_tone(target) if target else None)
 
 
@@ -2646,7 +2655,8 @@ def main(argv=None):
                 row.setdefault("race", {}).update(npc_race=f"S2S_{conv_races[sky_race]['name']}Race",
                                                   parts_swapped=swapped)
                 rgb = (((row.get("dressed") or {}).get("face_colors") or {}).get("skin") or {}).get("skyrim_rgb")
-                subs, rskin, face_colour = race_skin(subs, conv_races[sky_race], row["female"], rgb)
+                own = isinstance(row.get("own_head"), dict) and bool(row["own_head"].get("model"))
+                subs, rskin, face_colour = race_skin(subs, conv_races[sky_race], row["female"], rgb, runtime_face=own)
                 if rskin:                    # 2026-11-30: reported for every NPC, not only those with their own head
                     row["race"]["skin"] = rskin
             if isinstance(row.get("own_head"), dict) and row["own_head"].get("model"):
