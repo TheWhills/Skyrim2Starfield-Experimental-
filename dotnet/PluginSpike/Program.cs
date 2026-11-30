@@ -44,6 +44,22 @@ var sourceMap = new SortedDictionary<string, string>();      // source form key 
 // every navmesh written (interiors and exterior), for the NAVI entries and the load doors' XNDP: its key, geometry and
 // parent (world + grid, or cell)
 var navInfos = new List<(FormKey nav, NavmeshGeometry geo, FormKey? world, short gx, short gy, FormKey? cell)>();
+// the Skyrim references make_furniture.py's furniture.json places, by cell ("exterior": EXTFURN further on; an
+// interior: REFR:FO4Port_<cell>:<ref>): a package may only name furniture that is placed (2026-11-30)
+Dictionary<string, string>? furnCellOf = null;
+FormKey? PlacedFurnitureKey(string src)
+{
+    if (furnCellOf == null)
+    {
+        furnCellOf = new Dictionary<string, string>();
+        var fp = Environment.GetEnvironmentVariable("FURNITURE");
+        if (fp != null && File.Exists(fp))
+            foreach (var r in JsonDocument.Parse(File.ReadAllText(fp)).RootElement.GetProperty("refs").EnumerateArray())
+                furnCellOf[r.GetProperty("formkey").GetString()!] = r.GetProperty("cell").GetString()!;
+    }
+    if (!furnCellOf.TryGetValue(src, out var c)) return null;
+    return c == "exterior" ? IdFor("EXTFURN:" + src) : IdFor($"REFR:FO4Port_{c}:{src}");
+}
 // the FormKey a later Id(key) will give, without claiming the key (a package naming furniture placed further on)
 FormKey IdFor(string key)
 {
@@ -710,6 +726,7 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
         pk.ScheduleMinute = (sbyte)sch.GetProperty("minute").GetInt32();
         pk.ScheduleDurationInMinutes = sch.GetProperty("duration_min").GetInt32();
         pk.PreferredSpeed = (Package.Speed)pj.GetProperty("speed").GetInt32();
+        var unplaced = false;
         foreach (var ip in pj.GetProperty("inputs").EnumerateObject())
         {
             var idx = sbyte.Parse(ip.Name);
@@ -792,7 +809,15 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                 case "ref" when d is PackageDataTarget pt:
                 {
                     var srcF = v.GetProperty("source").GetString()!;
-                    var fk = placedBySource.TryGetValue(srcF, out var inKey) ? inKey : IdFor("EXTFURN:" + srcF);
+                    var placedKey = placedBySource.TryGetValue(srcF, out var inKey) ? inKey : PlacedFurnitureKey(srcF);
+                    if (placedKey is not FormKey fk)
+                    {
+                        // 2026-11-30: never a Sit / UseIdleMarker package on its vanilla target (Whiterun's stall keepers
+                        // walked to a chair in Neon): no furniture placed for it, no package
+                        notes.Add($"{edid}: input {idx}: Skyrim {srcF} is not placed as furniture in this build; package left out");
+                        unplaced = true;
+                        break;
+                    }
                     if (pt.Target is PackageTargetSpecificReference sr) sr.Reference.SetTo(fk);
                     else
                     {
@@ -806,6 +831,7 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                 default: notes.Add($"{edid}: input {idx} is {d.GetType().Name}, not {v.GetProperty("kind").GetString()}; vanilla kept"); break;
             }
         }
+        if (unplaced) continue;
         mod.Packages.Add(pk);
         npc.Packages.Add(new FormLink<IPackageGetter>(pk.FormKey));
         builtPackages.TryAdd(pj.GetProperty("edid").GetString()!, (pk.FormKey, pkSig));
@@ -823,6 +849,10 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
             // packages make_schedule adds (--sit-at: "skyrim" null) get no vanilla fallback: a vanilla Sit package names
             // some vanilla furniture elsewhere
             if (pj.TryGetProperty("skyrim", out var skj) && skj.ValueKind == JsonValueKind.Null) continue;
+            // nor a Sit / UseIdleMarker package (2026-11-30): its vanilla copy names a vanilla reference elsewhere
+            // (Carlotta, Fralia, Anoriath, Jenassa: FC_Neon_AyumiKomikoDefaultPackage, a chair in Neon)
+            var sft = pj.TryGetProperty("sf_template", out var sftj) ? sftj.GetString() : null;
+            if (sft == "Sit" || sft == "UseIdleMarker") continue;
             var tkey = new FormKey(sfEsm, Convert.ToUInt32(pj.GetProperty("sf_template_form").GetString(), 16) & 0xFFFFFF);
             if (vanillaPackage.TryGetValue(tkey, out var vp0) && !npc.Packages.Any(l => l.FormKey == vp0.FormKey))
             {

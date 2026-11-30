@@ -251,6 +251,8 @@ SETTLED_STAGE = 1000.0                   # past every stage (Skyrim stages are 0
 # a variable of a reference's Papyrus script (Hod's sawmill: ResourceObjectSawRiverwood's state): only that script,
 # converted, can answer
 SCRIPT_STATE = {F["GetVMScriptVariable"]}
+# Skyrim's clock (GLOB 0x35-0x39: GameYear, GameMonth, GameDay, GameHour, GameDaysPassed; verified in Skyrim.esm)
+CLOCK_GLOBALS = {0x35, 0x36, 0x37, 0x38, 0x39}
 STORY_ALIAS = {F[n] for n in ("GetIsAliasRef", "GetInCurrentLocAlias", "IsInSameCurrentLocAsRefAlias",
                               "LocAliasHasKeyword")}
 OPS = {0: lambda a, b: a == b, 1: lambda a, b: a != b, 2: lambda a, b: a > b, 3: lambda a, b: a >= b,
@@ -337,6 +339,14 @@ def evaluate(c: Dict, speaker: Dict, world: World) -> Tuple[Optional[bool], str]
         v = {F["GetStage"]: SETTLED_STAGE, F["GetStageDone"]: 1.0, F["GetQuestCompleted"]: 1.0,
              F["GetQuestRunning"]: 0.0}[f]
         return op(v, want), "settled"
+    if world.settled and f == F["GetVMQuestVariable"]:
+        # 2026-11-30 (owner: Saffir / Amren, Adrianne / Idolaf stand at one spot all day): a quest script's variables
+        # are 0 at the start, but a settled game is past the scripts that set them (DialogueWhiterun's
+        # EstablishScene_var / pAmrenScene_var: the intro scenes played) - only the script can answer
+        return None, "script"
+    if world.settled and f == F["GetGlobalValue"] and p1 in CLOCK_GLOBALS:
+        # the clock moves on in a settled game: GameHour >= 8 and < 20 holds by day, not at the start's hour
+        return None, "ambient"
     if f in START_ZERO:
         return op(0.0, want), "start"
     if f in STORY_ALIAS:
