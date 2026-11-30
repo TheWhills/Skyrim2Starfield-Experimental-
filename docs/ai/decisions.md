@@ -3015,3 +3015,16 @@ Skyrim.esm's 9,717 interior light references with XRDS are negative and base + X
 the values centre near 0 (docs/interior/lighting-model.md). The old reading gave Whiterun's hearths 11 m for 2.7 - 9.8 m.
 **Alternatives:** keep the absolute reading for large values (no explanation for the negatives or the bound);
 ignore XRDS (loses Skyrim's per-reference sizes).
+
+## 2026-11-29: Skyrim lit shapes with a glow become Starfield ColorEmissive materials (Claude)
+**Decision:** a lit shape with Own_Emit and a non-black emissive colour gets a material parented to vanilla's
+ColorEmissive shader model. Its emissive texture (slot 7, BC1 sRGB) is the diffuse x the glow map (glow shader type
+only). The tint and the fixed (non-adaptive) LuminousEmittance come from colour x multiple, linearised as the light
+model does, x lightmodel.physical_env_scale(). **Why:** Skyrim's window glass glows (+1.86 stops over the median in the
+owner's Warmaiden's pair) and ours was dark. Skyrim's glow is albedo x colour x multiple (x glow map) added to its light
+(Community Shaders' Lighting.hlsl). ColorEmissive is the lit single-layer emissive model of 554 vanilla materials.
+Using the light model's scale keeps the glow in Skyrim's ratio to the room's lights (docs/interior/lit-emission.md).
+**Alternatives:** adaptive emittance (vanilla's usual; it glowed "in the dark A LOT" on our water effects), the
+LayeredEmissivityComponent on the standard template (vanilla uses it on effects), the ambient scale 150 instead of the
+physical 20.1 (7.5x brighter; it is the cube's empirical scale, not the lights'), the glow map alone as the emissive
+texture (drops Skyrim's albedo factor).
