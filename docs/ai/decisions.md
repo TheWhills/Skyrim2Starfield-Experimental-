@@ -3046,3 +3046,10 @@ concentrated", "so bright right on the food", corners dark, exposure pumping; Sk
 (colour x fade x (1 - (d/r)^2)); near a source the inverse square put 8x the light at 0.3 m against 3 m where Skyrim
 has 1.4x. **Alternatives:** sphere area lights (unmeasured, the calibration rows never read); splitting lights; a fixed
 exposure per room (next if the exposure still pumps).
+
+## 2026-11-30: interior exposure pinned at EV 4 (Claude)
+**Decision:** the interiors' auto exposure runs with ExposureMin = ExposureMax = 4 (riverwood_doors defaults), i.e. a
+fixed exposure. **Why:** owner: the adapting exposure made everything look washed out and hid what the lighting is;
+Starfield's own interiors use a fixed exposure; EV 4 is the level at which ambient 150 matched Skyrim (14:06 build).
+**Alternatives:** a per-room fixed exposure (Skyrim's eye adaptation baked per room, the 2026-11-21 rule: the
+hall-to-bedroom gap was 2.9 stops); CameraExposureMode FIXED with FixedValue (unmeasured in our image space).
