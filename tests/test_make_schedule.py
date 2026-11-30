@@ -216,7 +216,9 @@ class ExteriorTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(M.main(args), 0)
             with open(os.path.join(work, "actors.json")) as fh:
-                self.assertEqual(json.load(fh)["actors"][0]["packages"], [])
+                # nothing converts without --exterior: since 2026-11-30 a sandbox around its own spot instead
+                self.assertEqual([p["edid"] for p in json.load(fh)["actors"][0]["packages"]],
+                                 ["S2S_AlvorFallbackSandbox"])
 
             # 2026-11-15: an NPC Skyrim places outdoors (in a converted exterior cell) stands there; without
             # --exterior it is left out with a note
@@ -291,6 +293,27 @@ class AliasTests(unittest.TestCase):
                              ("near_reference", "000602:Skyrim.esm", M.CARRY_RADIUS_M))
             self.assertTrue(any("Carry End (SingleRef)" in n for n in notes))
             self.assertFalse(any("Eat Location" in n for n in notes))
+
+
+class WhiterunRuleTests(unittest.TestCase):
+    """2026-11-30 (Whiterun's NPCs): SandboxMultiLocation as a Sandbox at its first location (Kodlak, Hod at the inn),
+    and a sandbox around its own spot for an NPC none of whose packages converted (Balgruuf, Irileth, Proventus)."""
+    SANDBOX = {"form": 0x2CB1, "pack": {"inputs": [{"type": "Bool", "value": 0}, {"type": "Location", "value": None}],
+                                        "input_names": [{"index": 12, "name": None}, {"index": 2, "name": None},
+                                                        {"index": 12, "name": "Unlock"}, {"index": 2, "name": "Location"}]}}
+
+    def test_multilocation_maps_to_sandbox(self):
+        self.assertEqual(M.SKY_TO_SF["sandboxmultilocation"], "Sandbox")
+        self.assertIn("sandboxmultilocation", M.FIRST_LOCATION_ONLY)
+
+    def test_fallback_sandbox(self):
+        p = M.fallback_sandbox("BalgruuftheGreater", self.SANDBOX)
+        self.assertEqual(p["edid"], "S2S_BalgruuftheGreaterFallbackSandbox")
+        self.assertEqual(p["sf_template_form"], "00002CB1")
+        self.assertEqual((p["schedule"]["month"], p["schedule"]["hour"], p["schedule"]["duration_min"]), (0, -1, 0))
+        self.assertEqual(p["inputs"]["2"]["type"], "near_editor_location")
+        self.assertAlmostEqual(p["inputs"]["2"]["radius_m"], 7.314, places=3)
+        self.assertIsNone(M.fallback_sandbox("X", {"form": 1, "pack": {"inputs": [], "input_names": []}}))
 
 
 class SitAtTests(unittest.TestCase):

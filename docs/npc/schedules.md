@@ -256,3 +256,25 @@ meals 6:00 and 12:00; sleep; a default sandbox); left out FrodnarPlayNearPlayer7
 FrodnarPlayMarker < 1000 units: a Starfield condition not written yet). Unverified in game: where they are by hour,
 and DorthePlay following Frodnar.
 
+## Whiterun's people (2026-11-30)
+Owner: "get whiterun NPCs in game now that we have interiors set up, with their schedules", outfits converted before
+worn as they are, only the missing ones converted, one outfit for everyone who wears it.
+- scripts/npc/town_npcs.py (read-only): every NPC Skyrim places (ACHR) in Whiterun's converted interiors and city
+  cells, its outfit as item_convert resolves it (with the children mods), and what S2S Clothes / S2S Face Test hold.
+  **Verified** on the owner's files: 57 unique adults and 6 children to place; 50 left out as quest people (guards,
+  Lydia, the civil war's: initially disabled or enable-parented) and 6 not unique (a cow, skeevers, corpses). 24 of the 63
+  wear an outfit S2SClothes already has (nothing converted), 6 an outfit whose items are all converted (only the
+  outfit record is added), the rest need 50 new items (armour sets, monk robes, the Jarl's clothes, ...).
+- The fits ran with the game open (each item / face cached as it finishes); the plugins are written by
+  tools/owner/whiterun_npcs.ps1 once Starfield is closed (it locks them).
+- make_schedule on the 63 (dry run, verified): all placed (indoors), 199 packages. Left out: 24 quest-only at the
+  settled moment, 5 whose place is outside the batch (Solitude's palace, the Battle-Born / Chillfurrow farms).
+  Two rules added: SandboxMultiLocation (Kodlak's day; Riverwood's HodSleepingGiant19x3) -> Sandbox at its first
+  location, as SandboxWorkingMultiLocation; and an NPC none of whose packages converted (Balgruuf, Irileth, Proventus:
+  their own packages are the civil war's, the throne-room day comes from quest aliases, not converted) gets a sandbox
+  around its own Skyrim spot instead of the copied template's default.
+- The city's navmesh: Skyrim's WhiterunWorld navmesh is 44 records in cells x 4..7, y -3..0 (the staging's "cell"
+  is another grid). make_skyrim_navmesh export --world-edid WhiterunWorld --around 6,-1 --radius 2 (verified offline:
+  60 Starfield navmeshes, 37 door links, nothing unreadable); riverwood_doors.ps1 -NavWorld passes the world.
+- Unverified in game: everything above. Open: voices (no Skyrim lines converted for Whiterun's NPCs yet: generic
+  greetings), the guards (leveled / civil-war swapped), quest-alias packages (the Jarl's court).

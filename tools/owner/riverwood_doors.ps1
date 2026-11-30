@@ -24,6 +24,8 @@ param(
     [switch]$NoInstall,
     [switch]$Navmesh,
     [string]$NavAround = "Riverwood",
+    # the Skyrim worldspace -NavAround is in (2026-11-30: WhiterunWorld for the city's own navmesh, so its NPCs walk)
+    [string]$NavWorld = "Tamriel",
     [int]$NavRadius = 2,
     [switch]$Resurvey,         # redo the vanilla navmesh survey (it is kept between runs)
     # Skyrim NPCs to place with their AI packages. Default (2026-11-15, owner: "why you keep losing progress"): every
@@ -246,7 +248,7 @@ if ($Navmesh) {
         Run python -I scripts\interior\navmesh_survey.py @sv
         if ($LASTEXITCODE -ne 0) { Fail "navmesh survey" }
     }
-    Run python -I scripts\terrain\make_skyrim_navmesh.py export --skyrim "$SKY\Skyrim.esm" --exterior $Exterior --out $navWork --around $NavAround --radius $NavRadius --navmesh-defaults $navDef
+    Run python -I scripts\terrain\make_skyrim_navmesh.py export --skyrim "$SKY\Skyrim.esm" --exterior $Exterior --out $navWork --around $NavAround --radius $NavRadius --navmesh-defaults $navDef --world-edid $NavWorld
     if ($LASTEXITCODE -ne 0) { Fail "navmesh export" }
 }
 
@@ -317,7 +319,7 @@ if ($rc -ne 0) { Fail "PluginSpike (paste its output: compile errors name the Mu
 
 if ($Navmesh) {
     Step "3b. compare the navmesh in $Plugin with Skyrim's"
-    Run python -I scripts\terrain\make_skyrim_navmesh.py compare --skyrim "$SKY\Skyrim.esm" --work $navWork --plugin (Join-Path $staging $Plugin)
+    Run python -I scripts\terrain\make_skyrim_navmesh.py compare --skyrim "$SKY\Skyrim.esm" --work $navWork --plugin (Join-Path $staging $Plugin) --world-edid $NavWorld
     if ($LASTEXITCODE -ne 0) { Fail "navmesh compare" }
     Write-Host "open $navWork\compare.html in a browser" -ForegroundColor Green
 }

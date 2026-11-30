@@ -1,0 +1,245 @@
+"""Who lives in a converted town, and what each still needs before it can be placed with its schedule (read-only).
+
+    python -I scripts\\npc\\town_npcs.py --skyrim-data "$sky" --work C:\\Modding\\work\\s2s\\whiterun_interiors ^
+        --exterior C:\\Modding\\staging\\sky_whiterunworld --clothes "$mods\\S2S Clothes" --faces "$face\\faces.json" ^
+        --out C:\\Modding\\work\\s2s\\whiterun_interiors\\town_npcs
+
+2026-11-30 (owner: "get whiterun NPCs in game now that we have interiors set up, with their schedules ... if they
+wear an outfit we've already converted then put them in it without rerunning any outfit conversion, if the NPC wears
+one we haven't converted then ONLY convert the needed ones ... reusing it" when several wear the same). Every NPC Skyrim
+places (ACHR) in the batch's interiors (<work>\\cells.txt) or in the converted exterior's cells (<exterior>\\formids.json,
+as make_schedule --exterior reads it), with:
+  - what it is: unique or not, a leveled-list base (guards, bandits: no face of their own), its traits from a template,
+    its race (children: a child race), initially disabled / with an enable parent (quest people);
+  - its default outfit as item_convert.py resolves it (skyrim_outfits: the same armor list) and, per item, whether
+    S2SClothes already holds it (S2SClothes_ids.json: S2S_<ARMO EditorID>), and the outfit itself (S2S_<OTFT>);
+  - whether face_fit has made its face-test NPC (faces.json).
+Writes town_npcs.json and town_npcs.md, and the command lines that do only what is missing: item_convert for the
+outfits not converted yet (items converted before are reused there: "fitted before, reused"), face_fit with the NPCs
+it has plus the new ones (existing first: face_fit numbers its records in order, so the old ids stay), and the
+-Actors list for the town build.
+"""
+import argparse
+import json
+import os
+import struct
+import sys
+from collections import Counter
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(REPO, "src"))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "scripts", "armor"))
+
+from fo4sf import packages, skyrimnpc  # noqa: E402
+
+UNIQUE = 0x20                         # ACBS flags (xEdit TES5: Unique)
+INITIALLY_DISABLED = 0x800            # placed reference record flag
+IDS = "S2SClothes_ids.json"
+
+
+def batch_cell_names(work):
+    """EditorIDs of the batch's interior cells (<work>\\cells.txt: one cell.json path per line)."""
+    out = set()
+    path = os.path.join(work, "cells.txt")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line and os.path.exists(line):
+                    with open(line, encoding="utf-8") as c:
+                        out.add(json.load(c)["cell"])
+    return out
+
+
+def converted_ids(clothes_dir):
+    """{EditorID lower} of every record S2SClothes holds (its ids file), or None without one."""
+    path = os.path.join(clothes_dir or "", IDS)
+    if not clothes_dir or not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as fh:
+        return {k.lower() for k in (json.load(fh).get("ids") or {})}
+
+
+def fitted_faces(faces):
+    """[EditorID] of the NPCs faces.json has a face-test NPC for, in its order."""
+    return [r["edid"] for r in (faces or {}).get("npcs", []) if isinstance(r.get("test_npc"), dict) and r.get("edid")]
+
+
+def is_child_race(race_edid):
+    return "child" in (race_edid or "").lower()
+
+
+def classify(row):
+    """'place' (a unique NPC of its own), 'child' (placed after the children's outfits / faces), or why it waits:
+    'leveled' (a leveled-list base: guards, no face of their own), 'quest' (initially disabled or enable-parented:
+    appears with a quest), 'not unique' (a generic NPC: several references share one record)."""
+    if row["leveled"]:
+        return "leveled"
+    if row["disabled"] or row["enable_parent"]:
+        return "quest"
+    if not row["unique"]:
+        return "not unique"
+    return "child" if row["child"] else "place"
+
+
+def outfit_status(outfit, have):
+    """(items [{edid, converted}], outfit converted?) against S2SClothes' ids (None: unknown)."""
+    if not outfit:
+        return [], None
+    items = [{"edid": e, "converted": None if have is None else f"s2s_{e}".lower() in have} for e in outfit["items"]]
+    return items, None if have is None else f"s2s_{outfit['edid']}".lower() in have
+
+
+def plan(rows, faces_order):
+    """The command arguments that do only what is missing: {"item_convert_npcs", "item_convert_child_npcs" {race:
+    [npc]}, "new_items" [ARMO], "reused_items" [ARMO], "face_fit_npcs", "actors"}."""
+    placed = [r for r in rows if r["status"] in ("place", "child")]
+    need_outfit = [r for r in placed if r["outfit"] and r["outfit_converted"] is False]
+    adults = [r["edid"] for r in need_outfit if not r["child"]]
+    kids = {}
+    for r in need_outfit:
+        if r["child"]:
+            kids.setdefault(r["race"], []).append(r["edid"])
+    new_items, reused = [], []
+    for r in need_outfit:
+        for it in r["items"]:
+            (reused if it["converted"] else new_items).append(it["edid"])
+    known = {e.lower() for e in faces_order}
+    face = list(faces_order) + [r["edid"] for r in placed if r["edid"].lower() not in known]
+    return {"item_convert_npcs": adults, "item_convert_child_npcs": kids,
+            "new_items": sorted(set(new_items)), "reused_items": sorted(set(reused) - set(new_items)),
+            "face_fit_npcs": face, "actors": [r["edid"] for r in placed]}
+
+
+def report_md(rows, p, notes):
+    st = Counter(r["status"] for r in rows)
+    lines = ["# NPCs in the town and what each still needs", "",
+             "Status: " + ", ".join(f"{k} {v}" for k, v in sorted(st.items())), ""]
+    for n in notes:
+        lines.append(f"- note: {n}")
+    lines += ["", "| NPC | status | where | race | outfit | outfit converted | new items | face fitted |",
+              "|---|---|---|---|---|---|---|---|"]
+    for r in sorted(rows, key=lambda r: (r["status"], r["edid"].lower())):
+        new = [i["edid"] for i in r["items"] if i["converted"] is False]
+        lines.append(f"| {r['edid']} | {r['status']} | {r['cell']} | {r['race']} | {(r['outfit'] or {}).get('edid', '')} "
+                     f"| {r['outfit_converted']} | {', '.join(new)} | {r['face_fitted']} |")
+    lines += ["", f"New items to fit: {len(p['new_items'])} ({', '.join(p['new_items'])})",
+              f"Items already converted, reused: {len(p['reused_items'])}",
+              f"Adults whose outfit item_convert makes: {', '.join(p['item_convert_npcs']) or 'none'}",
+              f"Children per race: {json.dumps(p['item_convert_child_npcs'])}",
+              f"face_fit --npc ({len(p['face_fit_npcs'])}): {', '.join(p['face_fit_npcs'])}",
+              f"-Actors ({len(p['actors'])}): {','.join(p['actors'])}"]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--skyrim-data", required=True, help="Skyrim's Data folder (Skyrim.esm)")
+    ap.add_argument("--work", required=True, help="the interior batch work folder (cells.txt)")
+    ap.add_argument("--exterior", default="", help="the town's staged exterior (formids.json): NPCs placed outdoors too")
+    ap.add_argument("--clothes", default="", help="the S2S Clothes mod folder (S2SClothes_ids.json)")
+    ap.add_argument("--faces", default="", help="face_fit.py's faces.json")
+    ap.add_argument("--skyrim-mods-dir", default="", help="as item_convert.py: Skyrim mods whose outfits / NPC "
+                                                          "overrides win (the children mods)")
+    ap.add_argument("--skyrim-mod", action="append", default=[], help="as item_convert.py (repeatable)")
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    import make_schedule as MS
+    import item_convert as IC
+    esm = os.path.join(a.skyrim_data, "Skyrim.esm")
+    notes = []
+    cells = batch_cell_names(a.work)
+    if not cells:
+        ap.error(f"no cells in {a.work}\\cells.txt")
+    have = converted_ids(a.clothes)
+    if have is None:
+        notes.append("no S2SClothes_ids.json: which outfits are converted is unknown")
+    faces = None
+    if a.faces and os.path.exists(a.faces):
+        with open(a.faces, encoding="utf-8") as fh:
+            faces = json.load(fh)
+    faces_order = fitted_faces(faces)
+    sky = packages.Index(esm)
+    try:
+        ext = set()
+        if a.exterior:
+            fp = os.path.join(a.exterior, "formids.json")
+            if os.path.exists(fp):
+                ext = MS.exterior_cells(sky, fp)
+            else:
+                notes.append(f"no {fp}: outdoor NPCs left out")
+        cell_ids = {f for f in (sky.find_edid(b"CELL", c) for c in cells) if f is not None}
+        found = {}
+        for r in sky.by_type.get(b"ACHR", []):
+            c = sky.cell_of.get(r)
+            if c not in cell_ids and c not in ext:
+                continue
+            subs = sky.subs(r)
+            base = next((struct.unpack_from("<I", d)[0] for s, d in subs if s == b"NAME" and len(d) == 4), None)
+            if base is None:
+                continue
+            flags = sky.records[r][2]
+            where = sky.edid(c) if c in cell_ids else f"exterior {sky.edid(c) or f'{c:08X}'}"
+            row = found.get(base)
+            if row is not None:                    # placed more than once: keep the first, count the rest
+                row["references"] += 1
+                continue
+            row = {"base": f"{base:08X}", "references": 1, "cell": where, "ref": f"{r:06X}",
+                   "disabled": bool(flags & INITIALLY_DISABLED), "enable_parent": any(s == b"XESP" for s, _d in subs),
+                   "leveled": sky.kind(base) != "NPC_"}
+            if row["leveled"]:
+                row.update(edid=sky.edid(base) or row["base"], female=None, unique=False, race=None, child=False,
+                           templated=False, outfit_fid=None)
+            else:
+                n = skyrimnpc.parse_npc(sky.subs(base), base)
+                row.update(edid=n["edid"], female=n["female"], unique=bool(n.get("flags", 0) & UNIQUE),
+                           race=sky.edid(n["race"]) if n["race"] else None,
+                           templated=bool(n["template"] and n["template_flags"] & skyrimnpc.TEMPLATE_TRAITS),
+                           outfit_fid=n["outfit"])
+                row["child"] = is_child_race(row["race"])
+            found[base] = row
+    finally:
+        sky.close()
+    rows = list(found.values())
+    # outfits exactly as item_convert resolves them (its armor list per outfit)
+    named = [r["edid"] for r in rows if not r["leveled"] and r["outfit_fid"]]
+    source = esm
+    if a.skyrim_mod:                           # the load order item_convert.py reads with the same options
+        from fo4sf import skyrimload
+        source = skyrimload.LoadOrder(a.skyrim_data, skyrimload.mod_folders(a.skyrim_mods_dir, a.skyrim_mod))
+        notes.append("Skyrim load order: " + ", ".join(source.loaded()))
+    outfits, onotes = IC.skyrim_outfits(source, (), named) if named else ([], [])
+    notes += [n for n in onotes if "no default outfit" not in n]
+    arm = {}
+    if outfits:
+        from fo4sf import skyrimarmor
+        inv = skyrimarmor.read_armor_load_order(source) if source is not esm else skyrimarmor.read_armor(esm)
+        arm = {fid: x.get("edid") for fid, x in inv["armo"].items()}
+    by_npc = {}
+    for o in outfits:
+        info = {"edid": o["edid"], "items": [arm.get(f) or f"{f:08X}" for f in o["armor"]], "skipped": o["skipped"]}
+        for npc in o["npcs"]:
+            by_npc[npc.lower()] = info
+    fitted = {e.lower() for e in faces_order}
+    for r in rows:
+        r["outfit"] = by_npc.get(r["edid"].lower())
+        r["items"], r["outfit_converted"] = outfit_status(r["outfit"], have)
+        r["face_fitted"] = r["edid"].lower() in fitted
+        r["status"] = classify(r)
+        r.pop("outfit_fid", None)
+    p = plan(rows, faces_order)
+    os.makedirs(a.out, exist_ok=True)
+    with open(os.path.join(a.out, "town_npcs.json"), "w", encoding="utf-8") as fh:
+        json.dump({"npcs": rows, "plan": p, "notes": notes}, fh, indent=1)
+    md = report_md(rows, p, notes)
+    with open(os.path.join(a.out, "town_npcs.md"), "w", encoding="utf-8") as fh:
+        fh.write(md)
+    print(md)
+    print(f"-> {os.path.join(a.out, 'town_npcs.json')}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
