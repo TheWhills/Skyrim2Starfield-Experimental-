@@ -591,3 +591,7 @@ items or spinning parts; those read Tamriel). Decision in docs/ai/decisions.md (
   (verified, Skyrim.esm): 0267E5 is a PrisonMarker (the jail's arrival), WhiterunDragonsreach's door to the Great
   Porch leads into WhiterunDragonsreachWorld (not built), the Underforge's back door leads to Tamriel (another plugin).
   Masters: Starfield.esm, SkyrimTerrainWhiterunWorld.esm, S2SStances.esm. **In game unverified.**
+* Installed (2026-11-29 19:13, Starfield closed; second run 86 s with the conversion resumed): SkyrimWhiterun.esm and
+  its two archives in Data, after SkyrimWorlds_Register.esm in Plugins.txt; 35 door statics hidden in the installed
+  SkyrimTerrainWhiterunWorld.esm (backup .before_ref_overrides). Its masters are all active already (S2SStances.esm is
+  FO4Port.esm's master too). MO2: refresh and tick SkyrimWhiterun.esm last.
