@@ -174,14 +174,20 @@ def distance_fit(light: dict, light_pos, points) -> tuple:
 # which keeps its old lumens. PluginSpike: lumens = template x LIGHT_POWER x match_scale (LIGHT_RULE "area" = the old).
 MATCH_REF = {"radius_m": 8.0, "fade": 1.0, "d_m": 4.0}
 MATCH_LIMITS = (1.0 / 64.0, 64.0)
+# the effective fade (base + the reference's XLIG offset) is held to this: Whiterun's highest base fade is 3; the
+# Underforge has one light with an XLIG offset of +12.26 (fade 13; what Skyrim does with it: unresolved)
+MATCH_FADE_MAX = 3.0
 
 
 def skyrim_seen(d_m: float, radius_m: float, fade: float = 1.0) -> float:
-    """Skyrim's light as seen, linearised: (fade x (1 - (d / r)^2))^2.2 inside the radius (Lighting.hlsl's vanilla loop,
-    gamma-space colour x fade); 0 beyond it."""
+    """Skyrim's light as seen, linearised: x^2.2 for x = fade x (1 - (d / r)^2) inside the radius (Lighting.hlsl's
+    vanilla loop, gamma-space colour x fade); 0 beyond it. Above 1 (fade 1.5 - 3 near the light) linear, x: gamma is a
+    display curve on 0 .. 1, and x^2.2 there made Whiterun's fade-3 fill lights 11x the reference (supported hypothesis:
+    Skyrim's HDR pass sees those values roughly as they are)."""
     if radius_m <= 0 or d_m >= radius_m:
         return 0.0
-    return (max(fade, 0.0) * (1 - (d_m / radius_m) ** 2)) ** SKYRIM_GAMMA
+    x = max(fade, 0.0) * (1 - (d_m / radius_m) ** 2)
+    return x ** SKYRIM_GAMMA if x <= 1.0 else x
 
 
 def match_scale(light: dict, d_m) -> float:
@@ -189,7 +195,8 @@ def match_scale(light: dict, d_m) -> float:
     within MATCH_LIMITS."""
     r = max(float(light.get("radius") or 0.0) / UNITS_PER_M, 1.0)
     # the base's fade + the reference's XLIG offset, as skyrim_point (the build ignored the offset until now)
-    fade = max(float(light.get("fade", 1.0) or 0.0) + float(light.get("ref_fade_delta", 0.0) or 0.0), 0.05)
+    fade = min(max(float(light.get("fade", 1.0) or 0.0) + float(light.get("ref_fade_delta", 0.0) or 0.0), 0.05),
+               MATCH_FADE_MAX)
     d = r / 2 if d_m is None else min(max(d_m, 0.3), 0.9 * r)
     ref = MATCH_REF
     want = skyrim_seen(d, r, fade) / skyrim_seen(ref["d_m"], ref["radius_m"], ref["fade"])

@@ -482,6 +482,12 @@ exposes about 2 stops darker before the tone map; vanilla 20 / 20). Supported hy
   / at d], d = where the light lands (the median distance to the room's objects in its radius, 0.3 m .. 0.9 r; half
   the radius when none), reference 8 m, fade 1, 4 m (keeps its old lumens), within 1/64 .. 64. Fade below 1 and the
   reference's XLIG fade offset now count. LIGHT_RULE "area" in lighting.json: the rule before. light_audit uses the same.
+- Correction the same day (first build, verified from its cell JSON): Whiterun's fade-3 fill lights (11 - 12 m) came
+  out 13 - 23x the reference (152,000 lm), because fade 3 near the light raised to 2.2 is 11x; and one Underforge light
+  carries an XLIG fade offset of +12.26 (fade 13). Now the seen light is x^2.2 up to x = 1 and linear above (supported
+  hypothesis: gamma is a display curve on 0 .. 1), and the effective fade is held at MATCH_FADE_MAX 3 (Whiterun's highest
+  base fade): the fill lights at 6.5 - 15x (Amren's 54,000 lm, about the old rule's 59,000), the median small light
+  0.48x, the Underforge light 1.35x.
 - Expected (supported hypothesis): no bright discs at small lights; rooms lit mostly by small lights darker before the
   auto exposure, the ambient cube's share larger. Not changed: the disc's edge (Starfield's window is sharper than
   Skyrim's near the radius; RadiusFalloutExponent 4 on every vanilla light and DisableDistanceAttenuation are the
