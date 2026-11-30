@@ -129,3 +129,8 @@ repeated work, not one costly step: the same meshes' seam links rebuilt 27 times
 scipy, 55 % was the nearest-vertex search alone. Fixed without changing the result (docs/ai/optimization.md
 2026-11-30): 97 s -> 73 s numpy-only, 40 s -> 18 s with scipy. Install scipy (`python -m pip install scipy`; the tools
 print a note when it is missing).
+Parallel (2026-11-30, owner: "both"): item_convert fits several item / sex versions at once, each in its own process
+(`--jobs`, default auto: a quarter of the CPUs, at most 4; `--jobs 1` as before). Each fit's own output goes to
+`--out/_logs/<item>_<M|F>.log`; the window shows one "fitted in N s  [k/n]" line per finished fit. Same plugin, ids
+and cache as one after another (tests/test_item_convert.py ParallelTests); 4 fits ran in the time of one on a 4-core
+test machine (docs/ai/optimization.md).

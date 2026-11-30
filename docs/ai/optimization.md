@@ -180,3 +180,21 @@ tools now print a note when it is missing): 97.0 s -> 17.9 s together with this 
 item_convert run (BSA reads, texconv, writing are not in the benchmark); the per-fit "fitted in N s" lines of the next
 run are the real before / after. Next candidates: fits of different items / sexes in parallel processes (independent;
 item_convert runs them one after another), closest_on_mesh (now the largest, 6 s, ~110 calls).
+
+### 2026-11-30 Claude: item_convert fits in parallel (--jobs)
+Owner, after the Whiterun adults run (114 item / sex fits, 1.5 h, 53 s per fit on average, one after another on a
+16-core PC): "both" (the speed-up above and fitting several at once). item_convert now works out first which fits can
+be reused, then fits the rest `--jobs` at a time, each in a fresh process (spawn, one fit per process), with the fit's
+console output in `--out/_logs/<item>_<M|F>.log` and "--- <item> (<sex>): fitted in N s  [k/n]" in the window as each
+one finishes; the items are put together afterwards exactly as before. `--jobs auto` (default): a quarter of the
+logical CPUs, at most 4 (the owner's 32 threads: 4); `--jobs 1`: the old one-after-another path.
+Safety: the male and female fits of an item convert the same textures into the shared _staging, so texture and
+material writes are now whole-file (pipeline.publish: own temp file, then rename, retried while Windows holds the
+file); a dying worker (out of memory) stops the run before the plugin is written, finished fits kept.
+Same result: tests/test_item_convert.py ParallelTests (the same plugin bytes, ids and fit cache with --jobs 2 as with
+--jobs 1); numpy's thread count does not change a fit (fit_bench with 4 BLAS threads = 1 thread, to the bit).
+Measured (cloud container, 4 cores, fit_bench with scipy): one fit alone 18.5 - 19.0 s; 4 at once 19.7 s wall, each
+18.4 - 18.7 s, so 4 fits in the time of one. One fit's geometry peaks at 0.33 GB (the real fit adds Skyrim's armour
+records, archive indexes and textures; not measured). Expected on the owner's run (not measured): about 4x on top of
+the per-fit speed-up, so the 1.5 h Whiterun adults run would be roughly 10 - 15 min; the next run's start / end times
+and per-fit lines are the measurement.
