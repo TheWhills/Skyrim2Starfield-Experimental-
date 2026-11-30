@@ -192,7 +192,9 @@ def build_body_nif(root_name: bytes, shape, cr: CreatureRig, bones: List[str], b
     2026-11-17 14:02: heard, not seen). As vanilla (model compare 2): COM_Twin sits at the model's origin and carries
     NiStringExtraData ParentBoneName = COM instead of sgoKeep, i.e. the body hangs off the skeleton's COM bone and
     the model is in COM's space (skinned_files moves the mesh there); its children carry the rig's local rest.
-    `shape` is an sfnif.SkinnedShape whose bones / binds are in `bones` order. lods: how many of the four LOD slots
+    `shape` is an sfnif.SkinnedShape whose bones / binds are in `bones` order, or a list of them with a list of bone
+    lists (one geometry each, in order: Skyrim creatures often have several, e.g. the wolf's body and fur, and the
+    vanilla QuadrupedA body has five). lods: how many of the four LOD slots
     the mesh fills (vanilla: all four, each skinned; with only LOD0 the chicken slid with still legs a few feet away,
     owner 2026-11-17 17:52 / 18:12, after the rig LOD fix: supported, the engine drew an empty lower LOD unskinned).
     ragdoll: (Havok tagfile of an hknpRagdollData, [rig bone of body 0, body 1, ...]) adds, as the vanilla trilobite
@@ -218,22 +220,28 @@ def build_body_nif(root_name: bytes, shape, cr: CreatureRig, bones: List[str], b
         kids[b] = []
         p = cr.parents[i]
         kids[root if name == COM or p < 0 or cr.names[p] == ROOT else node_of[p][0]].append(b)
-    base = len(f.blocks)
-    nb = len(bones)
-    g = sfnif.BSGeometry(name_idx=f.string_index(shape.name), extra_refs=[base + 2, base + 3], sphere=(0.0, 0.0, 0.0, 0.0),
-                         box=(sfnif.FLT_MAX,) * 6, skin=base + 4, shader=base + 1,
-                         meshes=[sfnif.MeshRef(shape.indices_size, shape.num_verts, 0x40, shape.mesh_path)] * lods
-                         + [None] * (4 - lods))
-    f.add_block("BSGeometry", sfnif.build_bsgeometry(g))
-    kids[root].append(base)
-    f.add_block("BSLightingShaderProperty", struct.pack("<iIi", f.string_index(shape.material_path.encode("latin-1")), 0, -1))
-    f.add_block("NiIntegerExtraData", struct.pack("<iI", f.string_index(b"MaterialID"), sfnif.material_id(shape.material_path)))
-    f.add_block("SkinAttach", struct.pack("<iI", f.string_index(b"SkinBMP"), nb) + struct.pack("<I", 0) * nb)
-    refs = [node_of[cr.names.index(b)][0] for b in bones]
-    f.add_block("BSSkin::Instance", struct.pack("<iiI", root, base + 5, nb) + struct.pack(f"<{nb}i", *refs)
-                + struct.pack("<I", 0))
-    f.add_block("BSSkin::BoneData", struct.pack("<I", nb) + b"".join(
-        struct.pack("<4f9f3ff", *sphere, *rot, *trans, scale) for sphere, rot, trans, scale in shape.binds))
+    shapes, bone_lists = (list(shape), list(bones)) if isinstance(shape, (list, tuple)) else ([shape], [bones])
+    if len(shapes) != len(bone_lists) or not shapes:
+        raise ValueError("one bone list per shape")
+    for shape, bones in zip(shapes, bone_lists):
+        base = len(f.blocks)
+        nb = len(bones)
+        g = sfnif.BSGeometry(name_idx=f.string_index(shape.name), extra_refs=[base + 2, base + 3],
+                             sphere=(0.0, 0.0, 0.0, 0.0), box=(sfnif.FLT_MAX,) * 6, skin=base + 4, shader=base + 1,
+                             meshes=[sfnif.MeshRef(shape.indices_size, shape.num_verts, 0x40, shape.mesh_path)] * lods
+                             + [None] * (4 - lods))
+        f.add_block("BSGeometry", sfnif.build_bsgeometry(g))
+        kids[root].append(base)
+        f.add_block("BSLightingShaderProperty",
+                    struct.pack("<iIi", f.string_index(shape.material_path.encode("latin-1")), 0, -1))
+        f.add_block("NiIntegerExtraData",
+                    struct.pack("<iI", f.string_index(b"MaterialID"), sfnif.material_id(shape.material_path)))
+        f.add_block("SkinAttach", struct.pack("<iI", f.string_index(b"SkinBMP"), nb) + struct.pack("<I", 0) * nb)
+        refs = [node_of[cr.names.index(b)][0] for b in bones]
+        f.add_block("BSSkin::Instance", struct.pack("<iiI", root, base + 5, nb) + struct.pack(f"<{nb}i", *refs)
+                    + struct.pack("<I", 0))
+        f.add_block("BSSkin::BoneData", struct.pack("<I", nb) + b"".join(
+            struct.pack("<4f9f3ff", *sphere, *rot, *trans, scale) for sphere, rot, trans, scale in shape.binds))
     ident = struct.pack("<3f9ff", 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0)
     collision = {}
     if ragdoll is not None:
@@ -322,6 +330,26 @@ def skinned_files(shape, material_path: str, out_name: str, com_source: str, cr:
     """{"meshes/<out_name>.nif", "geometries/<a>/<b>.mesh"}: a gearfit.SkyShape (metres, the actor's model space,
     bind worlds per bone) as a creature body (build_body_nif, in COM's space) skinned to the creature rig's bones.
     tangents: per-vertex model-space tangents (the Skyrim mesh's, turned like its normals), else none are written."""
+    return skinned_files_multi([(shape, material_path, tangents)], out_name, com_source, cr, bsx_flags, lods, ragdoll)
+
+
+def skinned_files_multi(parts, out_name: str, com_source: str, cr: CreatureRig, bsx_flags: int = BODY_BSX,
+                        lods: int = BODY_LODS, ragdoll=None) -> Dict[str, bytes]:
+    """skinned_files for several shapes in one body: parts = [(SkyShape, material path, tangents or None)], one
+    geometry (and .mesh file) each, all hung off the same bone nodes."""
+    files, shapes, bone_lists = {}, [], []
+    for shape, material_path, tangents in parts:
+        rel, data, sh, used = _body_shape(shape, material_path, com_source, cr, tangents)
+        files[rel] = data
+        shapes.append(sh)
+        bone_lists.append(used)
+    n = build_body_nif(b"ExportScene", shapes, cr, bone_lists, bsx_flags, lods, ragdoll)
+    files[f"meshes/{out_name}.nif"] = nifmod.serialize(n)
+    return files
+
+
+def _body_shape(shape, material_path: str, com_source: str, cr: CreatureRig, tangents=None):
+    """(geometries/.. .mesh key, its bytes, the sfnif.SkinnedShape, its bones) of one body shape."""
     from . import convert_static, sfmesh, sfnif
     shape, tangents = to_com_space(shape, cr, tangents)
     rig_names = cr.names
@@ -361,8 +389,7 @@ def skinned_files(shape, material_path: str, out_name: str, com_source: str, cr:
                       tuple(map(float, inv[:3, 3])), 1.0))
     sh = sfnif.SkinnedShape(shape.name or b"Body", f"{d}\\{f}".encode(), len(m.triangles) * 3, len(m.positions),
                             material_path, [b.encode("latin-1") for b in used], binds)
-    n = build_body_nif(b"ExportScene", sh, cr, used, bsx_flags, lods, ragdoll)
-    return {f"geometries/{d}/{f}.mesh": data, f"meshes/{out_name}.nif": nifmod.serialize(n)}
+    return f"geometries/{d}/{f}.mesh", data, sh, used
 
 
 NODE_TYPES = ("NiNode", "BSFadeNode")
@@ -415,7 +442,7 @@ RIG_MIRROR, RIG_LEVEL, RIG_WEIGHT = 24, 28, 40
 # vanilla critter levels: Root 5, COM 4, the core spine 3, the body 2, the last two depths 1 / 0
 LEVEL_ROOT, LEVEL_COM, LEVEL_TRUNK, LEVEL_BODY = 5, 4, 3, 2
 WEIGHT_CORE, WEIGHT_TRUNK = 1.0, 2.0
-WEIGHT_BY_LEVEL = {2: 5.0, 1: 30.0, 0: 60.0}
+WEIGHT_BY_LEVEL = {4: 1.0, 3: 5.0, 2: 5.0, 1: 30.0, 0: 60.0}
 
 
 def mirror_name(name: str) -> str:
@@ -433,14 +460,16 @@ def mirror_name(name: str) -> str:
     return name
 
 
-def rig_fields(cr: "CreatureRig", trunk_share: float = 0.4):
+def rig_fields(cr: "CreatureRig", trunk_share: float = 0.4, body_level: int = LEVEL_BODY):
     """(mirror, level, weight) per bone (rig order) in the vanilla critter rig's pattern: mirror = the partner's index
     (itself for centre bones or when the partner is missing); level Root 5, COM 4, trunk 3 (from COM down the child
     with the most descendants while that subtree holds >= trunk_share of all bones: the critter's two spine bones),
     every other bone min(2, deepest - depth) with depth counted from COM (2 for the body, 1 and 0 for the last two
     depths). That rule gives every level of the vanilla critter rig (test_creature). Weight (meaning unresolved;
     vanilla grows from 1 at the core to 60 at the tips) 1 core, 2 trunk, then 5 / 30 / 60 for levels 2 / 1 / 0.
-    Levels are what the distance freeze turned on: a Root at 0 (fix 7) froze the whole body."""
+    Levels are what the distance freeze turned on: a Root at 0 (fix 7) froze the whole body.
+    body_level is the template's (creature_profile.Template.body_level): the critter's body sits at 2; the vanilla
+    QuadrupedA rig keeps its spine and legs at 4, as COM (read 2026-11-30), so there the trunk and body go up to 4."""
     names, parents = list(cr.names), list(cr.parents)
     n = len(names)
     idx = {nm.lower(): i for i, nm in enumerate(names)}
@@ -475,9 +504,9 @@ def rig_fields(cr: "CreatureRig", trunk_share: float = 0.4):
         elif i == ci:
             lv, w = LEVEL_COM, WEIGHT_CORE
         elif i in trunk:
-            lv, w = LEVEL_TRUNK, WEIGHT_TRUNK
+            lv, w = min(LEVEL_COM, max(LEVEL_TRUNK, body_level)), WEIGHT_TRUNK
         else:
-            lv = max(0, min(LEVEL_BODY, deepest - depth[i]))
+            lv = max(0, min(body_level, deepest - depth[i]))
             w = WEIGHT_BY_LEVEL[lv]
         level.append(lv)
         weight.append(w)
@@ -548,13 +577,13 @@ def death_clip(cr: "CreatureRig", start_t, start_q, side: int = 1, frames: int =
     return lt, lq
 
 
-def sorted_by_level(cr: "CreatureRig") -> "CreatureRig":
+def sorted_by_level(cr: "CreatureRig", body_level: int = LEVEL_BODY) -> "CreatureRig":
     """The rig with its bones sorted by rig_fields level, highest first (stable, so parents stay before children:
     a child's level never exceeds its parent's). Vanilla rigs are in this order (the critter: 5, 4, 3, 3, 2 x 19,
     1 x 6, 0 x 2), and the game seems to animate only a leading run of the list far off: with the chicken's legs
     (level 2) listed after its comb and wattles (0), its head (1) animated afar and its legs did not (owner,
     2026-11-17 19:20)."""
-    _m, level, _w = rig_fields(cr)
+    _m, level, _w = rig_fields(cr, body_level=body_level)
     order = sorted(range(len(cr.names)), key=lambda i: -level[i])
     return cr.reordered(order)
 
@@ -565,6 +594,30 @@ def _under(parents, i, anc) -> bool:
             return True
         i = parents[i]
     return False
+
+
+def read_rig_fields(data: bytes) -> List[Tuple[str, int, int, int, float]]:
+    """[(name, parent, mirror, level, weight)] per bone record of a .rig, in record order: the records run from byte
+    128 while their bytes +12..+23 are 0xFF (both vanilla and CALUMI rigs); the name is the 0-terminated string at the
+    record's +0 offset (absolute in the file). Read 2026-11-30 on the vanilla QuadrupedA rig (73 records, names after
+    them but more data after the names, so reading names from the end of the file, as creature_probe.rig_dump did,
+    mislabels them)."""
+    data = bytes(data)
+    out = []
+    k = 0
+    while True:
+        r = RIG_RECORDS + RIG_RECORD * k
+        if r + RIG_RECORD > len(data) or data[r + 12:r + RIG_MIRROR] != b"\xff" * 12:
+            break
+        off, = struct.unpack_from("<Q", data, r)
+        end = data.find(b"\0", off) if off < len(data) else -1
+        name = data[off:end].decode("latin-1") if end >= 0 else f"?{off}"
+        parent, = struct.unpack_from("<i", data, r + 8)
+        mirror, level = struct.unpack_from("<ii", data, r + RIG_MIRROR)
+        weight, = struct.unpack_from("<f", data, r + RIG_WEIGHT)
+        out.append((name, parent, mirror, level, weight))
+        k += 1
+    return out
 
 
 def set_rig_fields(data: bytes, mirror: Sequence[int], level: Sequence[int], weight: Sequence[float]) -> bytes:

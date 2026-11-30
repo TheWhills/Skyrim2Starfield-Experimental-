@@ -1,0 +1,109 @@
+"""fo4sf.creature_profile on synthetic data and the repo's own profiles: loading and checking profiles (unique names
+and form slots), clip candidates (the profile's first, then the template's; creature suffixes win), and the Skyrim
+side resolved from a RACE record (the race's own skin addon, behaviours in "Behaviors Wolf")."""
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+from fo4sf import creature_profile as CP  # noqa: E402
+
+PROFILES = os.path.join(ROOT, "scripts", "npc", "creatures")
+u = lambda v: struct.pack("<I", v)  # noqa: E731
+z = lambda s: s.encode("latin-1") + b"\0"  # noqa: E731
+
+
+class ProfileTests(unittest.TestCase):
+    def test_repo_profiles(self):
+        ps = CP.load_dir(PROFILES)
+        self.assertIn("chicken", ps)
+        self.assertIn("wolf", ps)
+        ch = ps["chicken"]
+        self.assertEqual(ch.form_objects(), [0, 1, 2, 3])                   # the chicken's FormIDs never move
+        self.assertEqual(ch.edid_prefix, "S2S_Chicken")
+        self.assertEqual(ch.own_prefix(), ("meshes/actors/critter/", "meshes/actors/s2s/chicken/"))
+        self.assertEqual(ch.plugin_folder, "Actors\\S2S\\Chicken")
+        self.assertEqual(ch.clip_plan_entries()[0], ("idle", ["MT_Idle"]))
+        self.assertEqual(ps["wolf"].own_prefix(), ("meshes/actors/quadrupeda/", "meshes/actors/s2s/wolf/"))
+        for p in ps.values():
+            self.assertIn(p.template, CP.TEMPLATES)
+
+    def test_load_dir_refuses_shared_slot(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("a", "b"):
+                with open(os.path.join(d, name + ".json"), "w") as fh:
+                    json.dump({"name": name, "template": "critter", "form_slot": 3}, fh)
+            with self.assertRaisesRegex(ValueError, "form_slot 3"):
+                CP.load_dir(d)
+        with self.assertRaisesRegex(ValueError, "unknown template"):
+            CP.from_dict({"name": "x", "template": "dragon", "form_slot": 9})
+        with self.assertRaisesRegex(ValueError, "clip entry"):
+            CP.from_dict({"name": "x", "template": "critter", "form_slot": 9, "clips": [["idle"]]})
+
+    def test_clip_candidates(self):
+        p = CP.from_dict({"name": "wolf", "template": "quadrupeda", "form_slot": 1, "skyrim": {"suffixes": "_Wolf"},
+                          "clips": [["walkforward", ["Trot"]], ["relaxed_idle_flavor01", "Spice"]]})
+        entries = dict(p.clip_plan_entries())
+        self.assertEqual(entries["walkforward"], ["Trot"])                   # the profile's own wins
+        self.assertEqual(entries["relaxed_idle_flavor01"], ["Spice"])
+        self.assertEqual(entries["runforward"], ["RunForward"])               # the template's fills the rest
+        self.assertEqual(sum(d == "walkforward" for d, _c in p.clip_plan_entries()), 1)
+        idx = CP.clip_index(["meshes\\a\\animations\\MT_Idle.hkx", "meshes\\a\\animations\\mt_idle_wolf.hkx",
+                             "meshes\\a\\animations\\RunForward.hkx", "meshes\\a\\skeleton.txt"])
+        self.assertEqual(sorted(idx), ["mt_idle", "mt_idle_wolf", "runforward"])
+        self.assertEqual(CP.pick_clip(idx, ["MT_Idle"], ["_Wolf"]), "meshes\\a\\animations\\mt_idle_wolf.hkx")
+        self.assertEqual(CP.pick_clip(idx, ["MT_Idle"]), "meshes\\a\\animations\\MT_Idle.hkx")
+        self.assertIsNone(CP.pick_clip(idx, ["Howl"], ["_Wolf"]))
+        A = "meshes/actors/quadrupeda/animations/"
+        p2 = CP.from_dict({"name": "w", "template": "quadrupeda", "form_slot": 1, "template_clips": False,
+                           "skyrim": {"suffixes": "_Wolf"},
+                           "clips": [["idle", "MT_Idle"], ["runforward", "RunForward"], ["warn", "Howl"],
+                                     ["nope", "MT_Idle"]]})
+        plan, missing = CP.plan_clips(p2, idx, {A + "idle.afx", A + "runforward.afx", A + "warn.afx"}, A)
+        self.assertEqual(plan, [(A + "idle.afx", "meshes\\a\\animations\\mt_idle_wolf.hkx"),
+                                (A + "runforward.afx", "meshes\\a\\animations\\RunForward.hkx")])
+        self.assertEqual(missing, ["Skyrim Howl.hkx", f"Starfield {A}nope.afx"])
+
+    def test_character_parts(self):
+        parts = CP.character_parts(["Character Assets Wolf\\skeleton.HKX", "Behaviors Wolf\\WolfBehavior.hkx",
+                                    "Behaviors\\DogBehavior.hkx", "Animations\\RunForward.hkx",
+                                    "Animations\\RunForward.hkx", "not a path"])
+        self.assertEqual(parts["rig"], ["Character Assets Wolf\\skeleton.HKX"])
+        self.assertEqual(parts["behaviors"], ["Behaviors Wolf\\WolfBehavior.hkx", "Behaviors\\DogBehavior.hkx"])
+        self.assertEqual(parts["animations"], ["Animations\\RunForward.hkx"])
+
+    def test_resolve_skyrim(self):
+        race = [(b"EDID", z("WolfRace")), (b"ANAM", z("Actors\\Canine\\Character Assets Wolf\\skeleton.nif")),
+                (b"MODL", z("Actors\\Character\\UpperBodyHumanMale.egt")),
+                (b"MODL", z("Actors\\Canine\\WolfProject.hkx")), (b"WNAM", u(0x10))]
+        armo = {0x10: [(b"EDID", z("SkinWolf")), (b"MODL", u(0x20)), (b"MODL", u(0x21))]}
+        arma = {0x20: [(b"RNAM", u(0x99)), (b"MOD2", z("Actors\\Cow\\cow.nif"))],               # another race's
+                0x21: [(b"RNAM", u(0x98)), (b"MODL", u(0x1320A)),                                # ours, as an extra race
+                       (b"MOD2", z("Actors\\Canine\\Character Assets Wolf\\wolf.nif"))]}
+        strings = {"meshes\\actors\\canine\\wolfproject.hkx": ["Characters Wolf\\Wolf.hkx"],
+                   "meshes\\actors\\canine\\characters wolf\\wolf.hkx": [
+                       "Character Assets Wolf\\skeleton.HKX", "Behaviors Wolf\\WolfBehavior.hkx",
+                       "Animations\\RunForward.hkx"]}
+        have = lambda p: p in ("meshes\\actors\\cow\\cow.nif", "meshes\\actors\\canine\\character assets wolf\\wolf.nif")  # noqa: E731
+        r = CP.resolve_skyrim(race, armo, arma, strings.get, have, 0x1320A)
+        self.assertEqual(r["skeleton_nif"], "meshes\\actors\\canine\\character assets wolf\\skeleton.nif")
+        self.assertEqual((r["project"], r["folder"]), ("wolfproject", "meshes\\actors\\canine\\"))
+        self.assertEqual(r["skeleton"], "meshes\\actors\\canine\\character assets wolf\\skeleton.hkx")
+        self.assertEqual(r["behaviors"], ["meshes\\actors\\canine\\behaviors wolf\\wolfbehavior.hkx"])
+        self.assertEqual(r["clips"], ["meshes\\actors\\canine\\animations\\runforward.hkx"])
+        self.assertEqual(r["model"], "meshes\\actors\\canine\\character assets wolf\\wolf.nif")   # not the cow
+        self.assertEqual(CP.resolve_skyrim(race, armo, arma, strings.get, have)["model"],
+                         "meshes\\actors\\cow\\cow.nif")                     # without the race: the first that exists
+        p = CP.from_dict({"name": "w", "template": "quadrupeda", "form_slot": 1,
+                          "skyrim": {"race": "WolfRace", "model": "meshes\\mine.nif", "com": ""}})
+        filled = CP.fill_skyrim(p, r)
+        self.assertEqual(filled["model"], "meshes\\mine.nif")                 # the profile's own wins
+        self.assertEqual(filled["project"], "wolfproject")
+
+
+if __name__ == "__main__":
+    unittest.main()

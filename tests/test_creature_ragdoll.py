@@ -23,7 +23,7 @@ def rot_x(deg):
     return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
 
 
-def skyrim_ragdoll_nif() -> bytes:
+def skyrim_ragdoll_nif(joint: str = "bhkRagdollConstraint") -> bytes:
     """Root > Pelvis (pitched 60 deg about x, at (0, 0, 0.3) m) > Neck0 (at (0, 0.1, 0.1) in Pelvis, unrotated
     relative to it); a capsule body on each, Neck0's constrained to Pelvis."""
     f = nif.NifFile(endian=1, user_version=12, bs_version=100, author=b"\x00", unknown_int=0,
@@ -60,7 +60,7 @@ def skyrim_ragdoll_nif() -> bytes:
     co1 = f.add_block("bhkBlendCollisionObject", struct.pack("<iHi2f", neck, 0x89, rb1, 1, 1))
     vecs = [(0, 0, 1, 0), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 0),           # A: twist z, plane x, pivot 0
             (0, 1, 0, 0), (1, 0, 0, 0), (0, 0, -1, 0), (0, 0.1, 0.1, 0)]      # B (Pelvis): twist y, pivot
-    f.add_block("bhkRagdollConstraint", struct.pack("<I2iI", 2, rb1, rb0, 1)
+    f.add_block(joint, struct.pack("<I2iI", 2, rb1, rb0, 1)
                 + b"".join(struct.pack("<4f", *v) for v in vecs) + struct.pack("<6f", 0.4, -0.3, 0.3, -0.7, 0.7, 10)
                 + b"\x00")
     f.blocks[root] = node(b"Skeleton.nif", (0, 0, 0), np.eye(3), -1, [pel])
@@ -82,6 +82,11 @@ class RagdollTests(unittest.TestCase):
         np.testing.assert_allclose(k["pivot_b"], (0, 0.1, 0.1), atol=1e-6)
         self.assertAlmostEqual(k["twist_max"], 0.7, 6)
         self.assertIsNone(bodies[0]["constraint"])
+
+    def test_hinge_joint_refused(self):
+        # a limited hinge (the wolf's legs) lays its data out differently: refused, not misread as a ragdoll joint
+        with self.assertRaisesRegex(ValueError, "bhkLimitedHingeConstraint"):
+            R.skyrim_bodies(skyrim_ragdoll_nif("bhkLimitedHingeConstraint"))
 
     def test_to_rig_frames_levelled_com(self):
         bodies = R.skyrim_bodies(skyrim_ragdoll_nif())

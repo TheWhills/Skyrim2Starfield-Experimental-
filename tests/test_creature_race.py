@@ -69,6 +69,49 @@ class RaceTests(unittest.TestCase):
         self.assertEqual(struct.unpack("<I", npc[b"WNAM"])[0], new["S2S_Chicken_Skin"])
         self.assertEqual(fo4land.zstring(npc[b"EDID"]), "S2S_Chicken")
 
+    def test_build_plugin_multi(self):
+        # two creatures in one plugin: the chicken keeps objects 0-3; a quadruped (its own race chain, the
+        # trilobite's NPC borrowed) takes slot 1 and the borrowed NPC is rebound to its race and skin
+        hdr = HDR
+        qrace = (b"RACE", hdr, [(b"EDID", z("QuadrupedARace")), (b"ANAM", z("Actors\\QuadrupedA\\CharacterAssets\\s.nif")),
+                                (b"WNAM", u(0x300))], 0x50301)
+        qskin = (b"ARMO", hdr, [(b"EDID", z("Skin_QuadrupedA_AkilaApex")), (b"RNAM", u(0x50301)), (b"MODL", u(0x400))],
+                 0x300)
+        qaddon = (b"ARMA", hdr, [(b"EDID", z("AA_QuadrupedA_AkilaApex")), (b"RNAM", u(0x50301)),
+                                 (b"MOD2", z("Actors\\QuadrupedA\\Mesh\\A\\A.nif"))], 0x400)
+        info = {"hedr_version": 0.96, "form_version": 555}
+        data, rep = R.build_plugin_multi([
+            R.CreatureRecords(RACE, SKIN, ADDON, NPC, "Actors\\Critter", "Actors\\S2S\\Chicken", "Chicken",
+                              "S2S_Chicken", (0, 1, 2, 3)),
+            R.CreatureRecords(qrace, qskin, qaddon, NPC, "Actors\\QuadrupedA", "Actors\\S2S\\Wolf", "Wolf", "S2S_Wolf",
+                              (4, 5, 6, 7))], info)
+        ids = {k: int(v, 16) for k, v in rep["form_ids"].items()}
+        self.assertEqual(ids["S2S_ChickenRace"], 0x01000800)
+        self.assertEqual(ids["S2S_WolfRace"], 0x01000804)
+        self.assertEqual(ids["S2S_Wolf"], 0x01000807)
+        self.assertIn("RNAM -> 01000804 (rebound)", rep["changes"]["S2S_Wolf"])
+        self.assertFalse(any("rebound" in c for c in rep["changes"]["S2S_Chicken"]))   # already its own race's copy
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "S2SCreatures.esm")
+            open(p, "wb").write(data)
+            recs = {(r[0], r[3]): dict(r[2]) for r in sfplugin.records(p, [b"RACE", b"ARMO", b"ARMA", b"NPC_"])}
+        wolf = recs[(b"NPC_", ids["S2S_Wolf"])]
+        self.assertEqual(struct.unpack("<I", wolf[b"RNAM"])[0], ids["S2S_WolfRace"])
+        self.assertEqual(struct.unpack("<I", wolf[b"WNAM"])[0], ids["S2S_Wolf_Skin"])
+        self.assertEqual(fo4land.zstring(recs[(b"ARMA", ids["S2S_Wolf_SkinAA"])][b"MOD2"]),
+                         "Actors\\S2S\\Wolf\\Mesh\\A\\A.nif")
+        # the single-creature call writes the same bytes as before
+        one, _r = R.build_plugin(RACE, SKIN, ADDON, NPC, info, "Actors\\Critter", "Actors\\S2S\\Chicken", "Chicken")
+        multi, _r = R.build_plugin_multi([R.CreatureRecords(RACE, SKIN, ADDON, NPC, "Actors\\Critter",
+                                                            "Actors\\S2S\\Chicken", "Chicken", "S2S_Chicken",
+                                                            (0, 1, 2, 3))], info)
+        self.assertEqual(one, multi)
+        with self.assertRaises(ValueError):                  # two creatures in one slot
+            R.build_plugin_multi([R.CreatureRecords(RACE, SKIN, ADDON, NPC, "a", "b", "C", "S2S_C", (0, 1, 2, 3)),
+                                  R.CreatureRecords(qrace, qskin, qaddon, NPC, "a", "b", "W", "S2S_W", (3, 4, 5, 6))],
+                                 info)
+
 
 if __name__ == "__main__":
     unittest.main()

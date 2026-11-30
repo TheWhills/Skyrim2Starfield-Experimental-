@@ -54,7 +54,8 @@ def skyrim_bodies(nif_bytes: bytes) -> List[Dict]:
     """The ragdoll of a Skyrim skeleton NIF: per body (parents first) {"node", "world_t" (3), "world_R" (3x3, v_world
     = R v_local), "radius", "a", "b" (capsule ends, node frame), "mass", "inertia" (3x3), "com" (3), "parent" (index
     into the list or -1), "constraint": {twist_a, plane_a, pivot_a, twist_b, plane_b, pivot_b, cone, plane_min,
-    plane_max, twist_min, twist_max, friction} or None}. Non-capsule shapes raise ValueError."""
+    plane_max, twist_min, twist_max, friction} or None}. Non-capsule shapes and joints other than
+    bhkRagdollConstraint raise ValueError."""
     n = nifmod.parse(nif_bytes)
     world = nifmod.world_transforms(n)
     raw, body_index = [], {}
@@ -86,6 +87,10 @@ def skyrim_bodies(nif_bytes: bytes) -> List[Dict]:
             ea, eb = struct.unpack_from("<2i", cb, 4)
             if ea != b["block"] or eb not in body_index:
                 continue
+            if n.type_of(c) != "bhkRagdollConstraint":
+                # bhkLimitedHingeConstraint (the wolf's legs: 12 of its 21 joints, 2026-11-30) lays its 8 vectors and
+                # limits out differently: read as a ragdoll joint it would give wrong axes and limits, silently
+                raise ValueError(f"{b['node']}: {n.type_of(c)} (only bhkRagdollConstraint joints are converted)")
             v = [np.array(struct.unpack_from("<4f", cb, 16 + 16 * k)) for k in range(8)]
             lim = struct.unpack_from("<6f", cb, 144)
             b["parent"] = body_index[eb]

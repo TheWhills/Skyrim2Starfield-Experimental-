@@ -131,6 +131,38 @@ class FileTests(unittest.TestCase):
         head_t = struct.unpack_from("<3f", bd, 4 + 68 + 16 + 36)
         self.assertAlmostEqual(head_t[2], -0.2, places=6)
 
+    def test_body_with_two_shapes(self):
+        # the wolf's model has a body and a fur shape: one geometry each, one set of bone nodes, the single-shape
+        # call gives the same file as before
+        from fo4sf import gearfit
+        U = retarget.SKYRIM_M_PER_UNIT
+        cr = C.creature_rig(retarget.Rig(["NPC Root [Root]", "Pelvis", "Head"], [-1, 0, 1],
+                                         [(0, 0, 0), (0, 0, 0), (0, 0, 0.2 / U)], [(0, 0, 0, 1)] * 3))
+        up = np.eye(4)
+        up[2, 3] = 0.2
+        body = gearfit.SkyShape(b"body", np.array([[0, 0, 0.1], [0.1, 0, 0.1], [0, 0.1, 0.3]], float),
+                                np.array([[0, 0, 1]] * 3, float), [(0, 0), (1, 0), (0, 1)], [(0, 1, 2)],
+                                ["Pelvis", "HEAD"], [[(0, 1.0)], [(0, 0.5), (1, 0.5)], [(1, 1.0)]],
+                                {"Pelvis": np.eye(4), "HEAD": up})
+        fur = gearfit.SkyShape(b"fur", np.array([[0, 0, 0.25], [0.1, 0, 0.25], [0, 0.1, 0.3]], float),
+                               np.array([[0, 0, 1]] * 3, float), [(0, 0), (1, 0), (0, 1)], [(0, 1, 2)],
+                               ["HEAD"], [[(0, 1.0)]] * 3, {"HEAD": up})
+        files = C.skinned_files_multi([(body, "materials\\b.mat", None), (fur, "materials\\f.mat", None)],
+                                      "actors/x/x", "Pelvis", cr)
+        self.assertEqual(sum(k.endswith(".mesh") for k in files), 2)
+        n = nif.parse(files["meshes/actors/x/x.nif"])
+        geoms = [i for i in range(len(n.blocks)) if n.type_of(i) == "BSGeometry"]
+        self.assertEqual(len(geoms), 2)
+        self.assertEqual([i for i in nif.node_children(n, 0) if n.type_of(i) == "BSGeometry"], geoms)
+        self.assertEqual(sum(n.type_of(i) == "NiNode" for i in range(len(n.blocks))), 3)   # nodes shared
+        insts = [n.blocks[i] for i in range(len(n.blocks)) if n.type_of(i) == "BSSkin::Instance"]
+        refs = [[C._node_name(n, r) for r in struct.unpack_from(f"<{struct.unpack_from('<I', b, 8)[0]}i", b, 12)]
+                for b in insts]
+        self.assertEqual(refs, [[b"COM_Twin", b"Head"], [b"Head"]])
+        self.assertIn(b"materials\\f.mat", n.strings)
+        one = C.skinned_files(body, "materials\\b.mat", "actors/x/x", "Pelvis", cr)
+        self.assertEqual(one, C.skinned_files_multi([(body, "materials\\b.mat", None)], "actors/x/x", "Pelvis", cr))
+
     def test_body_with_ragdoll(self):
         from fo4sf import gearfit
         eye = np.eye(4)
@@ -238,6 +270,14 @@ class FileTests(unittest.TestCase):
         got = [struct.unpack_from("<ii", out, C.RIG_RECORDS + C.RIG_RECORD * k + C.RIG_MIRROR)
                + struct.unpack_from("<f", out, C.RIG_RECORDS + C.RIG_RECORD * k + C.RIG_WEIGHT) for k in range(n)]
         self.assertEqual(got, [(0, 5, 1.0), (2, 4, 1.0), (1, 2, 5.0)])
+        # read back, names by each record's own (absolute) offset, with trailing data after the names
+        names = b"Root\0COM\0Leg\0"
+        base = len(out)
+        data2 = bytearray(out) + names + b"\x07" * 32
+        for k, off in enumerate((0, 5, 9)):
+            struct.pack_into("<Qi", data2, C.RIG_RECORDS + C.RIG_RECORD * k, base + off, k - 1)
+        self.assertEqual(C.read_rig_fields(bytes(data2)),
+                         [("Root", -1, 0, 5, 1.0), ("COM", 0, 2, 4, 1.0), ("Leg", 1, 1, 2, 5.0)])
         self.assertEqual(len(out), len(data))
         with self.assertRaises(ValueError):                 # a layout it does not know is left alone
             C.set_rig_fields(bytes(len(data)), [0, 1, 2], [5, 4, 2], [1.0] * 3)
@@ -258,6 +298,34 @@ class FileTests(unittest.TestCase):
         vanilla_level = [5, 4, 3, 3] + [2] * 19 + [1] * 6 + [0] * 2
         self.assertEqual(level, vanilla_level)
         self.assertEqual(weight[:4], [1.0, 1.0, 2.0, 2.0])
+
+    def test_rig_fields_vanilla_quadruped(self):
+        # the vanilla QuadrupedA rig (Starfield - Animations.ba2, decoded 2026-11-30): Root 5, COM, spine and the four
+        # legs 4, then 3 down to 0. With the template's body level 4 the rule gives those core bones vanilla's level
+        # and no bone a lower one (a lower level is what froze the chicken far off).
+        names = ("Root COM C_spine C_spine2 C_spine3 C_spine4 C_spine5 C_Neck1 R_FrontHip R_Thigh R_Calf R_Ankle "
+                 "R_FrontLegUpperTwist1 L_FrontHip L_Thigh L_Calf L_Ankle L_FrontLegUpperTwist1 DirectAt C_hips C_Tail1 "
+                 "C_Tail2 R_Hip R_BackFemur R_BackTibia R_BackAnkle R_BackLegUpperTwist1 L_Hip L_BackFemur L_BackTibia "
+                 "L_BackAnkle L_BackLegUpperTwist1 C_ChestDef_Def C_Neck2 C_Head1 C_Jaw1 C_BackSpike_1_1 "
+                 "C_BackSpike_2_1 C_BackSpike_3_1 R_Foot R_FrontLegUpperTwist2 L_Foot L_FrontLegUpperTwist2 "
+                 "C_MidChestDef_Def C_BellyDef_Def C_Tail3 C_Tail4 C_Tail5 C_Tail6 R_BackToe R_BackLegUpperTwist2 "
+                 "L_BackToe L_BackLegUpperTwist2 R_BackSpike_1_1 L_BackSpike_1_1 L_BackSpike_2_1 R_BackSpike_2_1 "
+                 "L_OutterFrontToe1 L_InnerFrontToe1 C_Tail7 C_Tail8 C_Tongue1 C_Tongue2 C_Tongue3 L_Ear1 R_Ear1 "
+                 "R_OutterFrontToe1 R_InnerFrontToe1 R_OutterBackToe1 R_InnerBackToe1 L_OutterBackToe1 L_InnerBackToe1 "
+                 "C_Tongue4").split()
+        parents = [-1, 0, 1, 2, 3, 4, 5, 6, 6, 8, 9, 10, 9, 6, 13, 14, 15, 14, 6, 1, 19, 20, 19, 22, 23, 24, 23, 19, 27,
+                   28, 29, 28, 6, 7, 33, 34, 33, 7, 6, 11, 12, 16, 17, 5, 4, 21, 45, 46, 47, 25, 26, 30, 31, 7, 7, 6, 6,
+                   41, 41, 48, 59, 35, 61, 62, 34, 34, 39, 39, 49, 49, 51, 51, 63]
+        vanilla_mirror = [0, 1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 16, 17, 8, 9, 10, 11, 12, 18, 19, 20, 21, 27, 28, 29, 30,
+                          31, 22, 23, 24, 25, 26, 32, 33, 34, 35, 36, 37, 38, 41, 42, 39, 40, 43, 44, 45, 46, 47, 48, 51,
+                          52, 49, 50, 54, 53, 56, 55, 66, 67, 59, 60, 61, 62, 63, 65, 64, 57, 58, 70, 71, 68, 69, 72]
+        vanilla_level = [5] + [4] * 31 + [3] * 21 + [2] * 8 + [1] * 11 + [0]
+        cr = type("R", (), {"names": names, "parents": parents})()
+        mirror, level, _w = C.rig_fields(cr, body_level=4)
+        self.assertEqual(mirror, vanilla_mirror)
+        self.assertEqual(level[:32], vanilla_level[:32])                    # Root, COM, spine, legs, hips, tail base
+        self.assertTrue(all(o >= v for o, v in zip(level, vanilla_level)))
+        self.assertEqual(C.rig_fields(cr)[1][2], 3)                          # the critter's default: body 2, trunk 3
 
     def test_sorted_by_level(self):
         # COM > [Spine > Head > Comb (deep chain), Leg > Foot]: Comb (level 0) is listed before the legs (2)

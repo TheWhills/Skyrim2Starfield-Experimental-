@@ -313,6 +313,18 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
+8s. B + C (2026-11-30): the wolf as a race of its own, next to the chicken (docs/npc/creatures.md "Profiles").
+   Starfield closed. This build replaces "S2S Chicken Race": disable that mod and "S2S Creature AnimInfo" first.
+   ```powershell
+   git pull
+   python -I scripts\npc\creature_build.py --skyrim-data "$sky" --starfield-data "$sf\Data" --calumi $calumi --out "$mods\S2S Creatures" --own-race --creature chicken --creature wolf
+   ```
+   Enable "S2S Creatures" and S2SCreatures.esm. Then the 7j Creation Kit step again (the wolf is a new race: same
+   "CreationKit (creatures)" executable, output to `C:\Modding\work\s2s\animinfo_creatures`, the same robocopy lines
+   into "S2S Creature AnimInfo"), enable "S2S Creature AnimInfo". In game: `help S2S_Wolf 4` gives the NPC's FormID,
+   `player.placeatme <id>`; the chicken should be as before. Say: does the wolf stand (or T-pose), idle, walk / trot /
+   run and turn, keep its legs moving a little way off, and how it dies (no ragdoll yet: it may freeze in the death
+   clip's pose). Send creature_build.wolf.json.
 8r. (2026-11-25) Snow on rocks, baked into the objects (verified in game on the RockL02 boulders). Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_bake.ps1
    (all 4,880 snowy variants; Claude staged it on 2026-11-25; rerunning is safe: existing variants are kept,

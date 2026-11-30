@@ -3046,3 +3046,14 @@ concentrated", "so bright right on the food", corners dark, exposure pumping; Sk
 (colour x fade x (1 - (d/r)^2)); near a source the inverse square put 8x the light at 0.3 m against 3 m where Skyrim
 has 1.4x. **Alternatives:** sphere area lights (unmeasured, the calibration rows never read); splitting lights; a fixed
 exposure per room (next if the exposure still pumps).
+
+## 2026-11-30: creatures from profiles; CK (not SAM) for creature races (Claude)
+**Decision:** creature_build.py builds any Skyrim creature from a profile (scripts/npc/creatures/<name>.json) on a
+template race (creature_profile.TEMPLATES: critter, quadrupeda); every creature of a run goes in one S2SCreatures.esm
+with a fixed form slot per profile; the animation index for new creature races stays the Creation Kit's
+GenerateAnimInfo run. **Why:** the chicken's build was all constants; the wolf and later mass conversion need the same
+steps with different data (the chicken's output is byte-identical after the change). A new race needs a new subgraph
+list whose number only the CK produces; SAM merges into existing lists, and creatures need no new tags (SAM's gain),
+while adding SFSE / Address Library / Steam-only. One plugin keeps it to one CK run for all creatures. **Alternatives:**
+a script per creature (copies drift); SAM fragments (no list for a new race; possible later as a packaging of the CK
+output, if other animation mods' indexes clash); one plugin per creature (a CK run each).

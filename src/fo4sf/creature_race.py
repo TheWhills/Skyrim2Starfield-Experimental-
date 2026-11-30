@@ -70,22 +70,60 @@ def retarget_record(subs, fid_map: Dict[int, int], path_sigs, old_prefix: str, n
 
 def build_plugin(race, skin, addon, npc, info: Dict, old_prefix: str, new_prefix: str, name: str,
                  prefix: str = "S2S_Chicken") -> Tuple[bytes, Dict]:
-    """S2SCreatures.esm bytes and a report. race / skin / addon / npc: the vanilla records as sfplugin.records gives
-    them, (type, header, subs, FormID). New FormIDs: race, skin, addon, NPC = this plugin's objects 0-3."""
-    olds = [race[3], skin[3], addon[3], npc[3]]
-    news = [sfplugin.new_form_id(i) for i in range(4)]
-    fid_map = dict(zip(olds, news))
+    """S2SCreatures.esm bytes and a report for one creature. race / skin / addon / npc: the vanilla records as
+    sfplugin.records gives them, (type, header, subs, FormID). New FormIDs: race, skin, addon, NPC = objects 0-3."""
+    return build_plugin_multi([CreatureRecords(race, skin, addon, npc, old_prefix, new_prefix, name, prefix,
+                                               (0, 1, 2, 3))], info)
+
+
+class CreatureRecords(tuple):
+    """One creature's entry for build_plugin_multi: (race, skin, addon, npc) vanilla records, (old_prefix, new_prefix)
+    of its paths, its name, EditorID prefix and its four object indices in the plugin (creature_profile.form_objects:
+    a fixed slot per creature, so FormIDs do not move when creatures are added)."""
+    def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects):
+        return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects)))
+
+
+def _rebind(subs, sig: bytes, fid: int):
+    """subs with the 4-byte subrecord sig set to fid (inserted after EDID when absent)."""
+    out, done = [], False
+    for s, d in subs:
+        if s == sig and len(d) == 4:
+            d, done = struct.pack("<I", fid), True
+        out.append((s, d))
+    if not done:
+        out.insert(1, (sig, struct.pack("<I", fid)))
+    return out
+
+
+def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
+    """S2SCreatures.esm bytes with every creature's four records (CreatureRecords), and a report {form_ids, changes}.
+    Each creature's copies point at each other only (its own FormID map). The NPC copied may belong to another race
+    than the template (Starfield.esm has no plain QuadrupedA NPC): its RNAM / WNAM are set to our race / skin."""
     rep = {"form_ids": {}, "changes": {}}
-    recs = []
-    for (typ, header, subs, _fid), new, edid, nm, paths in (
-            (race, news[0], f"{prefix}Race", name, RACE_PATHS),
-            (skin, news[1], f"{prefix}_Skin", None, ()),
-            (addon, news[2], f"{prefix}_SkinAA", None, MODEL_PATHS),
-            (npc, news[3], prefix, name, ())):
-        s2, ch = retarget_record(subs, fid_map, paths, old_prefix, new_prefix, edid, nm)
-        recs.append((typ, header, s2, new))
-        rep["form_ids"][edid] = f"{new:08X}"
-        rep["changes"][edid] = ch
+    recs, used = [], set()
+    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects in creatures:
+        if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
+            raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
+        used |= set(objects)
+        olds = [race[3], skin[3], addon[3], npc[3]]
+        news = [sfplugin.new_form_id(i) for i in objects]
+        fid_map = dict(zip(olds, news))
+        for (typ, header, subs, _fid), new, edid, nm, paths in (
+                (race, news[0], f"{prefix}Race", name, RACE_PATHS),
+                (skin, news[1], f"{prefix}_Skin", None, ()),
+                (addon, news[2], f"{prefix}_SkinAA", None, MODEL_PATHS),
+                (npc, news[3], prefix, name, ())):
+            s2, ch = retarget_record(subs, fid_map, paths, old_prefix, new_prefix, edid, nm)
+            if typ == b"NPC_":
+                for sig, fid in ((b"RNAM", news[0]), (b"WNAM", news[1])):
+                    before = s2
+                    s2 = _rebind(s2, sig, fid)
+                    if s2 != before:
+                        ch.append(f"{sig.decode()} -> {fid:08X} (rebound)")
+            recs.append((typ, header, s2, new))
+            rep["form_ids"][edid] = f"{new:08X}"
+            rep["changes"][edid] = ch
     return sfplugin.build(recs, info), rep
 
 

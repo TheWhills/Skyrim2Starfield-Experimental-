@@ -10,7 +10,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "npc"))
 import creature_build as B  # noqa: E402
-from fo4sf import creature, gearfit, nif, retarget, sfnif  # noqa: E402
+from fo4sf import creature, creature_profile as CP, gearfit, nif, retarget, sfnif  # noqa: E402
+
+CHICKEN = CP.load(os.path.join(B.PROFILES, "chicken.json"))
 
 
 class BuildTests(unittest.TestCase):
@@ -28,52 +30,59 @@ class BuildTests(unittest.TestCase):
         cr = creature.creature_rig(sk, "Pelvis")
         rep = {"notes": []}
         with mock.patch.object(creature_ragdoll, "template_from_body", lambda _b: b"tpl"), \
-                mock.patch.object(creature_ragdoll, "build_ragdoll", lambda _t, rb, kg: kg == B.RAGDOLL_KG and b"blob"):
-            out = B.build_ragdoll(TR.skyrim_ragdoll_nif(), b"body", cr, rep)
+                mock.patch.object(creature_ragdoll, "build_ragdoll", lambda _t, rb, kg: kg == 2.0 and b"blob"):
+            out = B.build_ragdoll(TR.skyrim_ragdoll_nif(), b"body", cr, rep, "Pelvis", 2.0)
         self.assertEqual(out, (b"blob", ["COM", "Neck0"]))
         self.assertEqual([(r["bone"], r["skyrim"], r["parent"]) for r in rep["ragdoll"]],
                          [("COM", "Pelvis", None), ("Neck0", "Neck0", "COM")])
         self.assertLess(max(r["offset_mm"] for r in rep["ragdoll"]), 0.01)       # the NIF and the rig agree
-        self.assertAlmostEqual(sum(r["mass"] for r in rep["ragdoll"]), B.RAGDOLL_KG, 2)   # a chicken's weight
+        self.assertAlmostEqual(sum(r["mass"] for r in rep["ragdoll"]), 2.0, 2)   # a chicken's weight
         rep2 = {"notes": []}
-        self.assertIsNone(B.build_ragdoll(None, b"body", cr, rep2))           # no skeleton NIF: a body without one
+        self.assertIsNone(B.build_ragdoll(None, b"body", cr, rep2, "Pelvis"))  # no skeleton NIF: a body without one
         self.assertTrue(rep2["notes"][0].startswith("no ragdoll"))
 
     def test_plan_deaths(self):
         A = B.CRITTER["anims"]
         sf = {A + "death_left01.afx", A + "death_right01.afx", A + "idle.afx"}
-        self.assertEqual(B.plan_deaths([(A + "idle.afx", "i")], sf),
+        D = CHICKEN.deaths
+        self.assertEqual(B.plan_deaths([(A + "idle.afx", "i")], sf, D, A),
                          [(A + "death_left01.afx", "death:-1"), (A + "death_right01.afx", "death:1")])
-        self.assertEqual(B.plan_deaths([(A + "death_left01.afx", "x")], sf), [(A + "death_right01.afx", "death:1")])
+        self.assertEqual(B.plan_deaths([(A + "death_left01.afx", "x")], sf, D, A), [(A + "death_right01.afx", "death:1")])
 
     def test_own_paths_and_fill(self):
-        mine = B.own_paths()
+        mine = B.own_paths(CHICKEN)
         self.assertEqual(mine["rig"], "meshes/actors/s2s/chicken/characterassets/skeleton.rig")
         self.assertEqual(mine["anims"], "meshes/actors/s2s/chicken/animations/")
         self.assertEqual(mine["npc"], B.CRITTER["npc"])
         A = B.CRITTER["anims"]
         plan = [(A + "idle.afx", "idle.hkx"), (A + "walkforward.afx", "walk.hkx")]
         sf = {A + "idle.afx", A + "walkforward.afx", A + "warn.afx", A + "furniture/sit.afx", A + "warn.af"}
-        self.assertEqual(B.plan_fill(plan, sf), [(A + "warn.afx", "idle.hkx")])
-        self.assertEqual(B.plan_fill([(A + "walkforward.afx", "w")], sf), [])          # no idle: nothing to fill with
+        self.assertEqual(B.plan_fill(plan, sf, A), [(A + "warn.afx", "idle.hkx")])
+        self.assertEqual(B.plan_fill([(A + "walkforward.afx", "w")], sf, A), [])       # no idle: nothing to fill with
+        wolf = B.own_paths(CP.load(os.path.join(B.PROFILES, "wolf.json")))
+        self.assertEqual(wolf["model"], "meshes/actors/s2s/wolf/mesh/quadrupeda_akilaapex/quadrupeda_akilaapex.nif")
 
     def test_plan_mirrors(self):
         A = B.CRITTER["anims"]
         plan = [(A + "turninplace_left90.afx", "l90.hkx"), (A + "idle.afx", "idle.hkx"),
                 (A + "turninplace_left180.afx", "l180.hkx")]
         sf = {A + "turninplace_right90.afx"}
-        out, missing = B.plan_mirrors(plan, sf)
+        out, missing = B.plan_mirrors(plan, sf, CHICKEN.mirrored, A)
         self.assertEqual(out, [(A + "turninplace_right90.afx", "l90.hkx")])
         self.assertEqual(missing, ["Starfield " + A + "turninplace_right180.afx"])
+        # a creature with its own right turn keeps it (the wolf has TurnCannedR90)
+        own = plan + [(A + "turninplace_right90.afx", "r90.hkx")]
+        self.assertEqual(B.plan_mirrors(own, sf, CHICKEN.mirrored, A)[0], [])
 
     def test_plan(self):
         sky = {"meshes\\actors\\ambient\\chicken\\animations\\mt_idle.hkx",
-               "meshes\\actors\\ambient\\chicken\\animations\\walkforward.hkx",
-               "meshes\\actors\\ambient\\cow\\animations\\runforward.hkx"}
+               "meshes\\actors\\ambient\\chicken\\animations\\walkforward.hkx"}
         sf = {"meshes/actors/critter/animations/idle.afx", "meshes/actors/critter/animations/walkforward.afx",
               "meshes/actors/critter/animations/runforward.afx"}
-        plan, missing = B.plan_clips(sky, sf, [("idle", "MT_Idle"), ("walkforward", "WalkForward"),
-                                               ("runforward", "RunForward"), ("warn", "AggroWarning1")])
+        p = CP.from_dict({"name": "c", "template": "critter", "form_slot": 0,
+                          "clips": [["idle", "MT_Idle"], ["walkforward", "WalkForward"], ["runforward", "RunForward"],
+                                    ["warn", "AggroWarning1"]]})
+        plan, missing = CP.plan_clips(p, CP.clip_index(sorted(sky)), sf, B.CRITTER["anims"])
         self.assertEqual(plan, [("meshes/actors/critter/animations/idle.afx",
                                  "meshes\\actors\\ambient\\chicken\\animations\\mt_idle.hkx"),
                                 ("meshes/actors/critter/animations/walkforward.afx",
@@ -96,7 +105,7 @@ class BuildTests(unittest.TestCase):
         head[:3, 3] = (0, 2 * U, 13 * U + 0.01)                  # 1 cm off the rig
         sh = gearfit.SkyShape(b"c", np.zeros((1, 3)), np.zeros((1, 3)), [], [], ["Pelvis", "HEAD"], [[(0, 1.0)]],
                               {"Pelvis": pel, "HEAD": head})
-        r = B.bind_vs_rig(sh, cr)
+        r = B.bind_vs_rig(sh, cr, "Pelvis")
         self.assertEqual(r["COM"], (0.0, 0.0))
         # a pitched Pelvis (levelled out of COM) still reads 0 deg against its own bind
         S = np.sqrt(0.5)
@@ -106,7 +115,7 @@ class BuildTests(unittest.TestCase):
         pel2[:3, :3] = np.array(creature.quat_to_rot9((S, 0, 0, S))).reshape(3, 3)
         pel2[2, 3] = 10 * U
         sh2 = gearfit.SkyShape(b"c", np.zeros((1, 3)), np.zeros((1, 3)), [], [], ["Pelvis"], [[(0, 1.0)]], {"Pelvis": pel2})
-        self.assertEqual(B.bind_vs_rig(sh2, cr2)["COM"], (0.0, 0.0))
+        self.assertEqual(B.bind_vs_rig(sh2, cr2, "Pelvis")["COM"], (0.0, 0.0))
         self.assertAlmostEqual(r["HEAD"][0], 0.01, places=4)
 
     def test_root_motion(self):
@@ -134,7 +143,7 @@ class MainTests(unittest.TestCase):
         import test_creature as TC
         import test_skyrim_armor as A
         U = retarget.SKYRIM_M_PER_UNIT
-        sky_files = {B.CHICKEN["skeleton"]: b"hkx", B.CHICKEN["model"]: A.skinned_nif_bytes(),
+        sky_files = {CHICKEN.skyrim["skeleton"]: b"hkx", CHICKEN.skyrim["model"]: A.skinned_nif_bytes(),
                      "meshes\\actors\\ambient\\chicken\\animations\\mt_idle.hkx": b"clip"}
 
         class Sky:
@@ -217,14 +226,14 @@ class MainTests(unittest.TestCase):
                                          "--own-race"]), 0)
             with open(os.path.join(own, "creature_build.json")) as fh:
                 orep = json.load(fh)
-            mine = B.own_paths()
+            mine = B.own_paths(CHICKEN)
             for rel in (mine["skeleton"], mine["rig"], mine["model"], mine["anims"] + "Idle.af",
                         mine["anims"] + "Death_Right01.af"):
                 self.assertTrue(rel.startswith("meshes/actors/s2s/chicken/"), rel)
                 self.assertTrue(os.path.isfile(os.path.join(own, *rel.split("/"))), rel)
             self.assertFalse(os.path.isdir(os.path.join(own, "meshes", "actors", "critter")))
             self.assertEqual(orep["clips_idle_filled"], [])                     # deaths get a fall-over instead
-            death = next(c for c in orep["clips"] if c["critter"].endswith("death_right01.afx"))
+            death = next(c for c in orep["clips"] if c["descriptor"].endswith("death_right01.afx"))
             self.assertEqual(death["skyrim"], "death:1")
             self.assertTrue(os.path.isfile(os.path.join(own, B.PLUGIN)))
             self.assertIn("S2S_ChickenRace", orep["plugin"]["form_ids"])
@@ -236,11 +245,33 @@ class MainTests(unittest.TestCase):
         self.assertIsNone(calls[1][4])
         self.assertEqual(rep["bind_vs_rig_m_deg"], {"COM": [0.0, 0.0], "HEAD": [0.0, 0.0]})
         self.assertEqual(rep["rig"]["com_rest_m"], [0.0, 0.0, round(10 * U, 4)])
-        self.assertTrue(any("trilobite" in n for n in rep["notes"]))
+        self.assertTrue(any("template's (critter) own" in n for n in rep["notes"]))
         self.assertIn("Starfield meshes/actors/critter/animations/walkforward.afx", rep["clips_missing"])
         self.assertEqual(rep["skyrim_shader"]["double_sided"], False)
         self.assertTrue(any("rig fields not set" in n for n in rep["notes"]))  # the fake rig is not CALUMI's layout
         self.assertNotIn("back_faces_added", rep["skyrim_shader"])
+
+    def test_main_list_and_refusals(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(B.main(["--list"]), 0)
+        self.assertIn("creature chicken (slot 0)", buf.getvalue())
+        self.assertIn("template quadrupeda", buf.getvalue())
+        base = ["--skyrim-data", "s", "--starfield-data", "f", "--calumi", "c", "--out", "o"]
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):                     # no vanilla QuadrupedA NPC to show it in place
+                B.main(base + ["--creature", "wolf"])
+            with self.assertRaises(SystemExit):                     # several in place would overwrite each other
+                B.main(base + ["--creature", "chicken", "--creature", "wolf"])
+            with self.assertRaises(SystemExit):
+                B.main(base + ["--creature", "dragon"])
+
+    def test_guess_com(self):
+        sk = retarget.Rig(["NPC Root [Root]", "Canine_COM", "Spine", "Leg", "Camera"], [-1, 0, 1, 1, 0],
+                          [(0, 0, 0)] * 5, [(0, 0, 0, 1)] * 5)
+        self.assertEqual(B.guess_com(sk), "Canine_COM")
 
 
 if __name__ == "__main__":

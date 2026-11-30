@@ -335,3 +335,49 @@ new creature skeleton on an existing graph.
   and rocks when it lands rather than looking like it has weight; good enough for now. Tuning ideas, not done: a
   settle at the end of the fall-over (a small overshoot and back), legs and neck going slack during the fall, more
   joint friction (the scaled 0.5 Nm lets it rock), or a slower start.
+
+## Profiles: one build for every creature; the wolf on QuadrupedA (Claude, 2026-11-30)
+Owner: the chicken works; should the index come from SAM instead of the CK run, does this carry over to wolves, and
+keep mass conversion in mind. Probes run by Claude on the owner's install (game files read, nothing written there).
+* **SAM vs the CK run (supported, from earlier verified findings):** keep the CK. A new race brings its own subgraph
+  set, whose list the game finds by a 64-bit number we cannot compute (animation-port.md); SAM only adds to lists that
+  exist, and S2SStances.esm without the CK output stood in the relaxed pose with SAM installed (decisions.md
+  2026-11-23). Creatures use the graph's existing tags, so SAM's gain (new tags) does not apply, and it adds SFSE,
+  Address Library and Steam-only. With one plugin for every creature (below), the CK runs once for all of them.
+* **Build:** creature_build.py runs the same steps for any creature from a profile (scripts/npc/creatures/<name>.json)
+  on a template (creature_profile.TEMPLATES: critter, quadrupeda). Verified offline: the chicken's 101 own-race files
+  and its 52 in-place files are byte-identical to the build before the change (the json report differs).
+  `--creature x --creature y --own-race` (or `--all`) puts every creature in one S2SCreatures.esm, each in a fixed
+  form slot (chicken 0x800-0x803, wolf 0x804-0x807). `--list` shows profiles and templates.
+* **Skyrim side from the RACE (verified on 12 races):** creature_profile.resolve_skyrim finds the project, folder,
+  skeleton .hkx, skeleton NIF, behaviours and clip list (project > character file) and the body (the race's skin
+  addon) for chicken, wolf, dog, horse, brown bear, deer, skeever, goat, cow, mudcrab, sabre cat and troll. The addon
+  must be the race's own: the chicken's skin lists the highland cow's addon first. So a new profile needs little more
+  than the race, the template and the clips that differ.
+* **Clips:** each descriptor lists Skyrim clip names in order; the template (quadrupeda) carries shared defaults
+  (MT_Idle, WalkForward, TurnCannedL90 ...), a profile's suffix (_Wolf) is tried first. Wolf: 54 of QuadrupedA's
+  descriptors get a real clip, the other 75 hold the idle (--own-race fill); root motion read from Skyrim (walk 1.28 m,
+  trot 1.84 m, run 4.29 m per cycle, turns +-90 / +-180 deg, both getups). Supported risk: the fill also gives the idle
+  to lookdirections and *_boneweights, which may not be ordinary clips (the chicken's fills worked in game).
+* **QuadrupedA template (read from the game files):** shell QuadrupedA_mrRigRoot > Root > COM plus CharacterBumper /
+  AlwaysOnCharacterBumper / CharacterController (4 collision objects); rig 73 bones; 159 descriptors under Relaxed_ /
+  Ready_ / BleedOut_ / Graze_ / Hide_ prefixes; skin Skin_QuadrupedA_AkilaApex (5 skinned shapes, a 31-body ragdoll).
+  Starfield.esm has no plain QuadrupedA NPC (only a templated quest one): the trilobite's Traits NPC is copied and
+  rebound to our race / skin (unresolved: what else of a critter it brings, e.g. AI, combat style).
+* **Rig levels (verified by reading the vanilla rigs):** QuadrupedA's rig is Root 5, COM, spine and all four legs 4,
+  then 3 to 0, sorted by level (creature.read_rig_fields; creature_probe --rig now prints these fields). The critter
+  rule (body 2) would put a quadruped's legs two levels under vanilla; with the template's body level 4
+  (rig_fields body_level) Root, COM, spine and legs equal vanilla on its own hierarchy and no bone is lower; the critter
+  is still reproduced exactly. Mirrors match on all 73.
+* **Bodies with several shapes:** the wolf has a body and a fur shape (vanilla QuadrupedA bodies have five):
+  creature.skinned_files_multi writes one geometry per shape on shared bone nodes, each with its own material.
+* **Ragdoll joints (verified):** the wolf's skeleton NIF has 9 bhkRagdollConstraint and 12 bhkLimitedHingeConstraint
+  (legs) joints; the reader took every joint as a ragdoll joint, so hinges would have come out as wrong axes and limits
+  without an error. It now refuses them; the wolf builds without a ragdoll (note in its json). Next: convert a limited
+  hinge to the ragdoll joint Starfield's template uses (hinge axis as the plane axis, the range as a cone).
+* **Behaviours for root motion:** the wolf's are in "behaviors wolf\", next to the dog's "behaviors\"; the build reads
+  the character file's own behaviour folder (the old scan matched only "\behaviors\" and would have read the dog's).
+* **Wolf, offline build (2026-11-30):** 266 files, 129 clips, nothing missing; bind pose vs rig within 0.09 deg on
+  every bone; rig package Root / COM keys from the vanilla QuadrupedA rig. Not tested in game (OWNER-SETUP 8s).
+  Known gaps before it is a real wolf: the ragdoll (hinges), attack hit events (attacks play but deal no damage),
+  combat records (attack data, combat style), its sounds, the 75 idle-filled descriptors.

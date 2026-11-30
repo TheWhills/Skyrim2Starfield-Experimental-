@@ -1,19 +1,24 @@
-"""The first creature test (docs/npc/creatures.md): Skyrim's chicken in Starfield's CritterRace place, as loose files
-at the critter's own paths in a mod folder (no plugin: the files replace the vanilla ones, so the animation index stays
-valid). Any trilobite critter then shows the chicken: `player.placeatme 2C180F` (Traits_Critter_Trilobite).
+"""Skyrim creatures on their own skeletons in Starfield, one build for every creature (docs/npc/creatures.md). What
+differs per creature is data: a profile per Skyrim creature (scripts/npc/creatures/<name>.json: its Skyrim files, the
+Starfield template race it goes on, its clip map) and the template's verified paths (src/fo4sf/creature_profile.py).
 
-Writes, under --out:
-  meshes\\actors\\critter\\characterassets\\skeleton.nif   the critter's shell, COM moved to the chicken's (creature.py)
-  meshes\\actors\\critter\\characterassets\\skeleton.rig   the chicken's 32 bones (its root folded into COM)
-  meshes\\actors\\critter\\animations\\<critter file>.af/.afx  the chicken's clips under the critter's names (CLIP_MAP)
-  meshes\\actors\\critter\\mesh\\critter_trilobite\\critter_trilobite.nif + geometries\\...\\.mesh  the chicken's body
-  materials\\, textures\\ (with --texconv: the chicken's own texture; else the trilobite's material)
-  creature_build.json (what was written, and checks: bind pose vs rig, clip frames)
-Side effects of the test (disable the mod after): the other critters sharing the rig (trident, thorn, spaceroach) lose
-their bones; the critter clips not in CLIP_MAP or MIRRORED (deaths, staggers, attacks) stay the critter's and move
-no chicken bone (the chicken holds its rest pose in them).
+Two modes:
+* in the template's place (default; the first test of a new template): the creature's files at the template's own
+  paths, as loose files, no plugin; the template's vanilla NPC then shows the creature (critter: `player.placeatme
+  2C180F`, every trilobite is the chicken while the mod is on). Only templates with a test_npc.
+* --own-race: the creature's files under meshes\\actors\\s2s\\<name>\\ and S2SCreatures.esm with a race, skin, addon
+  and NPC per creature (fixed FormIDs per profile form_slot). Every creature built in one run goes in that one plugin,
+  so the Creation Kit's GenerateAnimInfo runs once for all of them (docs/OWNER-SETUP.md 7j).
 
+Per creature, under --out: the template's skeleton.nif shell (COM moved to the creature's), the creature's rig (its
+Skyrim skeleton, root folded into COM, per-bone mirror / level / weight set, bones sorted by level), its clips under the
+template's descriptor names with Skyrim's root motion, its body (every skinned shape, in COM's space, LOD0-3, with its
+ragdoll when Skyrim's has only ragdoll joints), materials / textures with --texconv; creature_build.json (one creature)
+or creature_build.<name>.json each (several): what was written and the checks (bind pose vs rig, clip frames).
+
+    python -I scripts\\npc\\creature_build.py --list
     python -I scripts\\npc\\creature_build.py --skyrim-data "$sky" --starfield-data "$sf\\Data" --calumi $calumi --out "$mods\\S2S Chicken Test"
+    python -I scripts\\npc\\creature_build.py --skyrim-data "$sky" --starfield-data "$sf\\Data" --calumi $calumi --out "$mods\\S2S Creatures" --own-race --creature chicken --creature wolf
 """
 import argparse
 import json
@@ -29,56 +34,48 @@ sys.path.insert(0, os.path.join(REPO, "scripts", "armor"))
 
 import numpy as np  # noqa: E402
 
-CHICKEN = {"folder": "meshes\\actors\\ambient\\chicken\\",
-           "skeleton": "meshes\\actors\\ambient\\chicken\\character assets\\skeleton.hkx",
-           "model": "meshes\\actors\\ambient\\chicken\\character assets\\chicken.nif",
-           "com": "Pelvis", "project": "ChickenProject",
-           "skeleton_nif": "meshes\\actors\\ambient\\chicken\\character assets\\skeleton.nif"}   # its ragdoll
-CRITTER = {"skeleton": "meshes/actors/critter/characterassets/skeleton.nif",
-           "rig": "meshes/actors/critter/characterassets/skeleton.rig",
-           "anims": "meshes/actors/critter/animations/",
-           "model": "meshes/actors/critter/mesh/critter_trilobite/critter_trilobite.nif",
-           "npc": "2C180F"}
-# critter descriptor (Actors\Critter\Animations\<x>.afx) <- Skyrim chicken clip; docs/npc/creatures.md for the reasons
-CLIP_MAP = [("idle", "MT_Idle"), ("walkforward", "WalkForward"), ("jogforward", "RunForward"),
-            ("runforward", "RunForward"), ("turninplace_left90", "TurnLCannedL90"),
-            ("turninplace_left180", "TurnLCannedL180"), ("turninplace_left30", "TurnLCannedL90"),
-            ("rundeparture_left180", "TurnCannedFleeL180"), ("warn", "AggroWarning1"),
-            ("idle_flavor01", "Idle_Fulbody1"), ("idle_flavor02", "Idle_Fulbody2"),
-            ("idle_flavor03", "Idle_Fulbody3"), ("idle_flavor04", "Idle_Head1"),
-            ("getup_front", "GETUP"), ("getup_back", "GETUP")]
+from fo4sf import creature_profile as CP  # noqa: E402
 
-
-# critter right-turn descriptor <- the chicken's clip for the left one, mirrored (creature.mirror_clip): Skyrim plays the
-# chicken's right turns as mirrored left ones; the critter's own right turns left in place moved the legs oddly
-# (owner, 2026-11-17 19:28)
-MIRRORED = [("turninplace_right30", "turninplace_left30"), ("turninplace_right90", "turninplace_left90"),
-            ("turninplace_right180", "turninplace_left180"), ("rundeparture_right180", "rundeparture_left180")]
-
-
-# critter death descriptor -> the side the chicken falls on (creature.death_clip): Skyrim's chicken has no death clip,
-# and the critter graph's death clip sets the pose the body keeps until hit (owner, 2026-11-17 22:38)
-DEATHS = [("death_left01", -1), ("death_right01", 1), ("death_forward01", 1), ("death_backward01", -1),
-          ("death_backward02", 1), ("death_backward03", -1), ("death_moving_forward01", 1),
-          ("death_runningforward01", -1)]
+PROFILES = os.path.join(HERE, "creatures")
+PLUGIN = "S2SCreatures.esm"
 DEATH_SRC = "death:"
 
 
-def plan_deaths(plan, sf_names, deaths=DEATHS, anims=CRITTER["anims"]):
-    """[(critter death .afx key, "death:<side>")] for each death descriptor the game has and the plan leaves out."""
+def template_paths(t: CP.Template) -> dict:
+    """The template's files as archive keys, plus the NPC to place (hex)."""
+    return {"skeleton": t.skeleton, "rig": t.rig, "anims": t.anims, "model": t.model,
+            "npc": f"{t.test_npc or t.npc:X}"}
+
+
+CRITTER = template_paths(CP.TEMPLATES["critter"])
+
+
+def own_paths(profile: CP.Profile) -> dict:
+    """The template's file paths moved under the creature's own folder (same relative paths; the npc entry
+    unchanged): meshes/actors/critter/... -> meshes/actors/s2s/chicken/..."""
+    from fo4sf import creature_race
+    old, new = profile.own_prefix()
+    return {k: (creature_race.redirect(v, old, new).replace("\\", "/") if k != "npc" else v)
+            for k, v in template_paths(CP.TEMPLATES[profile.template]).items()}
+
+
+def plan_deaths(plan, sf_names, deaths, anims):
+    """[(death .afx key, "death:<side>")] for each synthesised death descriptor the game has and the plan leaves out
+    (creature.death_clip: Skyrim's chicken has no death clip)."""
     have = {k for k, _s in plan}
     return [(anims + d + ".afx", f"{DEATH_SRC}{side}") for d, side in deaths
             if anims + d + ".afx" in sf_names and anims + d + ".afx" not in have]
 
 
-def plan_mirrors(plan, sf_names, mirrored=MIRRORED, anims=CRITTER["anims"]):
-    """[(critter right .afx key, Skyrim .hkx path of the left clip)] for each planned left clip whose right
-    descriptor the game has, and [missing descriptions]."""
+def plan_mirrors(plan, sf_names, mirrored, anims):
+    """[(right .afx key, Skyrim .hkx path of the left clip)] for each planned left clip whose right descriptor the game
+    has, and [missing descriptions]. Skyrim plays the chicken's right turns as mirrored left ones."""
     left = {key: src for key, src in plan}
+    have = {key for key, _s in plan}
     out, missing = [], []
     for right, lft in mirrored:
         rk, lk = anims + right + ".afx", anims + lft + ".afx"
-        if lk not in left:
+        if lk not in left or rk in have:
             continue
         if rk not in sf_names:
             missing.append(f"Starfield {rk}")
@@ -87,50 +84,16 @@ def plan_mirrors(plan, sf_names, mirrored=MIRRORED, anims=CRITTER["anims"]):
     return out, missing
 
 
-# own race (--own-race): the critter's paths moved to ours (creature_race.redirect), same relative paths
-OWN_PREFIX = ("meshes/actors/critter/", "meshes/actors/s2s/chicken/")
-PLUGIN_PREFIX = ("Actors\\Critter", "Actors\\S2S\\Chicken")
-PLUGIN = "S2SCreatures.esm"
-
-
-def own_paths(paths=CRITTER, prefix=OWN_PREFIX):
-    """CRITTER's file paths under our folder (the npc entry unchanged)."""
-    from fo4sf import creature_race
-    return {k: (creature_race.redirect(v, *prefix).replace("\\", "/") if k != "npc" else v) for k, v in paths.items()}
-
-
-def plan_fill(plan, sf_names, anims=CRITTER["anims"], idle="idle"):
-    """[(critter .afx key, Skyrim .hkx path of the idle)] for every critter descriptor the plan leaves out: with a
-    race of its own the chicken's folder must hold every clip the critter graph asks for (a missing one would leave it
-    in the reference pose), so those get the idle until they have a clip of their own."""
+def plan_fill(plan, sf_names, anims, idle="idle"):
+    """[(.afx key, Skyrim .hkx path of the idle)] for every template descriptor the plan leaves out: with a race of its
+    own the creature's folder must hold every clip the template graph asks for (a missing one would leave it in the
+    reference pose), so those get the idle until they have a clip of their own."""
     have = {k for k, _s in plan}
     src = next((s for k, s in plan if k == anims + idle + ".afx"), None)
     if src is None:
         return []
     return [(k, src) for k in sorted(sf_names) if k.startswith(anims) and k.endswith(".afx") and k not in have
             and "/" not in k[len(anims):]]
-
-
-def find_clip(names, folder: str, clip: str):
-    """The Skyrim archive path of <clip>.hkx anywhere under folder (names: bsa-normalised, lower case)."""
-    want = "\\" + clip.lower() + ".hkx"
-    hits = sorted(n for n in names if n.startswith(folder.lower()) and n.endswith(want))
-    return hits[0] if hits else None
-
-
-def plan_clips(sky_names, sf_names, clip_map=CLIP_MAP, folder=CHICKEN["folder"], anims=CRITTER["anims"]):
-    """[(critter .afx key, Skyrim .hkx path)] for the pairs both games have, and [missing descriptions]."""
-    plan, missing = [], []
-    for afx, clip in clip_map:
-        key = anims + afx + ".afx"
-        src = find_clip(sky_names, folder, clip)
-        if key not in sf_names:
-            missing.append(f"Starfield {key}")
-        elif src is None:
-            missing.append(f"Skyrim {clip}.hkx")
-        else:
-            plan.append((key, src))
-    return plan, missing
 
 
 def material_of(nif_bytes: bytes):
@@ -140,11 +103,12 @@ def material_of(nif_bytes: bytes):
     return next((s.decode("latin-1") for s in n.strings if s.lower().endswith(b".mat")), None)
 
 
-def bind_vs_rig(shape, cr) -> dict:
+def bind_vs_rig(shape, cr, com_source: str) -> dict:
     """How far the mesh's bind pose is from the rig's rest pose, per bone (metres / degrees): the mesh is drawn at
     rig_world * inverse(bind_world), so 0 means it sits at rest exactly as in Skyrim's bind."""
     from fo4sf import creature
-    names = creature.bone_name_map(shape.bones, cr.names, CHICKEN["com"])
+    from fo4sf.retarget import mat_to_quat, qmul
+    names = creature.bone_name_map(shape.bones, cr.names, com_source)
     wt, wq = cr.rig().rest_world()
     out = {}
     for b, w in shape.joints.items():
@@ -152,7 +116,6 @@ def bind_vs_rig(shape, cr) -> dict:
             continue
         i = cr.names.index(names[b])
         d = float(np.linalg.norm(w[:3, 3] - wt[i]))
-        from fo4sf.retarget import mat_to_quat, qmul
         q = np.array(mat_to_quat(tuple(w[:3, :3].reshape(9))))
         ref = wq[i]
         if names[b] == creature.COM and cr.level is not None:
@@ -162,155 +125,192 @@ def bind_vs_rig(shape, cr) -> dict:
     return out
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--skyrim-data", required=True)
-    ap.add_argument("--starfield-data", required=True)
-    ap.add_argument("--calumi", required=True, help="CALUMI.Animation.dll (writes the rig and clips)")
-    ap.add_argument("--out", required=True, help="the test mod folder (MO2 mod)")
-    ap.add_argument("--texconv", default="", help="texconv.exe: the chicken's own texture (else the trilobite's material)")
-    ap.add_argument("--content-resources", default="", help="ContentResources.zip (default: Starfield\\Tools)")
-    ap.add_argument("--work", default="", help="scratch folder (default: <out>\\_work, removed after)")
-    ap.add_argument("--double-sided", choices=("auto", "on", "off"), default="auto",
-                    help="add back faces: auto = when Skyrim's shader sets SLSF2_Double_Sided")
-    ap.add_argument("--no-rig-fields", action="store_true",
-                    help="leave CALUMI's empty per-bone mirror / level / weight fields (the old rig, freezes afar)")
-    ap.add_argument("--own-race", action="store_true",
-                    help="the chicken as a race of its own (S2SCreatures.esm, files under actors\\s2s\\chicken) instead "
-                         "of in the critter's place; needs the Creation Kit's GenerateAnimInfo run after")
-    ap.add_argument("--no-ragdoll", action="store_true",
-                    help="build the body without the ragdoll (Skyrim's chicken bodies on the trilobite's template)")
-    ap.add_argument("--no-rig-package", action="store_true",
-                    help="build the rig without the vanilla critter rig's package settings (the old rig)")
-    ap.add_argument("--body-lods", type=int, default=4, choices=(1, 2, 3, 4),
-                    help="LOD slots the body mesh fills (vanilla creatures: 4; 1 = LOD0 only, the old build)")
-    ap.add_argument("--opaque", action="store_true",
-                    help="the chicken's material without the alpha cutout (to rule the cutout out)")
-    ap.add_argument("--vanilla-material", action="store_true",
-                    help="give the chicken the trilobite's own material (rules the converted material out)")
-    a = ap.parse_args(argv)
+def guess_com(sk) -> str:
+    """The Skyrim bone that becomes COM when a profile names none: the root's child with the most bones under it
+    (the chicken's Pelvis, the wolf's Canine_COM)."""
+    size = [1] * len(sk.names)
+    for i in reversed(range(len(sk.names))):
+        if sk.parents[i] >= 0:
+            size[sk.parents[i]] += size[i]
+    roots = [i for i, p in enumerate(sk.parents) if p < 0]
+    kids = [i for i, p in enumerate(sk.parents) if p in roots]
+    return sk.names[max(kids, key=lambda i: size[i])] if kids else sk.names[roots[0]]
 
-    from fo4sf import af_writer, bsa, creature, gearfit, nif as nifmod, retarget, skyrimhkx, skyrimnif, skyrimskin
-    import sf_anim_survey as SAS
-    out = os.path.abspath(a.out)
-    work = os.path.abspath(a.work or os.path.join(out, "_work"))
-    os.makedirs(out, exist_ok=True)
-    rep = {"written": [], "notes": [], "own_race": bool(a.own_race)}
-    dest = own_paths() if a.own_race else dict(CRITTER)   # where our files go (CRITTER: what is read from the game)
+
+def skyrim_side(profile: CP.Profile, skyrim_data: str, sky, have, rep: dict) -> dict:
+    """The profile's skyrim section, the parts it leaves out filled from Skyrim.esm's RACE (creature_profile.
+    resolve_skyrim); as given when Skyrim.esm is not there."""
+    esm = os.path.join(skyrim_data, "Skyrim.esm")
+    race = profile.skyrim.get("race")
+    if not race or not os.path.isfile(esm):
+        return dict(profile.skyrim)
+    from fo4sf import sfplugin
+    import creature_probe as PR
+    recs = {b"RACE": [], b"ARMO": {}, b"ARMA": {}}
+    for typ, _h, subs, fid in sfplugin.records(esm, [b"RACE", b"ARMO", b"ARMA"]):
+        if typ == b"RACE":
+            recs[typ].append((subs, fid))
+        else:
+            recs[typ][fid] = subs
+    subs, race_fid = next(((s, f) for s, f in recs[b"RACE"] if (sfplugin.edid(s) or "").lower() == race.lower()),
+                          (None, None))
+    if subs is None:
+        rep["notes"].append(f"Skyrim.esm has no RACE {race}: the profile's paths only")
+        return dict(profile.skyrim)
+
+    def strings(path):
+        if not have(path):
+            return None
+        try:
+            return PR.hkx_strings(sky._read(path))
+        except Exception:                                # noqa: BLE001  (an unreadable file: that part stays unresolved)
+            return None
+    resolved = CP.resolve_skyrim(subs, recs[b"ARMO"], recs[b"ARMA"], strings, have, race_fid)
+    rep["skyrim_resolved"] = {k: v for k, v in resolved.items() if k not in ("clips", "behaviors")}
+    rep["skyrim_resolved"]["clips"] = len(resolved.get("clips", []))
+    return CP.fill_skyrim(profile, resolved)
+
+
+def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
+    """Write one creature's files; (report, plugin entry or None)."""
+    from fo4sf import af_writer, agx, bsa, creature, gearfit, nif as nifmod, retarget, rootmotion, skyrimhkx
+    from fo4sf import skyrimnif, skyrimskin
+    t = CP.TEMPLATES[p.template]
+    tp = template_paths(t)
+    sky, sky_names, index, sf_read = g["sky"], g["sky_names"], g["index"], g["sf_read"]
+    rep = {"creature": p.name, "template": t.key, "written": [], "notes": [], "own_race": bool(a.own_race)}
+    dest = own_paths(p) if a.own_race else dict(tp)   # where our files go (tp: what is read from the game)
+    work = os.path.join(work, p.name)
 
     def put(rel, data):
-        p = os.path.join(out, *rel.replace("\\", "/").split("/"))
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "wb") as fh:
+        path = os.path.join(out, *rel.replace("\\", "/").split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
             fh.write(data)
         rep["written"].append(rel)
 
-    sky = bsa.SkyrimArchives(a.skyrim_data, loose=False)
-    sky_names = {bsa.norm(n) for ar in sky.archives for n in ar.names}
-    index = {}
-    for _label, ar in SAS.archives(a.starfield_data):
-        for i, n in enumerate(ar.names):
-            index.setdefault(SAS.norm(n), (ar, i))
-
-    def sf_read(key):
-        ar, i = index[key]
-        return ar.read(i)
+    sk_side = skyrim_side(p, a.skyrim_data, sky, lambda n: bsa.norm(n) in sky_names, rep)
+    for need in ("folder", "skeleton", "model", "project"):
+        if not sk_side.get(need):
+            raise ValueError(f"{p.name}: no Skyrim {need} (give it in the profile, or a race Skyrim.esm has)")
+    folder = sk_side["folder"].lower()
 
     # 1. the rig
-    d = skyrimhkx.describe(sky._read(CHICKEN["skeleton"]))
+    d = skyrimhkx.describe(sky._read(sk_side["skeleton"]))
     sk_desc = max(d["skeletons"], key=lambda s: len(s["bones"]))
     sk = retarget.rig_from_hkx_skeleton(sk_desc)
-    cr = creature.creature_rig(sk, CHICKEN["com"])
+    com_src = sk_side.get("com") or guess_com(sk)
+    cr = creature.creature_rig(sk, com_src)
     if not a.no_rig_fields:
-        cr = creature.sorted_by_level(cr)             # vanilla order: the bones animated far off come first
+        cr = creature.sorted_by_level(cr, t.body_level)  # vanilla order: the bones animated far off come first
     ci = cr.com_index
-    rep["rig"] = {"bones": cr.names, "com_rest_m": [round(float(v), 4) for v in cr.t[ci]],
+    rep["rig"] = {"bones": cr.names, "com_source": com_src, "com_rest_m": [round(float(v), 4) for v in cr.t[ci]],
                   "com_level_q": [round(float(v), 4) for v in (cr.level if cr.level is not None else (0, 0, 0, 1))]}
 
     # 2. the shell
-    put(dest["skeleton"], creature.shell_skeleton(sf_read(CRITTER["skeleton"]), "Critter_mrRigRoot", cr.t[ci],
-                                                     cr.q[ci]))
+    put(dest["skeleton"], creature.shell_skeleton(sf_read(tp["skeleton"]), t.root_node, cr.t[ci], cr.q[ci]))
 
-    # 3. the body
-    model = sky._read(CHICKEN["model"])
+    # 3. the body: every skinned shape of the Skyrim model, each with its own material
+    model = sky._read(sk_side["model"])
     src = nifmod.parse(model)
     shapes = skyrimskin.skinned_shapes(src)
-    if len(shapes) != 1:
-        rep["notes"].append(f"{len(shapes)} skinned shapes in the chicken model; the first is used")
-    s = shapes[0]
-    shape = gearfit.from_skyrim(s)
-    rep["bind_vs_rig_m_deg"] = bind_vs_rig(shape, cr)
-    material = None
+    if not shapes:
+        raise ValueError(f"{p.name}: no skinned shape in {sk_side['model']}")
+    fallback = material_of(sf_read(tp["model"]))
+    conv = None
     texconv = gearfit_find_texconv(a.texconv)
     cr_zip = a.content_resources or os.path.join(os.path.dirname(os.path.abspath(a.starfield_data)), "Tools",
                                                  "ContentResources.zip")
+    staging = os.path.join(work, "staging")
     if texconv and os.path.isfile(cr_zip) and not a.vanilla_material:
         from fo4sf import skyrimconvert
-        conv = skyrimconvert.SkyrimConverter(sky, os.path.join(work, "staging"), texconv, cr_zip, prefix="s2s")
-        if a.opaque:
-            tex = skyrimnif.texture_set(src, s.shader_ref) or []
-            material = conv.skyrim_material(tex[0] if tex else "", tex[1] if len(tex) > 1 else "", False, False, 128)
+        conv = skyrimconvert.SkyrimConverter(sky, staging, texconv, cr_zip, prefix="s2s")
+    parts, shader_rep, bind_rep = [], [], {}
+    for s in shapes:
+        shape = gearfit.from_skyrim(s)
+        bind_rep.update(bind_vs_rig(shape, cr, com_src))
+        material = None
+        if conv is not None:
+            if a.opaque:
+                tex = skyrimnif.texture_set(src, s.shader_ref) or []
+                material = conv.skyrim_material(tex[0] if tex else "", tex[1] if len(tex) > 1 else "", False, False,
+                                                128)
+            else:
+                material = conv._shape_material(src, s)
+            if material == conv.neutral:
+                material = None
+        if material is None:
+            material = fallback
+            rep["notes"].append(f"material: the template's ({t.key}) own ({material}); pass --texconv for the "
+                                "creature's texture")
+        test, blend, ref = skyrimnif.alpha_test(src, s.alpha_ref)
+        two_sided = skyrimnif.double_sided(src, s.shader_ref)
+        srep = {"shape": shape.name.decode("latin-1", "replace") if isinstance(shape.name, bytes) else str(shape.name),
+                "double_sided": two_sided, "alpha_test": test, "alpha_blend": blend, "alpha_ref": ref,
+                "material": material, "opaque_forced": bool(a.opaque)}
+        tangents = None
+        if s.tangents and len(s.tangents) == len(shape.points):
+            from fo4sf.skyrimhair import skin_to_model
+            _to_model, rot = skin_to_model(s)
+            tangents = [rot(v) for v in s.tangents]
         else:
-            material = conv._shape_material(src, s)
-        if material == conv.neutral:
-            material = None
-        staging = os.path.join(work, "staging")
+            rep["notes"].append(f"no tangents in Skyrim shape {srep['shape']}: none written")
+        if a.double_sided == "on" or (a.double_sided == "auto" and two_sided):
+            shape, tangents = creature.with_back_faces(shape, tangents)
+            srep["back_faces_added"] = True
+        parts.append((shape, material, tangents))
+        shader_rep.append(srep)
+    if conv is not None:
         for top in ("materials", "textures"):
             if os.path.isdir(os.path.join(staging, top)):
                 shutil.copytree(os.path.join(staging, top), os.path.join(out, top), dirs_exist_ok=True)
                 rep["written"].append(top + "\\ (converted)")
         rep["material_errors"] = dict(conv.material_errors)
-    if material is None:
-        material = material_of(sf_read(CRITTER["model"]))
-        rep["notes"].append(f"material: the trilobite's own ({material}); pass --texconv for the chicken's texture")
-    test, blend, ref = skyrimnif.alpha_test(src, s.alpha_ref)
-    two_sided = skyrimnif.double_sided(src, s.shader_ref)
-    rep["skyrim_shader"] = {"double_sided": two_sided, "alpha_test": test, "alpha_blend": blend, "alpha_ref": ref,
-                            "material": material, "opaque_forced": bool(a.opaque)}
-    tangents = None
-    if s.tangents and len(s.tangents) == len(shape.points):
-        from fo4sf.skyrimhair import skin_to_model
-        _to_model, rot = skin_to_model(s)
-        tangents = [rot(t) for t in s.tangents]
-    else:
-        rep["notes"].append("no tangents in the Skyrim mesh: none written")
-    if a.double_sided == "on" or (a.double_sided == "auto" and two_sided):
-        shape, tangents = creature.with_back_faces(shape, tangents)
-        rep["skyrim_shader"]["back_faces_added"] = True
+    rep["bind_vs_rig_m_deg"] = bind_rep
+    rep["skyrim_shader"] = {k: v for k, v in shader_rep[0].items() if k != "shape"}
+    if len(shader_rep) > 1:
+        rep["shapes"] = shader_rep
     ragdoll = None
     if not a.no_ragdoll:
-        ragdoll = build_ragdoll(sky._read(CHICKEN["skeleton_nif"]), sf_read(CRITTER["model"]), cr, rep)
-    files = creature.skinned_files(shape, material, dest["model"][len("meshes/"):-len(".nif")], CHICKEN["com"],
-                                   cr, tangents, lods=a.body_lods, ragdoll=ragdoll)
+        skel_nif = sk_side.get("skeleton_nif")
+        ragdoll = build_ragdoll(sky._read(skel_nif) if skel_nif else None, sf_read(tp["model"]), cr, rep, com_src,
+                                p.ragdoll_kg)
+    files = creature.skinned_files_multi(parts, dest["model"][len("meshes/"):-len(".nif")], com_src, cr,
+                                         lods=a.body_lods, ragdoll=ragdoll)
     rep["body_lods"] = a.body_lods
     for rel, data in files.items():
         put(rel, data)
 
-    # 4. clips (+ the rig), with Skyrim's root motion on Root and in the header (as the critter's moving clips)
-    from fo4sf import rootmotion
-    motion = motion_blocks(sky, CHICKEN["folder"], CHICKEN["project"], rep)
-    plan, missing = plan_clips(sky_names, set(index))
-    mirrors, m_missing = plan_mirrors(plan, set(index))
+    # 4. clips (+ the rig), with Skyrim's root motion on Root and in the header (as the template's moving clips)
+    clip_paths = list(sk_side.get("clips", [])) + sorted(n for n in sky_names if n.startswith(folder)
+                                                          and n.endswith(".hkx"))
+    clips_by_stem = CP.clip_index(clip_paths)
+    motion = motion_blocks(sky, folder, sk_side["project"], rep, sk_side.get("behaviors"))
+    sf_names = set(index)
+    anims = tp["anims"]
+    plan, missing = CP.plan_clips(p, clips_by_stem, sf_names, anims)
+    mirrors, m_missing = plan_mirrors(plan, sf_names, p.mirrored, anims)
     mirrored_keys = {k for k, _s in mirrors}
     plan += mirrors
-    idle_src = next((src for k, src in plan if k == CRITTER["anims"] + "idle.afx"), None)
-    if idle_src:
-        plan += plan_deaths(plan, set(index))
+    idle_src = next((s for k, s in plan if k == anims + t.idle + ".afx"), None)
+    if idle_src and p.deaths:
+        plan += plan_deaths(plan, sf_names, p.deaths, anims)
     if a.own_race:
-        fill = plan_fill(plan, set(index))
+        fill = plan_fill(plan, sf_names, anims, t.idle)
         plan += fill
         rep["clips_idle_filled"] = [posixpath.basename(k) for k, _s in fill]
     missing += m_missing
     rep["clips_missing"] = missing
-    mirror_of = creature.rig_fields(cr)[0]
+    mirror_of = creature.rig_fields(cr, body_level=t.body_level)[0]
     anim_out = os.path.join(work, "anims")
-    from fo4sf import agx
+    droop = tuple(p.death_droop) if p.death_droop else creature.DEATH_DROOP
+    rig_name = "S2S" + p.display.replace(" ", "")
 
     def prepared(key, src_clip):
         if src_clip.startswith(DEATH_SRC):            # a fall-over from the idle's first pose (creature.death_clip)
             clip = retarget.resample(skyrimhkx.decode_clip(sky._read(idle_src), sk_desc["bones"]))
             st, sq = creature.clip_locals(clip, sk, cr)
-            lt, lq = creature.death_clip(cr, st[0], sq[0], int(src_clip[len(DEATH_SRC):]))
+            lt, lq = creature.death_clip(cr, st[0], sq[0], int(src_clip[len(DEATH_SRC):]), droop=droop)
             vafx = sf_read(key)
             stem = os.path.splitext(agx.read_descriptor(vafx)["filename"] or posixpath.basename(key))[0]
             return lt, lq, None, None, False, vafx, stem
@@ -335,14 +335,14 @@ def main(argv=None):
     rig_file = None
     if plan:
         lt, lq, _rt, _rq, moving, vafx, stem = prepared(*plan[0])
-        # the vanilla critter rig lends its rig package (Root / COM bone-map keys, precision, mannequin flag): the
+        # the vanilla template rig lends its rig package (Root / COM bone-map keys, precision, mannequin flag): the
         # sf_animation_io add-on maps at least Root when it exports a rig; ours had none (whole chicken froze afar)
-        vanilla_rig = os.path.join(work, "critter_vanilla.rig")
+        vanilla_rig = os.path.join(work, f"{t.key}_vanilla.rig")
         os.makedirs(work, exist_ok=True)
         with open(vanilla_rig, "wb") as fh:
-            fh.write(sf_read(CRITTER["rig"]))
+            fh.write(sf_read(tp["rig"]))
         r = af_writer.write(a.calumi, os.path.join(work, "rig"), stem, cr.names, cr.parents, cr.t, cr.q, lt, lq,
-                            rig_name="S2SChicken", like_afx=vafx, file_name=stem,
+                            rig_name=rig_name, like_afx=vafx, file_name=stem,
                             omit=() if moving else (creature.ROOT,),
                             package_like=None if a.no_rig_package else vanilla_rig)
         rep["rig"]["package_keys"] = r.get("package_keys", {})
@@ -350,7 +350,7 @@ def main(argv=None):
         with open(rig_file, "rb") as fh:
             rig_bytes = fh.read()
         if not a.no_rig_fields:
-            mirror, level, weight = creature.rig_fields(cr)
+            mirror, level, weight = creature.rig_fields(cr, body_level=t.body_level)
             try:
                 rig_bytes = creature.set_rig_fields(rig_bytes, mirror, level, weight)
                 rep["rig"]["fields"] = {n: [cr.names[m], lv, w] for n, m, lv, w in zip(cr.names, mirror, level, weight)}
@@ -363,50 +363,147 @@ def main(argv=None):
     for key, src_clip in plan:
         lt, lq, rt, rq, moving, vafx, stem = prepared(key, src_clip)
         r = af_writer.write(a.calumi, anim_out, stem, cr.names, cr.parents, cr.t, cr.q, lt, lq, rig_path=rig_file,
-                            rig_name="S2SChicken", like_afx=vafx, file_name=stem,
+                            rig_name=rig_name, like_afx=vafx, file_name=stem,
                             omit=() if moving else (creature.ROOT,))
         if moving:
             rootmotion.patch_header(os.path.join(anim_out, stem + ".af"), rt[-1], rq[-1])
         for ext in (".af", ".afx"):
             with open(os.path.join(anim_out, stem + ext), "rb") as fh:
                 put(dest["anims"] + stem + ext, fh.read())
-        rep["clips"].append({"critter": key, "skyrim": src_clip, "mirrored": key in mirrored_keys,
+        rep["clips"].append({"descriptor": key, "skyrim": src_clip, "mirrored": key in mirrored_keys,
                              "frames": r["frames"], "keys": r["keys"],
                              "root_motion_m_deg": None if not moving else
                              [round(float(v), 3) for v in rt[-1]] + [round(rootmotion.yaw_degrees(rq[-1]), 1)]})
+    return rep
+
+
+def plugin_entries(profiles, starfield_data: str, reps: dict):
+    """S2SCreatures.esm bytes and report for the built creatures (creature_race.build_plugin_multi)."""
+    from fo4sf import creature_race, sfplugin
+    esm = os.path.join(starfield_data, "Starfield.esm")
+    by_type = {}
+    for r in sfplugin.records(esm, [b"RACE", b"ARMO", b"ARMA", b"NPC_"]):
+        by_type.setdefault(r[0], []).append(r)
+    entries = []
+    for p in profiles:
+        t = CP.TEMPLATES[p.template]
+        race, skin, addon, npc = creature_race.find_chain(by_type, t.race, t.npc)
+        mod2 = next((bytes(d).split(b"\0", 1)[0].decode("latin-1") for s, d in addon[2] if s == b"MOD2"), "")
+        if ("meshes/" + mod2.replace("\\", "/")).lower() != t.model:
+            reps[p.name]["notes"].append(f"the template skin's model {mod2} is not {t.model}: the race would point "
+                                         "at a body this build did not write")
+        entries.append(creature_race.CreatureRecords(race, skin, addon, npc, t.plugin_prefix, p.plugin_folder,
+                                                     p.display, p.edid_prefix, p.form_objects()))
+    return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--skyrim-data")
+    ap.add_argument("--starfield-data")
+    ap.add_argument("--calumi", help="CALUMI.Animation.dll (writes the rig and clips)")
+    ap.add_argument("--out", help="the mod folder (MO2 mod)")
+    ap.add_argument("--creature", action="append", default=[],
+                    help="a profile name (scripts/npc/creatures/<name>.json; repeatable; default chicken)")
+    ap.add_argument("--all", action="store_true", help="every profile (with --own-race: all in one plugin)")
+    ap.add_argument("--list", action="store_true", help="list the profiles and templates and stop")
+    ap.add_argument("--profiles", default=PROFILES, help="the profile folder")
+    ap.add_argument("--texconv", default="", help="texconv.exe: the creature's own textures (else the template's material)")
+    ap.add_argument("--content-resources", default="", help="ContentResources.zip (default: Starfield\\Tools)")
+    ap.add_argument("--work", default="", help="scratch folder (default: <out>\\_work, removed after)")
+    ap.add_argument("--double-sided", choices=("auto", "on", "off"), default="auto",
+                    help="add back faces: auto = when Skyrim's shader sets SLSF2_Double_Sided")
+    ap.add_argument("--no-rig-fields", action="store_true",
+                    help="leave CALUMI's empty per-bone mirror / level / weight fields (the old rig, freezes afar)")
+    ap.add_argument("--own-race", action="store_true",
+                    help="each creature as a race of its own (S2SCreatures.esm, files under actors\\s2s\\<name>) "
+                         "instead of in the template's place; needs the Creation Kit's GenerateAnimInfo run after")
+    ap.add_argument("--no-ragdoll", action="store_true", help="build the body without the ragdoll")
+    ap.add_argument("--no-rig-package", action="store_true",
+                    help="build the rig without the vanilla template rig's package settings (the old rig)")
+    ap.add_argument("--body-lods", type=int, default=4, choices=(1, 2, 3, 4),
+                    help="LOD slots the body mesh fills (vanilla creatures: 4; 1 = LOD0 only, the old build)")
+    ap.add_argument("--opaque", action="store_true", help="the creature's materials without the alpha cutout")
+    ap.add_argument("--vanilla-material", action="store_true",
+                    help="give the creature the template's own material (rules the converted material out)")
+    a = ap.parse_args(argv)
+
+    profiles = CP.load_dir(a.profiles)
+    if a.list:
+        for t in CP.TEMPLATES.values():
+            print(f"template {t.key}: {t.race}, body level {t.body_level}, "
+                  f"{'in-place test NPC ' + format(t.test_npc, 'X') if t.test_npc else 'own race only'}")
+        for p in profiles.values():
+            print(f"creature {p.name} (slot {p.form_slot}): Skyrim {p.skyrim.get('race', '?')} -> {p.template}, "
+                  f"{len(p.clip_plan_entries())} descriptors mapped")
+        return 0
+    for need in ("skyrim_data", "starfield_data", "calumi", "out"):
+        if not getattr(a, need):
+            ap.error(f"--{need.replace('_', '-')} is required")
+    names = sorted(profiles) if a.all else (a.creature or ["chicken"])
+    unknown = [n for n in names if n.lower() not in profiles]
+    if unknown:
+        ap.error(f"no profile {unknown} (have {sorted(profiles)})")
+    chosen = [profiles[n.lower()] for n in names]
+    if not a.own_race:
+        if len(chosen) > 1:
+            ap.error("in the template's place one creature at a time (they would overwrite each other); "
+                     "use --own-race for several")
+        if CP.TEMPLATES[chosen[0].template].test_npc is None:
+            ap.error(f"template {chosen[0].template} has no vanilla NPC to show the creature in its place: "
+                     "use --own-race")
+
+    from fo4sf import bsa
+    import sf_anim_survey as SAS
+    out = os.path.abspath(a.out)
+    work = os.path.abspath(a.work or os.path.join(out, "_work"))
+    os.makedirs(out, exist_ok=True)
+    sky = bsa.SkyrimArchives(a.skyrim_data, loose=False)
+    sky_names = {bsa.norm(n) for ar in sky.archives for n in ar.names}
+    index = {}
+    for _label, ar in SAS.archives(a.starfield_data):
+        for i, n in enumerate(ar.names):
+            index.setdefault(SAS.norm(n), (ar, i))
+
+    def sf_read(key):
+        ar, i = index[key]
+        return ar.read(i)
+    g = {"sky": sky, "sky_names": sky_names, "index": index, "sf_read": sf_read}
+    reps = {}
+    for p in chosen:
+        reps[p.name] = build_creature(p, a, g, out, work)
     if a.own_race:
-        from fo4sf import creature_race, sfplugin
-        esm = os.path.join(a.starfield_data, "Starfield.esm")
-        by_type = {}
-        for r in sfplugin.records(esm, [b"RACE", b"ARMO", b"ARMA", b"NPC_"]):
-            by_type.setdefault(r[0], []).append(r)
-        chain = creature_race.find_chain(by_type, "CritterRace", int(CRITTER["npc"], 16))
-        data, prep = creature_race.build_plugin(*chain, sfplugin.header_info(esm), *PLUGIN_PREFIX, "Chicken")
+        data, prep = plugin_entries(chosen, a.starfield_data, reps)
         with open(os.path.join(out, PLUGIN), "wb") as fh:
             fh.write(data)
-        rep["written"].append(PLUGIN)
-        rep["plugin"] = prep
+        for p in chosen:
+            reps[p.name]["written"].append(PLUGIN)
+            reps[p.name]["plugin"] = {k: {e: v for e, v in prep[k].items() if e.startswith(p.edid_prefix)}
+                                      for k in ("form_ids", "changes")}
     shutil.rmtree(work, ignore_errors=True)
-    with open(os.path.join(out, "creature_build.json"), "w") as fh:
-        json.dump(rep, fh, indent=1)
-    print(f"wrote {len(rep['written'])} files to {out}; clips {len(rep['clips'])}, missing {missing}")
+    for p in chosen:
+        fn = "creature_build.json" if len(chosen) == 1 else f"creature_build.{p.name}.json"
+        with open(os.path.join(out, fn), "w") as fh:
+            json.dump(reps[p.name], fh, indent=1)
+        r = reps[p.name]
+        print(f"{p.name}: {len(r['written'])} files, clips {len(r['clips'])}, missing {len(r['clips_missing'])}"
+              + (f" (first: {r['clips_missing'][:3]})" if r["clips_missing"] else ""))
+    print(f"wrote {out}")
     if a.own_race:
-        print(f"the Creation Kit's GenerateAnimInfo run over {PLUGIN} (docs/OWNER-SETUP.md 7j) is needed only the "
-              "first time and when clips or descriptors are added or removed (not for body / rig / clip-content "
-              "changes); in game:  help Chicken 4  (its FormID), then  player.placeatme <that id>")
+        print(f"the Creation Kit's GenerateAnimInfo run over {PLUGIN} (docs/OWNER-SETUP.md 7j) is needed the first "
+              "time, when a creature is added and when clips or descriptors are added or removed (not for body / rig "
+              "/ clip-content changes); in game:  help S2S_<Name> 4  (its FormID), then  player.placeatme <that id>")
     else:
-        print(f"in game: enable the mod, then  player.placeatme {CRITTER['npc']}")
+        print(f"in game: enable the mod, then  player.placeatme {template_paths(CP.TEMPLATES[chosen[0].template])['npc']}")
     return 0
 
 
-RAGDOLL_KG = 2.0          # a chicken; Skyrim's ragdoll bodies add up to 40 kg (masses, inertia, friction scaled)
-
-
-def build_ragdoll(sky_skeleton_nif, vanilla_body, cr, rep: dict, com_source: str = CHICKEN["com"]):
+def build_ragdoll(sky_skeleton_nif, vanilla_body, cr, rep: dict, com_source: str, total_kg=None):
     """(tagfile, [rig bone per body]) for creature.skinned_files, or None with a note: Skyrim's ragdoll bodies from
     its skeleton NIF moved into the rig's bone frames (creature_ragdoll.to_rig_frames; the levelled COM takes the
-    pelvis' pitch) and written on the vanilla body's ragdoll as the template. rep["ragdoll"] lists the bodies; offset_mm
-    is how far each Skyrim node sits from its rig bone (about 0 when the skeleton NIF and the .hkx agree)."""
+    pelvis' pitch) and written on the vanilla body's ragdoll as the template. total_kg scales the masses (the chicken:
+    2 kg, where Skyrim's bodies add up to 40 kg); None keeps Skyrim's. rep["ragdoll"] lists the bodies; offset_mm is
+    how far each Skyrim node sits from its rig bone (about 0 when the skeleton NIF and the .hkx agree)."""
     from fo4sf import creature, creature_ragdoll
     try:
         if not sky_skeleton_nif:
@@ -416,21 +513,26 @@ def build_ragdoll(sky_skeleton_nif, vanilla_body, cr, rep: dict, com_source: str
         name_map = {b["node"]: (creature.COM if b["node"].lower() == com_source.lower() else low.get(b["node"].lower()))
                     for b in bodies}
         rb = creature_ragdoll.to_rig_frames(bodies, creature.rest_worlds(cr), {k: v for k, v in name_map.items() if v})
-        blob = creature_ragdoll.build_ragdoll(creature_ragdoll.template_from_body(vanilla_body), rb, RAGDOLL_KG)
+        blob = creature_ragdoll.build_ragdoll(creature_ragdoll.template_from_body(vanilla_body), rb, total_kg)
     except Exception as e:                                # noqa: BLE001  (a body without a ragdoll still works)
         rep["notes"].append(f"no ragdoll: {type(e).__name__}: {e}")
         return None
+    total = sum(float(x["mass"]) for x in rb)
+    scale = (total_kg / total) if total_kg and total else 1.0
     rep["ragdoll"] = [{"bone": b["bone"], "skyrim": b["node"], "parent": rb[b["parent"]]["bone"] if b["parent"] >= 0
-                       else None, "mass": round(float(b["mass"]) * RAGDOLL_KG / sum(float(x["mass"]) for x in rb), 3),
+                       else None, "mass": round(float(b["mass"]) * scale, 3),
                        "radius": round(float(b["radius"]), 4),
                        "offset_mm": round(float(np.linalg.norm(b["offset"])) * 1000, 2)} for b in rb]
     return blob, [b["bone"] for b in rb]
 
 
-def motion_blocks(sky, folder: str, project: str, rep: dict) -> dict:
+def motion_blocks(sky, folder: str, project: str, rep: dict, behaviors=None) -> dict:
     """{clip file stem: motion block} of a Skyrim creature project (animationdatasinglefile, mapped to clip files
     through the project's behaviours; creature_probe --motion printed the chicken's: walk 0.50 m/s, run 3.6 m/s,
-    canned turns +90 / +180 deg, flee turns that also move). {} when the file is not in the archives."""
+    canned turns +90 / +180 deg, flee turns that also move). The behaviours read are every .hkx in the folders of
+    `behaviors` (the character file's, creature_profile.resolve_skyrim), else in every folder under `folder` whose name
+    starts with "behaviors" (the wolf's are in "behaviors wolf", next to the dog's "behaviors"). {} when the file is
+    not in the archives."""
     from fo4sf import animdata, bsa, skyrimbehavior
     try:
         text = sky._read("meshes\\animationdatasinglefile.txt")
@@ -444,16 +546,24 @@ def motion_blocks(sky, folder: str, project: str, rep: dict) -> dict:
     if proj is None:
         rep["notes"].append(f"motion: project {project} not found")
         return {}
-    behaviors = []
+    dirs = {b.lower().rsplit("\\", 1)[0] + "\\" for b in (behaviors or [])}
+    found = []
     for ar in sky.archives:
         for n in ar.names:
             k = bsa.norm(n)
-            if k.startswith(folder) and "\\behaviors\\" in k and k.endswith(".hkx"):
-                try:
-                    behaviors.append(skyrimbehavior.read(sky._read(k)))
-                except Exception:                        # noqa: BLE001
-                    pass
-    return animdata.clip_motion(proj, animdata.clip_generators(behaviors))
+            if not (k.startswith(folder) and k.endswith(".hkx")):
+                continue
+            parent = k.rsplit("\\", 1)[0] + "\\"
+            if (parent in dirs) if dirs else parent[len(folder):].split("\\", 1)[0].startswith("behaviors"):
+                found.append(k)
+    out = []
+    for k in sorted(set(found)):
+        try:
+            out.append(skyrimbehavior.read(sky._read(k)))
+        except Exception:                                # noqa: BLE001
+            pass
+    rep["motion_behaviors"] = len(out)
+    return animdata.clip_motion(proj, animdata.clip_generators(out))
 
 
 def root_motion(block, frames: int, rootmotion, fps: float = 30.0):

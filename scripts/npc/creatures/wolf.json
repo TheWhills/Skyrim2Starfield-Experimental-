@@ -1,0 +1,16 @@
+{
+ "name": "wolf",
+ "display": "Wolf",
+ "template": "quadrupeda",
+ "form_slot": 1,
+ "notes": "first quadruped (2026-11-30): offline build only. Paths come from Skyrim.esm's WolfRace; clips from the quadrupeda template defaults, the _Wolf variants first. Its ragdoll has limited-hinge leg joints, not converted yet (built without a ragdoll). Attacks play but carry no hit events yet.",
+ "skyrim": {
+  "race": "WolfRace",
+  "com": "Canine_COM",
+  "suffixes": "_Wolf"
+ },
+ "clips": [
+  ["relaxed_idle_flavor01", ["Wolf_Idle_Spice"]],
+  ["ready_idle_taunt01", ["IdleCombat1"]]
+ ]
+}

@@ -690,6 +690,17 @@ def rig_dump(data: bytes) -> list:
     return out
 
 
+def rig_fields_lines(data: bytes) -> list:
+    """The rig's bone records by their own name offsets (creature.read_rig_fields): name, parent, mirror partner,
+    animation-LOD level and weight; the lines to compare a template's rig with ours (the levels decide which bones
+    still animate far off, docs/npc/creatures.md fix 11-12)."""
+    from fo4sf import creature
+    rows = creature.read_rig_fields(data)
+    nm = lambda i: rows[i][0] if 0 <= i < len(rows) else str(i)  # noqa: E731
+    return [f"fields ({len(rows)} records): name < parent, mirror, level, weight"] + [
+        f"  [{k:2d}] {n} < {nm(p)}, mirror {nm(m)}, level {lv}, weight {w:g}" for k, (n, p, m, lv, w) in enumerate(rows)]
+
+
 def af_dump(data: bytes, head: int = 384) -> list:
     """An .af laid open for comparison: size, the root-motion header (rootmotion.read_header) and the first `head`
     bytes as 32-bit words (hex, plus floats where plausible), 8 words a line."""
@@ -818,7 +829,7 @@ def main(argv=None):
                 hit = index.get(SAS.norm(r))
                 d = hit[0].read(hit[1]) if hit else None
             print(f"== rig {r}")
-            print("\n".join(["  not found"] if d is None else rig_dump(d)))
+            print("\n".join(["  not found"] if d is None else rig_fields_lines(d) + rig_dump(d)))
         return 0
     if a.model:
         print("\n".join(models_side(a.starfield_data, a.model)))

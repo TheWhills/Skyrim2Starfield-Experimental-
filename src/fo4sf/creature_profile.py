@@ -1,0 +1,314 @@
+"""Creature profiles: what one Skyrim creature needs to become a Starfield creature, as data, so the build
+(scripts/npc/creature_build.py) runs the same steps for every creature (docs/npc/creatures.md, "Profiles").
+
+A **template** is the vanilla Starfield creature race whose graph, skeleton shell and records ours copy (CritterRace for
+the chicken, QuadrupedARace for four-legged animals). Its paths and settings are verified facts about the game, so they
+live here in code. A **profile** is one Skyrim creature (scripts/npc/creatures/<name>.json): its Skyrim race and files,
+the template it goes on, and which Skyrim clip plays each of the template's descriptors. Profiles are data, so adding a
+creature is adding a file.
+
+For converting many creatures at once:
+* every profile has a fixed form_slot: its four records in S2SCreatures.esm are objects 4*slot .. 4*slot+3, so FormIDs
+  stay the same however many creatures are built together (the chicken, slot 0, keeps 0x800-0x803), and all of them
+  go in one plugin, which needs one Creation Kit GenerateAnimInfo run;
+* clip candidates: each descriptor lists Skyrim clip names in order of preference and the first one the creature has
+  wins, so a template's shared defaults (template_clips) cover the common Skyrim names (MT_Idle, WalkForward,
+  TurnCannedL90 ...) and a profile only adds what differs;
+* Skyrim paths a profile leaves out are filled from the Skyrim RACE record (resolve_skyrim).
+"""
+import json
+import os
+import posixpath
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Sequence, Tuple
+
+RECORDS_PER_CREATURE = 4            # race, skin, skin addon, NPC (creature_race.build_plugin)
+
+
+@dataclass(frozen=True)
+class Template:
+    """A vanilla Starfield creature race ours copy. Paths are archive keys (lower case, forward slashes)."""
+    key: str
+    race: str                        # its RACE EditorID
+    root_node: str                   # the skeleton.nif shell's root node (<Name>_mrRigRoot)
+    skeleton: str                    # the skeleton.nif shell
+    rig: str                         # the .rig (lends its rig package: Root / COM keys, precision)
+    anims: str                       # the default animation folder (descriptors .afx + clips .af)
+    model: str                       # the body model of its skin's addon (MOD2): our body goes at this path, and its
+                                     # ragdoll is the template for ours
+    plugin_prefix: str               # its folder as the race / addon records write it (Actors\\Critter)
+    npc: int                         # the NPC_ copied for our creature (RNAM / WNAM are pointed at our race / skin)
+    body_level: int                  # rig animation-LOD level of the body bones (creature.rig_fields)
+    test_npc: Optional[int] = None   # a vanilla NPC of this race to placeatme when our files replace the template's
+    idle: str = "idle"               # the descriptor whose clip fills descriptors without one (--own-race)
+    notes: str = ""
+
+
+TEMPLATES: Dict[str, Template] = {t.key: t for t in (
+    # verified in game on the chicken (docs/npc/creatures.md, 2026-11-17)
+    Template("critter", "CritterRace", "Critter_mrRigRoot",
+             "meshes/actors/critter/characterassets/skeleton.nif",
+             "meshes/actors/critter/characterassets/skeleton.rig",
+             "meshes/actors/critter/animations/",
+             "meshes/actors/critter/mesh/critter_trilobite/critter_trilobite.nif",
+             "Actors\\Critter", 0x2C180F, body_level=2, test_npc=0x2C180F),
+    # read from the game files (2026-11-30, Claude's probe on the owner's install), not yet tested in game: shell
+    # QuadrupedA_mrRigRoot > Root > COM plus CharacterBumper / AlwaysOnCharacterBumper / CharacterController; rig 73 bones
+    # (Root 5, COM 4, spine and legs 4, then 3 to 0); 159 descriptors under Relaxed_ / Ready_ prefixes; RACE WNAM skin
+    # Skin_QuadrupedA_AkilaApex -> AA_QuadrupedA_AkilaApex (5 skinned shapes, a 31-body ragdoll). Starfield.esm has no
+    # plain QuadrupedA NPC (only a templated quest one), so the trilobite's Traits NPC is borrowed and rebound.
+    Template("quadrupeda", "QuadrupedARace", "QuadrupedA_mrRigRoot",
+             "meshes/actors/quadrupeda/characterassets/skeleton.nif",
+             "meshes/actors/quadrupeda/characterassets/skeleton.rig",
+             "meshes/actors/quadrupeda/animations/",
+             "meshes/actors/quadrupeda/mesh/quadrupeda_akilaapex/quadrupeda_akilaapex.nif",
+             "Actors\\QuadrupedA", 0x2C180F, body_level=4,
+             notes="NPC borrowed from CritterRace (Traits_Critter_Trilobite); no vanilla QuadrupedA NPC to place, so "
+                   "only --own-race is tested this way"),
+)}
+
+
+# Shared Skyrim clip names per template descriptor, in order of preference. A profile's own "clips" come first; these
+# fill the descriptors it does not name. The names are Skyrim's common creature clip names (TES5 creature folders
+# share them: MT_Idle, WalkForward, RunForward, TurnCannedL90 ...); a creature without the clip just leaves the
+# descriptor out.
+TEMPLATE_CLIPS: Dict[str, List[Tuple[str, List[str]]]] = {
+    "critter": [],                   # the chicken's own map is in its profile (the first, hand-checked mapping)
+    "quadrupeda": [
+        ("idle", ["MT_Idle"]), ("relaxed_idle", ["MT_Idle"]), ("relaxed_idle_pose", ["MT_Idle"]),
+        ("ready_idle", ["CombatIdle", "MT_Idle"]), ("ready_idle_pose", ["CombatIdle", "MT_Idle"]),
+        ("walkforward", ["WalkForward"]), ("walkbackward", ["WalkBackward"]),
+        ("jogforward", ["TrotForward", "RunForward"]), ("runforward", ["RunForward"]), ("sprint", ["RunForward"]),
+        ("walkforward_turnleft", ["WalkForwardL"]), ("walkforward_turnlefttight", ["WalkForwardL"]),
+        ("walkforward_turnright", ["WalkForwardR"]), ("walkforward_turnrighttight", ["WalkForwardR"]),
+        ("relaxed_turninplace_left30", ["TurnCannedL90"]), ("relaxed_turninplace_left90", ["TurnCannedL90"]),
+        ("relaxed_turninplace_left180", ["TurnCannedL180"]), ("relaxed_turninplace_right30", ["TurnCannedR90"]),
+        ("relaxed_turninplace_right90", ["TurnCannedR90"]), ("relaxed_turninplace_right180", ["TurnCannedR180"]),
+        ("ready_turninplace_left30", ["TurnCannedL90"]), ("ready_turninplace_left90", ["TurnCannedL90"]),
+        ("ready_turninplace_left180", ["TurnCannedL180"]), ("ready_turninplace_right30", ["TurnCannedR90"]),
+        ("ready_turninplace_right90", ["TurnCannedR90"]), ("ready_turninplace_right180", ["TurnCannedR180"]),
+        ("rundeparture_left180", ["TurnCannedL180Flee", "TurnCannedFleeL180"]),
+        ("rundeparture_right180", ["TurnCannedR180Flee", "TurnCannedFleeR180"]),
+        ("death_backward01", ["Death"]), ("death_backward02", ["Death"]), ("death_backward03", ["Death"]),
+        ("death_forward01", ["Death"]), ("death_left01", ["Death"]), ("death_right01", ["Death"]),
+        ("death_moving_forward01", ["Death"]), ("death_runningforward01", ["Death"]),
+        ("staggerbackwardlarge", ["StaggerBackLarge"]), ("staggerbackwardmedium", ["StaggerBackSmall"]),
+        ("staggerbackwardsmall", ["StaggerBackSmall"]), ("staggerforward", ["StaggerForward"]),
+        ("recoil01", ["Recoil"]), ("recoil02", ["Recoil"]),
+        ("flinch_head01", ["Recoil"]), ("flinch_torso01", ["Recoil"]),
+        ("getup_left", ["GetUpLeft"]), ("getup_right", ["GetUpRight"]),
+        ("threat_intimidate01", ["AggroWarning1"]), ("threat_assess01", ["AggroWarning2", "AggroWarning1"]),
+        ("meleeattack_bite01", ["Attack1"]), ("meleeattack_bite02", ["Attack2", "Attack1"]),
+        ("meleeattackpower01", ["AttackPowerStanding"]), ("meleeattackpower_bite01", ["AttackPowerForward"]),
+    ],
+}
+
+
+@dataclass
+class Profile:
+    name: str                        # lower-case key, also the file name
+    display: str                     # FULL name and folder name (Actors\\S2S\\<display>)
+    template: str
+    form_slot: int
+    skyrim: Dict[str, str] = field(default_factory=dict)   # race, folder, project, skeleton, skeleton_nif, model, com
+    clips: List[Tuple[str, List[str]]] = field(default_factory=list)
+    mirrored: List[Tuple[str, str]] = field(default_factory=list)    # (right descriptor, left descriptor)
+    deaths: List[Tuple[str, int]] = field(default_factory=list)      # synthesised fall-overs (creature.death_clip)
+    death_droop: List[Tuple[str, float]] = field(default_factory=list)
+    ragdoll_kg: Optional[float] = None    # total ragdoll mass; None keeps Skyrim's
+    template_clips: bool = True      # add TEMPLATE_CLIPS after the profile's own
+    notes: str = ""
+
+    @property
+    def edid_prefix(self) -> str:
+        return "S2S_" + self.display.replace(" ", "")
+
+    @property
+    def plugin_folder(self) -> str:
+        """Our folder as records write it (Actors\\S2S\\Chicken)."""
+        return "Actors\\S2S\\" + self.display.replace(" ", "")
+
+    def own_prefix(self) -> Tuple[str, str]:
+        """(template folder, ours) as archive keys: meshes/actors/critter/ -> meshes/actors/s2s/chicken/."""
+        t = TEMPLATES[self.template]
+        old = "meshes/" + t.plugin_prefix.replace("\\", "/").lower() + "/"
+        new = "meshes/" + self.plugin_folder.replace("\\", "/").lower() + "/"
+        return old, new
+
+    def form_objects(self) -> List[int]:
+        """This creature's object indices in S2SCreatures.esm (race, skin, addon, NPC)."""
+        return [self.form_slot * RECORDS_PER_CREATURE + k for k in range(RECORDS_PER_CREATURE)]
+
+    def clip_plan_entries(self) -> List[Tuple[str, List[str]]]:
+        """(descriptor, [Skyrim clip candidates]) for every descriptor: the profile's own, then the template's for the
+        descriptors the profile leaves out (when template_clips)."""
+        out = [(d, list(c)) for d, c in self.clips]
+        have = {d for d, _c in out}
+        if self.template_clips:
+            out += [(d, list(c)) for d, c in TEMPLATE_CLIPS.get(self.template, []) if d not in have]
+        return out
+
+
+def _pairs(v, kind=str):
+    return [(a, kind(b)) for a, b in (v or [])]
+
+
+def from_dict(d: Dict) -> Profile:
+    """A Profile from its JSON form; raises ValueError on an unknown template or a malformed clip entry."""
+    if d.get("template") not in TEMPLATES:
+        raise ValueError(f"{d.get('name')}: unknown template {d.get('template')!r} (have {sorted(TEMPLATES)})")
+    clips = []
+    for e in d.get("clips", []):
+        if len(e) != 2:
+            raise ValueError(f"{d.get('name')}: clip entry {e!r} is not [descriptor, clip or [clips]]")
+        desc, cand = e
+        clips.append((desc.lower(), [cand] if isinstance(cand, str) else list(cand)))
+    return Profile(name=d["name"].lower(), display=d.get("display", d["name"].title()), template=d["template"],
+                   form_slot=int(d["form_slot"]), skyrim=dict(d.get("skyrim", {})), clips=clips,
+                   mirrored=_pairs(d.get("mirrored")), deaths=_pairs(d.get("deaths"), int),
+                   death_droop=_pairs(d.get("death_droop"), float), ragdoll_kg=d.get("ragdoll_kg"),
+                   template_clips=bool(d.get("template_clips", True)), notes=d.get("notes", ""))
+
+
+def load(path: str) -> Profile:
+    with open(path, encoding="utf-8") as fh:
+        return from_dict(json.load(fh))
+
+
+def load_dir(folder: str) -> Dict[str, Profile]:
+    """{name: Profile} of every *.json in folder; raises ValueError when two share a name or a form slot."""
+    out, slots = {}, {}
+    for fn in sorted(os.listdir(folder)):
+        if not fn.lower().endswith(".json"):
+            continue
+        p = load(os.path.join(folder, fn))
+        if p.name in out:
+            raise ValueError(f"two profiles named {p.name}")
+        if p.form_slot in slots:
+            raise ValueError(f"{p.name} and {slots[p.form_slot]} share form_slot {p.form_slot}")
+        out[p.name], slots[p.form_slot] = p, p.name
+    return out
+
+
+# ---- clips ------------------------------------------------------------------------------------------------------
+
+def clip_index(clip_paths: Sequence[str]) -> Dict[str, str]:
+    """{file stem, lower case: archive path} of a creature's clips (its character file's list, or its folder's
+    .hkx files). The first path of a stem wins."""
+    out = {}
+    for p in clip_paths:
+        stem = posixpath.basename(p.replace("\\", "/")).lower()
+        if stem.endswith(".hkx"):
+            out.setdefault(stem[:-4], p)
+    return out
+
+
+def pick_clip(index: Dict[str, str], candidates: Sequence[str], creature_suffixes: Sequence[str] = ()) -> Optional[str]:
+    """The archive path of the first candidate the creature has. Each candidate is also tried with the creature's
+    own suffixes (Skyrim names creature variants WalkForward_Wolf, MT_Idle_Wolf), which win over the plain name."""
+    for c in candidates:
+        for s in list(creature_suffixes) + [""]:
+            hit = index.get((c + s).lower())
+            if hit:
+                return hit
+    return None
+
+
+def plan_clips(profile: Profile, index: Dict[str, str], sf_names, anims: str):
+    """[(descriptor .afx key, Skyrim clip path)] and [missing]: for each descriptor the template's folder has, the
+    first candidate the creature has (pick_clip, with the profile's skyrim "suffixes")."""
+    suffixes = [s for s in profile.skyrim.get("suffixes", "").split(",") if s]
+    plan, missing = [], []
+    for desc, cand in profile.clip_plan_entries():
+        key = anims + desc + ".afx"
+        src = pick_clip(index, cand, suffixes)
+        if key not in sf_names:
+            missing.append(f"Starfield {key}")
+        elif src is None:
+            missing.append(f"Skyrim {'/'.join(cand)}.hkx")
+        else:
+            plan.append((key, src))
+    return plan, missing
+
+
+# ---- the Skyrim side --------------------------------------------------------------------------------------------
+
+def _rel(base_file: str, rel: str) -> str:
+    """An archive path (lower case, backslashes) for rel as written inside base_file (relative to its folder)."""
+    d = posixpath.dirname(base_file.replace("\\", "/").lower())
+    return posixpath.normpath(posixpath.join(d, rel.replace("\\", "/").lower())).replace("/", "\\")
+
+
+def _meshes(p: str) -> str:
+    p = p.replace("/", "\\").lower()
+    return p if p.startswith("meshes\\") else "meshes\\" + p
+
+
+def character_parts(strings: Sequence[str]) -> Dict[str, List[str]]:
+    """{rig, behaviors, animations} of a Skyrim character file's strings: skeleton*.hkx is the rig, anything in a
+    folder whose name starts with "behaviors" (Behaviors\\, Behaviors Wolf\\) a behaviour, other .hkx clips."""
+    out = {"rig": [], "behaviors": [], "animations": []}
+    for s in strings:
+        low = s.lower().replace("/", "\\")
+        if not low.endswith(".hkx"):
+            continue
+        parts = low.split("\\")
+        if "skeleton" in parts[-1]:
+            out["rig"].append(s)
+        elif any(p.startswith("behaviors") for p in parts[:-1]):
+            out["behaviors"].append(s)
+        else:
+            out["animations"].append(s)
+    return {k: list(dict.fromkeys(v)) for k, v in out.items()}
+
+
+def resolve_skyrim(race_subs, armo: Dict[int, list], arma: Dict[int, list], read_strings, have,
+                   race_fid: Optional[int] = None) -> Dict:
+    """The Skyrim side of a creature from its RACE record: {project, folder, skeleton (the character's rig .hkx),
+    skeleton_nif (ANAM), model (the skin's addon MOD2), behaviors [...], clips [...]} (archive paths, lower case,
+    backslashes). race_subs: the RACE's (signature, data) list; armo / arma: {FormID: subrecords}; read_strings(path)
+    -> the strings of a Havok file or None; have(path) -> whether the archives hold path. Missing parts are left out.
+    The model is the skin addon made for this race (race_fid in its RNAM or its additional races, MODL): a skin can
+    list addons for several races (Skyrim's chicken skin lists the highland cow's first, 2026-11-30)."""
+    import struct
+    out: Dict = {}
+
+    def text(d):
+        return bytes(d).split(b"\0", 1)[0].decode("latin-1")
+    anam = [text(d) for s, d in race_subs if s == b"ANAM" and text(d)]
+    if anam:
+        out["skeleton_nif"] = _meshes(anam[0])
+    proj = next((text(d) for s, d in race_subs if s == b"MODL" and text(d).lower().endswith("project.hkx")), None)
+    if proj:
+        pp = _meshes(proj)
+        out["project"] = posixpath.basename(pp.replace("\\", "/"))[:-4]
+        out["folder"] = pp.rsplit("\\", 1)[0] + "\\"
+        chars = [s for s in (read_strings(pp) or []) if s.lower().endswith(".hkx")]
+        for ch in chars:
+            cp = _rel(pp, ch)
+            parts = character_parts(read_strings(cp) or [])
+            if parts["rig"]:
+                out.setdefault("skeleton", _rel(pp, parts["rig"][0]))   # character paths are relative to the project
+            out.setdefault("behaviors", []).extend(_rel(pp, b) for b in parts["behaviors"])
+            out.setdefault("clips", []).extend(_rel(pp, a) for a in parts["animations"])
+    wnam = next((struct.unpack("<I", bytes(d))[0] for s, d in race_subs if s == b"WNAM" and len(d) == 4), None)
+    if wnam in armo:
+        addons = [struct.unpack("<I", bytes(d))[0] for s, d in armo[wnam] if len(d) == 4]
+        addons = [v for v in dict.fromkeys(addons) if v in arma]
+
+        def for_race(v):
+            races = {struct.unpack("<I", bytes(d))[0] for s, d in arma[v] if s in (b"RNAM", b"MODL") and len(d) == 4}
+            return race_fid is not None and race_fid in races
+        for v in sorted(addons, key=lambda v: not for_race(v)):      # this race's addon first, then the rest in order
+            mod2 = next((text(x) for t, x in arma[v] if t == b"MOD2" and text(x)), None)
+            if mod2 and have(_meshes(mod2)):
+                out["model"] = _meshes(mod2)
+                break
+    return out
+
+
+def fill_skyrim(profile: Profile, resolved: Dict) -> Dict[str, str]:
+    """The profile's skyrim section with the parts it leaves out taken from resolve_skyrim (its own values win)."""
+    out = dict(resolved)
+    out.update({k: v for k, v in profile.skyrim.items() if v})
+    return out
