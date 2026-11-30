@@ -3015,3 +3015,10 @@ Skyrim.esm's 9,717 interior light references with XRDS are negative and base + X
 the values centre near 0 (docs/interior/lighting-model.md). The old reading gave Whiterun's hearths 11 m for 2.7 - 9.8 m.
 **Alternatives:** keep the absolute reading for large values (no explanation for the negatives or the bound);
 ignore XRDS (loses Skyrim's per-reference sizes).
+
+## 2026-11-29: interior ambient scale 150 (Claude)
+**Decision:** ENV_AMBIENT_SCALE 35 -> 150 (riverwood_doors -AmbientScale), and the room fills' even part / the audit's
+cube model on the measured 75 (ENV_MATCHED_SCALE). **Why:** the owner's same-spot pair in Warmaiden's (Skyrim vs ours)
+has our dark parts 1.7 - 2.5 stops under Skyrim's against each image's median; 35 was a taste setting made while the
+lights' radii were misread (XRDS). **Alternatives:** 75 (Riverwood's 16:12 match, with the old radii); per-room fixed
+exposure (not built). Rollback: -AmbientScale 35.

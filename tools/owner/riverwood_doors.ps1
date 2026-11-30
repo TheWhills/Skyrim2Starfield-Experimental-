@@ -69,7 +69,7 @@ param(
     [double]$CandleExposure = 3,
     # Skyrim's ambient as each room's environment light: radiance per linear unit (2026-11-21: 38, then 150;
     # higher = brighter shadows / corners). Written by step 1: a full build
-    [double]$AmbientScale = 35,
+    [double]$AmbientScale = 150,
     # 2026-11-21: exposure like Skyrim's, adapting to what you look at (auto, a copy of LGT_NoLut with Starfield's auto
     # exposure between EV100 ExposureMin and ExposureMax), or fixed (EV 5, each room's lights scaled instead). Step 1
     [ValidateSet("auto", "fixed")][string]$Exposure = "auto",

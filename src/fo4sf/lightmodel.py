@@ -257,7 +257,17 @@ def adaptation_scale(mean_linear, ref=ADAPT_REF, strength=ADAPT_STRENGTH, limits
 # ends 4.8 - 5.7 stops under, contrast (sd log2) 2.5 - 3.1 against Skyrim's 1.2 - 1.8: the fill is too weak against
 # the lights. 38 -> 150 (2 stops)
 # 2026-11-21 14:55 with views adapting: contrast 1.2 - 1.5 against Skyrim's 1.5 - 2.2 (the fill too strong): 150 -> 75
-ENV_AMBIENT_SCALE = 35.0        # 75 until 2026-11-21 17:18: shadows lifted 10x over the "more real" build
+# 2026-11-21 16:12 (owner's Skyrim shots of the same spots, views adapting): 75 put the inn hall at Skyrim's level, dark
+# end +0.14, contrast 0.2 under Skyrim's (verified). 35 from 17:18 was the owner's "darken it a bit" with the lights'
+# radii misread (XRDS, 2026-11-29). 2026-11-29 (owner, Warmaiden's: "look at this white light in the room"; its window
+# light against a dark room): back to the measured 75; the audit's whole-room spread for Whiterun 1.94 -> 1.31 stops.
+# riverwood_doors -AmbientScale 35 is the darker taste.
+# 2026-11-29, owner's same-spot pair in Warmaiden's (Skyrim vs ours at 35, linearised, each against its own median):
+# the dark corner -0.14 vs -2.65 stops, the floor +0.37 vs -1.29, the under-loft ceiling -0.30 vs +0.76; with the
+# corner lit by the ambient alone and the median mostly by lights, the corner needs 4 - 6x the ambient: 150 (the
+# pinned-exposure match of 2026-11-21 14:06 too). With Skyrim's radii (XRDS) its lights reach less than the misread
+# radii did, so the ambient carries more than in Riverwood's 16:12 match (75).
+ENV_AMBIENT_SCALE = 150.0
 
 
 def ambient_env(lighting: dict, room_scale: float = 1.0, scale: float = ENV_AMBIENT_SCALE) -> tuple:
@@ -294,13 +304,13 @@ FILL_MATCH_Q = 0.25
 # a uniform ambient lights every face; Skyrim's light only the faces towards it, max(0, N.L): 0.5 is its mean over the
 # faces towards a light (supported hypothesis; the faces away get the ambient too, which Skyrim's light does not give)
 FILL_NDL = 0.5
-# environment radiance per linear Skyrim unit for the even part: 150, the ambient scale whose owner's screen pairs
-# (2026-11-21 14:06, Riverwood's inn, docs/interior/lighting-model.md) put the dark ends within about 1 stop of Skyrim and
-# the contrast within 0.1 - 0.6 stops (verified). The physical estimate (physical_env_scale: Starfield's lumens physical,
-# E = lm x falloff / 4 pi, a uniform cube of radiance L giving E = pi L) is 20.1, 7.5x less: Starfield's cube lights
-# diffuse surfaces less than that (ambient occlusion, or another unit; unresolved). The cell's own ambient keeps
-# ENV_AMBIENT_SCALE (35, the owner's darker taste of 2026-11-21 17:18).
-FILL_ENV_SCALE = 150.0
+# environment radiance per linear Skyrim unit for the even part: ENV_MATCHED_SCALE, the ambient scale whose owner's
+# screen pairs put our views at Skyrim's level with the views adapting (2026-11-21 16:12, docs/interior/lighting-model.md,
+# verified; 150 matched with the exposure pinned at 14:06). The physical estimate (physical_env_scale: Starfield's lumens
+# physical, E = lm x falloff / 4 pi, a uniform cube of radiance L giving E = pi L) is 20.1, 3.7x less: Starfield's cube
+# lights diffuse surfaces less than that (ambient occlusion, or another unit; unresolved).
+ENV_MATCHED_SCALE = 75.0
+FILL_ENV_SCALE = ENV_MATCHED_SCALE
 FILL_REF_LM = 8000.0             # the reference light's lumens in the build: the template 4000 x LIGHT_POWER 2
 
 
@@ -314,8 +324,8 @@ def physical_env_scale() -> float:
 
 def env_illuminance(radiance: float) -> float:
     """What a cube radiance adds on the scale of starfield_point: pi L, times what the owner's screens measured the cube
-    to do against the physical estimate (physical_env_scale / FILL_ENV_SCALE)."""
-    return math.pi * radiance * physical_env_scale() / FILL_ENV_SCALE
+    to do against the physical estimate (physical_env_scale / ENV_MATCHED_SCALE)."""
+    return math.pi * radiance * physical_env_scale() / ENV_MATCHED_SCALE
 
 
 def _seen_linear(v: float) -> float:

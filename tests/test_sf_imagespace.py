@@ -160,9 +160,9 @@ class SkyrimGradingTest(unittest.TestCase):
         self.assertEqual(a.exposure_brightness, 0.75)
         # owner 17:26: the exposure snapped at every change of view: slower adaptation, both ways
         self.assertEqual(a.adapt_speed, 0.5)
-        self.assertEqual(lightmodel.ENV_AMBIENT_SCALE, 35.0)
+        self.assertEqual(lightmodel.ENV_AMBIENT_SCALE, 150.0)
         ps = open(os.path.join(ROOT, "tools", "owner", "riverwood_doors.ps1"), encoding="utf-8").read()
-        for line in ("[double]$AmbientScale = 35,", "[double]$MeterDarks = 90,", "[double]$MeterBrights = 3,", "[double]$ExposureBrightness = 0.75,"):
+        for line in ("[double]$AmbientScale = 150,", "[double]$MeterDarks = 90,", "[double]$MeterBrights = 3,", "[double]$ExposureBrightness = 0.75,"):
             self.assertIn(line, ps)
         self.assertIn('"--adapt-speed", $AdaptSpeed', ps)
 

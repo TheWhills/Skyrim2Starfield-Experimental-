@@ -483,7 +483,7 @@ class InteriorLookTests(unittest.TestCase):
         self.assertIsNone(LM.fill_split(dict(hearth, off_by_default=True), (0.0, 0.0, 0.0), pts))
         self.assertIsNone(LM.fill_split(hearth, (0.0, 0.0, 0.0), pts[:LM.FILL_MIN_POINTS - 1]))   # too few objects
         # the cube: the cell's ambient plus the fills' at FILL_ENV_SCALE
-        self.assertEqual(LM.fill_env([0.1, 0.2, 0.0]), (15.0, 30.0, 0.0))
+        self.assertEqual(LM.fill_env([0.1, 0.2, 0.0]), (7.5, 15.0, 0.0))
 
     def test_plugin_cell_moves_the_fill_into_the_cube(self):
         from fo4sf import skyriminterior
@@ -511,7 +511,7 @@ class InteriorLookTests(unittest.TestCase):
         from fo4sf import lightmodel as LM
         base = LM.ambient_env(lighting, cell["light_scale"])
         self.assertEqual(cell["env_ambient"], [round(a + b, 5) for a, b in zip(base, cell["env_fill"])])
-        self.assertGreater(cell["env_fill"][0], base[0])
+        self.assertGreater(cell["env_fill"][0], 0.0)
 
 
 class SoundTests(unittest.TestCase):

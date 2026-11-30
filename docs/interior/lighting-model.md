@@ -547,3 +547,44 @@ exposes about 2 stops darker before the tone map; vanilla 20 / 20). Supported hy
   fireplace, measured on the cell's collision): a light that close puts a tight disc on the surface (half-brightness
   radius 0.06 m at 3 cm, 1 m at 1 m away, the measured falloff with a wall's N.L). Moving such lights into open space
   from the cell's collision (loads in 0.2 s per cell) is the next step if discs remain.
+
+## Room ambient back to the measured 75 (2026-11-29, owner on Warmaiden's with the corrected radii: "look at this white light in the room")
+- The owner's screenshot (linearised): room median 0.0075 (0.0096 in the first Whiterun shot), the window light's patch
+  0.042 (0.096 before), neutral (red / blue 1.10) in a warm room (1.52). With Skyrim's radii Warmaiden's hearths reach
+  too little of the house to be fills, so its ambient went back to the cell's own (cube 1.4) and the room darkened
+  around the window light.
+- The cell's ambient scale: 75 is what matched the owner's Skyrim shots with the views adapting (16:12 above,
+  verified); 35 (17:18) was the owner's "darken it a bit", given while the lights' radii were misread. Now 75 again
+  (lightmodel.ENV_AMBIENT_SCALE, riverwood_doors -AmbientScale; -AmbientScale 35 keeps the darker taste). The room
+  fills' even part and the audit's model of the cube use the same measured 75 (lightmodel.ENV_MATCHED_SCALE; it was 150,
+  the pinned-exposure match).
+- The audit's whole-room measure, all Whiterun rooms (medians): ambient 35 -> 75: dark end -0.99 -> -0.46 stops, bright
+  end +0.86 -> +0.78, spread 1.94 -> 1.31; Warmaiden's 1.51 -> 1.33 (150 would give 1.02 / 1.08: past the 16:12 match).
+- Not changed: the window light itself (Skyrim's colour 205,218,217, fade 1.5; its patch is in Skyrim too by the model,
+  +0.9 stops at most against the room), the auto exposure's metering of the brightest 3 - 10 % of the screen. A Skyrim
+  screenshot of the same spot is what would tell the rest.
+
+## Owner's same-spot pair in Warmaiden's, Skyrim vs ours (2026-11-29; ours: Skyrim's radii, ambient 35)
+Linearised, each region against its own image's median (Skyrim 0.0232, ours 0.0102: ours -1.18 stops overall):
+
+| region | Skyrim | ours | red / blue Skyrim / ours |
+|---|---|---|---|
+| wall by the windows (left of the ladder) | +1.67 | +2.82 | 1.80 / 1.05 |
+| window glass | +1.86 | +0.57 | 2.25 / 0.97 |
+| wall behind the counter | +2.47 | +1.47 | 2.26 / 1.84 |
+| under-loft ceiling | -0.30 | +0.76 | 2.29 / 2.04 |
+| floor in front | +0.37 | -1.29 | 1.94 / 1.69 |
+| dark corner (middle) | -0.14 | -2.65 | 1.49 / 1.57 |
+| rug | +2.27 | +2.97 | 2.35 / 2.11 |
+
+- Verified (the pair): Skyrim's room is even (most regions within -0.3 .. +0.4 of its median, lit walls +1.7 .. +2.5);
+  ours spans -2.65 .. +2.97. The darks are 1.7 - 2.5 stops too dark: the ambient. Now ENV_AMBIENT_SCALE 150 (the dark
+  corner, lit by the ambient alone, needs 4 - 6x at 35; 75 was built but not shown).
+- Verified: Skyrim's window glass glows (+1.86, warm-looking at the frame); ours is dark. The glass shape
+  (WRIntWallStr01WinB.nif shape 3, WRWindows01.dds) is a lit shader with Own_Emit (SLSF1 A2400380, emissive colour
+  0.882, 1, 1 x 1.5) and an environment map; the converter translates no emission on lit shaders yet (fires and water
+  only). Next: emissive on Own_Emit lit shapes.
+- The window light's wall is neutral in ours (red / blue 1.05) where Skyrim's is warm (1.80) and the other walls are
+  1.84 - 2.26 in both: our window light (205,218,217 -> 4194 K) dominates its wall more than Skyrim's does (+2.82 vs
+  +1.67). Expected to ease with the ambient; the colour temperature rule is next if it does not.
+- Skyrim's whole picture is a little warmer (walls red / blue 2.2 vs 1.85).
