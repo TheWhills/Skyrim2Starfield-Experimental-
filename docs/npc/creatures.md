@@ -393,3 +393,9 @@ keep mass conversion in mind. Probes run by Claude on the owner's install (game 
   every bone; rig package Root / COM keys from the vanilla QuadrupedA rig. Not tested in game (OWNER-SETUP 8s).
   Known gaps before it is a real wolf: attack hit events (attacks play but deal no damage),
   combat records (attack data, combat style), its sounds, the 75 idle-filled descriptors.
+* **Owner, 2026-11-30, verified in game (S2S Creatures, CK index over S2SCreatures.esm):** the wolf spawns
+  (`player.placeatme <index>000807`; `help S2S_Wolf` lists only race, skin and addon, as the chicken's did), walks and
+  runs correctly, and goes limp when killed (the hinge ragdoll works). Seen: it is neutral to the player (supported:
+  the borrowed Traits_Critter_Trilobite NPC brings a critter's factions / aggression), and its sounds may not be a
+  wolf's (unresolved: the QuadrupedA / critter sound data, nothing of Skyrim's wolf audio is converted). Attacks not
+  seen yet (it never fights).
