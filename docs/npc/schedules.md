@@ -278,3 +278,25 @@ worn as they are, only the missing ones converted, one outfit for everyone who w
   60 Starfield navmeshes, 37 door links, nothing unreadable); riverwood_doors.ps1 -NavWorld passes the world.
 - Unverified in game: everything above. Open: voices (no Skyrim lines converted for Whiterun's NPCs yet: generic
   greetings), the guards (leveled / civil-war swapped), quest-alias packages (the Jarl's court).
+
+## Whiterun, owner's first look (2026-11-30)
+Owner: everyone is there; Irileth has a human skin colour and sits on the throne; the market people do not use their
+stalls. Asked: are Whiterun's animations converted (stall leans, post leans, the forge)?
+- Stalls, posts, forge: Whiterun's build left the city's outdoor furniture out (-NoOutdoorFurniture), and the
+  outdoor export only read Tamriel. Verified (Skyrim.esm, WhiterunWorld cells 4..8 x -3..1): 165 outdoor furniture /
+  idle markers - Warmaiden's forge, grindstones, smelter, armour workbench, tanning rack, the Skyforge, the stalls'
+  CounterLeanMarker, WallLeanMarker, BrowseIdleMarker, benches, chairs. All kinds make_furniture already converts
+  for Riverwood, and the Skyrim animation sets come with the furniture (keywords), indoors or out. Now: batch
+  --exterior-world (riverwood_doors passes -NavWorld) and whiterun_interiors.ps1 builds them.
+- Irileth's skin: face_fit read race_heads.json next to MO2's S2SRaceTest.esm, which is from Nov 11 (no race tones);
+  the race build with the elves' tones (Nov 12) wrote C:\Modding\work\races\heads (same plugin, verified md5). So
+  every Dunmer / Bosmer / Altmer NPC got a human tone (Irileth, Jenassa, Athis STON 5; Faendal too). whiterun_npcs.ps1
+  now reads the race build's folder.
+- The throne: Irileth (and Balgruuf) have no package of their own at the settled moment (civil-war ones; the court's
+  day is quest aliases), so both sandbox around their spot, and sit in the nearest free seat. Skyrim's throne
+  belongs to JobJarlFaction; none of Skyrim's ownership was converted. Now (verified on Skyrim.esm, Whiterun's
+  furniture): reference ownership carried over - an NPC owner we place -> that NPC; a faction -> S2S_<faction>, which
+  the NPCs in it in Skyrim join (make_schedule "factions"). Whiterun: beds 25 NPC-owned / 52 faction-owned, the
+  throne JobJarlFaction. Cell-level ownership (whole houses) left out. Unverified in game: whether Starfield's
+  sandbox / sleep honour it as Skyrim's do (supported: same engine line).
+- Voices: skyrim_voice.py for all 78 NPCs (Riverwood's lines reused), then face_fit.
