@@ -406,6 +406,99 @@ def build_hair_mat(name: str, files: dict, settings: dict = None) -> dict:
     ], "Version": 1}
 
 
+# Starfield's lit + emissive single-layer shader model (2026-11-29, the owner's ContentResources.zip; verified):
+# Materials/Layered/ShaderModels/ColorEmissive.mat (ShaderModelComponent "ColorEmissive", EmissiveSettingsComponent
+# enabled) is the parent of 554 vanilla materials, 317 of them with an emissive texture in slot 7 (e.g.
+# ModelA_Indutrial_crates.mat: colour / normal / rough / metal / AO in slots 0 1 3 4 5, emissive in 7, the shader
+# model's white slot-7 replacement switched off, EmittanceSettings LuminousEmittance 500, clip 0, exposure offset 0).
+# Vanilla _emissive.dds textures are BC1_UNORM_SRGB (151 of 151 sampled from Starfield - Textures*.ba2). Emission is
+# emissive texture x EmissiveTint x LuminousEmittance; 308 of 310 vanilla materials that set AdaptiveEmittance set it
+# true, the shader model's default is false (fixed brightness, the eye adapting around it).
+EMISSIVE_SHADER_MODEL = "Data\\Materials\\Layered\\ShaderModels\\ColorEmissive.mat"
+EMISSIVE_SHADER_MAT = "Materials/Layered/ShaderModels/ColorEmissive.mat"      # inside ContentResources.zip
+EMISSIVE_SLOT = 7
+_ROOT_CLASSES = ("Layers.mat", "Materials.mat", "TextureSets.mat", "UVStreams.mat", "Blenders.mat")
+
+
+def shader_model_parents(shader_model: dict) -> dict:
+    """{root class file name (Layers.mat, ...): ID of the shader model's object of that class}: the parents a material
+    made from the shader model gives its own objects (as vanilla children of ColorEmissive.mat do)."""
+    out = {}
+    for o in shader_model.get("Objects", []):
+        cls = (o.get("Parent") or "").replace("/", "\\").split("\\")[-1]
+        if "ID" in o and cls in _ROOT_CLASSES and cls not in out:
+            out[cls] = o["ID"]
+    missing = [c for c in _ROOT_CLASSES if c not in out]
+    if missing:
+        raise ValueError(f"shader model has no {missing} object")
+    return out
+
+
+def _colour(rgb, w=1.0) -> dict:
+    return {"Data": {"Value": {"Data": {"w": _num(w), "x": _num(rgb[0]), "y": _num(rgb[1]), "z": _num(rgb[2])},
+                               "Type": "XMFLOAT4"}}, "Type": "BSMaterial::Color", "Version": 1}
+
+
+def build_emissive_mat(shader_model: dict, name: str, files: dict, tint, emittance: float,
+                       opacity: str = None, alpha_threshold: float = 0.5, metalness: float = 0.0,
+                       adaptive: bool = False) -> dict:
+    """A lit single-layer material that glows, in the layout of vanilla's ColorEmissive children
+    (ModelA_Indutrial_crates.mat): root parented to the ColorEmissive shader model, its layer / material / texture set /
+    UV stream / blender parented to the shader model's own (shader_model: ColorEmissive.mat as read from
+    ContentResources.zip). files: game paths for "Albedo", "Normal", "Roughness", "Emissive". tint: linear RGB
+    (EmissiveTint), emittance: LuminousEmittance, fixed (adaptive False) unless asked. opacity: an alpha-test cutout.
+    Metalness is a constant (texture replacement), as build_mat does."""
+    for k in ("Albedo", "Normal", "Roughness", "Emissive"):
+        if not files.get(k):
+            raise ValueError(f"emissive material {name}: no {k} texture")
+    par = shader_model_parents(shader_model)
+    L, U, M, T, B = (_rid(name, r) for r in ("layer", "uv", "material", "textureset", "blender"))
+    ctn = lambda n: {"Data": {"Name": n}, "Index": 0, "Type": "BSComponentDB::CTName"}  # noqa: E731
+    edge = lambda to: [{"EdgeIndex": 0, "To": to, "Type": "BSComponentDB2::OuterEdge"}]  # noqa: E731
+    tex = lambda i, f: {"Data": {"FileName": f}, "Index": i, "Type": "BSMaterial::MRTextureFile", "Version": 2}  # noqa
+    emit = {"AdaptiveEmittance": "true" if adaptive else "false", "EmissiveClipThreshold": "0",
+            "EmissiveTint": _colour(tint), "ExposureOffset": "0", "LuminousEmittance": f"{emittance:.4g}"}
+    root = [ctn(name), {"Data": {"ID": B}, "Index": 0, "Type": "BSMaterial::BlenderID"},
+            {"Data": {"ID": L}, "Index": 0, "Type": "BSMaterial::LayerID"},
+            {"Data": {"Enabled": "true", "Settings": {"Data": emit, "Type": "BSMaterial::EmittanceSettings"}},
+             "Index": 0, "Type": "BSMaterial::EmissiveSettingsComponent", "Version": 1}]
+    if opacity:
+        root.append({"Data": {"AlphaTestThreshold": f"{alpha_threshold:.3f}", "HasOpacity": "true"}, "Index": 0,
+                     "Type": "BSMaterial::AlphaSettingsComponent"})
+    slots = [tex(0, files["Albedo"]), tex(1, files["Normal"])] + ([tex(2, opacity)] if opacity else []) + \
+        [tex(3, files["Roughness"]), tex(EMISSIVE_SLOT, files["Emissive"])]
+    texset = [ctn(name + "_TextureSet1"),
+              {"Data": {"Color": _colour((0, 0, 0)), "Enabled": "false"}, "Index": EMISSIVE_SLOT,
+               "Type": "BSMaterial::TextureReplacement"},
+              {"Data": {"Color": _colour((metalness,) * 3), "Enabled": "true"}, "Index": METALNESS_SLOT,
+               "Type": "BSMaterial::TextureReplacement"}] + slots
+    return {"Filename": "", "Objects": [
+        {"Components": root, "Parent": EMISSIVE_SHADER_MODEL},
+        {"Components": [ctn(name + "_Layer1"), {"Data": {"ID": M}, "Index": 0, "Type": "BSMaterial::MaterialID"},
+                        {"Data": {"ID": U}, "Index": 0, "Type": "BSMaterial::UVStreamID"}],
+         "Edges": edge("<this>"), "ID": L, "Parent": par["Layers.mat"]},
+        {"Components": [ctn(name + "_Material1"),
+                        {"Data": {"ID": T}, "Index": 0, "Type": "BSMaterial::TextureSetID", "Version": 3}],
+         "Edges": edge(L), "ID": M, "Parent": par["Materials.mat"]},
+        {"Components": texset, "Edges": edge(M), "ID": T, "Parent": par["TextureSets.mat"]},
+        {"Components": [ctn(name + "_UVStream1")], "Edges": edge(L), "ID": U, "Parent": par["UVStreams.mat"]},
+        {"Components": [ctn(name + "_Blender1")], "Edges": edge("<this>"), "ID": B, "Parent": par["Blenders.mat"]},
+    ], "Version": 1}
+
+
+def mat_texture_files(mat: dict) -> dict:
+    """{slot index: file} of every MRTextureFile in a material (the last one wins), and the alpha-test threshold
+    (key "alpha_threshold", None when the material has no AlphaSettingsComponent with HasOpacity)."""
+    out = {"alpha_threshold": None}
+    for o in mat.get("Objects", []):
+        for c in o.get("Components", []):
+            if c.get("Type") == "BSMaterial::MRTextureFile":
+                out[c.get("Index", 0)] = c["Data"]["FileName"]
+            elif c.get("Type") == "BSMaterial::AlphaSettingsComponent" and c["Data"].get("HasOpacity") == "true":
+                out["alpha_threshold"] = float(c["Data"].get("AlphaTestThreshold", 0.5))
+    return out
+
+
 def dump_mat(mat: dict) -> str:
     return json.dumps(mat, indent="\t", separators=(",", " : "), ensure_ascii=False)
 

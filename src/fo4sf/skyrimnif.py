@@ -369,6 +369,38 @@ def shader_info(n, shader_ref) -> dict:
     return info
 
 
+SLSF1_OWN_EMIT = 0x400000            # Shader Flags 1 bit 22 (nif.xml SkyrimShaderPropertyFlags1)
+GLOWMAP_SHADER_TYPE = 2              # BSLightingShaderProperty shader type "glow": the Glowmap technique samples slot 2
+
+
+def emissive(n, shader_ref) -> Optional[dict]:
+    """A lit shape's own glow: {"color" (r, g, b), "multiple", "glow_map" (texture path or "")} when the
+    BSLightingShaderProperty sets Own_Emit and its emissive colour x multiple is not black; None otherwise.
+    Own_Emit alone means nothing: Skyrim sets it on nearly every shape with a black colour (2026-11-29, Whiterun's
+    interiors batch: 2423 of 2423 lit shapes carry it, 88 have a colour; verified, own_emit survey in
+    docs/interior/lit-emission.md). The glow map is used only by the "glow" shader type (Community Shaders'
+    Lighting.hlsl gates the glow sample on the Glowmap lighting technique, not on SLSF2 Glow_Map); WRIntWallStr01WinB's
+    glass is an environment-map shader with a _g texture in slot 2 that Skyrim does not read."""
+    if not (0 <= shader_ref < len(n.blocks)) or n.type_of(shader_ref) != "BSLightingShaderProperty":
+        return None
+    blk = n.blocks[shader_ref]
+    try:
+        st, = struct.unpack_from("<I", blk, 0)
+        n_extra, = struct.unpack_from("<I", blk, 8)
+        p = 12 + 4 * n_extra + 4
+        flags1, = struct.unpack_from("<I", blk, p)
+        r, g, b, mult = struct.unpack_from("<4f", blk, p + 8 + 16 + 4)
+    except struct.error:
+        return None
+    if not flags1 & SLSF1_OWN_EMIT or not mult > 0 or not max(r, g, b) > 0:
+        return None
+    glow = ""
+    if st == GLOWMAP_SHADER_TYPE:
+        paths = texture_set(n, shader_ref) or []
+        glow = paths[2] if len(paths) > 2 else ""
+    return {"color": (round(r, 4), round(g, 4), round(b, 4)), "multiple": round(mult, 4), "glow_map": glow}
+
+
 SLSF1_REFRACTION = 0x8000           # Shader Flags 1 bit 15 (nif.xml SkyrimShaderPropertyFlags1)
 SLSF1_FIRE_REFRACTION = 0x10000     # bit 16
 

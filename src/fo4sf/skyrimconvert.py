@@ -17,14 +17,68 @@ approximation of curved rock and tree collision, not Starfield's native mesh sha
 """
 import dataclasses
 import hashlib
+import json
 import math
 import os
 import re
+import tempfile
 from typing import Dict, List, Optional
 
 from . import convert_material as cm, convert_static, nif as nifmod, pipeline, sfcollision, sfmesh, sfnif, skyrimfire, \
-    skyrimnif, skyrimrefs
+    skyrimnif, skyrimrefs, textures
 from .skyrimflames import FlameMixin
+
+# Lit shapes that glow (2026-11-29, owner's same-spot pair in Warmaiden's: Skyrim's window glass +1.86 stops over the
+# picture's median, ours +0.57; docs/interior/lit-emission.md). Skyrim adds the emissive colour x multiple (x the glow
+# map for the "glow" shader type) to the diffuse light before it multiplies the albedo (Community Shaders' Lighting.hlsl,
+# supported hypothesis), so the glow is albedo x colour x multiple in its gamma-space units of light. Starfield's
+# ColorEmissive shader model emits emissive texture x tint x LuminousEmittance (verified, vanilla materials). So: the
+# emissive texture is the diffuse (x the glow map), sRGB as vanilla's; the colour x multiple is linearised as
+# lightmodel linearises Skyrim's seen light (x^2.2 up to 1, linear above: _seen_linear); its largest channel x
+# EMIT_SCALE is the emittance, the channels over it the tint. EMIT_SCALE: lightmodel.physical_env_scale(), the luminance
+# a white surface has per linear unit of Skyrim's light under our matched point lights if Starfield's lumens and
+# LuminousEmittance (nits) are physical (supported hypothesis), so the glow sits against the room's lights as in Skyrim.
+EMIT_SCALE = None                 # None: lightmodel.physical_env_scale() (20.1 on 2026-11-29)
+
+
+def _emit_linear(v: float) -> float:
+    from .lightmodel import SKYRIM_GAMMA
+    v = max(0.0, float(v))
+    return v ** SKYRIM_GAMMA if v <= 1.0 else v
+
+
+def emission_params(emit: dict, scale: Optional[float] = None) -> tuple:
+    """(tint linear RGB with its largest channel 1, LuminousEmittance) for a Skyrim emissive (skyrimnif.emissive)."""
+    if scale is None:
+        scale = EMIT_SCALE
+    if scale is None:
+        from .lightmodel import physical_env_scale
+        scale = physical_env_scale()
+    lin = [_emit_linear(c * emit["multiple"]) for c in emit["color"]]
+    top = max(lin)
+    if top <= 0:
+        return (0.0, 0.0, 0.0), 0.0
+    return tuple(round(c / top, 4) for c in lin), round(top * scale, 3)
+
+
+def emissive_pixels(diffuse_rgba, glow_rgba=None, albedo_tint=None):
+    """The emissive texture's texels (h, w, 4 uint8, sRGB like vanilla's _emissive.dds, alpha 255): the diffuse colour
+    (x Skyrim's vertex-colour tint when given) x the glow map, multiplied in gamma space as Skyrim does without linear
+    lighting; the glow map is sampled at the diffuse's size (nearest texel)."""
+    import numpy as np
+    rgb = diffuse_rgba[:, :, :3].astype(np.float32) / 255.0
+    if albedo_tint is not None:
+        rgb = rgb * np.array(albedo_tint[:3], np.float32)[None, None, :]
+    if glow_rgba is not None:
+        h, w = rgb.shape[:2]
+        gh, gw = glow_rgba.shape[:2]
+        ys = (np.arange(h) * gh // h).clip(0, gh - 1)
+        xs = (np.arange(w) * gw // w).clip(0, gw - 1)
+        rgb = rgb * glow_rgba[ys][:, xs, :3].astype(np.float32) / 255.0
+    out = np.full(rgb.shape[:2] + (4,), 255, np.uint8)
+    out[:, :, :3] = np.clip(np.rint(rgb * 255.0), 0, 255).astype(np.uint8)
+    return out
+
 
 UNIT = 1.0 / 70.0
 # landscape pieces (rocks, cliffs, mountains, boulders): solid from below, what matters is the walkable top and the
@@ -707,15 +761,24 @@ class SkyrimConverter(FlameMixin, pipeline.Converter):
 
     def skyrim_material(self, diffuse: str, normal: str, test: bool, blend: bool, ref: int,
                         flat_normal_ok: bool = False, albedo_tint: Optional[tuple] = None,
-                        albedo_target: Optional[tuple] = None, specular: Optional[dict] = None) -> Optional[str]:
+                        albedo_target: Optional[tuple] = None, specular: Optional[dict] = None,
+                        emissive: Optional[dict] = None) -> Optional[str]:
         """specular: the shape's Skyrim specular (skyrimnif.specular), giving the roughness map (2026-11-25: every object
         had a uniform 'fairly rough' sheen; Skyrim's road is masked to ~14 % and its rocks have none). Not part of the
         material's name, so converted files keep their names: a second shape with the same textures but another
-        specular uses the first one's material (counted in stats["specular_conflicts"])."""
+        specular uses the first one's material (counted in stats["specular_conflicts"]).
+        emissive: the shape's own glow (skyrimnif.emissive): the material becomes a ColorEmissive one (_make_emissive)
+        under a name of its own; materials without one keep their names. Decals stay unlit by it (counted)."""
         kind = "decal" if blend and not test else "cutout" if test else "opaque"
+        if emissive and kind == "decal":
+            self.stats["emissive_decals_skipped"] = self.stats.get("emissive_decals_skipped", 0) + 1
+            emissive = None
         ident = "|".join([diffuse.replace("\\", "/").lower(), normal.replace("\\", "/").lower(), kind, str(ref)]
                          + ([",".join(f"{v:.3f}" for v in albedo_tint)] if albedo_tint else [])
-                         + (["to:" + ",".join(str(int(v)) for v in albedo_target)] if albedo_target else []))
+                         + (["to:" + ",".join(str(int(v)) for v in albedo_target)] if albedo_target else [])
+                         + (["emit:" + ",".join(f"{v:.3f}" for v in emissive["color"]) + "x%.3f" % emissive["multiple"]
+                             + ("|glow:" + emissive["glow_map"].replace("\\", "/").lower()
+                                if emissive["glow_map"] else "")] if emissive else []))
         stem = re.sub(r"^textures[\\/]", "", diffuse.replace("\\", "/"), flags=re.I).lower()
         stem = os.path.splitext(stem)[0] + "_" + hashlib.sha1(ident.encode()).hexdigest()[:8]
         if kind == "decal":
@@ -733,11 +796,90 @@ class SkyrimConverter(FlameMixin, pipeline.Converter):
                                                                  albedo_tint=albedo_tint, albedo_target=albedo_target,
                                                                  skyrim_specular=specular)
                 self.stats["materials_ok"] += 1
+                if emissive and self._materials[key]:
+                    self._make_emissive(stem, self._materials[key], diffuse, emissive, albedo_tint, key)
             except Exception as e:                    # noqa: BLE001  (fallback by design; reason is recorded)
                 self._materials[key] = None
                 self.stats["materials_fallback"] += 1
                 self.material_errors[key] = f"{type(e).__name__}: {e}"
         return self._materials[key]
+
+    def _texels(self, data: bytes, tmp: str, name: str):
+        """A Skyrim texture's top mip as (h, w, 4) uint8 RGBA (texconv to R8G8B8A8_UNORM, the values as stored)."""
+        import numpy as np
+        p = os.path.join(tmp, name + ".dds")
+        with open(p, "wb") as f:
+            f.write(data)
+        textures.texconv(self.texconv, p, tmp, "R8G8B8A8_UNORM", ("-m", "1"))
+        with open(p, "rb") as f:
+            raw = f.read()
+        h = textures.read_dds_header(raw)
+        px = np.frombuffer(raw[h["data_offset"]:h["data_offset"] + h["width"] * h["height"] * 4], np.uint8)
+        return px.reshape(h["height"], h["width"], 4)
+
+    def _emissive_shader_model(self) -> dict:
+        if getattr(self, "_emissive_model", None) is None:
+            self._emissive_model = cm.read_template_path(self.content_resources, cm.EMISSIVE_SHADER_MAT)
+        return self._emissive_model
+
+    def _write_emissive_mat(self, mat_rel: str, name: str, files: dict, opacity: Optional[str],
+                            threshold: float, em: dict):
+        m = cm.build_emissive_mat(self._emissive_shader_model(), name, dict(files, Emissive=em["file"]), em["tint"],
+                                  em["emittance"], opacity=opacity, alpha_threshold=threshold)
+        p = os.path.join(self.staging, *mat_rel.replace("\\", "/").split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(cm.dump_mat(m))
+
+    @property
+    def emissive_of(self) -> dict:
+        """material path -> {"file", "tint", "emittance"} of every material made to glow (_make_emissive)."""
+        if "_emissive_of" not in self.__dict__:
+            self._emissive_of = {}
+        return self._emissive_of
+
+    def _make_emissive(self, stem: str, mat_rel: str, diffuse: str, emissive: dict, albedo_tint, key: str) -> bool:
+        """The material just written at mat_rel (skyrim_material) rewritten as a ColorEmissive material: same colour /
+        normal / rough / opacity, an emissive texture <stem>_emissive.dds (emissive_pixels: the diffuse x the glow map),
+        tint and emittance from emission_params. On failure the plain material stays (stats["emissive_failed"])."""
+        try:
+            p = os.path.join(self.staging, *mat_rel.replace("\\", "/").split("/"))
+            with open(p, encoding="utf-8") as fh:
+                slots = cm.mat_texture_files(json.load(fh))
+            d = self.src.texture(diffuse)
+            g = self.src.texture(emissive["glow_map"]) if emissive["glow_map"] else None
+            if d is None or (emissive["glow_map"] and g is None):
+                raise FileNotFoundError("diffuse or glow map missing from archives")
+            # the texture depends on the diffuse, the glow map and the tint only: shapes that differ in colour or
+            # multiple share it (Whiterun's window variants: one per diffuse / mask instead of one 2048^2 per material)
+            tex_key = (diffuse.replace("\\", "/").lower(), emissive["glow_map"].replace("\\", "/").lower(),
+                       tuple(round(float(v), 3) for v in albedo_tint) if albedo_tint else None)
+            shared = self.__dict__.setdefault("_emissive_textures", {})
+            if tex_key not in shared:
+                tex_rel = f"textures/{self.prefix}/{stem}_emissive.dds"
+                with tempfile.TemporaryDirectory() as tmp:
+                    px = emissive_pixels(self._texels(d, tmp, "d"), self._texels(g, tmp, "g") if g else None,
+                                         albedo_tint)
+                    src = os.path.join(tmp, "e_in.dds")
+                    textures.write_dds_dx10(src, px.shape[1], px.shape[0], textures.DXGI_R8G8B8A8_UNORM,
+                                            px.tobytes(), 4)
+                    textures.texconv(self.texconv, src, tmp, "BC1_UNORM_SRGB", ("-srgbi",))
+                    dst = os.path.join(self.staging, *tex_rel.split("/"))
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    self._publish_texture(src, dst, "color")      # a colour texture: the colour cap applies
+                shared[tex_key] = cm.game_path(tex_rel)
+            tint, emittance = emission_params(emissive)
+            em = {"file": shared[tex_key], "tint": tint, "emittance": emittance}
+            self._write_emissive_mat(mat_rel, "FO4Port_" + re.sub(r"[^a-z0-9]+", "_", stem),
+                                     {"Albedo": slots[0], "Normal": slots[1], "Roughness": slots[3]}, slots.get(2),
+                                     slots["alpha_threshold"] if slots["alpha_threshold"] is not None else 0.5, em)
+            self.emissive_of[mat_rel] = em
+            self.stats["emissive_materials"] = self.stats.get("emissive_materials", 0) + 1
+            return True
+        except Exception as e:                        # noqa: BLE001  (the plain material stays; reason is recorded)
+            self.stats["emissive_failed"] = self.stats.get("emissive_failed", 0) + 1
+            self.material_errors[key + "|emissive"] = f"{type(e).__name__}: {e}"
+            return False
 
     def skyrim_hair_material(self, diffuse: str, normal: str, ref: int,
                              color: Optional[tuple] = None, opacity_ramp: Optional[tuple] = None,
@@ -843,11 +985,14 @@ class SkyrimConverter(FlameMixin, pipeline.Converter):
             self.stats["model_space_normals_dropped"] = self.stats.get("model_space_normals_dropped", 0) + 1
         if not normal and not (blend and not test) and not flat_normal_ok:
             return self.neutral
+        # lit_emission False: Own_Emit shapes stay plain (the materials as before 2026-11-29)
+        emit = skyrimnif.emissive(src, s.shader_ref) if getattr(self, "lit_emission", True) else None
         mat = self.skyrim_material(paths[0], normal, test, blend, ref, flat_normal_ok=flat_normal_ok,
                                    albedo_tint=albedo_tint,
                                    **({"specular": skyrimnif.specular(src, s.shader_ref)}
                                       if getattr(self, "skyrim_specular", False) else {}),
-                                   **({"albedo_target": albedo_target} if albedo_target is not None else {}))
+                                   **({"albedo_target": albedo_target} if albedo_target is not None else {}),
+                                   **({"emissive": emit} if emit else {}))
         if mat is None and blend and not test:
             return None                               # an overlay we could not convert: leave it out, as FO4 does
         return mat or self.neutral
@@ -912,14 +1057,21 @@ class SkyrimConverter(FlameMixin, pipeline.Converter):
             if not os.path.isfile(os.path.join(self.staging, *f"{tex_rel}_opacity.dds".split("/"))):
                 return None
             vstem = f"{stem}_va{ref:03d}"
-            m = cm.build_mat(self.template_mat, "FO4Port_" + re.sub(r"[^a-z0-9]+", "_", vstem),
-                             *(cm.game_path(f"{tex_rel}_{k}.dds") for k in ("color", "normal", "rough")),
-                             opacity=cm.game_path(f"{tex_rel}_opacity.dds"), alpha_threshold=ref / 255.0)
+            vname = "FO4Port_" + re.sub(r"[^a-z0-9]+", "_", vstem)
+            files = [cm.game_path(f"{tex_rel}_{k}.dds") for k in ("color", "normal", "rough")]
             rel = f"materials/{self.prefix}/{vstem}.mat"
-            p = os.path.join(self.staging, *rel.split("/"))
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(cm.dump_mat(m))
+            em = self.emissive_of.get(mat) or self.emissive_of.get(mat.replace("/", "\\"))
+            if em:                                    # a glowing cutout (candle wax) keeps its glow in every band
+                self._write_emissive_mat(rel, vname, dict(zip(("Albedo", "Normal", "Roughness"), files)),
+                                         cm.game_path(f"{tex_rel}_opacity.dds"), ref / 255.0, em)
+                self.emissive_of[rel.replace("/", "\\")] = em
+            else:
+                m = cm.build_mat(self.template_mat, vname, *files,
+                                 opacity=cm.game_path(f"{tex_rel}_opacity.dds"), alpha_threshold=ref / 255.0)
+                p = os.path.join(self.staging, *rel.split("/"))
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(cm.dump_mat(m))
             self._materials[key] = rel.replace("/", "\\")
         return self._materials[key]
 
