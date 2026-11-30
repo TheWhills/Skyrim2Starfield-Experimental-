@@ -78,9 +78,11 @@ param(
     # 2026-11-21: add the light falloff calibration cell FO4Port_S2SLightCalib (scripts/interior/light_calib.py)
     [switch]$LightCalib,
     # the auto exposure's EV100 range (2026-11-21: wide, 0 .. 10, so it can adapt per view; the level is set by
-    # ExposureCompensation now)
-    [double]$ExposureMin = 0,
-    [double]$ExposureMax = 10,
+    # ExposureCompensation now). 2026-11-30 (owner: "the exposure reaction ... causing everything to look washed out,
+    # lets try without it"): pinned, both EV 4 - the level whose views matched Skyrim with ambient 150 (14:06 build,
+    # every view held at ExposureMin 4). Higher = darker. -ExposureMin 0 -ExposureMax 10 adapts again
+    [double]$ExposureMin = 4,
+    [double]$ExposureMax = 4,
     # the auto exposure's compensation (DefaultImageSpace's curve, which has controls; 2026-11-21: -2 gave every view
     # 2.2 - 2.9 stops over Skyrim, adapting per view; 0.5 next: higher = darker, if a unit is a stop)
     [double]$ExposureCompensation = 0.5,

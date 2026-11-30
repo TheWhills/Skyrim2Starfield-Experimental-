@@ -3059,3 +3059,10 @@ exposure per room (next if the exposure still pumps).
 - Alternatives: keep turning markers (no effect seen); an invisible marker-only bed beside a static bed (the player
   could no longer sleep in it); turning the NIF root (the game sets a placed model's root to the reference's
   transform). --bed-layout marker_turn keeps the old rule for an A/B.
+
+## 2026-11-30: interior exposure pinned at EV 4 (Claude)
+**Decision:** the interiors' auto exposure runs with ExposureMin = ExposureMax = 4 (riverwood_doors defaults), i.e. a
+fixed exposure. **Why:** owner: the adapting exposure made everything look washed out and hid what the lighting is;
+Starfield's own interiors use a fixed exposure; EV 4 is the level at which ambient 150 matched Skyrim (14:06 build).
+**Alternatives:** a per-room fixed exposure (Skyrim's eye adaptation baked per room, the 2026-11-21 rule: the
+hall-to-bedroom gap was 2.9 stops); CameraExposureMode FIXED with FixedValue (unmeasured in our image space).

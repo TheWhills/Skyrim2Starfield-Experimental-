@@ -656,3 +656,17 @@ Linearised, each region against its own image's median (Skyrim 0.0232, ours 0.01
   does not re-expose the room at once; with the hot spots gone the metering (the brightest 3 - 10 %) has less to chase.
   A fixed exposure per room is the next step if it still pumps.
 - distance_fit (LIGHT_RULE "area", the old rule) keeps the measured model (inverse square, exponent 4).
+
+## Exposure pinned at EV 4 (2026-11-30, owner on the Drunken Huntsman, ours vs Skyrim: "the exposure reaction addition is doing a lot of the work and causing everything to look washed out, lets try without it")
+- Measured on the pair (linearised sRGB, the Skyrim part of the frame, x < 1500, y < 840): medians about equal (ours
+  0.023, Skyrim 0.026), but Skyrim's brights reach far higher (p99 0.48 vs 0.21) and are warmer (red / blue 2.94 vs
+  1.87); the floor by the hearth p90 0.24 vs 0.036 (red / blue 5.0 vs 1.9). The level matches; the contrast and warm
+  pools do not - Skyrim's come from the burning hearth.
+- **Our hearth has no fire** (verified, WhiterunDrunkenHuntsman): the export holds FXfireWithEmbersLight x2 and
+  FXfireWithEmbersLogs01 (MovableStatic, meshes\Effects\...), and exterior.classify skips every model under Effects\
+  ("effect mesh"), so Whiterun's open hearths have only their light, logs and spit. Riverwood's hearths are
+  FireplaceWood01Burning (converted with its flame cards). Next: let the fire effect meshes through.
+- The exposure: riverwood_doors -ExposureMin 4 -ExposureMax 4 (the defaults now): every view at EV100 4, the level
+  that matched Skyrim with ambient 150 at 14:06 (supported hypothesis: auto exposure held at its minimum is a fixed
+  exposure; the views then did not adapt). Brightness 0.75, metering and adapt speed unchanged (no effect when pinned).
+  One knob: higher = darker.
