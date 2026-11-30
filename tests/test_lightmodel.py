@@ -212,8 +212,11 @@ class SkyrimFieldsTest(unittest.TestCase):
         self.assertEqual((ims["hdr"]["white"], ims["hdr"]["eye_adapt_strength"]), (6.0, 0.75))
         self.assertEqual(ims["cinematic"], {"saturation": 0.9, "brightness": 1.2, "contrast": 1.1})
         self.assertIsNone(data["cells"][1]["skyrim"]["image_space_data"])
-        fit = LM.distance_fit({"radius": 512.0}, (0, 0, 100), [(0, 0, 10)])[0]       # the wall 1.3 m below the light
-        self.assertEqual(own["per_light"][0]["ours_lm"], round(8000 * own["adaptation"]["light_scale"] * fit))
+        # the matched rule (2026-11-29, PluginSpike LIGHT_RULE "match"): the light (7.3 m, fade 1 + its reference's XLIG
+        # offset 0.4) lands on the wall 1.3 m below it
+        dm = LM.distance_fit({"radius": 512.0}, (0, 0, 100), [(0, 0, 10)])[1]
+        match = LM.match_scale({"radius": 512.0, "fade": 1.0, "ref_fade_delta": 0.4}, dm)
+        self.assertEqual(own["per_light"][0]["ours_lm"], round(8000 * own["adaptation"]["light_scale"] * match))
         self.assertAlmostEqual(own["per_light"][0]["skyrim_brightness"], 1.4 * (0.2126 + 0.7152 * 160 / 255
                                                                                 + 0.0722 * 80 / 255), places=2)
 

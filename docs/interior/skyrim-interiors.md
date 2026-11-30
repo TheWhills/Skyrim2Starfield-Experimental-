@@ -595,3 +595,10 @@ items or spinning parts; those read Tamriel). Decision in docs/ai/decisions.md (
   its two archives in Data, after SkyrimWorlds_Register.esm in Plugins.txt; 35 door statics hidden in the installed
   SkyrimTerrainWhiterunWorld.esm (backup .before_ref_overrides). Its masters are all active already (S2SStances.esm is
   FO4Port.esm's master too). MO2: refresh and tick SkyrimWhiterun.esm last.
+* Owner in game (2026-11-29): the doors work ("it worked"); lights look like spotlights and the picture leans on the
+  exposure changing as you move (docs/interior/lighting-model.md "Matched lumens"); the rugs flicker. Rugs (verified,
+  inspect_nif): each Whiterun rug is a carpet shape plus a pattern / fringe shape on the same plane flagged Decal |
+  Dynamic_Decal (f1 8E400308), which Skyrim draws with a depth bias. The converter now moves every Decal / Dynamic_Decal
+  shape 5 mm off its surface along its own normals (skyrimconvert.lift_along_normals, DECAL_LIFT_M): 169 shapes in 119
+  of Whiterun's 1,034 interior models (rugs, banners, castle wall trims). Starfield's own mesh decals use the
+  1LayerStandardDecal shader model (IsDecal); not used here (unmeasured in our pipeline).

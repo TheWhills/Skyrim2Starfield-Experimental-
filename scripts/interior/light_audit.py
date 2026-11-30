@@ -72,9 +72,12 @@ def placed_lights(refs, s, room_scale=1.0):
         radius = max(float(L.get("radius", 300.0)) / lightmodel.UNITS_PER_M, 1.0) * rscale
         fade = max(float(L.get("fade", 1.0)), 0.05)
         area = max(1.0, (radius / TEMPLATE_RADIUS_M) ** 2)
-        lm = TEMPLATE_LM * min(cap, max(1.0, power * max(fade, 1.0) * area)) * scale
-        if s.get("LIGHT_DISTANCE_FIT", "1") != "0":
-            lm *= float(L.get("fit_scale", 1.0))
+        if s.get("LIGHT_RULE", "match") == "match" and "match_scale" in L:     # PluginSpike's default since 2026-11-29
+            lm = TEMPLATE_LM * min(cap, max(1.0 / 64.0, power * float(L["match_scale"]))) * scale
+        else:
+            lm = TEMPLATE_LM * min(cap, max(1.0, power * max(fade, 1.0) * area)) * scale
+            if s.get("LIGHT_DISTANCE_FIT", "1") != "0":
+                lm *= float(L.get("fit_scale", 1.0))
         placed.append((r, radius, lm))
     return placed, merged
 
@@ -94,7 +97,8 @@ def audit_cell(export, s, image_spaces=None):
     pts = lightmodel.sample_points(refs)
     for r in refs:                               # the build's per-light distance fit (skyriminterior.plugin_cell)
         if r.get("type") == "Light" and r.get("light") and "fit_scale" not in r["light"]:
-            r["light"] = dict(r["light"], fit_scale=lightmodel.distance_fit(r["light"], r["pos"], pts)[0])
+            f, dm = lightmodel.distance_fit(r["light"], r["pos"], pts)
+            r["light"] = dict(r["light"], fit_scale=f, match_scale=lightmodel.match_scale(r["light"], dm))
     lights = [r for r in refs if r.get("type") == "Light" and r.get("light")]
     sky_lights = [(r["light"], r["pos"]) for r in lights if not r.get("disabled")]
     mean = lightmodel.room_mean_linear(lighting, refs)

@@ -127,7 +127,7 @@ class PluginSpikeTest(unittest.TestCase):
         cs = open(os.path.join(ROOT, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8").read()
         self.assertIn('if (F("calib_lumens", 0f) > 0f) lm = F("calib_lumens", 0f);', cs)
         self.assertIn("nl.AreaLight.Type = AreaLight.TypeOption.Sphere;", cs)
-        self.assertIn(':{F("area_radius_m", 0f):0.###}");', cs)   # the size is part of the light base key
+        self.assertIn(':{F("area_radius_m", 0f):0.###}:', cs)   # the size is part of the light base key
         self.assertIn('Setting(src4, "ADAPT_IS", "1") != "0"', cs)
         ps = open(os.path.join(ROOT, "tools", "owner", "riverwood_doors.ps1"), encoding="utf-8").read()
         self.assertIn("light_calib.py make --work $Work", ps)

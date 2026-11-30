@@ -411,6 +411,48 @@ class SlopedWaterTests(unittest.TestCase):
         self.assertIs(sc.raise_alpha_mean(bare), bare)
 
 
+class InteriorLookTests(unittest.TestCase):
+    """Whiterun's interiors (owner 2026-11-29): rugs flickering, lights looking like spotlights."""
+
+    def test_decal_layers_are_found_and_lifted_along_their_normals(self):
+        import dataclasses
+        from fo4sf import skyrimconvert as sc
+
+        def shader(flags1, n_extra=0):
+            return struct.pack("<iiI", 0, 0, n_extra) + bytes(4 * n_extra) + struct.pack("<iI", -1, flags1)
+        n = FakeNif([shader(0x8E400308), shader(0x82400300), shader(0x08000000, 2), b""],
+                    ["BSLightingShaderProperty"] * 3 + ["BSEffectShaderProperty"])
+        self.assertEqual([skyrimnif.decal(n, i) for i in (0, 1, 2, 3, -1)], [True, False, True, False, False])
+        # a rug's pattern (normal up) 5 mm up; a wall trim (normal +x) 5 mm out; the shape's scale undone
+        pts = [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (0.0, 10.0, 0.0)]
+        rug = nifmod.Fo4Shape(b"rug", (0, 0, 0), (1, 0, 0, 0, 1, 0, 0, 0, 1), 0.5, 0, -1, -1, pts, [], [(0, 0, 2.0)] * 3,
+                              [], [], [(0, 1, 2)], False)
+        self.assertEqual([round(p[2], 6) for p in sc.lift_along_normals(rug).positions], [0.7] * 3)   # 0.35 units / 0.5
+        wall = dataclasses.replace(rug, scale=1.0, normals=[(1.0, 0.0, 0.0)] * 3)
+        self.assertEqual([round(p[0] - q[0], 6) for p, q in zip(sc.lift_along_normals(wall).positions, pts)], [0.35] * 3)
+        bare = dataclasses.replace(rug, normals=[])
+        self.assertIs(sc.lift_along_normals(bare), bare)
+
+    def test_matched_lumens_keep_the_reference_and_dim_small_lights(self):
+        from fo4sf import lightmodel as LM
+        self.assertAlmostEqual(LM.match_scale({"radius": 560, "fade": 1.0}, 4.0), 1.0, places=6)   # 8 m, 4 m away
+        small = LM.match_scale({"radius": 203, "fade": 1.5}, 1.5)      # Whiterun's median light: 2.9 m, fade 1.5
+        self.assertAlmostEqual(small, 0.532, places=3)                 # the rule before gave it 3x (fade x the 2x fit)
+        self.assertLess(LM.match_scale({"radius": 203, "fade": 0.5}, 1.5), small / 8)   # fade under 1 now counts
+        self.assertAlmostEqual(LM.match_scale({"radius": 203, "fade": 1.0, "ref_fade_delta": 0.5}, 1.5), small,
+                               places=6)                               # the reference's XLIG fade offset adds
+        self.assertAlmostEqual(LM.match_scale({"radius": 203, "fade": 1.5}, None),        # no objects: half the radius
+                               LM.match_scale({"radius": 203, "fade": 1.5}, 203 / 70 / 2), places=6)
+        self.assertGreater(LM.match_scale({"radius": 1120, "fade": 1.0}, 8.0), 3)       # a big light still gets more
+        self.assertEqual(LM.match_scale({"radius": 70, "fade": 0.05}, 0.9), LM.MATCH_LIMITS[0])
+        # Skyrim's seen light: gamma 2.2 of fade x the quadratic window, nothing at or past the radius
+        self.assertAlmostEqual(LM.skyrim_seen(4.0, 8.0), 0.75 ** 2.2, places=9)
+        self.assertEqual(LM.skyrim_seen(8.0, 8.0), 0.0)
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            cs = fh.read()
+        self.assertIn('Setting(cell, "LIGHT_RULE", "match") == "match" && F("match_scale", -1f) > 0f', cs)
+
+
 class SoundTests(unittest.TestCase):
     def test_skyrim_sound_markers_become_vanilla_ones(self):
         from fo4sf import skyrimsound

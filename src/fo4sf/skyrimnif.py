@@ -401,6 +401,23 @@ def model_space_normals(n, shader_ref) -> bool:
     return bool(flags1 & SLSF1_MODEL_SPACE_NORMALS)
 
 
+SLSF1_DECAL = 0x4000000              # Shader Flags 1 bit 26 (nif.xml SkyrimShaderPropertyFlags1)
+SLSF1_DYNAMIC_DECAL = 0x8000000      # bit 27
+
+
+def decal(n, shader_ref) -> bool:
+    """True for a BSLightingShaderProperty flagged Decal / Dynamic_Decal: a layer Skyrim draws on another surface of
+    the same plane with a depth bias (Whiterun's rugs: the pattern / fringe shape 'WRRugSmall03:9', f1 8E400308, over the
+    carpet 'WRRugSmall03:8', f1 82400300, both 0.8 units thick). Starfield has no such bias on our materials: the two
+    layers flicker (owner, Breezehome 2026-11-29)."""
+    if not (0 <= shader_ref < len(n.blocks)) or n.type_of(shader_ref) != "BSLightingShaderProperty":
+        return False
+    blk = n.blocks[shader_ref]
+    n_extra, = struct.unpack_from("<I", blk, 8)
+    flags1, = struct.unpack_from("<I", blk, 12 + 4 * n_extra + 4)
+    return bool(flags1 & (SLSF1_DECAL | SLSF1_DYNAMIC_DECAL))
+
+
 SLSF1_SPECULAR = 0x1                  # Shader Flags 1 bit 0: specular lighting on (mask: the normal map's alpha)
 
 

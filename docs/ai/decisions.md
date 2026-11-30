@@ -2988,3 +2988,12 @@ multi-exterior rewrite of the door block and cannot lose Riverwood's work. Each 
 own navmeshes (the game merges them, supported hypothesis as before). **Alternatives:** Whiterun's cells added to the
 FO4Port.esm batch (needs two exteriors in one PluginSpike run: a rewrite of its exterior block, and a Riverwood rebuild
 with every Whiterun change); the interiors in the city plugin itself (TerrainOverlays does not build interiors).
+
+## 2026-11-29: one matched lumen rule for every Skyrim light (Claude)
+**Decision:** a Skyrim light's lumens match Skyrim's seen light (fade and window, gamma 2.2) where it lands, against
+Starfield's measured falloff, relative to an 8 m / fade 1 / 4 m reference (lightmodel.match_scale); no floor at the
+template's lumens. Skyrim decal shapes are lifted 5 mm along their normals. **Why:** Whiterun's small lights (median
+2.9 m) came out 2.5 stops too strong under the floor and the edge-referenced distance fit (owner: "spotlights");
+the rugs' coplanar decal layers flickered (owner). **Alternatives:** keep the rule and narrow the distance fit's limits
+(still floors small lights); Starfield's 1LayerStandardDecal shader model for decals (IsDecal; unmeasured in our
+pipeline, 119 models at stake); area lights for the near field (calibration rows built, never measured).

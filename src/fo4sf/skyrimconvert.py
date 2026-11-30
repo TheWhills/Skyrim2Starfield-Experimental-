@@ -17,6 +17,7 @@ approximation of curved rock and tree collision, not Starfield's native mesh sha
 """
 import dataclasses
 import hashlib
+import math
 import os
 import re
 from typing import Dict, List, Optional
@@ -306,6 +307,25 @@ def lift_shape(s: nifmod.Fo4Shape, metres: float = None) -> nifmod.Fo4Shape:
     d = metres * 70.0 / (s.scale or 1.0)
     off = (r[6] * d, r[7] * d, r[8] * d)
     return dataclasses.replace(s, positions=[(x + off[0], y + off[1], z + off[2]) for x, y, z in s.positions])
+
+
+# 2026-11-29 (owner, Breezehome: "the rugs ... flicker a lot"): a Skyrim decal layer (skyrimnif.decal) lies on the
+# surface under it; moved off it along its own vertex normals so the two do not fight for the same depth
+DECAL_LIFT_M = 0.005
+
+
+def lift_along_normals(s: nifmod.Fo4Shape, metres: float = None) -> nifmod.Fo4Shape:
+    """Every vertex moved along its own normal (model space) by metres (DECAL_LIFT_M): a decal off the surface it lies
+    on, whichever way it faces (rugs up, wall trims out). The shape's scale is undone so the world distance is metres."""
+    metres = DECAL_LIFT_M if metres is None else metres
+    if not s.positions or not s.normals or len(s.normals) != len(s.positions) or not metres:
+        return s
+    d = metres * 70.0 / (s.scale or 1.0)
+    out = []
+    for (x, y, z), (nx, ny, nz) in zip(s.positions, s.normals):
+        ln = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        out.append((x + nx / ln * d, y + ny / ln * d, z + nz / ln * d))
+    return dataclasses.replace(s, positions=out)
 
 
 def with_back_faces(s: nifmod.Fo4Shape) -> Optional[nifmod.Fo4Shape]:
@@ -1051,6 +1071,11 @@ class SkyrimConverter(FlameMixin, pipeline.Converter):
                         shapes[i] = lift_shape(raise_alpha_mean(s))
                     elif m in sheets:                     # both clear of the stone (SHEET_LIFT_M: z-fighting)
                         shapes[i] = lift_shape(s)
+            if not skin_bone:                             # Skyrim decal layers (rug patterns, wall trims): off their surface
+                for i, s in enumerate(shapes):
+                    if mats[i] is not None and skyrimnif.decal(src, s.shader_ref):
+                        shapes[i] = lift_along_normals(s)
+                        self.stats["decals_lifted"] = self.stats.get("decals_lifted", 0) + 1
             water_only = bool(water) and all(m is None or is_water_shader(src, s.shader_ref)
                                              for s, m in zip(shapes, mats))
             va_report = {}

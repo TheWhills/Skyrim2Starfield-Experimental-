@@ -163,6 +163,41 @@ def distance_fit(light: dict, light_pos, points) -> tuple:
     return max(FIT_LIMITS[0], min(FIT_LIMITS[1], f)), dm
 
 
+# --- matched lumens (2026-11-29) -----------------------------------------------------------------------------------------
+# Owner, Whiterun's interiors: "so much of it looks like spotlights on places". The rule before (template lumens x
+# max(fade, 1) x max(1, (R / 8 m)^2), never below the template, x distance_fit) gave every light under 8 m at least the
+# template's lumens and ignored fades under 1, and distance_fit referenced lights under 4.4 m to 0.9 R, where Skyrim's
+# light is nearly gone and Starfield's is not, so it pinned them at its 2x limit: Whiterun's median light (2.9 m, fade 1.5)
+# came out 2.5 stops brighter than a big light at the same Skyrim brightness. Now one rule for every light: the lumens
+# that make Starfield's measured falloff equal Skyrim's seen light (fade and window, gamma 2.2) where the light lands
+# (the median distance to the room's objects in its radius), relative to the reference light (8 m, fade 1, 4 m away),
+# which keeps its old lumens. PluginSpike: lumens = template x LIGHT_POWER x match_scale (LIGHT_RULE "area" = the old).
+MATCH_REF = {"radius_m": 8.0, "fade": 1.0, "d_m": 4.0}
+MATCH_LIMITS = (1.0 / 64.0, 64.0)
+
+
+def skyrim_seen(d_m: float, radius_m: float, fade: float = 1.0) -> float:
+    """Skyrim's light as seen, linearised: (fade x (1 - (d / r)^2))^2.2 inside the radius (Lighting.hlsl's vanilla loop,
+    gamma-space colour x fade); 0 beyond it."""
+    if radius_m <= 0 or d_m >= radius_m:
+        return 0.0
+    return (max(fade, 0.0) * (1 - (d_m / radius_m) ** 2)) ** SKYRIM_GAMMA
+
+
+def match_scale(light: dict, d_m) -> float:
+    """Lumens relative to the reference light for one Skyrim light whose light lands d_m away (None: half its radius),
+    within MATCH_LIMITS."""
+    r = max(float(light.get("radius") or 0.0) / UNITS_PER_M, 1.0)
+    # the base's fade + the reference's XLIG offset, as skyrim_point (the build ignored the offset until now)
+    fade = max(float(light.get("fade", 1.0) or 0.0) + float(light.get("ref_fade_delta", 0.0) or 0.0), 0.05)
+    d = r / 2 if d_m is None else min(max(d_m, 0.3), 0.9 * r)
+    ref = MATCH_REF
+    want = skyrim_seen(d, r, fade) / skyrim_seen(ref["d_m"], ref["radius_m"], ref["fade"])
+    have = starfield_falloff(d, r) / starfield_falloff(ref["d_m"], ref["radius_m"])
+    f = want / have if have > 0 else 1.0
+    return max(MATCH_LIMITS[0], min(MATCH_LIMITS[1], f))
+
+
 # --- Skyrim's eye adaptation, baked into each room's lights (2026-11-21) ---------------------------------------------
 # Starfield's image space for our interiors (LGT_NoLut 1C6C37) holds a FIXED exposure (EXPOSURE_MODE_FIXED, EV 5;
 # verified, the owner's imgsdump decoded), so Starfield never brightens a dark room. Skyrim's HDR pass scales every frame

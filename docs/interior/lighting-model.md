@@ -470,3 +470,19 @@ exposes about 2 stops darker before the tone map; vanilla 20 / 20). Supported hy
 3. The exposure range per room from Skyrim's brightness (the hallway jump), one image space per room.
 4. Our image space based on the exterior's (same tone map / LUT inside and out, only exposure differs).
 5. The remaining warmth / saturation gap, from light colours and the ambient's share, not a screen filter.
+
+## Matched lumens (2026-11-29, owner on Whiterun's interiors: "so much of it looks like spotlights on places")
+- Whiterun's lights (verified, its batch's cell JSON): median radius 2.9 m (Riverwood's typical 7.3 m), fade 1.5, and
+  distance_fit at its 2x limit in most rooms. The rule before gave every light under 8 m at least the template's lumens
+  (x power x max(fade, 1)), and distance_fit referenced a light under 4.4 m to 0.9 R, where Skyrim's seen light is
+  nearly zero and Starfield's (window (1 - (d/R)^4)) is not: so small lights got the 2x boost. The median light came out
+  6x (2.5 stops) the reference light where Skyrim has it at 0.53x: bright discs on the wall beside every small light.
+- Rule now (lightmodel.match_scale, PluginSpike LIGHT_RULE "match", the default): lumens = template x LIGHT_POWER x
+  [Skyrim seen (fade x (1 - (d/r)^2))^2.2 / the same for the reference] x [Starfield's measured falloff at the reference
+  / at d], d = where the light lands (the median distance to the room's objects in its radius, 0.3 m .. 0.9 r; half
+  the radius when none), reference 8 m, fade 1, 4 m (keeps its old lumens), within 1/64 .. 64. Fade below 1 and the
+  reference's XLIG fade offset now count. LIGHT_RULE "area" in lighting.json: the rule before. light_audit uses the same.
+- Expected (supported hypothesis): no bright discs at small lights; rooms lit mostly by small lights darker before the
+  auto exposure, the ambient cube's share larger. Not changed: the disc's edge (Starfield's window is sharper than
+  Skyrim's near the radius; RadiusFalloutExponent 4 on every vanilla light and DisableDistanceAttenuation are the
+  unmeasured controls, a calibration-cell row each when needed), the auto exposure (range EV 0 .. 10).
