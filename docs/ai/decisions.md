@@ -3060,3 +3060,20 @@ compared to actually being lit by warm light"; one hue lit and unlit (red / blue
 inverse-square lights, which are flat now; Skyrim's Whiterun image space separates lit and unlit by contrast 1.22 with
 no tint. **Alternatives:** Skyrim's grade as a screen filter (declined 2026-11-21: it changes characters too); warmer
 light colours (a gel; next if the lit parts still read beige); the hearth fires (missing, next).
+
+## 2026-12-01: Dragonsreach lit by a Starfield rig, not converted Skyrim lights (Claude)
+**Decision:** rooms in make_skyrim_interior.STARFIELD_RIG_CELLS (Dragonsreach first) are lit by
+lightmodel.starfield_rig and have no ambient of ours (LIGHT_RIG starfield, ENV_AMBIENT 0, CELL_AMBIENT template). The
+rig places three kinds of Starfield kit lights:
+- shadow downlights under the ceiling, one per 3 m column and storey;
+- wall-washing spotlights;
+- a small omni at each Skyrim fixture.
+
+Their lumens are solved by weighted non-negative least squares to put Skyrim's light (lights + ambient, linearised) back
+on the floor and wall points. **Why:** the audit of 12 warm vanilla rooms (lighting-model.md) shows Starfield lights
+rooms with 10 - 25 lights per 100 m2, mostly shadow spotlights tuned in place, with a black environment cube. Ours had
+3 per 100 m2 of converted omnis plus an ambient cube, and two weeks of global tuning did not close the gap (owner: "do
+we need to rethink our approach"). **Alternatives:**
+- copy the Lodge's lights verbatim (no relation to Skyrim's rooms);
+- place kit lights at Skyrim's light positions only (Dragonsreach: 28 for 1,696 m2);
+- a light-probe / GI approach (Starfield has no baked GI to feed).

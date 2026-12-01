@@ -782,3 +782,35 @@ its 95 % z.
   - Use Skyrim's light positions and colours as the guide for where the warmth is, not as the lights themselves.
   - Drop the ambient cube (blackcube, as vanilla).
   - Use one of Starfield's warm interior image spaces (the Lodge's or Akila's) in place of our adapted DefaultImageSpace.
+
+## The Starfield rig, Dragonsreach first (2026-12-01, owner: "Yes, Dragonsreach first")
+Code: fo4sf.lightmodel.starfield_rig (Python, from the exported cell and its collision), PluginSpike RigLight and the
+"sf_rig" placement. The switch is LIGHT_RIG starfield in lighting.json (make_skyrim_interior.STARFIELD_RIG_CELLS). The
+rig room's converted Skyrim lights are not placed, and it has no ambient cube (ENV_AMBIENT 0) and no cell ambient of
+Skyrim's (CELL_AMBIENT template).
+- **Targets:** Skyrim's light on each floor point (5 per 3 m column and storey; a storey is a surface with 2.2 m or
+  more open above it, found by casting down through the collision) and on each wall within 3 m of one. Skyrim's light
+  there is skyrim_light_at with the cell's ambient (the rig must bring the ambient too), linearised, x RIG_K 63.1. RIG_K
+  is the reference light's illuminance at 4 m per Skyrim's seen light there: the matched rule's scale, measured light
+  falloff with distance attenuation.
+- **Lights:**
+  - "down": a copy of LGT_Interior_Spot_SS_Warm_006_8k (10ED80), FOV 150, hung 0.4 m under the ceiling (at most 6 m
+    above the floor), aimed down. Its reach is the hang height + 1.5 m (the Lodge shortens its kit lights to a median
+    4.3 m), so neighbours share the floor.
+  - "wash": a copy of LGT_Interior_Spot_NS_Warm_011_8k (25658A), 1.2 m off the wall and at most 3 m up, aimed at it.
+  - "glow": a copy of LGT_Interior_Omni_NS_Warm_003_4k (12A754) at each Skyrim light, radius 0.3 x Skyrim's (1.5 - 4 m),
+    matching Skyrim's light at 1 m. Its share is taken off the targets first.
+
+  Lumens are solved by weighted NNLS (Lee-Seung, 60 iterations; a column's five floor points weigh as much as one wall
+  point). Shadow downlights stop at the collision (ray cast); lights under 300 lm are dropped. Colour: the lit points'
+  Skyrim chroma as display sRGB, through the measured gel (LIGHT_COLOUR_GEL_MIRED 30). RIG_POWER in lighting.json
+  scales every rig light. Each light's own falloff, attenuation, shadow, volumetrics and flags are left as Starfield's.
+- **Dragonsreach, offline** (the Whiterun export and collision, 53 s): 181 lights (108 down, 45 wash, 28 glow, about
+  11 per 100 m2, against 28 converted lights before). Lumens: down median 2300 (p90 10000), wash 860, glow 4000. The
+  weighted fit is off by 40 % rms. The colours are near-white to warm (255, 255, 248 .. 255, 216, 144) before the gel,
+  as Dragonsreach's own Skyrim lights are near-white (fill 235, 221, 199; window 205, 218, 217).
+- **Assumptions to check in game:**
+  - the spot axis (+X);
+  - lumens spread over the cone;
+  - RIG_K at the pinned EV 4 (too dark or too bright overall: RIG_POWER);
+  - whether 108 shadow-casting spots in one hall cost too much.

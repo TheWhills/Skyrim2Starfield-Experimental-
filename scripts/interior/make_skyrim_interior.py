@@ -134,6 +134,12 @@ INTERIOR_LIGHTING = {"LIGHTING_TEMPLATE": "006658", "LIGHT_MERGE_M": "1", "IMAGE
 # 0.5 s), LIGHT_POWER 2.5 (10000 lm). 11:05 (Faendal's house, subtle flicker accepted): "let's tone it back down, the
 # light seems very bright right at the source" -> LIGHT_POWER 2 (8000 lm)
 # earlier defaults: a stored value equal to one of these was written by an older export, not by hand, and is updated
+# 2026-12-01 (owner: "Yes, Dragonsreach first"; docs/interior/lighting-model.md "Audit: how Starfield lights its own
+# warm interiors"): these rooms are lit by a Starfield rig (fo4sf.lightmodel.starfield_rig: kit spotlights solved to
+# Skyrim's light on the floors and walls) in place of the converted Skyrim lights, with no ambient of ours (the black
+# cube and the template's ambient, as every vanilla room audited)
+STARFIELD_RIG_CELLS = {"WhiterunDragonsreach"}
+RIG_LIGHTING = {"LIGHT_RIG": "starfield", "ENV_AMBIENT": "0", "CELL_AMBIENT": "template"}
 PREVIOUS_LIGHTING = {"LIGHT_POWER": {"4", "1.5", "2.5"}, "LIGHT_FLICKER": {"template"}, "LIGHT_MIRED_SHIFT": {"95"},
                      "LIGHT_RADIUS_EXPONENT": {"2"}}
 
@@ -150,6 +156,8 @@ def write_lighting(work, cell, a):
         entry["LIGHTING_TEMPLATE"] = a.lighting_template
     if a.light_merge_m is not None:
         entry["LIGHT_MERGE_M"] = str(a.light_merge_m)
+    if cell in STARFIELD_RIG_CELLS:
+        entry.update(RIG_LIGHTING)
     cfg[cell] = entry
     save(path, cfg)
     return entry
@@ -353,7 +361,13 @@ def cmd_batch(a):
                 from fo4sf import bsa
                 archives = bsa.SkyrimArchives(os.path.dirname(os.path.abspath(a.skyrim)))
             geometry = skyriminterior.collision_geometry(e["refs"], archives, geo_cache)
-        cell = skyriminterior.plugin_cell(e, sub["refs"], batch_nav, geometry=geometry)
+        cell = skyriminterior.plugin_cell(e, sub["refs"], batch_nav, geometry=geometry,
+                                          light_rig=e["cell"] in STARFIELD_RIG_CELLS,
+                                          rig_light_scale=1.0 if adapt_blob is not None else None)
+        if cell.get("sf_rig"):
+            rg = cell["sf_rig"]
+            kinds = {k: sum(1 for x in rg["lights"] if x["kind"] == k) for k in ("down", "wash", "glow")}
+            print(f"  {e['cell']}: Starfield rig {len(rg['lights'])} lights {kinds}, {rg['targets']} points, fit {rg['fit']}")
         moved = [(r["base_editor_id"], r["light"]["moved_m"]) for r in cell["refs"] if (r.get("light") or {}).get("moved_m")]
         if moved:
             print(f"  {e['cell']}: {len(moved)} lights moved off their surfaces: "
