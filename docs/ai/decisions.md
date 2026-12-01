@@ -3066,3 +3066,10 @@ fixed exposure. **Why:** owner: the adapting exposure made everything look washe
 Starfield's own interiors use a fixed exposure; EV 4 is the level at which ambient 150 matched Skyrim (14:06 build).
 **Alternatives:** a per-room fixed exposure (Skyrim's eye adaptation baked per room, the 2026-11-21 rule: the
 hall-to-bedroom gap was 2.9 stops); CameraExposureMode FIXED with FixedValue (unmeasured in our image space).
+
+## 2026-11-30: interior ambient back to 75 (Claude)
+**Decision:** ENV_AMBIENT_SCALE / riverwood_doors -AmbientScale 75 (was 150). **Why:** owner: "a biege filter on it
+compared to actually being lit by warm light"; one hue lit and unlit (red / blue 1.8 everywhere); the 150 compensated
+inverse-square lights, which are flat now; Skyrim's Whiterun image space separates lit and unlit by contrast 1.22 with
+no tint. **Alternatives:** Skyrim's grade as a screen filter (declined 2026-11-21: it changes characters too); warmer
+light colours (a gel; next if the lit parts still read beige); the hearth fires (missing, next).
