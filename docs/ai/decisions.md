@@ -3107,3 +3107,11 @@ we need to rethink our approach"). **Alternatives:**
   - keep tuning the rig (rejected: its spotlight cones are the spottiness);
   - stronger converted lights alone (rejected: measured, only brighter pools);
   - fix the upstairs first (the owner chose Dragonsreach first).
+
+## 2026-12-01: Dragonsreach's window daylight and hearth tuned apart, fill gain 1.0 (Claude)
+- Decision: Skyrim lights get a role (`lightmodel.light_role`: daylight / hearth); PluginSpike tunes those apart
+  (DAYLIGHT_COOL_MIRED, DAYLIGHT_POWER, HEARTH_POWER). Dragonsreach: fill gain 1.0, daylight x3 and 40 mired cooler,
+  hearth x4.
+- Why: the owner asked for the windows' daylight and the fire pit's glow ("Yes do that now"); the light lab on
+  Dragonsreach itself put every spot within 0.5 stop of Skyrim with this (was -0.95 .. +0.24).
+- Alternatives: the role lights alone (x6 / x8: at most +0.35 stop, the hall still -0.6); fill 1.4 (entrance +0.8).

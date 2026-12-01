@@ -116,6 +116,29 @@ class LightLabTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             LL.parse_variants("fill:ambient=30")                         # fill needs its gain first
 
+    def test_window_daylight_and_hearth_roles(self):
+        # 2026-12-01 (owner: "Yes do that now"): Dragonsreach's window light and fire pit glow, tuned apart
+        from fo4sf import lightmodel as LM
+
+        def ref(name, color, radius_m, flicker=False):
+            return {"base_editor_id": name, "light": {"color": color, "radius": radius_m * 70, "flicker": flicker}}
+        self.assertEqual(LM.light_role(ref("WRWindowFill", [205, 218, 217], 6.9)), "daylight")
+        self.assertEqual(LM.light_role(ref("WRUderforgeOmniBrightShadow", [255, 255, 255], 9.4)), "daylight")
+        self.assertEqual(LM.light_role(ref("WRFireLightNS", [216, 170, 101], 13.5, True)), "hearth")
+        self.assertIsNone(LM.light_role(ref("WRLightFire01", [209, 185, 126], 2.8, True)))       # a small fire
+        self.assertIsNone(LM.light_role(ref("WRCandleFlickerNS", [254, 234, 152], 2.7, True)))
+        self.assertIsNone(LM.light_role(ref("WRInteriorLightBounce01", [214, 203, 171], 11.4)))  # warm fill
+        self.assertIsNone(LM.light_role(ref("SomeBlueFlicker", [200, 200, 255], 4.0, True)))     # a flickering one
+        v = LL.parse_variants("fill:0.7:ambient=15:edge=4:day=3:cool=40:hearth=4")[0]
+        self.assertEqual(v["tag"], "fill0p7a15e4d3c40h4")
+        lit = LL.variant_lighting({}, v)
+        self.assertEqual({k: lit[k] for k in ("DAYLIGHT_POWER", "DAYLIGHT_COOL_MIRED", "HEARTH_POWER")},
+                         {"DAYLIGHT_POWER": "3", "DAYLIGHT_COOL_MIRED": "40", "HEARTH_POWER": "4"})
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            cs = fh.read()
+        for s in ('"DAYLIGHT_COOL_MIRED"', '"DAYLIGHT_POWER"', '"HEARTH_POWER"', "lmScale * roleLm"):
+            self.assertIn(s, cs)
+
     def test_flat_calibration_cell(self):
         # 2026-12-01 (owner: "Yes, measure it"): the calibration cell again with the converted lights' flat settings
         import light_calib as LC

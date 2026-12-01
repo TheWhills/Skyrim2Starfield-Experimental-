@@ -703,6 +703,10 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
             # fit stays in the JSON for LIGHT_RULE "area"
             r["light"] = dict(r["light"], fit_scale=round(f, 2), fit_distance_m=None if dm is None else round(dm, 2),
                               match_scale=round(lightmodel.match_scale(r["light"], dm), 4))
+            # 2026-12-01: window daylight / hearth (lightmodel.light_role; PluginSpike DAYLIGHT_*, HEARTH_POWER)
+            role = lightmodel.light_role(r)
+            if role:
+                r["light"]["role"] = role
     mean = lightmodel.room_mean_linear(export.get("lighting") or {}, export["refs"])
     if mean is not None:
         out["skyrim_mean_light"] = round(mean, 4)

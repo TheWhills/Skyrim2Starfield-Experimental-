@@ -968,3 +968,35 @@ All with the converted lights at P2, edge 4. The rig's cut-off for small lights 
 - **Its upstairs is about a stop too bright** (every fill variant: +0.9 .. +1.5). Supported hypothesis: the ground
   floor's non-shadow fills light through the floor above.
 - **Warmth:** red / blue at 0.86 - 1.12 of Skyrim's on the ground floor. Close, slightly cooler.
+
+## Dragonsreach lab: window daylight and the fire pit (2026-12-01, owner: "Yes do that now")
+Dragonsreach in game (fill 0.7, A15, edge 4) against Skyrim, four spots picked by `light_lab.camera_spots` from its
+own export (entrance = the COC marker, room = a storeroom wall, back = the entrance hall, upstairs = the great hall):
+**-0.29 / +0.24 / -0.75 / -0.97 stops** (verified, these shots: `C:\Modding\work\s2s\light_lab\dr`). Skyrim has two
+things ours lacks: cool window light on the entrance-hall floor and the fire pit's warm glow in the great hall.
+- Skyrim's window light is its own lights: 7 `WRWindowFill` (205, 218, 217) and 3 `WRUderforgeOmniBrightShadow`
+  (255, 255, 255, shadow omni) under the windows; the pit has `WRFireLightNS` (216, 170, 101, 13.5 m). Our converted
+  lights warm every colour (LIGHT_COLOUR_GEL_MIRED 30) and give the window ones little power.
+- `lightmodel.light_role`: **daylight** = a steady white / cool light (blue >= 0.95 x red) or one named for a window or
+  the sun; **hearth** = a fire light (not a candle) reaching 5 m or more. PluginSpike: DAYLIGHT_COOL_MIRED (a cooling
+  gel in place of the warming one), DAYLIGHT_POWER, HEARTH_POWER; unset = as before.
+- The lab on Dragonsreach itself (`light_lab.ps1 -Cell WhiterunDragonsreach -Work ...\light_lab_dr`; no NPCs) gives
+  the same numbers as the game for the current setting (fill 0.7 row below = the in-game shots, to 0.02 stop).
+
+| variant (A15, edge 4) | entrance | room | back | upstairs |
+|---|---|---|---|---|
+| fill 0.7 (in game now) | -0.29 | +0.23 | -0.75 | -0.95 |
+| fill 0.7, day x3, cool 40, hearth x4 | -0.21 | +0.23 | -0.70 | -0.78 |
+| fill 0.7, day x6, cool 60, hearth x8 | -0.10 | +0.23 | -0.64 | -0.60 |
+| **fill 1.0, day x3, cool 40, hearth x4** | **+0.28** | **+0.42** | **-0.27** | **-0.47** |
+| fill 1.4, day x3, cool 40, hearth x4 | +0.77 | +0.60 | +0.17 | -0.16 |
+| fill 2.0, day x3, cool 40, hearth x4 | +1.35 | +0.82 | +0.68 | +0.23 |
+
+- **The window and hearth lights alone move little** (x6 / x8: +0.2 .. +0.35 stop): a point light's falloff in
+  Starfield (measured above) reaches little past a few metres. The fill lights, solved to Skyrim's light (colour
+  included) at each floor and wall point, carry the broad part.
+- **Chosen: fill 1.0, day x3, cool 40, hearth x4**, every spot within 0.5 stop of Skyrim. Warmth (red / blue) 0.95 of
+  Skyrim's at the entrance, 1.10 in the great hall.
+- **Still missing (seen, not fixed here):** Skyrim's lattice windows glow (window glass emission: commit d5f6d1d0,
+  on another branch, not in this build), its pillars cast sharp shadows across the entrance floor, and its fire pit
+  burns as one big bright flame where ours shows small flames.
