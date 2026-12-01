@@ -17,6 +17,7 @@ Variants (--variants, comma separated):
     rig:<g>     the Starfield rig (lightmodel.starfield_rig) at gain g (lightmodel.RIG_GAIN is the build's: 8 = rig v2)
     fill:<g>[:power=P:ambient=A:edge=E]   the converted lights as old, plus the rig's fill omnis (starfield_rig
                 fill=True) at gain g
+    day=D:cool=C:hearth=H (old or fill)   the window lights' lumens x D and C mired cooler, the hearth light's x H
 The lab's cells have no doors anywhere (no --exterior), no NPCs, no navmesh beyond the room's own. tools/owner/light_lab.ps1
 runs it all."""
 import argparse
@@ -43,7 +44,10 @@ CLEAR_M = 1.0                 # a spot this far or more from anything at eye hei
 # old:<key>=<value>: power = lighting.json LIGHT_POWER (the converted lights' lumens x), ambient = the ambient cube's
 # scale, radius = LIGHT_RADIUS_SCALE (their reach x), edge = LIGHT_RADIUS_EXPONENT (the radius window's exponent:
 # 1 since 2026-11-29, 4 = Starfield's own; measured 2026-12-01: 1 cuts the far part of each light)
-OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_SCALE", "edge": "LIGHT_RADIUS_EXPONENT"}
+# 2026-12-01 (Dragonsreach's windows and fire pit): day = DAYLIGHT_POWER (the window lights' lumens x), cool =
+# DAYLIGHT_COOL_MIRED (their colour that many mired bluer, no warming gel), hearth = HEARTH_POWER (lightmodel.light_role)
+OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_SCALE", "edge": "LIGHT_RADIUS_EXPONENT",
+              "day": "DAYLIGHT_POWER", "cool": "DAYLIGHT_COOL_MIRED", "hearth": "HEARTH_POWER"}
 FILL_LIGHTING = {"LIGHT_RIG": "add"}       # fill: the rig's fill lights beside the converted lights
 
 
@@ -101,8 +105,9 @@ def variant_lighting(base: dict, v: dict) -> dict:
     if v["kind"] == "rig":
         out.update(RIG_LIGHTING)
     else:
-        for k in RIG_LIGHTING:
-            out.pop(k, None)
+        for k in RIG_LIGHTING:                 # the rig's own values only (Dragonsreach keeps CELL_AMBIENT skyrim)
+            if out.get(k) == RIG_LIGHTING[k]:
+                out.pop(k)
         for k, val in (v.get("params") or {}).items():
             if OLD_PARAMS.get(k):
                 out[OLD_PARAMS[k]] = f"{val:g}"

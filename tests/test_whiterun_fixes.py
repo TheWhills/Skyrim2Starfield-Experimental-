@@ -676,7 +676,9 @@ class InteriorLookTests(unittest.TestCase):
         self.assertEqual(MSI.RIG_LIGHTING["ENV_AMBIENT"], "0")
         # 2026-12-01 (owner: "Try Dragonsreach"): Dragonsreach off the rig, onto the light lab's fill lights
         self.assertNotIn("WhiterunDragonsreach", MSI.STARFIELD_RIG_CELLS)
-        self.assertEqual(MSI.FILL_LIGHT_CELLS["WhiterunDragonsreach"], {"gain": 0.7, "ambient": 15.0})
+        # (and later that day, owner: "Yes do that now": its own lab - fill 1.0, the windows' daylight, the hearth)
+        self.assertEqual({k: v for k, v in MSI.FILL_LIGHT_CELLS["WhiterunDragonsreach"].items() if k != "lighting"},
+                         {"gain": 1.0, "ambient": 15.0})
         fill = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=0.7 / 8,
                                           rig_fill=True)
         self.assertEqual({L["kind"] for L in fill["sf_rig"]["lights"]}, {"fill"})
@@ -688,6 +690,7 @@ class InteriorLookTests(unittest.TestCase):
             a = types.SimpleNamespace(lighting_template=None, light_merge_m=None)
             e = MSI.write_lighting(work, "WhiterunDragonsreach", a)
         self.assertEqual((e["LIGHT_RIG"], e["LIGHT_RADIUS_EXPONENT"]), ("add", "4"))
+        self.assertEqual((e["DAYLIGHT_POWER"], e["DAYLIGHT_COOL_MIRED"], e["HEARTH_POWER"]), ("3", "40", "4"))
         self.assertNotIn("ENV_AMBIENT", e)
         self.assertNotEqual(e.get("CELL_AMBIENT"), "template")
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:

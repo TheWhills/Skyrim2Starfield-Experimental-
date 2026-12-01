@@ -12,6 +12,7 @@ The cell's directional light: colour x directional fade x max(0, N.L) (direction
 Starfield: physically based (lumens, metres). Its falloff is NOT known yet; STARFIELD_FALLOFF names the hypothesis in use
 until the calibration cell measures it (docs/interior/lighting-model.md)."""
 import math
+import re
 
 UNITS_PER_M = 70.0
 AXES = ("x+", "x-", "y+", "y-", "z+", "z-")
@@ -482,6 +483,31 @@ def shadow_aim(pos_units, light: dict, points_m, tris):
     aim = "down" if (ceiling <= floor or floor >= SHADOW_HANG_M) else "up"
     r = lambda v: round(v, 2) if math.isfinite(v) else None
     return {"aim": aim, "floor_m": r(floor), "ceiling_m": r(ceiling)}
+
+
+# 2026-12-01 (owner: "Yes do that now", on Dragonsreach against Skyrim from the same spots: the windows' cool daylight
+# and the great hall fire pit's warm glow were missing): a light's role, so PluginSpike can tune those two apart.
+#   daylight  a steady light whose colour is white or cool (blue >= DAYLIGHT_BLUE_RATIO x red: WRWindowFill 205,218,217,
+#             WRUderforgeOmniBrightShadow 255,255,255), or named for a window / the sun. PluginSpike: no warming gel
+#             (DAYLIGHT_COOL_MIRED cools it instead) and lumens x DAYLIGHT_POWER;
+#   hearth    a fire light (named for fire, not a candle) reaching HEARTH_MIN_RADIUS_M or more (WRFireLightNS, 13.5 m
+#             over Dragonsreach's pit). PluginSpike: lumens x HEARTH_POWER.
+DAYLIGHT_BLUE_RATIO = 0.95
+DAYLIGHT_NAME_RE = re.compile(r"window|daylight|sunlight", re.I)
+HEARTH_NAME_RE = re.compile(r"fire", re.I)
+HEARTH_MIN_RADIUS_M = 5.0
+
+
+def light_role(ref: dict):
+    """"daylight", "hearth" or None for a Skyrim light reference (its "light" and "base_editor_id")."""
+    L = ref.get("light") or {}
+    name = ref.get("base_editor_id") or ""
+    if HEARTH_NAME_RE.search(name) and not re.search(r"candle", name, re.I):
+        return "hearth" if float(L.get("radius") or 0.0) / UNITS_PER_M >= HEARTH_MIN_RADIUS_M else None
+    c = L.get("color") or [0, 0, 0]
+    if DAYLIGHT_NAME_RE.search(name) or (not L.get("flicker") and c[0] > 0 and c[2] >= DAYLIGHT_BLUE_RATIO * c[0]):
+        return "daylight"
+    return None
 
 
 # --- Starfield's own lighting rig (2026-12-01, docs/interior/lighting-model.md "Audit: how Starfield lights its own

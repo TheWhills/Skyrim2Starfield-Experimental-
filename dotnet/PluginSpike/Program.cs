@@ -283,6 +283,18 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
     var radiusExp = Setting(cell, "LIGHT_RADIUS_EXPONENT", "keep");
     var distAtt = Setting(cell, "LIGHT_DISTANCE_ATTENUATION", "on");
     var gelMired = double.Parse(Setting(cell, "LIGHT_COLOUR_GEL_MIRED", "0"), CultureInfo.InvariantCulture);
+    // 2026-12-01 (owner: "Yes do that now", Dragonsreach's missing window daylight and fire pit glow): the light's
+    // "role" (fo4sf.lightmodel.light_role). daylight: DAYLIGHT_COOL_MIRED, when set, replaces the warming gel with a
+    // cooling one (that many mired bluer); lumens x DAYLIGHT_POWER. hearth: lumens x HEARTH_POWER. Unset: as before.
+    var role = L.TryGetProperty("role", out var rv) && rv.ValueKind == JsonValueKind.String ? rv.GetString()! : "";
+    double roleLm = 1.0;
+    if (role == "daylight")
+    {
+        var cool = Setting(cell, "DAYLIGHT_COOL_MIRED", "");
+        if (cool != "") gelMired = -double.Parse(cool, CultureInfo.InvariantCulture);
+        roleLm = double.Parse(Setting(cell, "DAYLIGHT_POWER", "1"), CultureInfo.InvariantCulture);
+    }
+    else if (role == "hearth") roleLm = double.Parse(Setting(cell, "HEARTH_POWER", "1"), CultureInfo.InvariantCulture);
     // owner 2026-11-16 on LGT_Fire_Cauldron as the base: "very flickery and incredibly dark". LIGHT_FLICKER template: the
     // base's own flicker (Starfield's fire: period 1 s, its effect sequence) instead of Skyrim's (0.33 s, and a movement
     // in Skyrim units that was written as metres: 2 - 16 m of jitter); LIGHT_FALLOFF skyrim: Skyrim's falloff exponent
@@ -306,7 +318,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
     // 135x (the audit: his house 1.8 stops under the rest); LIGHT_MAX_SCALE, default 256
     double maxScale = double.Parse(Setting(cell, "LIGHT_MAX_SCALE", "256"), CultureInfo.InvariantCulture);
     var key = string.Create(CultureInfo.InvariantCulture,
-        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}:{spot}:{spotLm:0.###}:{spotFov:0.#}:{lmScale:0.###}");
+        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}:{spot}:{spotLm:0.###}:{spotFov:0.#}:{lmScale:0.###}:{role}:{roleLm:0.###}");
     if (lightBases.TryGetValue(key, out var have)) return have;
     if (!SfCache().TryResolve<ILightGetter>(template, out var tpl))
         throw new InvalidOperationException($"OMNI_LIGHT {template} is not a LIGH in Starfield.esm");
@@ -349,7 +361,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
         }
         // the light calibration cell (scripts/interior/light_calib.py): exact lumens, no rule
         if (F("calib_lumens", 0f) > 0f) lm = F("calib_lumens", 0f);
-        lm *= spotLm * lmScale;
+        lm *= spotLm * lmScale * roleLm;
         SetProp(nl, "PbrLuminousPowerLm", (uint)Math.Round(lm));
     }
     else lightNotes.Add($"template {template} has no PbrLuminousPowerLm: power not scaled");

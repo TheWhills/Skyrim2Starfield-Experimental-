@@ -145,7 +145,12 @@ RIG_LIGHTING = {"LIGHT_RIG": "starfield", "ENV_AMBIENT": "0", "CELL_AMBIENT": "t
 # 2026-12-01 (owner: "Try Dragonsreach"): the light lab's best (round 5, the Drunken Huntsman: the ground floor within
 # 0.2 stop of Skyrim with Skyrim's shape): the converted lights kept, Starfield's default radius window (exponent 4),
 # plus the rig's fill omnis (lightmodel.starfield_rig fill=True) at gain 0.7, and the ambient cube at 15
-FILL_LIGHT_CELLS = {"WhiterunDragonsreach": {"gain": 0.7, "ambient": 15.0}}
+# 2026-12-01 (owner: "Yes do that now", the windows' daylight and the fire pit's glow): the light lab on Dragonsreach
+# itself (S2SLightLab.esm, same spots as Skyrim): fill gain 1.0, the window lights x3 and 40 mired cooler, the hearth x4
+# (lightmodel.light_role) - every spot within 0.5 stop of Skyrim (0.7: -0.95 .. +0.23); lighting-model.md "Dragonsreach lab"
+FILL_LIGHT_CELLS = {"WhiterunDragonsreach": {"gain": 1.0, "ambient": 15.0,
+                                            "lighting": {"DAYLIGHT_POWER": "3", "DAYLIGHT_COOL_MIRED": "40",
+                                                         "HEARTH_POWER": "4"}}}
 FILL_LIGHTING = {"LIGHT_RIG": "add", "LIGHT_RADIUS_EXPONENT": "4"}
 PREVIOUS_LIGHTING = {"LIGHT_POWER": {"4", "1.5", "2.5"}, "LIGHT_FLICKER": {"template"}, "LIGHT_MIRED_SHIFT": {"95"},
                      "LIGHT_RADIUS_EXPONENT": {"2"}}
@@ -171,6 +176,7 @@ def write_lighting(work, cell, a):
                 entry.pop(k)
     if cell in FILL_LIGHT_CELLS:
         entry.update(FILL_LIGHTING)
+        entry.update(FILL_LIGHT_CELLS[cell].get("lighting", {}))   # the room's own (window daylight, hearth)
     cfg[cell] = entry
     save(path, cfg)
     return entry
