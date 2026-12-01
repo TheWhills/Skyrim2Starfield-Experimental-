@@ -1342,7 +1342,7 @@ foreach (var cellPath in cellPaths)
             rigKinds[kind] = rigKinds.GetValueOrDefault(kind) + 1;
             lights++;
         }
-        Console.WriteLine($"  Starfield rig: {string.Join(", ", rigKinds.Select(kv => $"{kv.Value} {kv.Key}"))} (in place of the converted lights)");
+        Console.WriteLine($"  Starfield rig: {string.Join(", ", rigKinds.Select(kv => $"{kv.Value} {kv.Key}"))} ({(rigMode == "add" ? "beside" : "in place of")} the converted lights)");
     }
     if (furnPlaced > 0) Console.WriteLine($"  furniture: {furnPlaced} references");
     if (itemsPlaced > 0) Console.WriteLine($"  items: {itemsPlaced} references (ALCH / MISC copies, dynamic)");
