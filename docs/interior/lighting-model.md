@@ -951,3 +951,20 @@ New variants:
 - **Upstairs runs 0.5 - 0.7 stop brighter than the ground floor against Skyrim.** Supported hypothesis: the
   non-shadow fills light through the floor between the storeys.
 - **Starfield's default edge (exponent 4) did not help the converted lights alone.** They stay pooled.
+
+### Round 5: the fill lights' level (verified, these shots; owner: "Yes, run round 5")
+All with the converted lights at P2, edge 4. The rig's cut-off for small lights now scales with the gain
+(RIG_MIN_LM x light_scale): at gain 0.5 the fixed 300 lm dropped 11 of 22 fills, a different layout.
+
+| variant | median vs Skyrim (entrance / room / back / upstairs) | spottiness over Skyrim | black |
+|---|---|---|---|
+| fill 1, A30 | +0.60 / +0.36 / +0.52 / +1.47 | +0.13 .. +0.27 | 0 - 3 % |
+| fill 0.7, A30 | +0.18 / -0.04 / +0.14 / +1.18 | +0.11 .. +0.25 | 0 - 3 % |
+| fill 0.5, A30 | -0.14 / -0.36 / -0.15 / +0.92 | +0.11 .. +0.26 | 1 - 4 % |
+| **fill 0.7, A15** | **+0.06 / -0.17 / -0.02 / +0.96** | **+0.11 .. +0.29** | **1 - 4 %** |
+
+- **fill 0.7, A15, edge 4 matches Skyrim's ground floor** within 0.2 stop at all three spots, with Skyrim's shape. It
+  is the best of the 22 variants tried.
+- **Its upstairs is about a stop too bright** (every fill variant: +0.9 .. +1.5). Supported hypothesis: the ground
+  floor's non-shadow fills light through the floor above.
+- **Warmth:** red / blue at 0.86 - 1.12 of Skyrim's on the ground floor. Close, slightly cooler.

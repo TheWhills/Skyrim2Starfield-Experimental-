@@ -747,8 +747,11 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
         phi = np.minimum(phi, cap)
     fit = float(np.sqrt(np.mean((Gw @ phi - tw) ** 2)) / max(float(np.sqrt(np.mean(tw ** 2))), 1e-9))
     out = []
+    # the cut-off scales with light_scale (2026-12-01, round 5: at gain 0.5 the 300 lm cut dropped half the fill lights,
+    # a different layout, not only a dimmer one)
+    min_lm = RIG_MIN_LM * min(1.0, light_scale)
     for j, L in enumerate(lights):
-        if phi[j] < RIG_MIN_LM:
+        if phi[j] < min_lm:
             continue
         w = G[:, j] * phi[j]
         rgb = (W * w[:, None]).sum(0) if w.sum() > 0 else W[L["own"]]
