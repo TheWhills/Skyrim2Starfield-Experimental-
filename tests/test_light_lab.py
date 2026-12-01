@@ -95,6 +95,27 @@ class LightLabTests(unittest.TestCase):
         brighter = LL.compare({**f, "p50": f["p50"] * 4}, f)
         self.assertAlmostEqual(brighter["stops"], 2.0, places=2)
 
+    def test_fill_lights_beside_the_converted_ones(self):
+        # round 4 (2026-12-01): soft omnis per 3 m column, hung 3 m up, no glows (the converted lights stay: LIGHT_RIG add)
+        from fo4sf import lightmodel as LM
+        W, D, H = 9.0, 6.0, 4.0
+        pts, tris = box(W, D, H)
+        refs = [{"type": "Static", "pos": [x * 70, y * 70, 0.0]} for x, y in ((1, 1), (4.5, 3), (8, 5), (1, 5), (8, 1))]
+        refs.append({"type": "Light", "pos": [1.5 * 70, 3 * 70, 0.5 * 70],
+                     "light": {"radius": 7 * 70, "fade": 1.5, "color": [216, 170, 101]}})
+        rig = LM.starfield_rig(refs, {"ambient": [91, 80, 64]}, pts, tris, fill=True)
+        self.assertTrue(rig["lights"])
+        for L in rig["lights"]:
+            self.assertEqual((L["kind"], L["template"], L["fov"]), ("fill", LM.RIG_TEMPLATES["fill"], None))
+            self.assertAlmostEqual(L["pos"][2], LM.RIG_FILL_HEIGHT_M * 70, delta=1)
+            self.assertEqual(L["radius_m"], LM.RIG_FILL_R_M)
+        v = LL.parse_variants("fill:4:ambient=30:edge=4")[0]
+        self.assertEqual((v["tag"], v["kind"], v["gain"]), ("fill4a30e4", "fill", 4.0))
+        self.assertEqual(LL.variant_lighting({"LIGHT_POWER": "2"}, v),
+                         {"LIGHT_POWER": "2", "LIGHT_RADIUS_EXPONENT": "4", "LIGHT_RIG": "add"})
+        with self.assertRaises(ValueError):
+            LL.parse_variants("fill:ambient=30")                         # fill needs its gain first
+
     def test_flat_calibration_cell(self):
         # 2026-12-01 (owner: "Yes, measure it"): the calibration cell again with the converted lights' flat settings
         import light_calib as LC

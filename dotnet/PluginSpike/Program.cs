@@ -1180,7 +1180,9 @@ foreach (var cellPath in cellPaths)
     int lights = 0, placed = 0, skipped = 0, disabled = 0, innerDoors = 0, effectRefs = 0, itemsPlaced = 0;
     int shadowSpots = 0;
     // 2026-12-01: LIGHT_RIG "starfield" (lighting.json) with the cell JSON's "sf_rig": the rig replaces the converted lights
-    JsonElement? rigLights = Setting(src4, "LIGHT_RIG", "skyrim") == "starfield" && root.TryGetProperty("sf_rig", out var rigj)
+    // "add" (2026-12-01, light lab round 4): the rig's lights (its fill lights) beside the converted lights, which stay
+    var rigMode = Setting(src4, "LIGHT_RIG", "skyrim");
+    JsonElement? rigLights = (rigMode == "starfield" || rigMode == "add") && root.TryGetProperty("sf_rig", out var rigj)
         && rigj.ValueKind == JsonValueKind.Object && Environment.GetEnvironmentVariable("FO4PORT_NO_LIGHTS") != "1"
         ? rigj.GetProperty("lights") : null;
     foreach (var r in root.GetProperty("refs").EnumerateArray())
@@ -1196,7 +1198,7 @@ foreach (var cellPath in cellPaths)
         else if (r.GetProperty("type").GetString() == "Light")
         {
             if (Environment.GetEnvironmentVariable("FO4PORT_NO_LIGHTS") == "1") continue;
-            if (rigLights is JsonElement) continue;          // a rig room: its Starfield rig lights it (below)
+            if (rigLights is JsonElement && rigMode == "starfield") continue;   // a rig room: its rig lights it (below)
             var pos = Pos(r.GetProperty("pos"));
             if (lit.Any(q => Math.Abs(q.X - pos.X) < merge && Math.Abs(q.Y - pos.Y) < merge && Math.Abs(q.Z - pos.Z) < merge)) continue;
             lit.Add(pos);

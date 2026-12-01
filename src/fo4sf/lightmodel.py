@@ -505,8 +505,17 @@ def shadow_aim(pos_units, light: dict, points_m, tris):
 RIG_TEMPLATES = {"down": "10ED80",     # LGT_Interior_Spot_SS_Warm_006_8k: ShadowSpotlight 8000 lm, 8 m (the Lodge: 33)
                  "wash": "25658A",     # LGT_Interior_Spot_NS_Warm_011_8k: NonShadowSpotlight, FOV 150 (the Lodge: 88)
                  "bounce": "10ED80",   # the down template, aimed up (a shadow spot: no light through the floor above)
-                 "glow": "12A754"}     # LGT_Interior_Omni_NS_Warm_003_4k: omni 4000 lm, 2 m (the Lodge: 14)
-RIG_FOV = {"down": 150.0, "wash": 150.0, "bounce": 150.0, "glow": None}
+                 "glow": "12A754",     # LGT_Interior_Omni_NS_Warm_003_4k: omni 4000 lm, 2 m (the Lodge: 14)
+                 "fill": "12A754"}     # the same omni, as a fill light (fill=True)
+RIG_FOV = {"down": 150.0, "wash": 150.0, "bounce": 150.0, "glow": None, "fill": None}
+# fill=True (2026-12-01, light lab round 4; owner: "Yes, run round 4"): the measured falloff (lighting-model.md "Can
+# Starfield's lights fall off like Skyrim's?") leaves no single light Skyrim's broad even shape, so the room gets what
+# Starfield's own rooms have: overlapping soft omnis, one per RIG_GRID_M column and storey, hung RIG_FILL_HEIGHT_M over
+# the floor (at most RIG_FILL_DROP_M under the ceiling), radius RIG_FILL_R_M, no shadows, solved to Skyrim's light on
+# the floors, walls and ceilings; the converted Skyrim lights stay beside them (lighting.json LIGHT_RIG "add")
+RIG_FILL_HEIGHT_M = 3.0
+RIG_FILL_DROP_M = 0.6
+RIG_FILL_R_M = 6.0
 RIG_SHADOW = frozenset({"down", "bounce"})   # shadow spots: what a ray reaches first stops them
 # v2 (2026-12-01, owner on v1: "yeah that did not come out good"; screenshot median 0.0021 linear, the build before
 # 0.0136): v1 gave Dragonsreach 330 lm per m2 of floor; the audited warm rooms give 420 - 1950 (the Lodge 1684) before
@@ -571,7 +580,7 @@ def rig_colour(rgb_linear) -> list:
     return [int(min(255, round(_linear_to_srgb(v / m) * 255 / 8) * 8)) for v in rgb_linear]
 
 
-def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0) -> dict:
+def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0, fill: bool = False) -> dict:
     """{"lights": [{"kind", "template", "pos" (units), "rot" (radians), "lumens", "radius_m", "fov", "color"}],
     "targets": n, "fit": relative rms error} for a room: see the block comment above. refs: the cell's references
     (positions in units; lights with their Skyrim "light"); points_m / tris: its collision (collision_geometry)."""
@@ -627,6 +636,10 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
             pq = np.array([x + dx, y + dy, fz + 0.05])
             targets.append((pq, up, wanted(pq, up)))
             weight.append(0.2)
+        if fill:
+            lights.append({"kind": "fill", "pos": np.array([x, y, min(cz - RIG_FILL_DROP_M, fz + RIG_FILL_HEIGHT_M)]),
+                           "axis": np.array([0.0, 0.0, -1.0]), "radius_m": RIG_FILL_R_M, "own": len(targets) - 5})
+            continue
         hz = min(cz - RIG_HANG_M, fz + RIG_MAX_HANG_M)
         lights.append({"kind": "down", "pos": np.array([x, y, hz]), "axis": np.array([0.0, 0.0, -1.0]),
                        "radius_m": round(max(RIG_MIN_REACH_M, hz - fz + RIG_REACH_M), 1), "own": len(targets) - 5})
@@ -664,6 +677,8 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
             for x in pw:
                 targets.append((x + n * 0.05, n, wanted(x + n * 0.05, n)))
                 weight.append(1.0 / len(pw))
+            if fill:                                              # the wall is a target; the fill lights it
+                continue
             axis = (w - q) / np.linalg.norm(w - q)
             lights.append({"kind": "wash", "pos": q, "axis": axis, "radius_m": 8.0, "own": len(targets) - len(pw)})
     # bounce: per RIG_BOUNCE_GRID_M tile and storey (its first column), a spot aimed up at the ceiling
@@ -674,6 +689,8 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
         c_ = np.array([x, y, cz - 0.05])
         targets.append((c_, -up, wanted(c_, -up)))
         weight.append(0.5)
+        if fill:
+            continue
         bz = fz + min(RIG_BOUNCE_HEIGHT_M, (cz - fz) / 2)
         lights.append({"kind": "bounce", "pos": np.array([x, y, bz]), "axis": up.copy(),
                        "radius_m": round(cz - bz + RIG_BOUNCE_REACH_M, 1), "own": len(targets) - 1})
@@ -681,7 +698,7 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
         return {"lights": [], "targets": 0, "fit": None}
     # glows: fixed (their light at 1 m matches Skyrim's light at 1 m), subtracted from what the others must give
     glows = []
-    for L, pos in sky:
+    for L, pos in ([] if fill else sky):                          # fill: the converted lights stay, no glows
         r_sky = float(L.get("radius") or 0.0) / UNITS_PER_M
         if r_sky <= 0:
             continue
@@ -705,7 +722,7 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
     # transfer: target x light (spots: lumens over the cone's solid angle, nothing outside it)
     G = np.zeros((len(targets), len(lights)))
     for j, L in enumerate(lights):
-        fov = RIG_FOV[L["kind"]]
+        fov = RIG_FOV[L["kind"]] or 360.0                        # an omni: the whole sphere
         omega = 2 * math.pi * (1 - math.cos(math.radians(fov / 2)))
         v = P - L["pos"][None]
         d = np.maximum(np.linalg.norm(v, axis=1), NEAR_M)

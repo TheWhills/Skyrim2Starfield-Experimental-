@@ -15,6 +15,8 @@ Variants (--variants, comma separated):
     old:power=P:ambient=A:radius=R   the same with LIGHT_POWER P (the lights' lumens x, Whiterun: 2), the ambient cube
                 at scale A (Whiterun: 75) and LIGHT_RADIUS_SCALE R (their reach x, Whiterun: 1); any may be left out
     rig:<g>     the Starfield rig (lightmodel.starfield_rig) at gain g (lightmodel.RIG_GAIN is the build's: 8 = rig v2)
+    fill:<g>[:power=P:ambient=A:edge=E]   the converted lights as old, plus the rig's fill omnis (starfield_rig
+                fill=True) at gain g
 The lab's cells have no doors anywhere (no --exterior), no NPCs, no navmesh beyond the room's own. tools/owner/light_lab.ps1
 runs it all."""
 import argparse
@@ -39,14 +41,16 @@ CLEAR_M = 1.0                 # a spot this far or more from anything at eye hei
 
 
 # old:<key>=<value>: power = lighting.json LIGHT_POWER (the converted lights' lumens x), ambient = the ambient cube's
-# scale, radius = LIGHT_RADIUS_SCALE (their reach x)
-OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_SCALE"}
+# scale, radius = LIGHT_RADIUS_SCALE (their reach x), edge = LIGHT_RADIUS_EXPONENT (the radius window's exponent:
+# 1 since 2026-11-29, 4 = Starfield's own; measured 2026-12-01: 1 cuts the far part of each light)
+OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_SCALE", "edge": "LIGHT_RADIUS_EXPONENT"}
+FILL_LIGHTING = {"LIGHT_RIG": "add"}       # fill: the rig's fill lights beside the converted lights
 
 
 def tag_of(spec: str) -> str:
     """'rig:4' -> 'rig4', 'old' -> 'old', 'old:power=4:ambient=45' -> 'oldp4a45' (the cell is Lab_<tag>)."""
     kind, *params = spec.split(":")
-    tag = kind + "".join(k[0] + v for k, _, v in (p.partition("=") for p in params) if v) if kind == "old"         else spec
+    tag = kind + "".join((k[0] + v) if v else k for k, _, v in (p.partition("=") for p in params))         if kind in ("old", "fill") else spec
     return re.sub(r"[^A-Za-z0-9]+", "", tag.replace(".", "p"))
 
 
@@ -57,18 +61,24 @@ def parse_variants(text: str) -> list:
         if not part:
             continue
         kind, _, val = part.partition(":")
-        if kind == "old":
-            params = {}
-            for kv in (val.split(":") if val else []):
+        if kind in ("old", "fill"):
+            params, gain = {}, None
+            kvs = val.split(":") if val else []
+            if kind == "fill":
+                if not kvs or "=" in kvs[0]:
+                    raise ValueError(f"--variants: {part!r}: fill:<gain>[:power=P][:ambient=A][:edge=E]")
+                gain = float(kvs.pop(0))
+            for kv in kvs:
                 k, eq, v = kv.partition("=")
                 if not eq or k not in OLD_PARAMS:
                     raise ValueError(f"--variants: {part!r}: old takes {', '.join(OLD_PARAMS)} (old:power=4:ambient=45)")
                 params[k] = float(v)
-            out.append({"spec": part, "tag": tag_of(part), "kind": "old", "gain": None, "params": params})
+            out.append({"spec": part, "tag": tag_of(part), "kind": kind, "gain": gain, "params": params})
         elif kind == "rig" and val:
             out.append({"spec": part, "tag": tag_of(part), "kind": "rig", "gain": float(val), "params": {}})
         else:
-            raise ValueError(f"--variants: {part!r}: want old[:power=P][:ambient=A] or rig:<gain>")
+            raise ValueError(f"--variants: {part!r}: want old[:power=P][:ambient=A][:radius=R][:edge=E], "
+                             "fill:<gain>[:...the same] or rig:<gain>")
     if len({v["tag"] for v in out}) != len(out):
         raise ValueError("--variants: two variants with the same name")
     return out
@@ -96,6 +106,8 @@ def variant_lighting(base: dict, v: dict) -> dict:
         for k, val in (v.get("params") or {}).items():
             if OLD_PARAMS.get(k):
                 out[OLD_PARAMS[k]] = f"{val:g}"
+        if v["kind"] == "fill":
+            out.update(FILL_LIGHTING)
     return out
 
 
@@ -214,7 +226,7 @@ def cmd_make(a):
     cfg = load(lj) if os.path.exists(lj) else {}
     base = {k: v for k, v in cfg.get(a.cell, {}).items()}
     geometry = None
-    if any(v["kind"] == "rig" for v in variants) or a.spots:
+    if any(v["kind"] in ("rig", "fill") for v in variants) or a.spots:
         from fo4sf import bsa
         geometry = skyriminterior.collision_geometry(export["refs"], bsa.SkyrimArchives(a.skyrim_data), {})
         if geometry is None:
@@ -222,9 +234,9 @@ def cmd_make(a):
     paths, report = [], []
     for v in variants:
         rig = None
-        if v["kind"] == "rig":
+        if v["kind"] in ("rig", "fill"):
             rig = lightmodel.starfield_rig(export["refs"], export.get("lighting") or {}, *geometry,
-                                           light_scale=v["gain"] / lightmodel.RIG_GAIN)
+                                           light_scale=v["gain"] / lightmodel.RIG_GAIN, fill=v["kind"] == "fill")
         out = variant_cell(cell, v, rig)
         if "ambient" in (v.get("params") or {}):         # its own ambient cube (Lab_<tag>.dds) at this scale
             import make_skyrim_interior as MSI
