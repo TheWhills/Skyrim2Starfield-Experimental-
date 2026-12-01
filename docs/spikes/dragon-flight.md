@@ -110,9 +110,17 @@ class names, plain names). Output read from the owner's install; labels per docs
   was never in the vanilla list either and played.
 * **Third hypothesis (supported, testing):** the game finds graphs by listing its archives, so a loose file with a new
   name is never seen (a loose file overriding an archived name would be). Every new graph the DLCs add is archived.
-  Test: the five files packed into S2SCreatures - Main.ba2 (Archive2). If it still freezes: a loose override of a
-  vanilla graph name (Critter_NonStrafing_IdleLocomotion.agx with the swap, every critter affected) tells whether loose
-  .agx load at all.
+  Test: the five files packed into S2SCreatures - Main.ba2 (Archive2): still frozen (owner: archive listed and ticked,
+  game started after it). Archiving is not it.
+* Starfield.exe strings (verified): no "tolink" at all (the _tolink.txt files are CK-side; adding ours was harmless
+  and useless); graphs by name "AnimTextData\Tables\Graphs\%s.agx"; folder strings "Meshes\AnimTextData\Tables\
+  Graphs\" and "Data\Meshes\...\Graphs\"; per-graph folders AnimEventInfo / ClipGeneratorData / GeneratedSubgraphData
+  read by the game; also "Meshes/AnimTextData/BehaviorClipInformationAndSubgraphAnimationOffsetsSingleFile.txt"
+  (not shipped by vanilla).
+* **Split test (pending):** (a) chicken on the renamed copies, no swap; (b) vanilla trilobite with a loose
+  vanilla-named Critter_NonStrafing_IdleLocomotion.agx, walk / run swapped. (a) moves = the swap froze it;
+  (a) frozen + (b) swapped = loose .agx are read, renaming is what breaks; (b) unchanged = the game does not use
+  a loose .agx edit at all (graphs from somewhere else); (b) frozen = a TagName swap freezes any graph.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).

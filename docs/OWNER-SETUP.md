@@ -345,6 +345,13 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    (four .agx, the tolink) into "S2S Creatures\S2SCreatures - Main.ba2" (Archive2, General, stored; loose copies kept,
    byte-identical). **Retest:** nothing to run (no CK step: the archive changes no index); start the game, spawn the
    chicken. Note: a later creature_build into that folder does not rebuild this archive yet.
+   Result: still frozen (archive listed and ticked in MO2, game started after it). **Split test (2026-12-01):** (a) the
+   chicken on our renamed graphs WITHOUT the walk / run swap (Claude installs it when Starfield closes; archive
+   repacked); (b) new mod **"S2S Graph Override Test"**: only a loose vanilla-named
+   critter_nonstrafing_idlelocomotion.agx with walk / run swapped (every vanilla critter). No CK step (no new names).
+   In MO2 refresh (F5), enable "S2S Graph Override Test", keep "S2S Chicken Test" disabled. In game:
+   `player.placeatme 1a000803` (chicken) and `player.placeatme 002C180F` (vanilla trilobite). Say for each: moves
+   normally / strolls with running legs / frozen. Afterwards disable "S2S Graph Override Test".
 8u. (2026-11-30) Stances / furniture and creatures together: both Creation Kit caches at once. Checked on your two
    mods (scripts\npc\animinfo_merge.py): the 347 table files both runs wrote are the same vanilla tables (same entries,
    another order or letter case); every table of ours is in one cache only. So no merged run is needed: in MO2 enable
