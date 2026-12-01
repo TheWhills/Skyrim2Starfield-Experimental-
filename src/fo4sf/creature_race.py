@@ -80,10 +80,36 @@ class CreatureRecords(tuple):
     """One creature's entry for build_plugin_multi: (race, skin, addon, npc) vanilla records, (old_prefix, new_prefix)
     of its paths, its name, EditorID prefix, its four object indices in the plugin (creature_profile.form_objects:
     a fixed slot per creature, so FormIDs do not move when creatures are added), the NPC's AIDT bytes to set
-    ({byte index: value}, creature_profile.AI_FIELDS) and its factions (FormIDs; None keeps the copied NPC's)."""
-    def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None):
+    ({byte index: value}, creature_profile.AI_FIELDS), its factions (FormIDs; None keeps the copied NPC's) and its
+    graphs ({old NAM6 / SGNM path, lower case: ours}, graph_fork.record_paths; empty keeps the vanilla graphs)."""
+    def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
+                graphs=None):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
-                                     dict(ai or {}), None if factions is None else tuple(factions)))
+                                     dict(ai or {}), None if factions is None else tuple(factions),
+                                     dict(graphs or {})))
+
+
+GRAPH_PATHS = (b"NAM6", b"SGNM")
+
+
+def set_graphs(subs, graphs: Dict[str, str]):
+    """(subs, changes) with every NAM6 / SGNM naming a key of graphs (lower case) set to its value; raises ValueError
+    when the race names none of them (the copies would never play)."""
+    if not graphs:
+        return subs, []
+    out, ch, used = [], [], False
+    for s, d in subs:
+        if s in GRAPH_PATHS:
+            old = _text(d)
+            new = graphs.get(old.lower())
+            if new is not None:
+                used = True
+                ch.append(f"{s.decode()} {old} -> {new}")
+                d = sfplugin.zs(new)
+        out.append((s, d))
+    if not used:
+        raise ValueError(f"the race names none of the forked graphs {sorted(graphs)}")
+    return out, ch
 
 
 def set_ai(subs, ai: Dict[int, int]):
@@ -148,7 +174,7 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
     4 attacks (MeleeAttack01 / 02) are not QuadrupedA's 21 (MeleeAttack_Bite01 ...)."""
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
-    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions in creatures:
+    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -161,6 +187,9 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
                 (addon, news[2], f"{prefix}_SkinAA", None, MODEL_PATHS),
                 (npc, news[3], prefix, name, ())):
             s2, ch = retarget_record(subs, fid_map, paths, old_prefix, new_prefix, edid, nm)
+            if typ == b"RACE":
+                s2, c2 = set_graphs(s2, graphs)
+                ch += c2
             if typ == b"NPC_":
                 rebind = [(b"RNAM", news[0]), (b"WNAM", news[1])]
                 if any(s == b"ATKR" for s, _d in s2):

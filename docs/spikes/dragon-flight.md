@@ -72,6 +72,21 @@ class names, plain names). Output read from the owner's install; labels per docs
 * Breath (shout spells), the flight kill grab (its handlers are gone in Starfield), killmoves and the soul absorb stay
   separate pieces after flight.
 
+## Gate 1 built (2026-11-30, offline; in-game test OWNER-SETUP 8v)
+* `src/fo4sf/graph_fork.py`: a chain of vanilla graphs copied under new names, references between them rewritten
+  (<Name>, swap-graph "Graph Name" rows with .agx, "Graph Ref" values without; any case), nothing else touched;
+  `swap_tags` exchanges two TagName values (the visible change).
+* CritterRace's chain (verified from the files): NAM6 Critter_Root -> swap graph Critter_NonStrafing.agx (also the
+  race's SGNM) -> graph ref Critter_NonStrafing_Pathing -> Critter_NonStrafing_IdleLocomotion (WalkForward,
+  RunForward, JogForward ... tags). Template.graph_chain records it.
+* `creature_build.py --own-graph chicken --graph-test-swap WalkForward,RunForward`: S2S_Chicken_<graph>.agx under
+  meshes\animtextdata\tables\graphs, the chicken race's NAM6 / SGNM pointed at them (creature_race.set_graphs).
+  Read back: each copy differs from its vanilla graph only in the renamed names (2 / 3 / 3 / 1 rewritten) and, in
+  IdleLocomotion, WalkForward <-> RunForward; the race's NAM6 and the first SGNM renamed, Furniture.agx kept; the
+  wolf's files and the chicken's others are identical to the build without --own-graph (33 s, chicken + wolf).
+* Expected in game: strolling with the run clip and running with the walk clip = passed; unchanged = inconclusive;
+  reference pose / crash = our graph did not load.
+
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the game loads a new .agx graph name (gate 1), and whether the CK run needs anything more for it.

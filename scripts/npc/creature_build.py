@@ -375,6 +375,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                              "events": sorted({(int(round(e["time"] * 30)), e["text"]) for e in events}) or None,
                              "root_motion_m_deg": None if not moving else
                              [round(float(v), 3) for v in rt[-1]] + [round(rootmotion.yaw_degrees(rq[-1]), 1)]})
+    if p.name in (getattr(a, "own_graph", None) or ()):
+        own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None)
     return rep
 
 
@@ -413,8 +415,32 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
         entries.append(creature_race.CreatureRecords(
             race, skin, addon, npc, t.plugin_prefix, p.plugin_folder, p.display, p.edid_prefix, p.form_objects(),
             ai={CP.AI_FIELDS[k]: v for k, v in p.ai.items()},
-            factions=None if p.factions is None else [fact[f.lower()] for f in p.factions]))
+            factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
+            graphs=reps[p.name].get("graph_paths")))
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
+
+
+def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None):
+    """Copy the template's graph chain (Template.graph_chain) as S2S_<Name>_<graph>.agx (graph_fork.fork) and keep
+    rep["graph_paths"] for the race's NAM6 / SGNM. swap: (tag a, tag b) exchanged in every copy, the visible change
+    of the dragon-flight spike's gate 1 (docs/spikes/dragon-flight.md: does the game load a graph of ours)."""
+    from fo4sf import graph_fork
+    t = CP.TEMPLATES[p.template]
+    if not t.graph_chain:
+        raise ValueError(f"{p.name}: template {t.key} has no graph_chain to copy")
+    graphs = {n: sf_read(graph_fork.key_of(n)) for n in t.graph_chain}
+    out, mapping, counts = graph_fork.fork(graphs, f"S2S_{p.display.replace(' ', '')}_")
+    swapped = {}
+    if swap:
+        for n in list(out):
+            out[n], swapped[n] = graph_fork.swap_tags(out[n], *swap)
+        if not any(swapped.values()):
+            raise ValueError(f"{p.name}: no animation node tagged {swap[0]} / {swap[1]} in {list(out)}")
+    for n, data in out.items():
+        put(graph_fork.GRAPH_DIR + n.lower() + ".agx", data)
+    rep["graph_paths"] = graph_fork.record_paths(mapping)
+    rep["graphs"] = {"copies": mapping, "references_rewritten": counts,
+                     "tags_swapped": {k: v for k, v in swapped.items() if v} if swap else None}
 
 
 def main(argv=None):
@@ -435,6 +461,12 @@ def main(argv=None):
                     help="add back faces: auto = when Skyrim's shader sets SLSF2_Double_Sided")
     ap.add_argument("--no-rig-fields", action="store_true",
                     help="leave CALUMI's empty per-bone mirror / level / weight fields (the old rig, freezes afar)")
+    ap.add_argument("--own-graph", action="append", default=[], metavar="CREATURE",
+                    help="(with --own-race) this creature's race plays our copies of the template's graphs "
+                         "(S2S_<Name>_<graph>.agx) instead of the vanilla ones; repeatable")
+    ap.add_argument("--graph-test-swap", default="", metavar="TAG_A,TAG_B",
+                    help="with --own-graph: exchange two animation tags in the copies, a visible sign that the "
+                         "game plays our graph (gate 1: WalkForward,RunForward)")
     ap.add_argument("--own-race", action="store_true",
                     help="each creature as a race of its own (S2SCreatures.esm, files under actors\\s2s\\<name>) "
                          "instead of in the template's place; needs the Creation Kit's GenerateAnimInfo run after")
@@ -472,6 +504,19 @@ def main(argv=None):
         if CP.TEMPLATES[chosen[0].template].test_npc is None:
             ap.error(f"template {chosen[0].template} has no vanilla NPC to show the creature in its place: "
                      "use --own-race")
+    a.own_graph = [n.lower() for n in a.own_graph]
+    if a.own_graph:
+        if not a.own_race:
+            ap.error("--own-graph needs --own-race (the graphs are named by our race only)")
+        stray = [n for n in a.own_graph if n not in {p.name for p in chosen}]
+        if stray:
+            ap.error(f"--own-graph {stray}: not among the creatures built")
+        no_chain = [n for n in a.own_graph if not CP.TEMPLATES[profiles[n].template].graph_chain]
+        if no_chain:
+            ap.error(f"--own-graph {no_chain}: their template has no graph_chain yet")
+    a.graph_test_swap = tuple(x.strip() for x in a.graph_test_swap.split(",") if x.strip())
+    if a.graph_test_swap and (len(a.graph_test_swap) != 2 or not a.own_graph):
+        ap.error("--graph-test-swap takes TAG_A,TAG_B and needs --own-graph")
 
     from fo4sf import bsa
     import sf_anim_survey as SAS

@@ -46,6 +46,7 @@ class Template:
     test_npc: Optional[int] = None   # a vanilla NPC of this race to placeatme when our files replace the template's
     idle: str = "idle"               # the descriptor whose clip fills descriptors without one (--own-race)
     notes: str = ""
+    graph_chain: Tuple[str, ...] = ()  # the race's graphs from NAM6 down, copied by --own-graph (graph_fork)
 
 
 TEMPLATES: Dict[str, Template] = {t.key: t for t in (
@@ -55,7 +56,11 @@ TEMPLATES: Dict[str, Template] = {t.key: t for t in (
              "meshes/actors/critter/characterassets/skeleton.rig",
              "meshes/actors/critter/animations/",
              "meshes/actors/critter/mesh/critter_trilobite/critter_trilobite.nif",
-             "Actors\\Critter", 0x2C180F, body_level=2, test_npc=0x2C180F),
+             "Actors\\Critter", 0x2C180F, body_level=2, test_npc=0x2C180F,
+             # NAM6 Critter_Root -> swap graph Critter_NonStrafing.agx (also the race's SGNM) -> graph ref
+             # Critter_NonStrafing_Pathing -> Critter_NonStrafing_IdleLocomotion (walk / jog / run tags), 2026-11-30
+             graph_chain=("Critter_Root", "Critter_NonStrafing", "Critter_NonStrafing_Pathing",
+                          "Critter_NonStrafing_IdleLocomotion")),
     # read from the game files (2026-11-30, Claude's probe on the owner's install), not yet tested in game: shell
     # QuadrupedA_mrRigRoot > Root > COM plus CharacterBumper / AlwaysOnCharacterBumper / CharacterController; rig 73 bones
     # (Root 5, COM 4, spine and legs 4, then 3 to 0); 159 descriptors under Relaxed_ / Ready_ prefixes; RACE WNAM skin

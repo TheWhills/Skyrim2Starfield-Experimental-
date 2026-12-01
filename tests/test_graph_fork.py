@@ -1,0 +1,69 @@
+"""fo4sf.graph_fork on a synthetic three-graph chain shaped like CritterRace's (root with a swap-graph list, a graph
+ref, an animation node), and creature_race.set_graphs on the race's NAM6 / SGNM."""
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+from fo4sf import creature_race, graph_fork as G, sfplugin  # noqa: E402
+
+NAME = "<Name>Data\\Meshes\\AnimTextData\\Tables\\Graphs\\{}.agx</Name>\r\n"
+ROW = "\t\t<row>\r\n\t\t\t<prop> <type>2</type> <value>{}</value> </prop>\r\n\t\t\t<prop> <type>2</type> <value>{}</value> </prop>\r\n\t\t</row>\r\n"
+GRAPHS = {
+    "Critter_Root": ("<root>\r\n" + NAME.format("Critter_Root") + "<node><node_type>NT_SWAP_GRAPH</node_type>"
+                     + ROW.format("", "Critter_NonStrafing.agx") + ROW.format("", "Critter_Strafing.agx")
+                     + "</node></root>\r\n").encode(),
+    "Critter_NonStrafing": ("<root>\r\n" + NAME.format("Critter_NonStrafing") + "<node><node_type>NT_GRAPH_REF</node_type>"
+                            + ROW.format("Graph Ref", "Critter_NonStrafing_Pathing") + "</node>"
+                            + ROW.format("Blend Tree Name", "Critter_NonStrafing") + "</root>\r\n").encode(),
+    "Critter_NonStrafing_Pathing": ("<root>\r\n" + NAME.format("Critter_NonStrafing_Pathing")
+                                    + "<node><node_type>NT_ANIMATION_NODE</node_type>"
+                                    + ROW.format("TagName", "WalkForward") + "</node>"
+                                    + "<node><node_type>NT_ANIMATION_NODE</node_type>"
+                                    + ROW.format("TagName", "RunForward") + "</node>"
+                                    + ROW.format("Description", "WalkForward") + "</root>\r\n").encode(),
+}
+
+
+class GraphForkTests(unittest.TestCase):
+    def test_fork(self):
+        out, mapping, counts = G.fork(GRAPHS, "S2S_Chicken_")
+        self.assertEqual(sorted(out), ["S2S_Chicken_Critter_NonStrafing", "S2S_Chicken_Critter_NonStrafing_Pathing",
+                                       "S2S_Chicken_Critter_Root"])
+        root = out["S2S_Chicken_Critter_Root"].decode()
+        self.assertIn("Graphs\\S2S_Chicken_Critter_Root.agx</Name>", root)
+        self.assertIn("<value>S2S_Chicken_Critter_NonStrafing.agx</value>", root)     # swap list, .agx kept
+        self.assertIn("<value>Critter_Strafing.agx</value>", root)                    # not in the chain: vanilla
+        self.assertIn("\r\n", root)                                                  # line ends kept
+        ns = out["S2S_Chicken_Critter_NonStrafing"].decode()
+        self.assertIn("<value>S2S_Chicken_Critter_NonStrafing_Pathing</value>", ns)   # graph ref, no .agx
+        self.assertEqual(counts["S2S_Chicken_Critter_NonStrafing"], 3)                # name, ref, blend tree name
+        path, n = G.swap_tags(out["S2S_Chicken_Critter_NonStrafing_Pathing"], "WalkForward", "RunForward")
+        self.assertEqual(n, 2)
+        text = path.decode()
+        self.assertLess(text.index("RunForward"), text.index("<value>WalkForward</value> </prop>\r\n\t\t</row>\r\n</node>"))
+        self.assertIn(ROW.format("Description", "WalkForward"), text)                # not a TagName: untouched
+        paths = G.record_paths(mapping)
+        self.assertEqual(paths["animtextdata\\tables\\graphs\\critter_nonstrafing.agx"],
+                         "AnimTextData\\Tables\\Graphs\\S2S_Chicken_Critter_NonStrafing.agx")
+
+    def test_race_graphs(self):
+        subs = [(b"EDID", sfplugin.zs("CritterRace")),
+                (b"NAM6", sfplugin.zs("AnimTextData\\Tables\\Graphs\\Critter_Root.agx")),
+                (b"SGNM", sfplugin.zs("AnimTextData\\Tables\\Graphs\\Critter_NonStrafing.agx")),
+                (b"SGNM", sfplugin.zs("AnimTextData\\Tables\\Graphs\\Furniture.agx"))]
+        _o, mapping, _c = G.fork(GRAPHS, "S2S_Chicken_")
+        out, ch = creature_race.set_graphs(subs, G.record_paths(mapping))
+        vals = [d.rstrip(b"\0").decode() for s, d in out[1:]]
+        self.assertEqual(vals, ["AnimTextData\\Tables\\Graphs\\S2S_Chicken_Critter_Root.agx",
+                                "AnimTextData\\Tables\\Graphs\\S2S_Chicken_Critter_NonStrafing.agx",
+                                "AnimTextData\\Tables\\Graphs\\Furniture.agx"])
+        self.assertEqual(len(ch), 2)
+        self.assertEqual(creature_race.set_graphs(subs, {}), (subs, []))
+        with self.assertRaisesRegex(ValueError, "names none"):
+            creature_race.set_graphs(subs[:1], G.record_paths(mapping))
+
+
+if __name__ == "__main__":
+    unittest.main()
