@@ -436,3 +436,17 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   SourceSoftAdditive, no EmissiveOnlyEffect; WaterJetTile_Ribbon_01 adaptive emittance; FiresGeneric (our effect
   template) EmissiveOnlyEffect true + adaptive emittance 5000: **verified**. Effect BlendingMode values in vanilla:
   SourceSoftAdditive 254, Additive 220, AlphaBlend 3, DestinationInvertedSoftAdditive 3, others 1: **verified**.
+- Lit emission (2026-11-29, Claude; docs/interior/lit-emission.md). **Verified**:
+  - WRIntWallStr01WinB shape 3 is environment-map type, SLSF1 A2400380, SLSF2 00008021, emissive (0.882, 1, 1) x 1.5.
+  - Own_Emit is on 2,423 of 2,423 lit shapes of Whiterun's interiors batch, but only 88 shapes in 68 models have a
+    non-black colour. In the exterior export, 41 shapes in 27 models do.
+  - ColorEmissive.mat is the lit emissive shader model: 554 vanilla materials resolve to it, 317 of them with slot 7.
+  - Vanilla `_emissive.dds` textures are BC1_UNORM_SRGB (151 of 151 sampled).
+  - The converter writes the ColorEmissive layout on the real NIFs (offline, scratch staging).
+
+  **Supported hypothesis**:
+  - Skyrim's glow = albedo x EmitColor (x the glow map, Glowmap technique only), from Community Shaders'
+    Lighting.hlsl. The later part of the file was read only as a summary.
+  - LuminousEmittance is in nits on the same scale as our lights' lumens.
+
+  **Unresolved**: how bright the glass looks in game.
