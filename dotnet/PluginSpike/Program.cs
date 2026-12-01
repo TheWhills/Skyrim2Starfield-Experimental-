@@ -249,7 +249,9 @@ var soundsCleared = new SortedSet<string>();         // looping sounds taken off
 // (fo4sf.lightmodel.adaptation_scale): our image space holds a fixed exposure, so the room's lights carry it instead.
 // Set per cell before its lights are made; LIGHT_ADAPT 0 ignores it
 float cellLightScale = 1f;
-FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
+// spot: "" (a point light as before) or "down" / "up" (2026-11-30: Skyrim's shadow lights as Starfield shadow spotlights,
+// fo4sf.lightmodel.shadow_aim); radiusCapM / lmScale: the small non-shadow glow kept under a low ("up") one
+FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = "", float radiusCapM = 0f, double lmScale = 1.0)
 {
     float F(string k, float d) => L.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetSingle() : d;
     var c = L.GetProperty("color");
@@ -278,12 +280,17 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     float flickerPeriod = float.Parse(Setting(cell, "LIGHT_FLICKER_PERIOD", "0.5"), CultureInfo.InvariantCulture);
     var falloffMode = Setting(cell, "LIGHT_FALLOFF", "keep");
     float radius = Math.Max(F("radius", 300f) / UnitsPerMetre, 1f) * rscale, fade = Math.Max(F("fade", 1f), 0.05f);
+    if (radiusCapM > 0f) radius = Math.Min(radius, radiusCapM);
+    // a shadow spotlight's lumens: x SHADOW_SPOT_LUMENS (lighting.json, default 0.37 = a 150 degree cone's solid angle
+    // over the full sphere, supported hypothesis that Starfield's lumens spread over the cone: the same light per area)
+    double spotLm = spot == "" ? 1.0 : double.Parse(Setting(cell, "SHADOW_SPOT_LUMENS", "0.37"), CultureInfo.InvariantCulture);
+    float spotFov = float.Parse(Setting(cell, "SHADOW_SPOT_FOV", "150"), CultureInfo.InvariantCulture);
     bool flicker = L.TryGetProperty("flicker", out var fl) && fl.ValueKind == JsonValueKind.True;
     // the cap on (power x fade x area): 16 before 2026-11-21 held Sven's 65.7 m light to 64000 lm where the rule gives
     // 135x (the audit: his house 1.8 stops under the rest); LIGHT_MAX_SCALE, default 256
     double maxScale = double.Parse(Setting(cell, "LIGHT_MAX_SCALE", "256"), CultureInfo.InvariantCulture);
     var key = string.Create(CultureInfo.InvariantCulture,
-        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}");
+        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}:{spot}:{spotLm:0.###}:{spotFov:0.#}:{lmScale:0.###}");
     if (lightBases.TryGetValue(key, out var have)) return have;
     if (!SfCache().TryResolve<ILightGetter>(template, out var tpl))
         throw new InvalidOperationException($"OMNI_LIGHT {template} is not a LIGH in Starfield.esm");
@@ -326,6 +333,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
         }
         // the light calibration cell (scripts/interior/light_calib.py): exact lumens, no rule
         if (F("calib_lumens", 0f) > 0f) lm = F("calib_lumens", 0f);
+        lm *= spotLm * lmScale;
         SetProp(nl, "PbrLuminousPowerLm", (uint)Math.Round(lm));
     }
     else lightNotes.Add($"template {template} has no PbrLuminousPowerLm: power not scaled");
@@ -353,6 +361,13 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
         nl.AreaLight ??= new AreaLight();
         nl.AreaLight.Type = AreaLight.TypeOption.Sphere;
         nl.AreaLight.Radius = F("area_radius_m", 0f);
+    }
+    if (spot != "")
+    {
+        SetProp(nl, "Type", "ShadowSpotlight");
+        SetProp(nl, "FOV", spotFov);
+        SetProp(nl, "InnerFOV", 0f);
+        nl.EditorID += "_ShadowSpot";
     }
     mod.Lights.Add(nl);
     lightBases[key] = nl.FormKey;
@@ -1131,6 +1146,7 @@ foreach (var cellPath in cellPaths)
     var lit = new List<P3Float>();
     var placedBySource = new Dictionary<string, FormKey>();               // Skyrim / FO4 ref -> its new reference
     int lights = 0, placed = 0, skipped = 0, disabled = 0, innerDoors = 0, effectRefs = 0, itemsPlaced = 0;
+    int shadowSpots = 0;
     foreach (var r in root.GetProperty("refs").EnumerateArray())
     {
         var src = r.GetProperty("formkey").GetString()!;
@@ -1147,9 +1163,26 @@ foreach (var cellPath in cellPaths)
             var pos = Pos(r.GetProperty("pos"));
             if (lit.Any(q => Math.Abs(q.X - pos.X) < merge && Math.Abs(q.Y - pos.Y) < merge && Math.Abs(q.Z - pos.Z) < merge)) continue;
             lit.Add(pos);
-            var lightBase = r.TryGetProperty("light", out var lj) && lj.ValueKind == JsonValueKind.Object
-                            && Setting(src4, "SKYRIM_LIGHTS", "1") != "0" ? SkyrimLight(src4, lj, omni) : omni;
+            bool skyLight = r.TryGetProperty("light", out var lj) && lj.ValueKind == JsonValueKind.Object
+                            && Setting(src4, "SKYRIM_LIGHTS", "1") != "0";
+            // 2026-11-30: a Skyrim shadow light as a Starfield shadow spotlight (SHADOW_LIGHTS spot, the default; "omni"
+            // keeps the point light), aimed down (rotation 0, 270, 0 degrees) or up (0, 90, 0): a spotlight shines along
+            // its local +X (supported hypothesis, fo4sf.lightmodel.shadow_aim)
+            var spot = skyLight && Setting(src4, "SHADOW_LIGHTS", "spot") == "spot" && lj.TryGetProperty("shadow_spot", out var ss)
+                       && ss.ValueKind == JsonValueKind.String ? ss.GetString()! : "";
+            var lightBase = skyLight ? SkyrimLight(src4, lj, omni, spot) : omni;
             obj = new PlacedObject(Id($"REFR:{cellName}:{src}"), release) { Base = new FormLinkNullable<IPlaceableObjectGetter>(lightBase), Position = pos };
+            if (spot != "") { obj.Rotation = new P3Float(0f, (float)(spot == "down" ? 1.5 * Math.PI : 0.5 * Math.PI), 0f); shadowSpots++; }
+            if (spot == "up")
+            {
+                // the floor round a low shadow light (its cone shines up): a non-shadow point light of the same colour,
+                // reach SHADOW_GLOW_RADIUS_M (2.5), lumens x SHADOW_GLOW_LUMENS (0.5)
+                var glow = SkyrimLight(src4, lj, omni, "", float.Parse(Setting(src4, "SHADOW_GLOW_RADIUS_M", "2.5"), CultureInfo.InvariantCulture),
+                                       double.Parse(Setting(src4, "SHADOW_GLOW_LUMENS", "0.5"), CultureInfo.InvariantCulture));
+                var go = new PlacedObject(Id($"REFR:{cellName}:{src}:glow"), release) { Base = new FormLinkNullable<IPlaceableObjectGetter>(glow), Position = pos };
+                cell.Temporary.Add(go);
+                lights++;
+            }
             lights++;
         }
         else if (furnRefs.Contains(src)) continue;                  // placed below as furniture
@@ -1264,6 +1297,7 @@ foreach (var cellPath in cellPaths)
     sub.Cells.Add(cell);
     block.SubBlocks.Add(sub);
     mod.Cells.Records.Add(block);
+    if (shadowSpots > 0) Console.WriteLine($"  {shadowSpots} shadow spotlights (Skyrim's shadow lights)");
     Console.WriteLine($"cell {cellName} {cell.FormKey}: placed {placed} references + {lights} lights ({disabled} initially disabled), skipped {skipped}"
         + (effectRefs > 0 ? $", {effectRefs} Starfield effects (particle fires)" : "")
         + (innerDoors > 0 ? $", {innerDoors} room doors left out (open doorways)" : "") + navNote);

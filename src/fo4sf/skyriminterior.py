@@ -662,6 +662,14 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
                 if moved > 0:
                     r["light"] = dict(r["light"], moved_m=moved, clearance_m=[c0, c1], skyrim_pos=r["pos"])
                     r["pos"] = [round(v, 2) for v in new]
+        # 2026-11-30: Skyrim's shadow-casting lights as Starfield shadow spotlights, aimed away from the nearer of
+        # floor and ceiling (lightmodel.shadow_aim; PluginSpike places them)
+        for r in refs:
+            if r.get("type") == "Light" and isinstance(r.get("light"), dict) and not r.get("disabled"):
+                aim = lightmodel.shadow_aim(r["pos"], r["light"], *geometry)
+                if aim:
+                    r["light"] = dict(r["light"], shadow_spot=aim["aim"], floor_m=aim["floor_m"],
+                                      ceiling_m=aim["ceiling_m"])
     # 2026-11-29: a light that lights the whole room (lightmodel.fill_split) leaves its even part to the cell's
     # environment cube ("fill_ambient", make_skyrim_interior.write_ambient_cube) and stays a smaller light; not for
     # lights the game switches (initially disabled), whose ambient could not follow them

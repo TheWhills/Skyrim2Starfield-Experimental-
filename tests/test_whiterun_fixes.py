@@ -572,6 +572,42 @@ class InteriorLookTests(unittest.TestCase):
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
             self.assertIn("ColourGel(cr, cg, cb, gelMired)", fh.read())
 
+    def test_shadow_lights_become_aimed_shadow_spotlights(self):
+        # 2026-11-30 (owner: "Yes, try shadows"): Skyrim's Omni Shadow lights (flag 0x1000) as Starfield shadow
+        # spotlights, aimed away from the nearer of floor and ceiling
+        from fo4sf import lightmodel as LM, skyriminterior
+        c = [(x, y, z) for x in (0.0, 6.0) for y in (0.0, 6.0) for z in (0.0, 4.0)]
+        idx = {v: i for i, v in enumerate(c)}
+        tris = []
+        for z in (0.0, 4.0):                                       # floor and ceiling of a 6 x 6 x 4 m room
+            a, b, cc, d = (0, 0, z), (6, 0, z), (6, 6, z), (0, 6, z)
+            tris += [(idx[a], idx[b], idx[cc]), (idx[a], idx[cc], idx[d])]
+        pts, tris = np.asarray(c, float), np.asarray(tris, int)
+        chandelier = {"flags": 0x3009, "radius": 400}              # flicker + omni shadow + portal-strict
+        hearth = {"flags": 0x1009, "radius": 500}
+        candle = {"flags": 0x2009, "radius": 200}                  # no shadow
+        self.assertEqual(LM.shadow_aim([210, 210, 3.6 * 70], chandelier, pts, tris)["aim"], "down")
+        low = LM.shadow_aim([210, 210, 0.5 * 70], hearth, pts, tris)
+        self.assertEqual(low["aim"], "up")
+        self.assertAlmostEqual(low["floor_m"], 0.5, places=2)
+        self.assertAlmostEqual(low["ceiling_m"], 3.5, places=2)
+        self.assertEqual(LM.shadow_aim([210, 210, 2.0 * 70], hearth, pts, tris)["aim"], "down")   # 2 m up: hangs
+        self.assertIsNone(LM.shadow_aim([210, 210, 2.0 * 70], candle, pts, tris))
+        refs = [{"formkey": f"00010{i}:Skyrim.esm", "type": "Light", "base_editor_id": n, "model": "",
+                 "pos": [210, 210, h * 70], "rot": [0, 0, 0], "scale": 1.0, "disabled": 0,
+                 "light": dict(L, fade=1.0, color=[216, 170, 101])}
+                for i, (n, L, h) in enumerate((("Chandelier", chandelier, 3.6), ("Hearth", hearth, 0.5),
+                                               ("Candle", candle, 1.0)))]
+        export = {"cell": "Room", "refs": refs, "lighting": {"ambient": [57, 53, 49]}, "navmeshes": []}
+        cell = skyriminterior.plugin_cell(export, [], geometry=(pts, tris))
+        aims = {r["base_editor_id"]: r["light"].get("shadow_spot") for r in cell["refs"]}
+        self.assertEqual(aims, {"Chandelier": "down", "Hearth": "up", "Candle": None})
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
+            ps = fh.read()
+        for s in ('SetProp(nl, "Type", "ShadowSpotlight")', '"SHADOW_LIGHTS", "spot"', 'spot == "down" ? 1.5 * Math.PI : 0.5 * Math.PI'):
+            self.assertIn(s, ps)
+
+
 class SoundTests(unittest.TestCase):
     def test_skyrim_sound_markers_become_vanilla_ones(self):
         from fo4sf import skyrimsound

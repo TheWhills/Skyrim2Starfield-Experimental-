@@ -453,3 +453,32 @@ def clear_of_surfaces(pos_units, radius_m: float, points_m, tris):
     if float(h.min()) <= before:          # no better (a hall's open side ran into something): stay
         return list(pos_units), 0.0, round(before, 3), round(before, 3)
     return [float(v) * UNITS_PER_M for v in p], round(moved, 3), round(before, 3), round(float(h.min()), 3)
+
+
+# --- Skyrim's shadow lights as Starfield shadow spotlights (2026-11-30, docs/interior/lighting-model.md "Survey") ---
+# Starfield lights its interiors with wide shadow-casting spotlights (52,637 placements, FOV 150 / 120) and has no
+# shadow-casting point light; Skyrim's shadow lights carry its LIGH flag Omni Shadow (0x1000, xEdit TES5 bit 12,
+# supported). Such a light becomes a ShadowSpotlight of FOV SHADOW_SPOT_FOV aimed away from the nearer of floor and
+# ceiling: down when it hangs (a chandelier, a lantern: the ceiling nearer, or SHADOW_HANG_M or more above the floor),
+# up when it sits low (a hearth), the room above it in its cone. A low light keeps a small non-shadow glow for the floor
+# around it (PluginSpike). Supported hypothesis: a Starfield spotlight shines along its local +X (of Starfield's spots
+# placed at the top of their cells 44 % point down that way, 9 % up; no other axis is as one-sided), so down is
+# rotation (0, 270, 0) degrees - Starfield's most placed spotlight rotation (9,863) - and up (0, 90, 0).
+SKYRIM_OMNI_SHADOW = 0x1000
+SHADOW_HANG_M = 1.8
+SHADOW_SPOT_FOV = 150.0
+
+
+def shadow_aim(pos_units, light: dict, points_m, tris):
+    """{"aim": "down" | "up", "floor_m", "ceiling_m"} for a Skyrim shadow-casting light (flags & SKYRIM_OMNI_SHADOW),
+    else None. floor / ceiling: the distance straight down / up to the cell's collision (inf if none)."""
+    if not (int(light.get("flags") or 0) & SKYRIM_OMNI_SHADOW):
+        return None
+    import numpy as np
+    from . import gearfit
+    o = np.asarray(pos_units, float) / UNITS_PER_M
+    d = gearfit.ray_hits(np.array([o, o]), np.array([[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]), points_m, tris)
+    floor, ceiling = float(d[0]), float(d[1])
+    aim = "down" if (ceiling <= floor or floor >= SHADOW_HANG_M) else "up"
+    r = lambda v: round(v, 2) if math.isfinite(v) else None
+    return {"aim": aim, "floor_m": r(floor), "ceiling_m": r(ceiling)}

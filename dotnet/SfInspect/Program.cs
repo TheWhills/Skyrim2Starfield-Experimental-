@@ -127,6 +127,38 @@ switch (args[1])
                                       $"near clip {l.NearClip} shadowOffset {l.ShadowOffset} layer {l.Layer} volumetric {l.VolumetricLightIntensityScale}");
         }
         break;
+    case "lightrefs":   // lightrefs <EditorID substr>: how interiors orient placed lights of matching bases (rotation
+        {               // histogram, degrees; 2026-11-30: which way a Starfield spotlight points)
+            var bases = mod.Lights.Where(l => (l.EditorID ?? "").Contains(args[2], StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(l => l.FormKey, l => l.EditorID ?? "");
+            var hist = new Dictionary<string, (int n, double h)>();
+            var rows = new List<string>();                  // [out.tsv] (5th argument): height, rotation x y z (radians), base
+            int n = 0;
+            foreach (var c in cells)
+            {
+                var all = c.Temporary.Concat(c.Persistent).OfType<IPlacedObjectGetter>().ToList();
+                if (all.Count < 20) continue;
+                var zs = all.Select(o => (double)o.Position.Z).OrderBy(z => z).ToList();
+                double lo = zs[(int)(zs.Count * 0.05)], hi = zs[(int)(zs.Count * 0.95)];
+                if (hi - lo < 1) continue;
+                foreach (var r in all)
+                {
+                    if (r.Base.IsNull || !bases.ContainsKey(r.Base.FormKey)) continue;
+                    string D(float rad) => ((int)Math.Round(rad * 180 / Math.PI / 15) * 15 % 360 + 360) % 360 + "";
+                    var k = $"x {D(r.Rotation.X)} y {D(r.Rotation.Y)}";
+                    var rel = (r.Position.Z - lo) / (hi - lo);
+                    if (args.Length > 3 && args[3] == "top" && rel < 0.9) continue;      // only the lights at the top
+                    if (args.Length > 3 && args[3] == "bottom" && rel > 0.1) continue;   // only the lights at the bottom
+                    var hv = hist.GetValueOrDefault(k);
+                    hist[k] = (hv.n + 1, hv.h + rel); n++;
+                    rows.Add($"{rel:0.###}	{r.Rotation.X}	{r.Rotation.Y}	{r.Rotation.Z}	{bases[r.Base.FormKey]}");
+                }
+            }
+            Console.WriteLine($"{bases.Count} bases, {n} placed; rotation x / y (z ignored), 15 degree bins; mean height in the cell's 5 - 95 % z range:");
+            foreach (var kv in hist.OrderByDescending(kv => kv.Value.n).Take(12)) Console.WriteLine($"  {kv.Value.n,6}  {kv.Key}  height {kv.Value.h / kv.Value.n:0.00}");
+            if (args.Length > 4) File.WriteAllLines(args[4], rows);
+        }
+        break;
     case "lightdump":   // lightdump <out.tsv>: every LIGH, each scalar field (reflection), + where interiors place it
         {               // (2026-11-30, owner: "have we looked at all of starfields lights to see hue, color, spread")
             var uses = new Dictionary<Mutagen.Bethesda.Plugins.FormKey, List<string>>();
