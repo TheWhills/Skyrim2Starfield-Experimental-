@@ -958,3 +958,10 @@ why the mod needs no clothes of its own.
   steps (Irileth (89, 99, 105) / (90, 97, 106) / (90, 97, 106); was hands (90, 97, 115)). Not shown by it: Starfield's
   skin shader and lighting. Left: the painted underwear on the body texture takes the skin's hue shift (blue on the
   Dunmer; hidden under clothes).
+- 2026-11-30 owner: "does it look like these are kindve painted onto a human skin?" and Athis' body bluer than his face
+  and hands. Measured (verified): the race tone keeps the human texture's own colour pattern - Jenassa's hands' warmest
+  5% of skin (90, 79, 70) against the coolest (123, 155, 172); Athis' chest (156, 165, 180) against his arms (156, 157,
+  164). adult_paint.flattened: body / hands keep their light-and-dark detail but only KEEP_HUMAN_HUE (0.1) of the human
+  hue variation, the rest the skin's one colour: Jenassa's warmest skin (75, 71, 72) and Athis' chest (164, 165, 172)
+  against his arms (156, 157, 164). Not changeable in a texture: Starfield's body / hands shader (BodySkin2Layer,
+  UseSSS true) scatters light through thin skin with its own warm colour.

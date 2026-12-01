@@ -146,6 +146,25 @@ def masked_median(rgba, mask) -> Tuple[int, int, int]:
     return tuple(int(v) for v in np.median(np.asarray(rgba)[..., :3][mask].reshape(-1, 3), axis=0))
 
 
+# How much of the human texture's own colour variation (pinker palms, knuckles, fingertips) a race tone's body / hands
+# keep; the rest is its light-and-dark detail in the skin's one colour. 2026-11-30 (owner: "does it look like these are
+# kindve painted onto a human skin?"; measured on Jenassa's hands: the warmest 5% of the skin (90, 79, 70) against the
+# coolest (123, 155, 172), R - B from -41 to +16)
+KEEP_HUMAN_HUE = 0.1
+
+
+def flattened(rgba, centre, keep=KEEP_HUMAN_HUE):
+    """rgba with each pixel's colour pulled toward centre's hue (sRGB, its skin median) at the pixel's own
+    brightness (linear-light luma): keep of its own hue is left. Alpha kept."""
+    from fo4sf import skintone
+    lin = skintone.srgb_to_linear(np.asarray(rgba)[..., :3].astype(np.float32))
+    c = skintone.srgb_to_linear(np.array(centre, np.float32))
+    y = lin @ skintone.LUMA
+    flat = c[None, None, :] * (y / max(float(c @ skintone.LUMA), 1e-6))[..., None]
+    out = skintone.linear_to_srgb(skintone.scaled_keeping_hue(keep * lin + (1.0 - keep) * flat, np.ones(3, np.float32)))
+    return np.concatenate([np.round(out).clip(0, 255).astype(np.uint8), np.asarray(rgba)[..., 3:4]], -1)
+
+
 def to_skin(rgba, median, target):
     """rgba scaled per channel (linear light, hue-keeping past white) so median(rgba) (its skin's) becomes target."""
     from fo4sf import skintone
@@ -215,7 +234,7 @@ def paint_tones(race_groups, npcs, read_tone, paint=None) -> Dict:
                     # (what hue_to took) sent their skin elsewhere - hands skin (98, 101, 123) against the face's
                     # (91, 100, 106). Their skin now gets the face's skin colour itself, measured where the meshes
                     # draw skin, the same before and after (a saturation test misses grey elf skin)
-                    rgba = to_skin(tone, med, skin)
+                    rgba = to_skin(flattened(tone, med(tone)), med, skin)
                 out_rel = f"{TONE_DIR}/{n['edid'].lower()}_{kind}_color.dds"
                 made[kind] = (out_rel, rgba, rel)
         except (KeyError, ValueError, OSError) as e:
