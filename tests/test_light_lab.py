@@ -46,22 +46,31 @@ class LightLabTests(unittest.TestCase):
         self.assertEqual(LL.variant_lighting({"IMAGE_SPACE": "1C6C37"}, vs[1])["LIGHT_RIG"], "starfield")
 
     def test_camera_spots_in_a_room(self):
+        # spots on the navmesh (walkable floor), clear of walls, looking along open sightlines; Skyrim's arrival first
         W, D, H = 10.0, 8.0, 3.5
         pts, tris = box(W, D, H)
-        refs = [{"type": "Static", "base_editor_id": "COCMarkerHeading", "pos": [5 * 70, 1 * 70, 0.0]},
-                {"type": "Light", "base_editor_id": "Hearth", "pos": [5 * 70, 6 * 70, 0.5 * 70],
-                 "light": {"radius": 6 * 70}},
-                {"type": "Light", "base_editor_id": "Candle", "pos": [2 * 70, 6 * 70, 1.0 * 70],
-                 "light": {"radius": 2 * 70}},
-                {"type": "Static", "base_editor_id": "Wall", "pos": [0.0, 0.0, 0.0]},
-                {"type": "Static", "base_editor_id": "Wall", "pos": [W * 70, D * 70, H * 70]}]
-        spots = {s["name"]: s for s in LL.camera_spots(refs, pts, tris)}
-        self.assertEqual(set(spots), {"entrance", "hearth", "across"})   # one storey: no upstairs
-        e = spots["entrance"]
-        self.assertAlmostEqual(e["z"], 0.0, places=1)
-        self.assertTrue(e["heading"] > 300 or e["heading"] < 60)         # north-ish, at the lights' middle (3.5, 6)
-        h = spots["hearth"]
-        self.assertAlmostEqual(math.hypot(h["x"] - 5, h["y"] - 6), LL.SPOT_BACK_M, delta=0.8)
+        verts, tri = [], []
+        for x in range(10):                                            # a 1 m grid of flat floor triangles
+            for y in range(8):
+                k = len(verts)
+                verts += [[x * 70, y * 70, 0.0, 0], [(x + 1) * 70, y * 70, 0.0, 0], [x * 70, (y + 1) * 70, 0.0, 0]]
+                tri.append({"v": [k, k + 1, k + 2]})
+        k = len(verts)                                                 # a stair triangle (rises 1 m): never a spot
+        verts += [[100, 100, 0.0, 0], [200, 100, 70.0, 0], [100, 200, 0.0, 0]]
+        tri.append({"v": [k, k + 1, k + 2]})
+        export = {"arrival": {"pos": [5 * 70, 1.5 * 70, 0.0]},
+                  "navmeshes": [{"geometry": {"vertices": verts, "triangles": tri}}],
+                  "refs": [{"type": "Light", "pos": [5 * 70, 6 * 70, 1.5 * 70], "light": {"radius": 6 * 70}},
+                           {"type": "Light", "pos": [3 * 70, 6 * 70, 1.5 * 70], "light": {"radius": 2 * 70}}]}
+        self.assertEqual(len(LL.navmesh_points(export)), 80)           # the stair triangle left out
+        spots = {s["name"]: s for s in LL.camera_spots(export, pts, tris)}
+        self.assertEqual(set(spots), {"entrance", "room", "back"})     # one storey: no upstairs
+        self.assertEqual((spots["entrance"]["x"], spots["entrance"]["y"]), (5.0, 1.5))
+        r = spots["room"]
+        self.assertGreaterEqual(math.hypot(r["x"] - 5, r["y"] - 1.5), 3.0)
+        self.assertLess(math.hypot(r["x"] - 4, r["y"] - 6), 1.5)       # near the lights' middle
+        for s in spots.values():                                       # CLEAR_M from every wall
+            self.assertTrue(LL.CLEAR_M <= s["x"] <= W - LL.CLEAR_M and LL.CLEAR_M <= s["y"] <= D - LL.CLEAR_M)
         self.assertEqual(LL.heading_deg((0, 0), (0, 1)), 0.0)            # north
         self.assertEqual(LL.heading_deg((0, 0), (1, 0)), 90.0)           # east
 
@@ -85,6 +94,10 @@ class LightLabTests(unittest.TestCase):
     def test_owner_script_runs_the_lab(self):
         with open(os.path.join(REPO, "tools", "owner", "light_lab.ps1"), encoding="utf-8") as fh:
             ps = fh.read()
+        with open(os.path.join(REPO, "scripts", "game", "lab_shots.ps1"), encoding="utf-8") as fh:
+            shots = fh.read()
+        self.assertIn("hold:f,1200", shots)                              # the flashlight check
+        self.assertIn("move:0,-60", shots)                               # small mouse steps level the camera
         for s in ("scripts\\interior\\light_lab.py make", "--cells $Cell", "$env:PLUGIN_NAME = $Plugin",
                   'S2SLightLab.esm', "Get-Process Starfield", "[switch]$LightsOnly"):
             self.assertIn(s, ps)

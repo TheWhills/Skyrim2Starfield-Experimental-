@@ -835,3 +835,38 @@ and the coal beds read as flat white slabs.
 - **Dragonsreach, offline v2:** 372 lights (102 down, 105 wash, 137 bounce, 28 glow). Lumens: down median 13000
   (p90 49000), wash 2400, bounce 16000 (most at the cap), glow 32000. Fit 52 % rms. Built in 106 s, against v1's 53 s
   (twice the shadow spots to ray-cast): a slower build step.
+
+## Light lab (2026-12-01, owner: "create a small contained room, and try to light it and compare to a small lit room in Skyrim so we can stop rerunning large stuff for lighting")
+Code: scripts/interior/light_lab.py, tools/owner/light_lab.ps1, scripts/game/lab_shots.ps1.
+- **What it is:** one Skyrim room built alone into S2SLightLab.esm, once per lighting variant (`coc FO4Port_Lab_<variant>`).
+  It has no doors, NPCs or furniture, and uses the Whiterun build's exposure and flame settings. A full build takes
+  49 - 64 s; `-LightsOnly` reuses the conversion.
+- **Camera spots:** the same four in every variant and in Skyrim, taken from the room's navmesh (flat walkable
+  triangles, 1 m or more from anything at eye height):
+  - entrance: Skyrim's arrival point;
+  - room: the clear point nearest the lights' middle;
+  - back: another view of the same storey;
+  - upstairs.
+- **Capture:** lab_shots.ps1 drives either game. Skyrim is plain, launched directly: no ENB DLL and no SKSE.
+  - Starfield keeps the shot without the helmet flashlight. The owner saw it on, and something in a run turns it on.
+  - Starfield levels the camera with small mouse steps: setangle x and large moves do not move its pitch.
+  - Skyrim keeps its HUD on: with menus hidden its console cannot be seen and got out of step.
+- **Measurement:** `light_lab.py measure` reports linear luminance p10 / 50 / 90, clipped and black shares,
+  spottiness (the std in stops of a 16 x 9 block grid) and warmth, each against Skyrim's shot from the same spot.
+- **Room:** Breezehome was tried first. Skyrim shows it unpurchased (fire out, cold window light), so the lab uses the
+  Drunken Huntsman: 224 m2, 10 lights, a hearth.
+
+### First result: the Drunken Huntsman, old lights vs the rig at gain 2 / 4 / 8 (verified, these shots)
+| variant | median vs Skyrim (4 spots) | spottiness over Skyrim | black share (Skyrim 1 - 5 %) |
+|---|---|---|---|
+| old (converted Skyrim lights) | -1.29 .. +0.73 stops | -0.03 .. +0.23 | 1.6 - 7.8 % |
+| rig 2 | -2.62 .. -0.05 | +1.11 .. +2.74 | 16 - 46 % |
+| rig 4 | -1.53 .. +1.01 | +1.02 .. +2.96 | 10 - 38 % |
+| rig 8 | -0.34 .. +2.12 | +0.83 .. +3.17 | 6 - 31 % |
+
+- **Gain scales the light as expected:** about 1 stop per doubling (rig 2 -> 4 -> 8 medians).
+- **The rig's shape is wrong at every gain.** Pools of light with black between them, 1 - 3 stops spottier than
+  Skyrim. That is what the owner saw in Dragonsreach ("very blown out, bright, light spots are spotty").
+- **The converted lights already have Skyrim's shape.** Their spottiness is within 0.25 stop of Skyrim's.
+- **Their level is off:** the ground floor is 0.6 - 1.3 stops under Skyrim, upstairs 0.7 over. Supported hypothesis:
+  the lights are too weak against the ambient cube. Next lab round: brighter lights and a lower ambient cube.

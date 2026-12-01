@@ -32,8 +32,8 @@ DEFAULT_CELL = "WhiterunBreezehome"
 DEFAULT_VARIANTS = "old,rig:2,rig:4,rig:8"
 RIG_LIGHTING = {"LIGHT_RIG": "starfield", "ENV_AMBIENT": "0", "CELL_AMBIENT": "template"}
 EYE_M = 1.6
-SPOT_BACK_M = 3.0             # the hearth spot: this far from the fire, toward the room
-MIN_CLEAR_M = 2.2
+FLAT_M = 0.15
+CLEAR_M = 1.0                 # a spot this far or more from anything at eye height, every way
 
 
 def tag_of(spec: str) -> str:
@@ -81,88 +81,97 @@ def variant_lighting(base: dict, v: dict) -> dict:
     return out
 
 
-def storeys(points_m, tris, xy):
-    """Per (x, y) point: [(floor z, ceiling z)] with MIN_CLEAR_M or more open between, from rays cast down through
-    the collision (as lightmodel.starfield_rig finds its storeys)."""
-    import numpy as np
-    from fo4sf import gearfit
-    pts = np.asarray(points_m, float)
-    top = float(pts[:, 2].max()) + 1.0
-    o = np.array([[x, y, top] for x, y in xy], float)
-    down = np.tile([0.0, 0.0, -1.0], (len(o), 1))
-    hits = [[] for _ in xy]
-    alive = np.arange(len(o))
-    for _ in range(12):
-        if not len(alive):
-            break
-        t = gearfit.ray_hits(o[alive], down[alive], pts, tris)
-        keep = []
-        for a, tt in zip(alive, t):
-            if np.isfinite(tt):
-                z = o[a, 2] - tt
-                hits[a].append(z)
-                o[a, 2] = z - 0.02
-                keep.append(a)
-        alive = np.array(keep, int)
-    return [[(b, a) for a, b in zip(hs, hs[1:]) if a - b >= MIN_CLEAR_M] for hs in hits]
-
-
 def heading_deg(frm, to) -> float:
     """Starfield's setangle z for looking from frm to to (x, y): 0 = +Y (north), clockwise (90 = +X)."""
     return round(math.degrees(math.atan2(to[0] - frm[0], to[1] - frm[1])) % 360.0, 1)
 
 
-def camera_spots(refs, points_m, tris, grid_m: float = 1.0) -> list:
-    """Fixed camera spots (metres, Starfield's units) for one room, the same in every variant and in Skyrim:
-      entrance  the COC marker, looking at the middle of its storey's lights;
-      hearth    SPOT_BACK_M from the room's biggest light (by radius) toward the room, looking at it;
-      across    the open floor point of the entrance's storey farthest from it, looking back at the lights;
-      upstairs  a storey 2 m or more over the entrance's: its open point nearest its lights' middle, looking at them.
-    Each: {"name", "x", "y", "z" (the floor), "heading"} (z: the player's feet; the eye is about EYE_M over it)."""
-    import numpy as np
-    arrival = next((r for r in refs if r.get("base_editor_id") == "COCMarkerHeading"), None)
-    lights = [r for r in refs if r.get("type") == "Light" and isinstance(r.get("light"), dict) and not r.get("disabled")]
-    pts = np.asarray([r["pos"] for r in refs], float) / UNITS_PER_M
-    lo, hi = pts[:, :2].min(0), pts[:, :2].max(0)
-    xs = np.arange(lo[0] + grid_m / 2, hi[0], grid_m)
-    ys = np.arange(lo[1] + grid_m / 2, hi[1], grid_m)
-    xy = [(float(x), float(y)) for x in xs for y in ys]
-    floors = [(x, y, f, c) for (x, y), st in zip(xy, storeys(points_m, tris, xy)) for f, c in st]
-    if not floors:
-        return []
-    a = (np.asarray(arrival["pos"], float) / UNITS_PER_M) if arrival else np.array(floors[0][:3])
-    on = [f for f in floors if abs(f[2] - a[2]) < 1.0] or floors
-    az = min(on, key=lambda f: (f[0] - a[0]) ** 2 + (f[1] - a[1]) ** 2)[2]
-    lp = np.asarray([r["pos"] for r in lights], float) / UNITS_PER_M if lights else np.zeros((0, 3))
-
-    def middle(z0, z1):
-        sel = lp[(lp[:, 2] >= z0) & (lp[:, 2] < z1)] if len(lp) else lp
-        return sel[:, :2].mean(0) if len(sel) else np.array([np.mean([f[0] for f in on]), np.mean([f[1] for f in on])])
-
+def navmesh_points(export) -> list:
+    """(x, y, z) metres: the centre of every flat navmesh triangle of the cell (walkable floor only: no tabletops or
+    beams; no stairs: a triangle rising FLAT_M or more is left out)."""
     out = []
-    m0 = middle(az - 0.5, az + 4.0)
-    out.append({"name": "entrance", "x": round(float(a[0]), 2), "y": round(float(a[1]), 2), "z": round(az, 2),
-                "heading": heading_deg(a, m0)})
-    if lights:
-        big = max(lights, key=lambda r: float(r["light"].get("radius") or 0))
-        h = np.asarray(big["pos"], float) / UNITS_PER_M
-        cands = [f for f in on if abs(math.hypot(f[0] - h[0], f[1] - h[1]) - SPOT_BACK_M) < 0.75]
-        if cands:
-            s = min(cands, key=lambda f: math.hypot(f[0] - m0[0], f[1] - m0[1]))
-            out.append({"name": "hearth", "x": round(s[0], 2), "y": round(s[1], 2), "z": round(s[2], 2),
-                        "heading": heading_deg(s, h)})
-    far = max(on, key=lambda f: (f[0] - a[0]) ** 2 + (f[1] - a[1]) ** 2)
-    out.append({"name": "across", "x": round(far[0], 2), "y": round(far[1], 2), "z": round(far[2], 2),
-                "heading": heading_deg(far, m0)})
-    up = [f for f in floors if f[2] >= az + 2.0]
+    for n in export.get("navmeshes") or []:
+        g = n.get("geometry") or {}
+        vs = g.get("vertices") or []
+        for t in g.get("triangles") or []:
+            try:
+                p = [vs[k] for k in t["v"]]
+            except (IndexError, KeyError, TypeError):
+                continue
+            zs = [v[2] / UNITS_PER_M for v in p]
+            if max(zs) - min(zs) < FLAT_M:
+                out.append(tuple(sum(v[a] for v in p) / 3 / UNITS_PER_M for a in range(3)))
+    return out
+
+
+def sightlines(points, points_m, tris, n_dirs: int = 16, cap_m: float = 20.0):
+    """Per point (feet), the open distance at eye height (EYE_M) in n_dirs headings (0 = north, clockwise)."""
+    import numpy as np
+    from fo4sf import gearfit
+    hs = [2 * math.pi * k / n_dirs for k in range(n_dirs)]
+    o = np.array([(x, y, z + EYE_M) for x, y, z in points for _ in hs], float)
+    d = np.array([(math.sin(h), math.cos(h), 0.0) for _ in points for h in hs], float)
+    t = gearfit.ray_hits(o, d, np.asarray(points_m, float), tris) if len(o) else np.zeros(0)
+    return np.minimum(np.nan_to_num(t, posinf=cap_m), cap_m).reshape(len(points), n_dirs)
+
+
+def _best_view(row, n_dirs):
+    """(heading degrees, score): the heading whose fan (it and its neighbours either side) is most open."""
+    fan = [row[k] + 0.5 * (row[(k - 1) % n_dirs] + row[(k + 1) % n_dirs]) for k in range(n_dirs)]
+    k = max(range(n_dirs), key=lambda q: fan[q])
+    return round(360.0 * k / n_dirs, 1), fan[k]
+
+
+def camera_spots(export, points_m, tris, n_dirs: int = 16) -> list:
+    """Fixed camera spots (metres, Starfield's units) for one room, the same in every variant and in Skyrim, on its
+    navmesh (walkable floor), CLEAR_M or more from anything at eye height, each looking along its most open
+    sightline:
+      entrance  Skyrim's arrival point (the door's teleport destination);
+      room      on the arrival's storey, 3 m or more from the entrance, the point nearest its lights' middle;
+      back      on that storey, 4 m or more from both, looking another way (90 degrees or more from room's view);
+      upstairs  on a storey 2 m or more over the arrival's, its most open view.
+    Each: {"name", "x", "y", "z" (the floor), "heading"} (z: the player's feet)."""
+    pts = navmesh_points(export)
+    arr = (export.get("arrival") or {}).get("pos")
+    if not pts:
+        return []
+    a = tuple(v / UNITS_PER_M for v in arr) if arr else pts[0]
+    cand = [a] + pts
+    view = sightlines(cand, points_m, tris, n_dirs)
+    best = [_best_view(row, n_dirs) for row in view]
+    out = [{"name": "entrance", "x": round(a[0], 2), "y": round(a[1], 2), "z": round(a[2], 2), "heading": best[0][0]}]
+    clear = [float(row.min()) >= CLEAR_M for row in view]      # not up against a wall or a post (the eye's own room)
+    same = [i for i in range(1, len(cand)) if abs(cand[i][2] - a[2]) < 1.0 and clear[i]]
+
+    def far(i, others, m):
+        return all(math.hypot(cand[i][0] - o["x"], cand[i][1] - o["y"]) >= m for o in others)
+
+    def pick(name, idx):
+        if idx:
+            i = max(idx, key=lambda q: best[q][1])
+            out.append({"name": name, "x": round(cand[i][0], 2), "y": round(cand[i][1], 2), "z": round(cand[i][2], 2),
+                        "heading": best[i][0]})
+
+    # room: the clear point nearest the middle of the storey's lights (a doorway's vestibule can look open to the
+    # collision when a wall has none: the Drunken Huntsman's front door, 2026-12-01)
+    lp = [tuple(v / UNITS_PER_M for v in r["pos"]) for r in export.get("refs") or []
+          if r.get("type") == "Light" and not r.get("disabled") and abs(r["pos"][2] / UNITS_PER_M - a[2]) < 4.0]
+    idx = [i for i in same if far(i, out, 3.0)]
+    if lp and idx:
+        mx, my = sum(p[0] for p in lp) / len(lp), sum(p[1] for p in lp) / len(lp)
+        i = min(idx, key=lambda q: math.hypot(cand[q][0] - mx, cand[q][1] - my))
+        out.append({"name": "room", "x": round(cand[i][0], 2), "y": round(cand[i][1], 2), "z": round(cand[i][2], 2),
+                    "heading": best[i][0]})
+    else:
+        pick("room", idx)
+    if len(out) > 1:
+        h0 = out[1]["heading"]
+        pick("back", [i for i in same if far(i, out, 4.0)
+                      and abs((best[i][0] - h0 + 180) % 360 - 180) >= 90])
+    up = [i for i in range(1, len(cand)) if cand[i][2] >= a[2] + 2.0 and clear[i]]
     if up:
-        uz = min(f[2] for f in up)
-        up = [f for f in up if abs(f[2] - uz) < 1.0]
-        m1 = middle(uz - 0.5, uz + 4.0)
-        s = min(up, key=lambda f: math.hypot(f[0] - m1[0], f[1] - m1[1]) if math.hypot(f[0] - m1[0], f[1] - m1[1]) > 1.5
-                else 1e9)
-        out.append({"name": "upstairs", "x": round(s[0], 2), "y": round(s[1], 2), "z": round(s[2], 2),
-                    "heading": heading_deg(s, m1)})
+        uz = min(cand[i][2] for i in up)
+        pick("upstairs", [i for i in up if cand[i][2] < uz + 1.0])
     return out
 
 
@@ -214,7 +223,7 @@ def cmd_make(a):
     save(lj, cfg)
     with open(os.path.join(work, "cells.txt"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(paths) + "\n")
-    spots = camera_spots(export["refs"], *geometry) if geometry is not None else []
+    spots = camera_spots(export, *geometry) if geometry is not None else []
     save(os.path.join(work, "lab_spots.json"), {"cell": a.cell, "variants": report, "spots": spots})
     for s in spots:
         print(f"  spot {s['name']}: {s['x']:.2f} {s['y']:.2f} {s['z']:.2f} heading {s['heading']:g}")
