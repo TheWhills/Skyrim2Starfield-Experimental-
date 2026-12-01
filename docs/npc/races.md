@@ -946,3 +946,15 @@ why the mod needs no clothes of its own.
   NPC's baked face colour (add_painted_tones). (2) right_eye.mat names no sclera: its layer-2 texture set takes
   left_eye.mat's through Parent; eye_sclera.eye_material gives such a set the sclera as its own texture. Both tried
   first as loose files on the installed build (no plugin rebuild), owner to check after a game restart.
+- 2026-11-30 owner: "why we ALWAYS cant match the face to the hands" (Jenassa's hands bluer than her face; Athis'
+  shade changes at the hands) and "is there a way for us to look OUT of game at the textures". Cause (verified): the
+  body / hands tone textures were turned to the face's hue by their whole-texture median, mostly background around
+  the skin - Jenassa's hands skin (98, 101, 123) against her face's (91, 100, 106); a saturation test for "skin" fails
+  on grey elf skin. Now adult_paint measures each part where its Starfield mesh draws skin (skin_uvs: the face's upper
+  60%, the arms past the shoulders, the hands; UVs of the NPC's own head and the game's naked body / hands meshes) and
+  gives body and hands the painted face's skin colour as drawn. Out of game: scripts/npc/skin_preview.py draws face,
+  body and hands on those meshes under one light with their skin swatches (--compare: another folder as a second
+  row). Before / after on the six own-head elves (installed vs regenerated): face / body / hands now within 4 sRGB
+  steps (Irileth (89, 99, 105) / (90, 97, 106) / (90, 97, 106); was hands (90, 97, 115)). Not shown by it: Starfield's
+  skin shader and lighting. Left: the painted underwear on the body texture takes the skin's hue shift (blue on the
+  Dunmer; hidden under clothes).

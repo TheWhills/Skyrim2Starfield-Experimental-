@@ -56,6 +56,106 @@ def skyrim_face_colour(head_rgba, tint_rgba) -> Tuple[int, int, int]:
     return tuple(int(round(v)) for v in np.median(prod.reshape(-1, 3), axis=0))
 
 
+def mesh_uv(mesh):
+    """(points (V, 3) standing: x width, y depth, z up; triangles (T, 3); uv (V, 2)) of a parsed Starfield .mesh.
+    Verified bounds: the female naked body, the hands and the heads stand along +x (body x -1.63 .. -0.12, width z),
+    the male naked body along z; the longer of x and z is taken as up."""
+    from fo4sf import facefit
+    pts, _w = facefit.mesh_arrays(mesh)
+    pts = np.asarray(pts, float)
+    tris = np.array([tuple(t) for t in mesh.triangles], int).reshape(-1, 3)
+    uv = np.array(mesh.uv1, np.uint16).reshape(-1, 2).view(np.float16).astype(float)
+    ext = pts.max(0) - pts.min(0)
+    return (pts[:, [2, 1, 0]] if ext[0] >= ext[2] else pts), tris, uv
+
+
+def sample(tex, uv) -> np.ndarray:
+    """Per-point sRGB colour (float) of tex (H, W, >=3 uint8) at uv (wrapped)."""
+    tex = np.asarray(tex)
+    h, w = tex.shape[:2]
+    x = (np.mod(uv[:, 0], 1.0) * (w - 1)).round().astype(int)
+    y = (np.mod(uv[:, 1], 1.0) * (h - 1)).round().astype(int)
+    return tex[y, x, :3].astype(float)
+
+
+def skin_uvs(meshes) -> dict:
+    """{part: UVs of the skin the part's mesh draws} for meshes {part: mesh_uv()}: the face - its upper 60% (the head
+    mesh's neck stub off); the body - the forearms and upper arms (out past the shoulders, |x| > 0.22 m: the torso's
+    painted underwear off); the hands - every vertex. 2026-11-30 (owner: "why we ALWAYS cant match the face to the
+    hands"): the whole-texture median is mostly background, a saturation test misses grey elf skin; this is the skin
+    the game draws."""
+    out = {}
+    for part, (pts, tris, uv) in meshes.items():
+        used = np.unique(tris)
+        if part == "body":
+            used = used[np.abs(pts[used, 0]) > 0.22]
+        elif part == "face":
+            used = used[pts[used, 2] > np.percentile(pts[used, 2], 40)]
+        out[part] = uv[used]
+    return out
+
+
+def body_mesh(sf_data, female):
+    """The game's naked body .mesh (parsed)."""
+    import hkx_to_af
+    import os_convert
+    from fo4sf import facefit, sfmesh
+    nif, _ = hkx_to_af.vanilla_file(os_convert.SF_BODY[female], sf_data)
+    paths, _s = facefit.starfield_head_parts(nif)
+    return sfmesh.parse(hkx_to_af.vanilla_file("geometries/" + paths[0].replace("\\", "/") + ".mesh", sf_data)[0])
+
+
+def hands_mesh(sf_data, female):
+    """The game's hands .mesh (parsed), found as gear_fit.find_hands does (without placing it)."""
+    import gear_fit
+    import hkx_to_af
+    from fo4sf import ba2, facefit, sfmesh
+    for fn in sorted(os.listdir(sf_data)):
+        low = fn.lower()
+        if not (low.startswith("starfield - meshes") and low.endswith(".ba2")):
+            continue
+        arc = ba2.Ba2(os.path.join(sf_data, fn))
+        for i, name in enumerate(arc.names):
+            p = name.replace("\\", "/").lower()
+            base = p.rsplit("/", 1)[-1]
+            if not (p.startswith("meshes/actors/human/") and p.endswith(".nif") and "hand" in base):
+                continue
+            if "1st" in base or not gear_fit.sex_ok(base, female):
+                continue
+            try:
+                paths, skin = facefit.starfield_head_parts(arc.read(i))
+            except Exception:
+                continue
+            if not paths or not any(b.decode("latin-1") in gear_fit.HAND_BONES for b in skin.get("bones", [])):
+                continue
+            return sfmesh.parse(hkx_to_af.vanilla_file("geometries/" + paths[0].replace("\\", "/") + ".mesh",
+                                                       sf_data)[0])
+    raise KeyError("no hands mesh")
+
+
+def skin_mask(rgba) -> np.ndarray:
+    """(H, W) bool: a tone texture's skin pixels (child_hair.skin_median's rule: some colour and brightness), all
+    pixels when fewer than 16 qualify."""
+    rgb = np.asarray(rgba)[..., :3].astype(np.float32)
+    mx, mn = rgb.max(-1), rgb.min(-1)
+    sel = (mx > 40) & ((mx - mn) / np.maximum(mx, 1) >= 0.12)
+    return sel if sel.sum() >= 16 else np.ones(sel.shape, bool)
+
+
+def masked_median(rgba, mask) -> Tuple[int, int, int]:
+    return tuple(int(v) for v in np.median(np.asarray(rgba)[..., :3][mask].reshape(-1, 3), axis=0))
+
+
+def to_skin(rgba, median, target):
+    """rgba scaled per channel (linear light, hue-keeping past white) so median(rgba) (its skin's) becomes target."""
+    from fo4sf import skintone
+    have = skintone.srgb_to_linear(np.array(median(rgba), np.float32))
+    f = skintone.srgb_to_linear(np.array(target, np.float32)) / np.maximum(have, 1e-4)
+    out = skintone.linear_to_srgb(skintone.scaled_keeping_hue(skintone.srgb_to_linear(
+        np.asarray(rgba)[..., :3].astype(np.float32)), f))
+    return np.concatenate([np.round(out).clip(0, 255).astype(np.uint8), np.asarray(rgba)[..., 3:4]], -1)
+
+
 def slot_texture(tone_textures, kind: str, female: bool, slot: int) -> Optional[str]:
     """The race tone texture (race_heads.json path, e.g. textures/s2s/races/dunmer/face/female_sk6_color.dds) of a
     kind, sex and slot, or None."""
@@ -90,15 +190,32 @@ def paint_tones(race_groups, npcs, read_tone, paint=None) -> Dict:
     for n in npcs:
         made = {}
         try:
+            skin = None
             for kind in ("face", "body", "hands"):
                 rel = slot_texture(n["tone_textures"], kind, n["female"], n["slot"])
                 if rel is None:
                     raise KeyError(f"no race {kind} tone texture for slot {n['slot']}")
-                rgba = skintone.hue_to(read_tone(rel), n["colour"])
-                if kind == "face" and paint is not None:
-                    got = paint(n["edid"], rgba)
-                    if got is not None:
-                        rgba = got
+                tone = read_tone(rel)
+                # where its skin is: the UVs its mesh draws as skin (skin_uvs), else the race tone's coloured pixels
+                uv = (n.get("uvs") or {}).get(kind)
+                mask = skin_mask(tone) if uv is None else None
+                med = (lambda img: masked_median(img, mask)) if uv is None else                     (lambda img: tuple(int(v) for v in np.median(sample(img, uv), axis=0)))
+                if kind == "face":
+                    rgba = skintone.hue_to(tone, n["colour"], have=med(tone))
+                    if paint is not None:
+                        got = paint(n["edid"], rgba)
+                        if got is not None:
+                            rgba = got
+                    # the face as drawn, paint and all (the paint shifts its shade: Irileth's body came out 9 steps
+                    # lighter than her painted face; a median over the face is not moved by a few markings)
+                    skin = med(rgba)
+                else:
+                    # 2026-11-30 (owner: "why we ALWAYS cant match the face to the hands", Jenassa's hands blue):
+                    # the hands / body textures are mostly background around the skin, so a whole-texture median
+                    # (what hue_to took) sent their skin elsewhere - hands skin (98, 101, 123) against the face's
+                    # (91, 100, 106). Their skin now gets the face's skin colour itself, measured where the meshes
+                    # draw skin, the same before and after (a saturation test misses grey elf skin)
+                    rgba = to_skin(tone, med, skin)
                 out_rel = f"{TONE_DIR}/{n['edid'].lower()}_{kind}_color.dds"
                 made[kind] = (out_rel, rgba, rel)
         except (KeyError, ValueError, OSError) as e:

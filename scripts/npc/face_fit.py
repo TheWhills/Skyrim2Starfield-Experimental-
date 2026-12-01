@@ -1683,14 +1683,32 @@ def add_skyrim_eyes(a, out, sky, esm, sf_esm, sf_data, real, rows, by_edid, recs
     return rep
 
 
-def add_painted_tones(a, out, sky, rows, recs, test_subs, late_recs, conv_races) -> dict:
+def painted_skin_uvs(out, row, female, sf_data, cache):
+    """{part: UVs} of where an own-head NPC's head, Starfield's body and its hands draw skin (adult_paint.skin_uvs),
+    or None (then adult_paint falls back to the textures' coloured pixels)."""
+    import adult_paint
+    if not sf_data:
+        return None
+    try:
+        if female not in cache:
+            cache[female] = {"body": adult_paint.mesh_uv(adult_paint.body_mesh(sf_data, female)),
+                             "hands": adult_paint.mesh_uv(adult_paint.hands_mesh(sf_data, female))}
+        rel = next(f for f in row["own_head"]["files"] if f.endswith(".mesh"))
+        with open(os.path.join(out, *rel.split("/")), "rb") as fh:
+            head = adult_paint.mesh_uv(sfmesh.parse(fh.read()))
+    except (KeyError, StopIteration, OSError, ValueError, SystemExit):
+        return None
+    return adult_paint.skin_uvs(dict(cache[female], face=head))
+
+
+def add_painted_tones(a, out, sky, rows, recs, test_subs, late_recs, conv_races, sf_data=None) -> dict:
     """An own-head NPC of a race with tones of its own gets a tone of its own (scripts/npc/adult_paint.py: its Skyrim
     face colour and face paint on the race tone of its slot, body and hands at the same hue), appended to the race
     plugin's tone groups (late_recs), its STON set to it. Returns the report; rows get race.skin.own_tone."""
     import adult_paint
     import race_heads
     tc = getattr(a, "texconv", "") or ""
-    heads, todo = {}, []
+    heads, todo, uv_cache = {}, [], {}
     for row in rows:
         skin = (row.get("race") or {}).get("skin") or {}
         paint = (row.get("own_head") or {}).get("paint") or {}
@@ -1710,7 +1728,8 @@ def add_painted_tones(a, out, sky, rows, recs, test_subs, late_recs, conv_races)
             row["race"]["skin"]["own_tone"] = f"none: {type(e).__name__}: {e}"
             continue
         todo.append({"edid": row["edid"], "female": female, "slot": skin["slot"], "tone_textures": t["textures"],
-                     "colour": colour, "folder": t["folder"], "row": row})
+                     "colour": colour, "folder": t["folder"], "row": row,
+                     "uvs": painted_skin_uvs(out, row, female, sf_data, uv_cache)})
     if not todo:
         return {"stons": {}}
     folders = {n["edid"]: n["folder"] for n in todo}
@@ -3043,7 +3062,7 @@ def main(argv=None):
                       + (f" ({ew['error']})" if ew.get("error") else ""))
         if recs and conv_races and not getattr(a, "no_painted_tones", False):
             report["painted_tones"] = add_painted_tones(a, out, sky, report["npcs"], recs, test_subs, late_recs,
-                                                        conv_races)
+                                                        conv_races, sf_data)
             pt = report["painted_tones"]
             print(f"Painted skin tones: {len(pt.get('stons', {}))} NPCs"
                   + (f" ({pt['error']})" if pt.get("error") else ""))

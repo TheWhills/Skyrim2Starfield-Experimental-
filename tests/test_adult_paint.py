@@ -86,6 +86,45 @@ class AdultPaintTests(unittest.TestCase):
         male_body = [bytes(d) for s, d in recs[0x163F4] if s == b"VNAM"]
         self.assertEqual(male_body[46], Z("textures/s2s/faces/tones/athis_body_color.dds"))
 
+    def test_hands_skin_matches_the_face_skin_despite_the_background(self):
+        """2026-11-30 (owner: Jenassa's hands blue against her face): a hands texture is mostly grey background; its
+        skin must come out the face's skin colour, not shifted by the background's median."""
+        groups = [group(0x16404, "SimpleGroup_Female_Hands", 45),
+                  group(0x8AE08, "SimpleGroup_FaceSkinTones_female_default", 45),
+                  group(0x163F5, "SimpleGroup_Female_Naked_Body_Skin_Tones", 45)]
+        tex = [f"textures/s2s/races/dunmer/{k}/female_sk6_color.dds" for k in ("face", "body", "hands")]
+        face = solid((88, 107, 99), 32)
+        hands = solid((128, 128, 128), 32)               # grey background ...
+        hands[8:24, 8:24, :3] = (82, 101, 106)          # ... around the skin
+        got = P.paint_tones(groups, [{"edid": "Jenassa", "female": True, "slot": 6, "tone_textures": tex,
+                                      "colour": (180, 195, 201)}],
+                            lambda rel: hands if "/hands/" in rel else face)
+        f = got["textures"]["s2s/faces/tones/jenassa_face_color.dds"][1][16, 16, :3]
+        h = got["textures"]["s2s/faces/tones/jenassa_hands_color.dds"][1][16, 16, :3]       # the hand's skin
+        self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(f, h)), (f, h))
+
+    def test_skin_uvs_and_measured_matching(self):
+        """skin_uvs: the forearms (|x| > 0.22 m), the upper face, every hand vertex; with uvs given, the body / hands
+        skin as sampled there takes the face's skin colour as sampled on the face."""
+        pts = np.array([[0.5, 0, 1.4], [0.1, 0, 1.2], [-0.4, 0, 1.4]], float)
+        uv = np.array([[0.1, 0.1], [0.5, 0.5], [0.9, 0.9]])
+        tris = np.array([[0, 1, 2]])
+        got = P.skin_uvs({"body": (pts, tris, uv), "hands": (pts, tris, uv)})
+        np.testing.assert_array_equal(got["body"], uv[[0, 2]])
+        self.assertEqual(len(got["hands"]), 3)
+        groups = [group(0x16404, "SimpleGroup_Female_Hands", 45),
+                  group(0x8AE08, "SimpleGroup_FaceSkinTones_female_default", 45)]
+        tex = [f"textures/s2s/races/dunmer/{k}/female_sk6_color.dds" for k in ("face", "body", "hands")]
+        hands = solid((128, 128, 128), 32)
+        hands[:16, :16, :3] = (60, 90, 120)                      # the skin, where uv 0.1 lands
+        uvs = {"face": np.array([[0.5, 0.5]]), "body": np.array([[0.1, 0.1]]), "hands": np.array([[0.1, 0.1]])}
+        out = P.paint_tones(groups, [{"edid": "X", "female": True, "slot": 6, "tone_textures": tex, "uvs": uvs,
+                                      "colour": (150, 150, 150)}],
+                            lambda rel: hands if "/face/" not in rel else solid((90, 100, 110), 32))
+        f = tuple(out["textures"]["s2s/faces/tones/x_face_color.dds"][1][16, 16, :3])
+        h = tuple(out["textures"]["s2s/faces/tones/x_hands_color.dds"][1][3, 3, :3])
+        self.assertTrue(all(abs(int(a) - int(b)) <= 2 for a, b in zip(f, h)), (f, h))
+
     def test_missing_slot_texture_leaves_the_npc_out(self):
         groups = [group(0x8AE08, "SimpleGroup_FaceSkinTones_female_default", 45)]
         got = P.paint_tones(groups, [{"edid": "X", "female": True, "slot": 3, "tone_textures": [],
