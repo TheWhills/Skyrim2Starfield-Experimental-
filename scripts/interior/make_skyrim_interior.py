@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from fo4sf import exterior, fo4land, skyriminterior, skyrimrefs  # noqa: E402
+from fo4sf import exterior, fo4land, lightmodel, skyriminterior, skyrimrefs  # noqa: E402
 
 
 FURNITURE_TYPES = ("Furniture", "IdleMarker")
@@ -138,8 +138,15 @@ INTERIOR_LIGHTING = {"LIGHTING_TEMPLATE": "006658", "LIGHT_MERGE_M": "1", "IMAGE
 # warm interiors"): these rooms are lit by a Starfield rig (fo4sf.lightmodel.starfield_rig: kit spotlights solved to
 # Skyrim's light on the floors and walls) in place of the converted Skyrim lights, with no ambient of ours (the black
 # cube and the template's ambient, as every vanilla room audited)
-STARFIELD_RIG_CELLS = {"WhiterunDragonsreach"}
+# 2026-12-01 (owner on rig v2: "very blown out, bright, light spots are spotty"): no room uses the rig now; the light
+# lab measured it 1 - 3 stops spottier than Skyrim at every gain (lighting-model.md "Light lab")
+STARFIELD_RIG_CELLS = set()
 RIG_LIGHTING = {"LIGHT_RIG": "starfield", "ENV_AMBIENT": "0", "CELL_AMBIENT": "template"}
+# 2026-12-01 (owner: "Try Dragonsreach"): the light lab's best (round 5, the Drunken Huntsman: the ground floor within
+# 0.2 stop of Skyrim with Skyrim's shape): the converted lights kept, Starfield's default radius window (exponent 4),
+# plus the rig's fill omnis (lightmodel.starfield_rig fill=True) at gain 0.7, and the ambient cube at 15
+FILL_LIGHT_CELLS = {"WhiterunDragonsreach": {"gain": 0.7, "ambient": 15.0}}
+FILL_LIGHTING = {"LIGHT_RIG": "add", "LIGHT_RADIUS_EXPONENT": "4"}
 PREVIOUS_LIGHTING = {"LIGHT_POWER": {"4", "1.5", "2.5"}, "LIGHT_FLICKER": {"template"}, "LIGHT_MIRED_SHIFT": {"95"},
                      "LIGHT_RADIUS_EXPONENT": {"2"}}
 
@@ -158,6 +165,12 @@ def write_lighting(work, cell, a):
         entry["LIGHT_MERGE_M"] = str(a.light_merge_m)
     if cell in STARFIELD_RIG_CELLS:
         entry.update(RIG_LIGHTING)
+    else:                                      # a room taken off the rig loses its rig settings (kept above)
+        for k in RIG_LIGHTING:
+            if entry.get(k) == RIG_LIGHTING[k]:
+                entry.pop(k)
+    if cell in FILL_LIGHT_CELLS:
+        entry.update(FILL_LIGHTING)
     cfg[cell] = entry
     save(path, cfg)
     return entry
@@ -362,11 +375,14 @@ def cmd_batch(a):
                 archives = bsa.SkyrimArchives(os.path.dirname(os.path.abspath(a.skyrim)))
             geometry = skyriminterior.collision_geometry(e["refs"], archives, geo_cache)
         cell = skyriminterior.plugin_cell(e, sub["refs"], batch_nav, geometry=geometry,
-                                          light_rig=e["cell"] in STARFIELD_RIG_CELLS,
-                                          rig_light_scale=1.0 if adapt_blob is not None else None)
+                                          light_rig=e["cell"] in STARFIELD_RIG_CELLS or e["cell"] in FILL_LIGHT_CELLS,
+                                          rig_fill=e["cell"] in FILL_LIGHT_CELLS,
+                                          rig_light_scale=(FILL_LIGHT_CELLS[e["cell"]]["gain"] / lightmodel.RIG_GAIN
+                                                           if e["cell"] in FILL_LIGHT_CELLS
+                                                           else 1.0 if adapt_blob is not None else None))
         if cell.get("sf_rig"):
             rg = cell["sf_rig"]
-            kinds = {k: sum(1 for x in rg["lights"] if x["kind"] == k) for k in ("down", "wash", "bounce", "glow")}
+            kinds = {k: sum(1 for x in rg["lights"] if x["kind"] == k) for k in ("down", "wash", "bounce", "glow", "fill")}
             print(f"  {e['cell']}: Starfield rig {len(rg['lights'])} lights {kinds}, {rg['targets']} points, fit {rg['fit']}")
         moved = [(r["base_editor_id"], r["light"]["moved_m"]) for r in cell["refs"] if (r.get("light") or {}).get("moved_m")]
         if moved:
@@ -374,7 +390,8 @@ def cmd_batch(a):
                   + ", ".join(f"{n} {m:.2f} m" for n, m in moved[:6]) + (" ..." if len(moved) > 6 else ""))
         if adapt_blob is not None:          # Starfield adapts per view now: no per-room bake (skyrim_mean_light kept)
             cell["light_scale"] = 1.0
-        write_ambient_cube(work, cell, a.ambient_scale)
+        write_ambient_cube(work, cell, FILL_LIGHT_CELLS[e["cell"]]["ambient"] if e["cell"] in FILL_LIGHT_CELLS
+                           else a.ambient_scale)
         save(os.path.join(work, "exports", e["cell"] + ".json"), e)
         path = os.path.join(work, "cells", e["cell"] + ".json")
         save(path, cell)

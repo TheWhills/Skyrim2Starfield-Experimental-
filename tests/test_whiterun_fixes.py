@@ -673,8 +673,23 @@ class InteriorLookTests(unittest.TestCase):
         self.assertEqual(len(cell["sf_rig"]["lights"]), len(rig["lights"]))
         sys.path.insert(0, os.path.join(REPO, "scripts", "interior"))
         import make_skyrim_interior as MSI
-        self.assertIn("WhiterunDragonsreach", MSI.STARFIELD_RIG_CELLS)
         self.assertEqual(MSI.RIG_LIGHTING["ENV_AMBIENT"], "0")
+        # 2026-12-01 (owner: "Try Dragonsreach"): Dragonsreach off the rig, onto the light lab's fill lights
+        self.assertNotIn("WhiterunDragonsreach", MSI.STARFIELD_RIG_CELLS)
+        self.assertEqual(MSI.FILL_LIGHT_CELLS["WhiterunDragonsreach"], {"gain": 0.7, "ambient": 15.0})
+        fill = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=0.7 / 8,
+                                          rig_fill=True)
+        self.assertEqual({L["kind"] for L in fill["sf_rig"]["lights"]}, {"fill"})
+        import tempfile, types
+        with tempfile.TemporaryDirectory() as work:                    # stale rig settings dropped, fill ones set
+            os.makedirs(os.path.join(work, "convert"))
+            with open(os.path.join(work, "convert", "lighting.json"), "w", encoding="utf-8") as fh:
+                json.dump({"WhiterunDragonsreach": dict(MSI.RIG_LIGHTING)}, fh)
+            a = types.SimpleNamespace(lighting_template=None, light_merge_m=None)
+            e = MSI.write_lighting(work, "WhiterunDragonsreach", a)
+        self.assertEqual((e["LIGHT_RIG"], e["LIGHT_RADIUS_EXPONENT"]), ("add", "4"))
+        self.assertNotIn("ENV_AMBIENT", e)
+        self.assertNotEqual(e.get("CELL_AMBIENT"), "template")
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
             ps = fh.read()
         for s in ('FormKey RigLight(string cell, JsonElement s)', 'var rigMode = Setting(src4, "LIGHT_RIG", "skyrim");',

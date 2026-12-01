@@ -3092,3 +3092,18 @@ we need to rethink our approach"). **Alternatives:**
   - revert Dragonsreach to converted lights (kept as the fallback: drop it from STARFIELD_RIG_CELLS);
   - raise the exposure or image-space brightness (rejected, the owner: "not with filters, exposure etc.");
   - non-shadow fill omnis (rejected: light through floors into the rooms above and below).
+
+## 2026-12-01: Dragonsreach off the rig, onto the light lab's fill lights (Claude)
+- **Decision:** Dragonsreach keeps its converted Skyrim lights on Starfield's default radius window (exponent 4), with
+  soft fill omnis added (lightmodel.starfield_rig fill=True, gain 0.7, PluginSpike LIGHT_RIG "add") and its ambient
+  cube at 15. make_skyrim_interior.FILL_LIGHT_CELLS. Offline: 207 fills, 11 per 100 m2.
+- **Why:** the owner on rig v2: "very blown out, bright, light spots are spotty". The light lab (five rounds on the
+  Drunken Huntsman, measured against Skyrim's own shots) found:
+  - the rig 1 - 3 stops spottier than Skyrim at every gain;
+  - the converted lights alone with Skyrim's shape but unable to light the room evenly;
+  - the fill lights at gain 0.7 / ambient 15 within 0.2 stop of Skyrim's ground floor with its shape.
+  Their upstairs is about a stop too bright (open).
+- **Alternatives:**
+  - keep tuning the rig (rejected: its spotlight cones are the spottiness);
+  - stronger converted lights alone (rejected: measured, only brighter pools);
+  - fix the upstairs first (the owner chose Dragonsreach first).
