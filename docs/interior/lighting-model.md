@@ -926,3 +926,28 @@ Falloff relative to 2 m (point light; radius 8 m; the sphere rows of 0.5 and 1.5
   - the default window (exponent 4: more reach than 1);
   - lights hung farther from what they light (1 / d^2 varies less across a room seen from 3 - 5 m than from 0.5 - 4 m);
   - many overlapping lights: Starfield's own rooms, 10 - 25 per 100 m2.
+
+### Round 4: Starfield's default edge, and fill lights (verified, these shots; owner: "Yes, run round 4")
+New variants:
+- `old:...:edge=E` sets LIGHT_RADIUS_EXPONENT;
+- `fill:<gain>:...` keeps the converted lights and adds the rig's fill omnis (lightmodel.starfield_rig fill=True:
+  one per 3 m column and storey, 3 m over the floor, radius 6 m, no shadows, solved to Skyrim's light on floors, walls
+  and ceilings; PluginSpike LIGHT_RIG "add"). The Huntsman: 20 - 22 fills, about 9 per 100 m2.
+
+| variant | median vs Skyrim (entrance / room / back / upstairs) | spottiness over Skyrim | black (Skyrim 1 - 6 %) |
+|---|---|---|---|
+| P2 A75 (Whiterun) | -0.99 / -1.29 / -0.64 / +0.73 | -0.04 .. +0.23 | 2 - 8 % |
+| P16 A30 edge 4 | -1.39 / -1.90 / -1.19 / +0.90 | +0.38 .. +1.06 | 5 - 24 % |
+| P32 A30 edge 4 | -1.16 / -1.86 / -0.94 / +1.13 | +0.62 .. +1.26 | 5 - 24 % |
+| fill 4, A30, edge 4 | +2.57 / +2.22 / +2.41 / +3.08 | -0.01 .. +0.40 | 0 - 1 % |
+| fill 8, A30, edge 4 | +3.69 / +3.39 / +3.60 / +4.15 | -0.23 .. +0.31 | 0 - 1 % |
+| fill 8, A15, edge 4 | +3.67 / +3.37 / +3.58 / +4.10 | -0.21 .. +0.32 | 0 - 1 % |
+
+- **The fill lights give Skyrim's shape.** Spottiness is within 0.4 stop of Skyrim at every spot and the black share
+  is Skyrim's. This is the first variant with both right.
+- **The level scales as expected, a stop per doubling (4 -> 8: +1.1).** The rig's model puts them 2.6 stops too
+  bright at gain 4, so the gain to match is about 4 / 2^2.5, roughly 0.7 (supported hypothesis, next round).
+- **The ambient cube no longer matters at these levels:** A15 and A30 differ by 0.05 stop.
+- **Upstairs runs 0.5 - 0.7 stop brighter than the ground floor against Skyrim.** Supported hypothesis: the
+  non-shadow fills light through the floor between the storeys.
+- **Starfield's default edge (exponent 4) did not help the converted lights alone.** They stay pooled.

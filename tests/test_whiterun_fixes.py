@@ -677,8 +677,8 @@ class InteriorLookTests(unittest.TestCase):
         self.assertEqual(MSI.RIG_LIGHTING["ENV_AMBIENT"], "0")
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
             ps = fh.read()
-        for s in ('FormKey RigLight(string cell, JsonElement s)', '"LIGHT_RIG", "skyrim") == "starfield"',
-                  'if (rigLights is JsonElement) continue;', '"RIG_POWER", "1"'):
+        for s in ('FormKey RigLight(string cell, JsonElement s)', 'var rigMode = Setting(src4, "LIGHT_RIG", "skyrim");',
+                  'if (rigLights is JsonElement && rigMode == "starfield") continue;', '"RIG_POWER", "1"'):
             self.assertIn(s, ps)
 
 
