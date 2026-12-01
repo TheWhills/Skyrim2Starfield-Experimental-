@@ -419,3 +419,11 @@ keep mass conversion in mind. Probes run by Claude on the owner's install (game 
     HitFrame fell on 9). MeleeAttackPower01's three vanilla hits are anchored on our one (18, then 20, 23).
   Rebuild (chicken + wolf, 38 s): the chicken's files are byte-identical; 30 wolf clip files and the wolf's NPC changed.
   Still open: the wolf's sounds (Skyrim's NPCWolfAttackA ... are sound annotations, not converted), combat style.
+* **Creatures and stances / furniture in one game (2026-11-30, offline, verified on the owner's two mods):** the CK run
+  over S2SStances.esm (S2S AnimInfo, 1589 files) and the one over S2SCreatures.esm (S2S Creature AnimInfo, 357) share
+  347 file names, all vanilla tables (none names an s2s folder) both runs rewrote: 191 byte-identical, 156 the same
+  entries in another order or letter case (AnimationOffsets: FurnitureHeadTracking_Wrapping's EnterFromStand /
+  ExitToStand swapped; turret / ModelA / ModelS FireAuto paths in another case), 0 conflicts
+  (scripts\npc\animinfo_merge.py; equivalence without decoding AnimationOffsets fully: supported hypothesis). Our
+  tables are in one cache each (617 stance files, 2 creature files), so both mods can be enabled together (OWNER-SETUP
+  8u); the 7j advice to disable S2S AnimInfo was caution, not a measured clash. Not yet confirmed in game.

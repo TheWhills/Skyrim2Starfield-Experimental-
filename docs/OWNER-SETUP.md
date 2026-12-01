@@ -210,7 +210,7 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    Delete the "S2S Critter Clip Test", "S2S Critter Rig Test" and "S2S Rig Fix A/B/C" mods.]
 7j. B + C: the chicken as a race of its own (docs/npc/creatures.md, "own race"). Starfield closed; disable
    "S2S Chicken Test" (the critter-replacing build) and, for this test, "S2S AnimInfo" (the stance index; one loose
-   index at a time):
+   index at a time) [2026-11-30: no longer needed, both caches load together: 8u]:
    ```powershell
    python -I scripts\npc\creature_build.py --skyrim-data "$sky" --starfield-data "$sf\Data" --calumi $calumi --out "$mods\S2S Chicken Race" --own-race
    ```
@@ -313,6 +313,18 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
+8u. (2026-11-30) Stances / furniture and creatures together: both Creation Kit caches at once. Checked on your two
+   mods (scripts\npc\animinfo_merge.py): the 347 table files both runs wrote are the same vanilla tables (same entries,
+   another order or letter case); every table of ours is in one cache only. So no merged run is needed: in MO2 enable
+   **S2S AnimInfo**, **S2S Furniture Anims**, **S2S Stances**, **S2S Creatures** and **S2S Creature AnimInfo** (and the
+   S2SStances.esm / S2SCreatures.esm plugins); their order does not matter. MO2 lists the 347 files as a conflict:
+   expected and harmless. After any new Creation Kit run (either one), check again before playing:
+   ```powershell
+   python -I scripts\npc\animinfo_merge.py "$mods\S2S AnimInfo" "$mods\S2S Creature AnimInfo"
+   ```
+   "verdict: the two caches can be loaded together" = fine; a conflict list = tell Claude (then the two plugins need
+   one run). In game: a chair or Hilde's rail lean plays Skyrim's clips and `player.placeatme <index>000807` gives a
+   moving wolf, in the same session.
 8t. B + C (2026-11-30): the wolf hostile, its bites landing on Skyrim's hit frames (docs/npc/creatures.md "Profiles").
    Starfield closed. Same command as 8s (it rebuilds "S2S Creatures"; no Creation Kit step this time: no descriptor
    was added or removed, "S2S Creature AnimInfo" stays as it is):
