@@ -103,8 +103,16 @@ class names, plain names). Output read from the owner's install; labels per docs
   25 such files in Starfield - Animations.ba2 (human_root's lists 17), and the DLCs ship one with each wrapping graph
   they add (SFBGS050 creature_strafing_minibotg_wrapping_tolink.txt = Creature_Strafing.agx). Our root had none, so
   (supported hypothesis) it never linked our NonStrafing copy. graph_fork.renamed_tolink copies it with the names
-  pointed at our copies; rebuilt; retest after a fresh CK run pending. Next suspects if it still freezes: graph refs
-  to _Pathing / _IdleLocomotion resolved some other way than by name, or a loose .agx name the game does not know.
+  pointed at our copies; rebuilt; retest after a fresh CK run: still frozen (2026-12-01, owner's screenshot).
+* Ruled out by reading (verified): no other companion file of the critter graphs exists in any archive; the copies name
+  no vanilla chain member any more (left: internal names Critter_Attacks, CritterDefault ...); the CK's
+  PersistantSubgraphInfoAndOffsetData.txt (left out of the mod) lists our clip table, but the chicken's earlier table
+  was never in the vanilla list either and played.
+* **Third hypothesis (supported, testing):** the game finds graphs by listing its archives, so a loose file with a new
+  name is never seen (a loose file overriding an archived name would be). Every new graph the DLCs add is archived.
+  Test: the five files packed into S2SCreatures - Main.ba2 (Archive2). If it still freezes: a loose override of a
+  vanilla graph name (Critter_NonStrafing_IdleLocomotion.agx with the swap, every critter affected) tells whether loose
+  .agx load at all.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).

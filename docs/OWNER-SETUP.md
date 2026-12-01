@@ -340,8 +340,11 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    conflict. Retest: still frozen (owner's screenshot, rest pose, no idle). **Second cause found:** vanilla ships
    critter_root_tolink.txt ("Critter_NonStrafing.agx", "Furniture.agx": the graphs the root links in) beside the
    .agx; our root had none. creature_build --own-graph now copies each graph's _tolink.txt with the names pointed at
-   our copies; Claude rebuilt "S2S Creatures" with it. **Retest:** the 7j CK step again with all four robocopy lines,
-   then the chicken (same three outcomes).
+   our copies; Claude rebuilt "S2S Creatures" with it. Retest after the CK run (07:00): still frozen. **Third try:**
+   every graph Starfield and its DLCs add sits in a .ba2; ours were loose files with new names. Claude packed the five
+   (four .agx, the tolink) into "S2S Creatures\S2SCreatures - Main.ba2" (Archive2, General, stored; loose copies kept,
+   byte-identical). **Retest:** nothing to run (no CK step: the archive changes no index); start the game, spawn the
+   chicken. Note: a later creature_build into that folder does not rebuild this archive yet.
 8u. (2026-11-30) Stances / furniture and creatures together: both Creation Kit caches at once. Checked on your two
    mods (scripts\npc\animinfo_merge.py): the 347 table files both runs wrote are the same vanilla tables (same entries,
    another order or letter case); every table of ours is in one cache only. So no merged run is needed: in MO2 enable
