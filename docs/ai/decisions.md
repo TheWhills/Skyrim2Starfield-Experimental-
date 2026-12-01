@@ -3120,3 +3120,11 @@ we need to rethink our approach"). **Alternatives:**
   - keep tuning the rig (rejected: its spotlight cones are the spottiness);
   - stronger converted lights alone (rejected: measured, only brighter pools);
   - fix the upstairs first (the owner chose Dragonsreach first).
+
+## 2026-12-01: Skyrim NPC weight on Starfield's thin -> default -> muscular line (Claude)
+- **Decision:** each NPC's MWGT comes from its Skyrim weight (NAM7): 0 thin, 50 default, 100 muscular, never fat;
+  the ends at 0.82 / 0.66 (male / female) of the corners, so Skyrim's 0 -> 100 change matches in size (mean vertex move).
+- **Why:** owner: Skyrim's big body is muscular, Starfield's heavy corner is fat. Skyrim's weight-0 body is thinner
+  than its middle, which the thin end keeps. MRSV stays the fixed body (outfits were checked on it).
+- **Alternatives:** default -> muscular only (--weight-map muscular, the owner's second option); full corners
+  (Starfield's change 1.2x / 1.5x Skyrim's); the fixed body for everyone (--weight-map none, as before).

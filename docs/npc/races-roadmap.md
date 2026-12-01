@@ -63,7 +63,8 @@ first).
 
 ### G. Body
 - **built:** height per race.
-- **open:** Skyrim's weight slider -> Starfield's body sliders (thin / muscular / heavy): NPC weight 0-100 mapped
+- **built (2026-12-01, races.md):** Skyrim's weight slider -> MWGT, thin -> default -> muscular (never fat).
+- **open:** checking the weight mapping in game: NPC weight 0-100 mapped
   onto the body triangle; the owner's race proportions test (OWNER-SETUP step 11: does a race-specific skeleton /
   helper bone scaling take effect).
 - See K for how body changes stay compatible with gear and body mods.

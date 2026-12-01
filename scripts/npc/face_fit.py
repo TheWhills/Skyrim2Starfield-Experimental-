@@ -1297,6 +1297,34 @@ def with_body(subs, body_subs):
     have = {s for s, _d in subs}
     rep = {s: bytes(d) for s, d in body_subs if s in BODY_SIGS and s in have}
     return (sfplugin.edit(subs, rep) if rep else subs), sorted(s.decode() for s in rep)
+
+
+# Skyrim's weight slider (NPC_ NAM7, 0-100) on Starfield's body triangle (MWGT: thin, muscular, fat; vanilla:
+# Constellation_VladimirSall 0/1/0, ECS_AbeLevitz 0/0/0.9; the body morph.dat keys are Thin / Strong / Overweight).
+# 2026-12-01, owner: Skyrim's heavy end "is always muscular (not modernly overweight)", so the path runs thin corner
+# (weight 0) -> default (50) -> muscular corner (100), never toward fat; "default-up" (--weight-map muscular) is the
+# owner's other option: default at 0, muscular at 100.
+# How far along: Skyrim's whole 0 -> 100 change against Starfield's thin -> muscular change, mean vertex move
+# (verified 2026-12-01, vanilla meshes): Skyrim malebody_0 -> _1 2.27 cm, female 1.39 cm; Starfield Thin -> Strong
+# morph male 2.76 cm, female 2.11 cm. So the ends sit at 0.82 (male) / 0.66 (female) of the corner, not on it.
+WEIGHT_SCALE = (0.82, 0.66)
+WEIGHT_MAPS = ("path", "muscular", "none")
+
+
+def skyrim_weight_mwgt(weight, scale, how: str = "path"):
+    """(thin, muscular, fat) for a Skyrim NPC weight 0-100 (None: 50)."""
+    w = min(max(50.0 if weight is None else float(weight), 0.0), 100.0)
+    if how == "muscular":
+        return 0.0, scale * w / 100.0, 0.0
+    t = (w - 50.0) / 50.0
+    return scale * max(-t, 0.0), scale * max(t, 0.0), 0.0
+
+
+def with_weight(subs, mwgt):
+    """subs with MWGT set to (thin, muscular, fat), only where subs has one (as with_body)."""
+    if not any(s == b"MWGT" for s, _d in subs):
+        return subs, False
+    return sfplugin.edit(subs, {b"MWGT": struct.pack("<3f", *mwgt)}), True
 # 2026-11-06: Nazeem came out as "a random black guy with Starfield hair and beard" and the test NPCs kept spawning in
 # spacesuits: Starfield NPCs take traits / face / inventory from template NPCs listed in TPTA (2,142 of 2,983 faced
 # humans) when the template flags in ACBS (u16 at bytes 14-15, e.g. 0x6C13) say so; TPLT is the single template.
@@ -2545,6 +2573,9 @@ def main(argv=None):
     ap.add_argument("--body-npc", action="append", default=[],
                     help="Starfield NPC EditorID whose body (MWGT / MRSV) the test NPCs get (male, then female; "
                          f"default {BODY_NPC[0]}, {BODY_NPC[1]}; 'none' keeps each template's)")
+    ap.add_argument("--weight-map", choices=WEIGHT_MAPS, default="path",
+                    help="Skyrim's weight slider on the body triangle (MWGT): 'path' thin (0) -> default (50) -> "
+                         "muscular (100); 'muscular' default (0) -> muscular (100); 'none' the --body-npc's own")
     ap.add_argument("--template-npc", action="append", default=[],
                     help="Starfield NPC EditorID the test NPCs copy (male, then female); default: a plain one")
     ap.add_argument("--no-elder-template", action="store_true",
@@ -3029,6 +3060,15 @@ def main(argv=None):
                 else:
                     subs, got = with_body(subs, body[2])
                     body_note = f"{body_name} ({', '.join(got) or 'no MWGT / MRSV on the template: unchanged'})"
+            if a.weight_map != "none":
+                sky_n = by_edid[row["edid"].lower()]
+                sky_w = npcs.get(faces.get(sky_n["form_id"], sky_n["form_id"]), sky_n).get("weight")
+                mwgt = skyrim_weight_mwgt(sky_w, WEIGHT_SCALE[int(row["female"])], a.weight_map)
+                subs, put = with_weight(subs, mwgt)
+                row["weight"] = {"skyrim": sky_w, "mwgt": [round(x, 3) for x in mwgt], "map": a.weight_map,
+                                 "written": put}
+                if put:
+                    body_note += f"; weight: Skyrim {sky_w} -> MWGT {', '.join(f'{x:.2f}' for x in mwgt)}"
             test_subs[row["edid"]] = len(recs)
             recs.append((b"NPC_", tpl[1], subs, fid))
             row["test_npc"] = {"form_id": f"{fid:08X}", "template": sfplugin.edid(tpl[2]),

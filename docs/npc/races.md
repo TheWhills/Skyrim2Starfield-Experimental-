@@ -981,3 +981,12 @@ why the mod needs no clothes of its own.
   HairColor04HoneyBlond, WoodElfRace HairColor08MediumBrown, BretonRace HairColor09DarkBrown). npc_dress now uses it;
   the table stays as the last fallback. Changes besides Jenassa: Lucan, Caius, Ria (Imperial) BlackBrown -> the match
   for HairColor11Black; Danica (Nord) Brown -> the match for HairColor04HoneyBlond; Redguards unchanged (Black).
+- 2026-12-01 owner: NPCs should get "their respective Skyrim weight slider"; Starfield's heavy corner is fat, Skyrim's
+  heavy end "is always muscular (not modernly overweight)", so either thin -> default -> muscular, or default -> muscular.
+  face_fit now writes MWGT (thin, muscular, fat; verified on Starfield.esm: Constellation_VladimirSall 0/1/0,
+  ECS_AbeLevitz 0/0/0.9; body morph.dat keys Thin / Strong / Overweight) from the Skyrim NPC's NAM7 (its traits
+  template's when it has one): weight 0 at the thin end, 50 the default body, 100 at the muscular end, never fat
+  (--weight-map path; 'muscular' is the other option, 'none' the old fixed body). Ends at 0.82 (male) / 0.66 (female)
+  of the corner: Skyrim's whole 0 -> 100 body change is 2.27 cm (male) / 1.39 cm (female) mean vertex move
+  (malebody_0 -> _1), Starfield's Thin -> Strong 2.76 / 2.11 cm (verified, vanilla meshes). MRSV stays the fixed
+  body's. Converted outfits carry the Thin / Strong / Overweight morphs (gear_fit), so they follow. In game unverified.

@@ -810,3 +810,31 @@ class EarWeightTests(unittest.TestCase):
         w = S.ear_weight_from_morph(morph, 5)
         np.testing.assert_allclose(w, [1.0, 0.001 / (S.EAR_FULL * 0.01), 0, 0, 0])
         self.assertIsNone(S.ear_weight_from_morph(types.SimpleNamespace(keys=[], deltas={}), 3))
+
+
+class SkyrimWeightTests(unittest.TestCase):
+    """Skyrim's weight slider on Starfield's body triangle (MWGT thin / muscular / fat)."""
+
+    def test_path_runs_thin_default_muscular_never_fat(self):
+        f = lambda w: S.skyrim_weight_mwgt(w, 0.8)                                      # noqa: E731
+        np.testing.assert_allclose(f(0), (0.8, 0, 0))
+        np.testing.assert_allclose(f(25), (0.4, 0, 0))
+        np.testing.assert_allclose(f(50), (0, 0, 0))
+        np.testing.assert_allclose(f(75), (0, 0.4, 0))
+        np.testing.assert_allclose(f(100), (0, 0.8, 0))
+        np.testing.assert_allclose(f(None), (0, 0, 0))                                  # no NAM7: the default
+        np.testing.assert_allclose(f(140), (0, 0.8, 0))                                 # clamped
+
+    def test_muscular_map_starts_at_default(self):
+        np.testing.assert_allclose(S.skyrim_weight_mwgt(0, 0.5, "muscular"), (0, 0, 0))
+        np.testing.assert_allclose(S.skyrim_weight_mwgt(100, 0.5, "muscular"), (0, 0.5, 0))
+
+    def test_with_weight_replaces_only_an_existing_mwgt(self):
+        subs = [(b"EDID", b"X\0"), (b"MWGT", struct.pack("<3f", 0.09, 0, 0)), (b"MRSV", b"\0" * 8)]
+        out, put = S.with_weight(subs, (0, 0.41, 0))
+        self.assertTrue(put)
+        self.assertEqual([s for s, _d in out], [b"EDID", b"MWGT", b"MRSV"])
+        np.testing.assert_allclose(struct.unpack("<3f", dict(out)[b"MWGT"]), (0, 0.41, 0), atol=1e-6)
+        same, put = S.with_weight([(b"EDID", b"X\0")], (0, 0.41, 0))
+        self.assertFalse(put)
+        self.assertEqual(same, [(b"EDID", b"X\0")])
