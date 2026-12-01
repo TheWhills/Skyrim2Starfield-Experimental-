@@ -68,8 +68,9 @@ param(
     # Flame-only: -AssetsOnly
     [double]$CandleExposure = 3,
     # Skyrim's ambient as each room's environment light: radiance per linear unit (2026-11-21: 38, then 150;
-    # higher = brighter shadows / corners). Written by step 1: a full build
-    [double]$AmbientScale = 150,
+    # higher = brighter shadows / corners). Written by step 1: a full build. 2026-11-30: 75 (owner: a "biege filter"
+    # on everything instead of warm light; the flat lights reach the corners, the even ambient need not)
+    [double]$AmbientScale = 75,
     # 2026-11-21: exposure like Skyrim's, adapting to what you look at (auto, a copy of LGT_NoLut with Starfield's auto
     # exposure between EV100 ExposureMin and ExposureMax), or fixed (EV 5, each room's lights scaled instead). Step 1
     [ValidateSet("auto", "fixed")][string]$Exposure = "auto",

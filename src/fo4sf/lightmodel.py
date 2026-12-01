@@ -287,7 +287,12 @@ def adaptation_scale(mean_linear, ref=ADAPT_REF, strength=ADAPT_STRENGTH, limits
 # corner lit by the ambient alone and the median mostly by lights, the corner needs 4 - 6x the ambient: 150 (the
 # pinned-exposure match of 2026-11-21 14:06 too). With Skyrim's radii (XRDS) its lights reach less than the misread
 # radii did, so the ambient carries more than in Riverwood's 16:12 match (75).
-ENV_AMBIENT_SCALE = 150.0
+# 2026-11-30 (owner, with the flat lights and the exposure pinned at EV 4: "almost still looks like everything has a
+# biege filter on it compared to actually being lit by warm light"): 75. The 150 made up for lights that fell off with
+# the inverse square; flat lights reach the corners now, and the even ambient (Skyrim's (57, 53, 49), warm grey) gave
+# every surface one hue: red / blue 1.8 lit and unlit alike on the owner's shot, where Skyrim's lit parts run 2.6 - 5.
+# Skyrim's WhiteRunIntIS adds no tint but contrast 1.22: lit against unlit counts more than the level.
+ENV_AMBIENT_SCALE = 75.0
 
 
 def ambient_env(lighting: dict, room_scale: float = 1.0, scale: float = ENV_AMBIENT_SCALE) -> tuple:

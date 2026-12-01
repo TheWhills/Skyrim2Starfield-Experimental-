@@ -670,3 +670,14 @@ Linearised, each region against its own image's median (Skyrim 0.0232, ours 0.01
   that matched Skyrim with ambient 150 at 14:06 (supported hypothesis: auto exposure held at its minimum is a fixed
   exposure; the views then did not adapt). Brightness 0.75, metering and adapt speed unchanged (no effect when pinned).
   One knob: higher = darker.
+
+## Ambient 150 -> 75 (2026-11-30, owner on Whiterun with flat lights and EV 4: "ig its better but it almost still looks like everything has a biege filter on it compared to actually being lit by warm light")
+- Measured on the owner's shot (linearised sRGB, region means): red / blue 1.94 on the far left wall, 1.79 on the lit
+  back wall, 2.03 on the right wall, 1.81 on the rug - one hue lit and unlit (the even ambient, Skyrim's (57, 53, 49),
+  carries it). On Skyrim's Drunken Huntsman shot the shadowed roof is 2.57 and the floor by the fire 4.97.
+- Skyrim's Whiterun image space WhiteRunIntIS (036ED2, 21 of the 26 cells; verified, IMGS CNAM / TNAM): saturation 0.95,
+  brightness 0.95, contrast 1.22, no tint. The warmth is the lights' and the fire's, and the contrast separates lit from
+  unlit; no screen filter is needed (the 2026-11-21 decision stands).
+- The 150 (2026-11-29) made up for corners the inverse-square lights did not reach; the flat lights reach them, so the
+  ambient goes back to 75 (the 2026-11-21 16:12 match): about a stop off where only the ambient lights, little where a
+  light does. riverwood_doors -AmbientScale 150 restores. The missing hearth fires (above) are the other half.
