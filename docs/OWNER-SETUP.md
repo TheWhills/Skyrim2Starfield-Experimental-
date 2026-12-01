@@ -222,8 +222,12 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    $src="C:\Modding\work\s2s\animinfo_creatures\Meshes\AnimTextData"; $dst="$mods\S2S Creature AnimInfo\Meshes\AnimTextData"
    robocopy "$src\AnimationFileData" "$dst\AnimationFileData" /MIR
    robocopy "$src\AnimationOffsets" "$dst\AnimationOffsets" /MIR /XF PersistantSubgraphInfoAndOffsetData.txt
+   robocopy "$src\AnimEventInfo" "$dst\AnimEventInfo" /MIR
+   robocopy "$src\ClipGeneratorData" "$dst\ClipGeneratorData" /MIR
    Get-ChildItem "$src\GeneratedSubgraphData" | Select-Object Name, Length
    ```
+   (2026-12-01: AnimEventInfo / ClipGeneratorData are written only for a graph of our own (gate 1, 8v); Starfield
+   ships them for every root / swap graph, its DLCs for each graph they add. Without our own graphs they are empty.)
    Enable "S2S Creature AnimInfo". In game: `help S2S_Chicken 4` gives the NPC's FormID; `player.placeatme <id>`.
    Say whether it animates (or stands in the reference pose), and send creature_build.json and the
    GeneratedSubgraphData listing. A vanilla trilobite (`player.placeatme 2C180F`) should look like a trilobite again.
@@ -328,6 +332,12 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
      (`Get-ChildItem C:\Modding\work\s2s\animinfo_creatures -Recurse | Select-Object FullName, Length`);
    * it **stands frozen / in the reference pose**, or the game crashes: our graph did not load.
    Afterwards the normal chicken comes back with the 8t command (no --own-graph) and the 7j step again.
+   **Result 2026-12-01: frozen.** The CK run had indexed our graphs (AnimationOffsets 4179524354 = S2S_Chicken_Critter_Root,
+   5372663776848301737 = the chicken's clips under S2S_Chicken_Critter_NonStrafing), but the robocopy lines then copied
+   only AnimationFileData / AnimationOffsets, not the CK's AnimEventInfo / ClipGeneratorData for the two new graphs,
+   which vanilla ships for Critter_Root and Critter_NonStrafing. Claude copied both into "S2S Creature AnimInfo" and
+   added DynamicIdleData\4179524354.txt ("Version 1", as vanilla's empty one for Critter_Root); merge check still no
+   conflict. **Retest:** nothing to run, just start the game and spawn the chicken again (same three outcomes).
 8u. (2026-11-30) Stances / furniture and creatures together: both Creation Kit caches at once. Checked on your two
    mods (scripts\npc\animinfo_merge.py): the 347 table files both runs wrote are the same vanilla tables (same entries,
    another order or letter case); every table of ours is in one cache only. So no merged run is needed: in MO2 enable

@@ -87,6 +87,20 @@ class names, plain names). Output read from the owner's install; labels per docs
 * Expected in game: strolling with the run clip and running with the walk clip = passed; unchanged = inconclusive;
   reference pose / crash = our graph did not load.
 
+## Gate 1, first test (2026-12-01): frozen
+* The CK GenerateAnimInfo run indexed our graphs (verified, its output): AnimationOffsets\4179524354.txt names
+  S2S_Chicken_Critter_Root.agx; AnimationFileData / AnimationOffsets\5372663776848301737.txt list the chicken's 31
+  clips under S2S_Chicken_Critter_NonStrafing.agx. Table names are (clip folder hash << 32) | graph hash: the chicken's
+  folder 1250920765, graphs 1286000297 (ours) / 4632244 (vanilla Critter_NonStrafing).
+* It also wrote AnimEventInfo and ClipGeneratorData for both new graphs, which the 7j copy lines left behind (verified).
+  Vanilla ships both for 45 graphs, Critter_Root (3018115481) and Critter_NonStrafing (4632244) among them, and the
+  DLCs ship them for each graph they add (SFBGS004 / 047 / 050). Vanilla also has an empty DynamicIdleData\3018115481
+  ("Version 1") for Critter_Root, which the CK did not write for our root.
+* **Supported hypothesis:** the frozen chicken is the graph without those tables. All three were added to "S2S Creature
+  AnimInfo" (copies of the CK's two; the empty idle table like vanilla's). Retest pending. If it still freezes, the
+  next suspects: graph refs to _Pathing / _IdleLocomotion resolved some other way than by name, or the game rejecting a
+  loose .agx with a name not in its archives.
+
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the game loads a new .agx graph name (gate 1), and whether the CK run needs anything more for it.
