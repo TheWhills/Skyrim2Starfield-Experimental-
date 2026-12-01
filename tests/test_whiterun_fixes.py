@@ -633,6 +633,16 @@ class InteriorLookTests(unittest.TestCase):
         self.assertGreaterEqual(kinds.count("down"), 3)                # 5 columns; the hearth's own glow lights one
         self.assertGreaterEqual(kinds.count("wash"), 1)                # a wall the downlights reach too little
         self.assertEqual(kinds.count("glow"), 1)                       # the hearth itself
+        self.assertGreaterEqual(kinds.count("bounce"), 1)              # v2: the ceiling lit from below
+        # v2: x RIG_GAIN (3 stops over v1, the audited rooms' lumens per m2): the same room at gain 1 has 1/8 the light
+        g0 = LM.RIG_GAIN
+        try:
+            LM.RIG_GAIN = 1.0
+            dim = LM.starfield_rig(statics + [hearth], lighting, pts, tris)
+        finally:
+            LM.RIG_GAIN = g0
+        total = sum(r["lumens"] for r in rig["lights"])
+        self.assertGreater(total, 4 * sum(r["lumens"] for r in dim["lights"]))
         near = sum(r["lumens"] for r in rig["lights"] if r["pos"][0] < W / 2 * 70)
         far = sum(r["lumens"] for r in rig["lights"] if r["pos"][0] > W / 2 * 70)
         self.assertGreater(near, far)                                  # the hearth's half: Skyrim's warm end
@@ -646,6 +656,10 @@ class InteriorLookTests(unittest.TestCase):
             if r["kind"] == "wash":                                    # shining at a wall (sideways and down)
                 self.assertLess(axis[6], 0.0)
                 self.assertGreater(abs(axis[0]) + abs(axis[3]), 0.5)
+            if r["kind"] == "bounce":                                  # v2: half the 4 m storey up, shining up
+                self.assertAlmostEqual(r["pos"][2], H / 2 * 70, delta=1)
+                self.assertAlmostEqual(axis[6], 1.0, places=3)
+                self.assertLessEqual(r["lumens"], LM.RIG_BOUNCE_MAX_LM)
             self.assertGreater(r["color"][0], r["color"][2])          # warm: red over blue
         for d in ((0, 0, -1), (0.6, -0.6, -0.5), (-1, 0, 0)):          # aim_rotation turns local +X onto d
             m = EX.ref_matrix(LM.aim_rotation(d))
@@ -666,6 +680,22 @@ class InteriorLookTests(unittest.TestCase):
         for s in ('FormKey RigLight(string cell, JsonElement s)', '"LIGHT_RIG", "skyrim") == "starfield"',
                   'if (rigLights is JsonElement) continue;', '"RIG_POWER", "1"'):
             self.assertIn(s, ps)
+
+
+class EmberTests(unittest.TestCase):
+    def test_coal_beds_glow_three_stops_over_not_eight(self):
+        # 2026-12-01 (owner's Dragonsreach screenshot): the hearths' coal beds read as white slabs at the hearth's 8 stops
+        import re
+        from fo4sf import skyrimfire as SF
+        for tex in ("textures/effects/FXembers01.dds", r"Textures\Effects\FXwoodBurning.dds"):
+            self.assertTrue(re.search(SF.EMBERS_RE, tex, re.I))
+            self.assertTrue(SF.is_fire_effect({"source": tex}))
+        self.assertFalse(re.search(SF.EMBERS_RE, "textures/effects/fxfireatlas01.dds", re.I))
+        self.assertEqual(SF.EMITTANCE["embers"]["ExposureOffset"], "3")
+        self.assertEqual(SF.EMITTANCE["hearth"]["ExposureOffset"], "8")
+        self.assertIn("embers", SF.EMITTANCE_SCALE)
+        with open(os.path.join(REPO, "src", "fo4sf", "skyrimflames.py"), encoding="utf-8") as fh:
+            self.assertIn('kind="embers" if re.search(skyrimfire.EMBERS_RE, info["source"], re.I) else "hearth"', fh.read())
 
 
 class SoundTests(unittest.TestCase):

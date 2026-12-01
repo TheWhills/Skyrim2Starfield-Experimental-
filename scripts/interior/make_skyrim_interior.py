@@ -366,7 +366,7 @@ def cmd_batch(a):
                                           rig_light_scale=1.0 if adapt_blob is not None else None)
         if cell.get("sf_rig"):
             rg = cell["sf_rig"]
-            kinds = {k: sum(1 for x in rg["lights"] if x["kind"] == k) for k in ("down", "wash", "glow")}
+            kinds = {k: sum(1 for x in rg["lights"] if x["kind"] == k) for k in ("down", "wash", "bounce", "glow")}
             print(f"  {e['cell']}: Starfield rig {len(rg['lights'])} lights {kinds}, {rg['targets']} points, fit {rg['fit']}")
         moved = [(r["base_editor_id"], r["light"]["moved_m"]) for r in cell["refs"] if (r.get("light") or {}).get("moved_m")]
         if moved:

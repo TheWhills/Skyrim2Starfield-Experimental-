@@ -606,7 +606,7 @@ EFFECT_TEMPLATE_MAT = "Materials/Effects/Fires/FiresGeneric_Sm_01_14x14.mat"   #
 # materials are float / colour curves, timers and lerps: verified). So HYBRID_KINDS keep the emissive template and its
 # adaptive emittance at a third (EMITTANCE_SCALE) and drop EmissiveOnlyEffect, so the scene lights them as well: bright
 # in daylight from the sun, a dim glow left at night (supported hypothesis until seen in game).
-EMITTANCE_SCALE = {"hearth": 0.3, "candle": 1.0, "water": 1.0 / 3.0}
+EMITTANCE_SCALE = {"hearth": 0.3, "candle": 1.0, "water": 1.0 / 3.0, "embers": 0.3}
 HYBRID_KINDS = frozenset({"water"})
 RING = 0.85                          # flame card ring radius / emitter radius (v2 / v3: 0.55)
 # flame styles (owner 2026-11-15, after v3: "maybe it is better to use Starfield's flame"): "skyrim" = Skyrim's
@@ -756,7 +756,13 @@ EMITTANCE = {"hearth": {"LuminousEmittance": "5000", "AdaptiveEmittance": "true"
              # 2026-11-26: Skyrim's water foam / waterfalls (skyrimconvert.skyrim_water_effect_material) on the same
              # additive effect template, far dimmer than a fire (white water in daylight, not a glow at night); a first
              # value, to tune in game
-             "water": {"LuminousEmittance": "600", "AdaptiveEmittance": "true", "ExposureOffset": "4"}}
+             "water": {"LuminousEmittance": "600", "AdaptiveEmittance": "true", "ExposureOffset": "4"},
+             # 2026-12-01 (owner's Dragonsreach screenshot, the rig build): the hearths' coal beds and burning logs
+             # (EMBERS_RE) read as flat white slabs at the hearth's 8 stops over the scene. They are a large, dull
+             # surface, not a flame: 3 stops over (the soft candle's SOFT_EXPOSURE_OFFSET, which keeps its colour)
+             "embers": {"LuminousEmittance": "5000", "AdaptiveEmittance": "true", "ExposureOffset": "3"}}
+# effect textures of a fire's coal bed and burning logs (FXembers, FXwoodBurning): kind "embers", not "hearth"
+EMBERS_RE = r"embers|woodburning"
 
 
 def _curve(points, loop_seconds: float) -> dict:

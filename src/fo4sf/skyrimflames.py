@@ -34,7 +34,8 @@ class FlameMixin:
             return self.layered_fire_material()       # Skyrim's flame mesh, Starfield's geometry fire material
         bake = skyrimfire.bake_params(info)
         return self.flame_material(info["source"], **bake,
-                                   scroll=skyrimfire.uv_scroll(info["controllers"]), kind="hearth",
+                                   scroll=skyrimfire.uv_scroll(info["controllers"]),
+                                   kind="embers" if re.search(skyrimfire.EMBERS_RE, info["source"], re.I) else "hearth",
                                    vertex_color=info["vertex_alpha"])
 
     def flame_material(self, source: str, greyscale: str = "", palette_color: bool = False,

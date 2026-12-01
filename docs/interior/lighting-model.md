@@ -814,3 +814,24 @@ Skyrim's (CELL_AMBIENT template).
   - lumens spread over the cone;
   - RIG_K at the pinned EV 4 (too dark or too bright overall: RIG_POWER);
   - whether 108 shadow-casting spots in one hall cost too much.
+
+### Rig v2 (2026-12-01, owner on v1 in game: "yeah that did not come out good")
+v1 in game (the owner's screenshot, linear luminance p10 / 50 / 90): 0 / 0.0021 / 0.0482, against the build before it
+0.0045 / 0.0136 / 0.0388 and a Skyrim screenshot of the hall 0.0091 / 0.0658 / 0.3266. So v1 was 2.7 stops darker at
+the median than the build it replaced, with black gaps (p10 0) and bright pools: each washer drew an oval on its wall,
+and the coal beds read as flat white slabs.
+- **Brightness, RIG_GAIN 8 (3 stops):** v1 gave Dragonsreach 330 lm per m2 of floor. The audited warm rooms give
+  420 - 1950 base (the Lodge 1684) and about 2700 with their per-reference fade (fade-weighted / base lumens 1.6 - 2.1).
+  v2 offline: 3,240 lm per m2, 20 lights per 100 m2. The gain is a measured correction of RIG_K (supported hypothesis),
+  not a change to the exposure (still EV100 4) or a filter.
+- **Evener:**
+  - downlights reach the hang height + 3 m, at least 6 m (v1 + 1.5, at least 4);
+  - washers sit 2.5 m off the wall (v1 1.2), solved to the wall 1.5 m either side too;
+  - "bounce" (new): per 6 m tile and storey, a copy of the down template 2.5 m over the floor (at most half the storey)
+    aimed up at the ceiling, at most RIG_BOUNCE_MAX_LM 16000. Skyrim lights Dragonsreach's ceiling with its
+    directional ambient from below (138, 121, 99). The Lodge has 63 up-aimed spots.
+- **Coal beds and burning logs** (EMBERS_RE: FXembers, FXwoodBurning): kind "embers", 3 stops over the scene (the soft
+  candle's value), not the hearth's 8.
+- **Dragonsreach, offline v2:** 372 lights (102 down, 105 wash, 137 bounce, 28 glow). Lumens: down median 13000
+  (p90 49000), wash 2400, bounce 16000 (most at the cap), glow 32000. Fit 52 % rms. Built in 106 s, against v1's 53 s
+  (twice the shadow spots to ray-cast): a slower build step.
