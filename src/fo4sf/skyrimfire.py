@@ -31,7 +31,9 @@ SLSF1_PALETTE_COLOR = 1 << 4         # Greyscale_To_PaletteColor
 SLSF1_PALETTE_ALPHA = 1 << 5         # Greyscale_To_PaletteAlpha
 SLSF2_DOUBLE_SIDED = 1 << 4
 
-FIRE_EFFECT = r"fire|flame|candle|woodfires"     # effect textures converted as flames (others stay skipped)
+# effect textures converted as flames (others stay skipped); 2026-11-30: + the open fires' coal beds (FXembers) and
+# burning logs (FXwoodBurning), both on the GradHotCoals palette (exterior.FIRE_EFFECT_MODEL_RE)
+FIRE_EFFECT = r"fire|flame|candle|woodfires|embers|woodburning"
 ADDON_MODELS = {49: "meshes\\mps\\mpscandleflame01.nif"}   # Skyrim ADDN DATA index -> model (000B9FC5 MPSCandleFlame01)
 GLOW_RADIUS = 40.0                   # units: particle systems bigger than this are halos (CandleGlow01: 80), not cards
 # Palette rows (owner's flame_textures run, 2026-11-15): GradFireExplosion is dark red -> orange -> white down to its
