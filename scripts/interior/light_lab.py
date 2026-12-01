@@ -12,6 +12,8 @@ side by side, from the same camera spots, measured against Skyrim's own screensh
 
 Variants (--variants, comma separated):
     old         the converted Skyrim lights with the cell's own settings (what the Whiterun build gives the room)
+    old:power=P:ambient=A:radius=R   the same with LIGHT_POWER P (the lights' lumens x, Whiterun: 2), the ambient cube
+                at scale A (Whiterun: 75) and LIGHT_RADIUS_SCALE R (their reach x, Whiterun: 1); any may be left out
     rig:<g>     the Starfield rig (lightmodel.starfield_rig) at gain g (lightmodel.RIG_GAIN is the build's: 8 = rig v2)
 The lab's cells have no doors anywhere (no --exterior), no NPCs, no navmesh beyond the room's own. tools/owner/light_lab.ps1
 runs it all."""
@@ -36,24 +38,37 @@ FLAT_M = 0.15
 CLEAR_M = 1.0                 # a spot this far or more from anything at eye height, every way
 
 
+# old:<key>=<value>: power = lighting.json LIGHT_POWER (the converted lights' lumens x), ambient = the ambient cube's
+# scale, radius = LIGHT_RADIUS_SCALE (their reach x)
+OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_SCALE"}
+
+
 def tag_of(spec: str) -> str:
-    """'rig:4' -> 'rig4', 'old' -> 'old' (the cell is Lab_<tag>: coc FO4Port_Lab_<tag>)."""
-    return re.sub(r"[^A-Za-z0-9]+", "", spec.replace(".", "p"))
+    """'rig:4' -> 'rig4', 'old' -> 'old', 'old:power=4:ambient=45' -> 'oldp4a45' (the cell is Lab_<tag>)."""
+    kind, *params = spec.split(":")
+    tag = kind + "".join(k[0] + v for k, _, v in (p.partition("=") for p in params) if v) if kind == "old"         else spec
+    return re.sub(r"[^A-Za-z0-9]+", "", tag.replace(".", "p"))
 
 
 def parse_variants(text: str) -> list:
-    """'old,rig:2,rig:4' -> [{"spec", "tag", "kind", "gain"}]."""
+    """'old,old:power=4:ambient=45,rig:2' -> [{"spec", "tag", "kind", "gain", "params"}]."""
     out = []
     for part in (p.strip() for p in text.split(",")):
         if not part:
             continue
         kind, _, val = part.partition(":")
-        if kind == "old" and not val:
-            out.append({"spec": part, "tag": tag_of(part), "kind": "old", "gain": None})
+        if kind == "old":
+            params = {}
+            for kv in (val.split(":") if val else []):
+                k, eq, v = kv.partition("=")
+                if not eq or k not in OLD_PARAMS:
+                    raise ValueError(f"--variants: {part!r}: old takes {', '.join(OLD_PARAMS)} (old:power=4:ambient=45)")
+                params[k] = float(v)
+            out.append({"spec": part, "tag": tag_of(part), "kind": "old", "gain": None, "params": params})
         elif kind == "rig" and val:
-            out.append({"spec": part, "tag": tag_of(part), "kind": "rig", "gain": float(val)})
+            out.append({"spec": part, "tag": tag_of(part), "kind": "rig", "gain": float(val), "params": {}})
         else:
-            raise ValueError(f"--variants: {part!r}: want old or rig:<gain>")
+            raise ValueError(f"--variants: {part!r}: want old[:power=P][:ambient=A] or rig:<gain>")
     if len({v["tag"] for v in out}) != len(out):
         raise ValueError("--variants: two variants with the same name")
     return out
@@ -78,6 +93,9 @@ def variant_lighting(base: dict, v: dict) -> dict:
     else:
         for k in RIG_LIGHTING:
             out.pop(k, None)
+        for k, val in (v.get("params") or {}).items():
+            if OLD_PARAMS.get(k):
+                out[OLD_PARAMS[k]] = f"{val:g}"
     return out
 
 
@@ -208,6 +226,9 @@ def cmd_make(a):
             rig = lightmodel.starfield_rig(export["refs"], export.get("lighting") or {}, *geometry,
                                            light_scale=v["gain"] / lightmodel.RIG_GAIN)
         out = variant_cell(cell, v, rig)
+        if "ambient" in (v.get("params") or {}):         # its own ambient cube (Lab_<tag>.dds) at this scale
+            import make_skyrim_interior as MSI
+            MSI.write_ambient_cube(work, out, v["params"]["ambient"])
         path = os.path.join(work, "cells", out["cell"] + ".json")
         save(path, out)
         paths.append(path)
