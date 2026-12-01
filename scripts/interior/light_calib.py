@@ -99,7 +99,18 @@ def tile_size_m(work, manifest, src):
         return None
 
 
-def cell_json(model_rel, scale):
+# 2026-12-01 (owner: "is there a way to get lights that behave like skyrim into starfield?" - "Yes, measure it"): the
+# same cell with the flat-light settings the converted lights use (lighting-model.md "Flat lights":
+# DisableDistanceAttenuation and RadiusFalloffExponent 1), never measured until then: make --flat
+FLAT_CELL = "S2SLightCalibFlat"
+FLAT_LIGHTING = {"LIGHT_DISTANCE_ATTENUATION": "off", "LIGHT_RADIUS_EXPONENT": "1"}
+
+
+def layout_path(work, cell=CELL):
+    return os.path.join(work, "light_calib_layout.json" if cell == CELL else f"light_calib_layout_{cell}.json")
+
+
+def cell_json(model_rel, scale, cell=CELL):
     refs = [{"formkey": "CALIB:arrival", "type": "Static", "base_editor_id": "COCMarkerHeading", "model": "",
              "pos": [0.0, -STAND_M * UNITS_PER_M, 20.0], "rot": [0.0, 0.0, 0.0], "scale": 1.0,
              "disabled": 0},
@@ -117,7 +128,7 @@ def cell_json(model_rel, scale):
                      "light": {"radius": RADIUS_M * UNITS_PER_M, "color": [255, 255, 255], "fade": 1.0,
                                "flicker": False, "falloff_exponent": fexp, "calib_lumens": round(lm, 1),
                                **({"area_radius_m": area_radius(role)} if area_radius(role) else {})}})
-    return {"schema_version": 2, "cell": CELL, "cell_formkey": None, "refs": refs}
+    return {"schema_version": 2, "cell": cell, "cell_formkey": None, "refs": refs}
 
 
 def cmd_make(a):
@@ -130,8 +141,9 @@ def cmd_make(a):
     model_rel, src = pick
     size = tile_size_m(work, manifest, src)
     scale = round(min(1.0, TILE_M / size), 3) if size else 0.3
-    cell = cell_json(model_rel, scale)
-    path = os.path.join(work, "cells", CELL + ".json")
+    name = FLAT_CELL if getattr(a, "flat", False) else CELL
+    cell = cell_json(model_rel, scale, name)
+    path = os.path.join(work, "cells", name + ".json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(cell, fh, indent=1)
@@ -140,7 +152,8 @@ def cmd_make(a):
     if os.path.exists(txt):
         with open(txt, encoding="utf-8") as fh:
             lines = [ln.strip() for ln in fh]
-    lines = [ln for ln in lines if ln and not ln.endswith(CELL + ".json")] + [path]
+    lines = [ln for ln in lines if ln and not ln.endswith(os.sep + name + ".json")
+             and not ln.endswith("/" + name + ".json")] + [path]
     with open(txt, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     lj = os.path.join(work, "convert", "lighting.json")
@@ -148,14 +161,14 @@ def cmd_make(a):
     if os.path.exists(lj):
         with open(lj, encoding="utf-8") as fh:
             cfg = json.load(fh)
-    cfg[CELL] = dict(CALIB_LIGHTING)
+    cfg[name] = dict(CALIB_LIGHTING, **(FLAT_LIGHTING if name == FLAT_CELL else {}))
     with open(lj, "w", encoding="utf-8") as fh:
         json.dump(cfg, fh, indent=1)
-    with open(os.path.join(work, "light_calib_layout.json"), "w", encoding="utf-8") as fh:
+    with open(layout_path(work, name), "w", encoding="utf-8") as fh:
         json.dump({"model": model_rel, "scale": scale, "tile_m": size, "cols": COLS, "rows": ROWS,
                    "spots": [dict(zip(("role", "value", "falloff_exponent", "height_m", "lumens"), s))
                              for s in layout()]}, fh, indent=1)
-    print(f"light calibration cell FO4Port_{CELL}: {COLS * ROWS} tiles of {model_rel} x{scale} "
+    print(f"light calibration cell FO4Port_{name}: {COLS * ROWS} tiles of {model_rel} x{scale} "
           f"({size or 0:.2f} m model), {SPACING_M:g} m apart -> {path}")
 
 
@@ -261,7 +274,7 @@ def cmd_analyze(a):
     img = np.asarray(Image.open(a.shot).convert("RGB")).astype(float) / 255
     lin = np.where(img <= 0.04045, img / 12.92, ((img + 0.055) / 1.055) ** 2.4)
     lum = 0.2126 * lin[..., 0] + 0.7152 * lin[..., 1] + 0.0722 * lin[..., 2]
-    with open(os.path.join(a.work, "light_calib_layout.json"), encoding="utf-8") as fh:
+    with open(layout_path(a.work, FLAT_CELL if getattr(a, "flat", False) else CELL), encoding="utf-8") as fh:
         spots = [tuple(s[k] for k in ("role", "value", "falloff_exponent", "height_m", "lumens"))
                  for s in json.load(fh)["spots"]]
     blobs = find_tiles(img, len(spots))
@@ -272,7 +285,7 @@ def cmd_analyze(a):
     for t in res["tests"]:
         print(f"  {t['role']:9} {t['d']:4.1f} m  {t['measured'] if t['measured'] is not None else 'off ladder':>10}"
               f"  {t['h1']:8.3f}  {t['skyrim']:8.3f}")
-    out = os.path.join(a.work, "light_calib_result.json")
+    out = os.path.join(a.work, "light_calib_result" + ("_flat" if getattr(a, "flat", False) else "") + ".json")
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(res, fh, indent=1)
     print(f"written: {out}")
@@ -283,6 +296,7 @@ def main(argv=None):
     ap.add_argument("cmd", choices=("make", "analyze"))
     ap.add_argument("--work", required=True)
     ap.add_argument("--shot", help="analyze: the screenshot")
+    ap.add_argument("--flat", action="store_true", help="the flat-light copy (FO4Port_S2SLightCalibFlat, FLAT_LIGHTING)")
     a = ap.parse_args(argv)
     return cmd_make(a) if a.cmd == "make" else cmd_analyze(a)
 

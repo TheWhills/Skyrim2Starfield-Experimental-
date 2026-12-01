@@ -895,3 +895,34 @@ The Whiterun build uses P 2, A 75, R 1. Median vs Skyrim in stops, at entrance /
   falloff, not the lumens, is what differs).
 - **No setting of these three matches both floors.** The nearest is P32 A30 R1.5 at the entrance and back
   (-0.85 / -0.87), but its upstairs is +1.39 and it is a stop spottier.
+
+### Can Starfield's lights fall off like Skyrim's? Measured 2026-12-01 (owner: "is there a way to get lights that behave like skyrim into starfield?" - "Yes, measure it")
+The calibration cell, twice in S2SLightLab.esm (light_lab.ps1 -Calib), one overhead shot each (scripts/game/calib_shot.ps1:
+no-clip 75 m up, camera down), light_calib analyze:
+- FO4Port_S2SLightCalib: Starfield's defaults (the template's radius window exponent 4, distance attenuation on);
+- FO4Port_S2SLightCalibFlat: the converted lights' "flat" settings since 2026-11-29 (LIGHT_DISTANCE_ATTENUATION off =
+  Light flag DisableDistanceAttenuation, LIGHT_RADIUS_EXPONENT 1).
+
+Falloff relative to 2 m (point light; radius 8 m; the sphere rows of 0.5 and 1.5 m read the same within 0.1):
+
+| d (m) | default | flat settings | default, 2026-11-21 | Skyrim (1 - (d/8)^2) |
+|---|---|---|---|---|
+| 1 | 2.25 | 2.47 | 2.0 - 2.5 | 1.05 |
+| 1.5 | 1.52 | 1.58 | 1.37 - 1.51 | 1.03 |
+| 3 | 0.50 | 0.42 | 0.47 - 0.62 | 0.92 |
+| 4 | 0.29 | 0.19 | 0.27 - 0.35 | 0.80 |
+| 6 | 0.114 | 0.044 | 0.10 - 0.13 | 0.47 |
+
+- **Verified: DisableDistanceAttenuation does not remove the inverse square** on these omni lights. The flat cell
+  fits lm (1 - d/8) / (d^2 + 1.8): 2.42 / 0.22 / 0.05 at 1 / 4 / 6 m.
+- **The radius window exponent works.** Exponent 1 dims the far part of each light (-0.6 stop at 4 m, -1.4 at 6 m
+  against the default 4). So the converted lights' flat settings since 2026-11-29 cut their reach. **Correction** of
+  "Flat lights" above: the flag's effect was a supported hypothesis, now disproved, and exponent 1 is a step away
+  from Skyrim's shape, not towards it.
+- **Verified: a sphere area light of 0.5 or 1.5 m does not change the curve** (as PluginSpike sets AreaLight.Radius).
+  Vanilla's per-reference LightArea (width / height) is unresolved.
+- **So no setting of one Starfield light gives Skyrim's falloff.** It is nearly flat to half the radius, while
+  Starfield's always falls as about 1 / d^2. Skyrim's broad, even light can only be approached by:
+  - the default window (exponent 4: more reach than 1);
+  - lights hung farther from what they light (1 / d^2 varies less across a room seen from 3 - 5 m than from 0.5 - 4 m);
+  - many overlapping lights: Starfield's own rooms, 10 - 25 per 100 m2.

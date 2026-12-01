@@ -16,6 +16,9 @@ param(
     [string]$SF = "D:\SteamLibrary\steamapps\common\Starfield",
     [string]$Texconv = "C:\Modding\tools\texconv.exe",
     [switch]$LightsOnly,
+    # 2026-12-01 (owner: "Yes, measure it"): also the light falloff calibration cells, FO4Port_S2SLightCalib (Starfield's
+    # default falloff) and FO4Port_S2SLightCalibFlat (the converted lights' flat settings); shots: scripts\game\calib_shot.ps1
+    [switch]$Calib,
     [switch]$NoInstall,
     # the Whiterun build's (riverwood_doors.ps1) defaults, so a variant here looks as it would there
     [double]$AmbientScale = 75,
@@ -61,6 +64,12 @@ if (-not $LightsOnly) {
 Step "3. one cell per lighting variant: $Variants"
 & python -I scripts\interior\light_lab.py make --work $Work --skyrim-data $SKY --cell $Cell --variants $Variants
 if ($LASTEXITCODE -ne 0) { Fail "light_lab make" }
+if ($Calib) {
+    & python -I scripts\interior\light_calib.py make --work $Work
+    if ($LASTEXITCODE -ne 0) { Fail "light_calib make" }
+    & python -I scripts\interior\light_calib.py make --work $Work --flat
+    if ($LASTEXITCODE -ne 0) { Fail "light_calib make --flat" }
+}
 Step "4. $Plugin"
 $env:STARFIELD_DATA = "$SF\Data"
 $env:PLUGIN_NAME = $Plugin
