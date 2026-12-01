@@ -396,6 +396,38 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
             $"area {nl.AreaLight?.Type} {nl.AreaLight?.Radius:0.##} m"));
     return nl.FormKey;
 }
+// 2026-12-01 (owner: "Yes, Dragonsreach first"): a light of the room's Starfield rig (fo4sf.lightmodel.starfield_rig,
+// the cell JSON's "sf_rig"): a copy of the vanilla kit light it names (template: a down / wash spotlight or a glow omni,
+// as the Lodge uses them) with the rig's colour (through LIGHT_COLOUR_GEL_MIRED, as every converted light: Starfield shows
+// Skyrim's colours too white, 2026-11-29), lumens x RIG_POWER (lighting.json, default 1), radius and cone. Everything else
+// - falloff, distance attenuation, shadows, volumetrics, flags - stays the kit light's own.
+FormKey RigLight(string cell, JsonElement s)
+{
+    var tplKey = new FormKey(sfEsm, Convert.ToUInt32(s.GetProperty("template").GetString()!, 16));
+    var c = s.GetProperty("color");
+    int cr = c[0].GetInt32(), cg = c[1].GetInt32(), cb = c[2].GetInt32();
+    var gelMired = double.Parse(Setting(cell, "LIGHT_COLOUR_GEL_MIRED", "0"), CultureInfo.InvariantCulture);
+    double power = double.Parse(Setting(cell, "RIG_POWER", "1"), CultureInfo.InvariantCulture);
+    double lm = s.GetProperty("lumens").GetDouble() * power;
+    float radius = s.GetProperty("radius_m").GetSingle();
+    float? fov = s.TryGetProperty("fov", out var fv) && fv.ValueKind == JsonValueKind.Number ? fv.GetSingle() : null;
+    var key = string.Create(CultureInfo.InvariantCulture, $"RIG:{tplKey.ID:X6}:{cr},{cg},{cb}:{gelMired:0.#}:{lm:0}:{radius:0.0}:{fov:0.#}");
+    if (lightBases.TryGetValue(key, out var have)) return have;
+    if (!SfCache().TryResolve<ILightGetter>(tplKey, out var tpl))
+        throw new InvalidOperationException($"rig template {tplKey} is not a LIGH in Starfield.esm");
+    var nl = (Light)tpl.Duplicate(Id(key));
+    if (nl.SoundReference != null) { nl.SoundReference = null; soundsCleared.Add($"light {tpl.EditorID}"); }
+    nl.EditorID = $"FO4Port_RigLight_{lightBases.Count:D3}";
+    var oldColour = GetProp(nl, "Color") is System.Drawing.Color oc ? oc : System.Drawing.Color.White;
+    var (gr, gg, gb) = ColourGel(cr, cg, cb, gelMired);
+    SetProp(nl, "Color", System.Drawing.Color.FromArgb(oldColour.A, gr, gg, gb));
+    SetProp(nl, "PbrLuminousPowerLm", (uint)Math.Max(1, Math.Round(lm)));
+    SetProp(nl, "Radius", radius);
+    if (fov is float f) SetProp(nl, "FOV", f);
+    mod.Lights.Add(nl);
+    lightBases[key] = nl.FormKey;
+    return nl.FormKey;
+}
 void SkyrimAmbient(Cell cell, string src4, JsonElement sl, FormKey templateKey)
 {
     if (!SfCache().TryResolve<ILightingTemplateGetter>(templateKey, out var tpl))
@@ -1237,6 +1269,10 @@ foreach (var cellPath in cellPaths)
     var placedBySource = new Dictionary<string, FormKey>();               // Skyrim / FO4 ref -> its new reference
     int lights = 0, placed = 0, skipped = 0, disabled = 0, innerDoors = 0, effectRefs = 0, itemsPlaced = 0;
     int shadowSpots = 0;
+    // 2026-12-01: LIGHT_RIG "starfield" (lighting.json) with the cell JSON's "sf_rig": the rig replaces the converted lights
+    JsonElement? rigLights = Setting(src4, "LIGHT_RIG", "skyrim") == "starfield" && root.TryGetProperty("sf_rig", out var rigj)
+        && rigj.ValueKind == JsonValueKind.Object && Environment.GetEnvironmentVariable("FO4PORT_NO_LIGHTS") != "1"
+        ? rigj.GetProperty("lights") : null;
     foreach (var r in root.GetProperty("refs").EnumerateArray())
     {
         var src = r.GetProperty("formkey").GetString()!;
@@ -1250,6 +1286,7 @@ foreach (var cellPath in cellPaths)
         else if (r.GetProperty("type").GetString() == "Light")
         {
             if (Environment.GetEnvironmentVariable("FO4PORT_NO_LIGHTS") == "1") continue;
+            if (rigLights is JsonElement) continue;          // a rig room: its Starfield rig lights it (below)
             var pos = Pos(r.GetProperty("pos"));
             if (lit.Any(q => Math.Abs(q.X - pos.X) < merge && Math.Abs(q.Y - pos.Y) < merge && Math.Abs(q.Z - pos.Z) < merge)) continue;
             lit.Add(pos);
@@ -1376,6 +1413,26 @@ foreach (var cellPath in cellPaths)
             sourceMap[src] = fo.FormKey.ToString();
             furnPlaced++;
         }
+    if (rigLights is JsonElement rig)
+    {
+        var rigKinds = new SortedDictionary<string, int>();
+        int ri = 0;
+        foreach (var s in rig.EnumerateArray())
+        {
+            var kind = s.GetProperty("kind").GetString()!;
+            var ro = s.GetProperty("rot");
+            var o = new PlacedObject(Id($"REFR:{cellName}:rig:{ri++}"), release)
+            {
+                Base = new FormLinkNullable<IPlaceableObjectGetter>(RigLight(src4, s)),
+                Position = Pos(s.GetProperty("pos")),
+                Rotation = new P3Float(ro[0].GetSingle(), ro[1].GetSingle(), ro[2].GetSingle()),
+            };
+            cell.Temporary.Add(o);
+            rigKinds[kind] = rigKinds.GetValueOrDefault(kind) + 1;
+            lights++;
+        }
+        Console.WriteLine($"  Starfield rig: {string.Join(", ", rigKinds.Select(kv => $"{kv.Value} {kv.Key}"))} (in place of the converted lights)");
+    }
     if (furnPlaced > 0) Console.WriteLine($"  furniture: {furnPlaced} references");
     if (itemsPlaced > 0) Console.WriteLine($"  items: {itemsPlaced} references (ALCH / MISC copies, dynamic)");
     var navNote = WriteNavmeshes(cell, cellName, root, placedBySource);

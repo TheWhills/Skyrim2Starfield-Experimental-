@@ -607,6 +607,66 @@ class InteriorLookTests(unittest.TestCase):
         for s in ('SetProp(nl, "Type", "ShadowSpotlight")', '"SHADOW_LIGHTS", "spot"', 'spot == "down" ? 1.5 * Math.PI : 0.5 * Math.PI'):
             self.assertIn(s, ps)
 
+    def test_starfield_rig_lights_a_room_like_the_lodge(self):
+        # 2026-12-01 (owner: "Yes, Dragonsreach first"): a room lit by Starfield kit lights solved to Skyrim's light on
+        # its floor and walls (lightmodel.starfield_rig), not by its converted Skyrim lights
+        from fo4sf import exterior as EX, lightmodel as LM, skyriminterior
+        W, D, H = 9.0, 6.0, 4.0                                        # a closed 9 x 6 x 4 m box
+        c = [(x, y, z) for x in (0.0, W) for y in (0.0, D) for z in (0.0, H)]
+        idx = {v: i for i, v in enumerate(c)}
+
+        def quad(a, b, cc, d):
+            return [(idx[a], idx[b], idx[cc]), (idx[a], idx[cc], idx[d])]
+        tris = (quad((0, 0, 0), (W, 0, 0), (W, D, 0), (0, D, 0)) + quad((0, 0, H), (W, 0, H), (W, D, H), (0, D, H))
+                + quad((0, 0, 0), (W, 0, 0), (W, 0, H), (0, 0, H)) + quad((0, D, 0), (W, D, 0), (W, D, H), (0, D, H))
+                + quad((0, 0, 0), (0, D, 0), (0, D, H), (0, 0, H)) + quad((W, 0, 0), (W, D, 0), (W, D, H), (W, 0, H)))
+        pts, tris = np.asarray(c, float), np.asarray(tris, int)
+        statics = [{"formkey": f"00020{i}:Skyrim.esm", "type": "Static", "base_editor_id": "Table", "model": "t.nif",
+                    "pos": [x * 70, y * 70, 0.0], "rot": [0, 0, 0], "scale": 1.0, "disabled": 0}
+                   for i, (x, y) in enumerate(((1, 1), (4.5, 3), (8, 5), (1, 5), (8, 1)))]
+        hearth = {"formkey": "000300:Skyrim.esm", "type": "Light", "base_editor_id": "Hearth", "model": "",
+                  "pos": [1.5 * 70, 3 * 70, 0.5 * 70], "rot": [0, 0, 0], "scale": 1.0, "disabled": 0,
+                  "light": {"flags": 0x1009, "radius": 7 * 70, "fade": 1.5, "color": [216, 170, 101]}}
+        lighting = {"ambient": [91, 80, 64]}
+        rig = LM.starfield_rig(statics + [hearth], lighting, pts, tris)
+        kinds = [r["kind"] for r in rig["lights"]]
+        self.assertGreaterEqual(kinds.count("down"), 3)                # 5 columns; the hearth's own glow lights one
+        self.assertGreaterEqual(kinds.count("wash"), 1)                # a wall the downlights reach too little
+        self.assertEqual(kinds.count("glow"), 1)                       # the hearth itself
+        near = sum(r["lumens"] for r in rig["lights"] if r["pos"][0] < W / 2 * 70)
+        far = sum(r["lumens"] for r in rig["lights"] if r["pos"][0] > W / 2 * 70)
+        self.assertGreater(near, far)                                  # the hearth's half: Skyrim's warm end
+        for r in rig["lights"]:
+            self.assertEqual(r["template"], LM.RIG_TEMPLATES[r["kind"]])
+            self.assertTrue(LM.RIG_MIN_LM <= r["lumens"] <= LM.RIG_MAX_LM)
+            axis = EX.ref_matrix(r["rot"])
+            if r["kind"] == "down":                                    # hung under the ceiling, shining down (+X)
+                self.assertAlmostEqual(r["pos"][2], (H - LM.RIG_HANG_M) * 70, delta=1)
+                self.assertAlmostEqual(axis[6], -1.0, places=3)
+            if r["kind"] == "wash":                                    # shining at a wall (sideways and down)
+                self.assertLess(axis[6], 0.0)
+                self.assertGreater(abs(axis[0]) + abs(axis[3]), 0.5)
+            self.assertGreater(r["color"][0], r["color"][2])          # warm: red over blue
+        for d in ((0, 0, -1), (0.6, -0.6, -0.5), (-1, 0, 0)):          # aim_rotation turns local +X onto d
+            m = EX.ref_matrix(LM.aim_rotation(d))
+            n = math.sqrt(sum(v * v for v in d))
+            for k in range(3):
+                self.assertAlmostEqual(m[3 * k], d[k] / n, places=6)
+        # plugin_cell: only for a rig room, from the lights as exported
+        export = {"cell": "Room", "refs": statics + [hearth], "lighting": lighting, "navmeshes": []}
+        self.assertNotIn("sf_rig", skyriminterior.plugin_cell(export, [], geometry=(pts, tris)))
+        cell = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=1.0)
+        self.assertEqual(len(cell["sf_rig"]["lights"]), len(rig["lights"]))
+        sys.path.insert(0, os.path.join(REPO, "scripts", "interior"))
+        import make_skyrim_interior as MSI
+        self.assertIn("WhiterunDragonsreach", MSI.STARFIELD_RIG_CELLS)
+        self.assertEqual(MSI.RIG_LIGHTING["ENV_AMBIENT"], "0")
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
+            ps = fh.read()
+        for s in ('FormKey RigLight(string cell, JsonElement s)', '"LIGHT_RIG", "skyrim") == "starfield"',
+                  'if (rigLights is JsonElement) continue;', '"RIG_POWER", "1"'):
+            self.assertIn(s, ps)
+
 
 class SoundTests(unittest.TestCase):
     def test_skyrim_sound_markers_become_vanilla_ones(self):

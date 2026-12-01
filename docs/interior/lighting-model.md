@@ -713,3 +713,104 @@ bases, 337 references). Verified unless labelled.
   hangs on or sits over (Starfield's room lights: down from ceilings); everything else stays a non-shadow omni. The
   colour stays Skyrim's (inside Starfield's own warm palette). Open: where a floor-level hearth's shadow spot aims;
   Starfield's limit on shadow lights in view.
+
+## Open fires converted (2026-11-30, owner on Dragonsreach: "the lighting just isnt at all right, we need a way to make it look like ksyrims, not with filters, exposure etc. with ligthing")
+- exterior.FIRE_EFFECT_MODEL_RE lets effects\FXfireWithEmbers* through the effect-mesh skip, and skyrimfire.FIRE_EFFECT
+  takes their coal beds (FXembers) and logs (FXwoodBurning) as flames too. Build 21:33 (verified, manifest): all five
+  fire models converted (FXfireWithEmbers01 11 shapes, _lite 3, 02 10, 03 2, Logs01 8), 77 references placed in 17
+  cells (Dragonsreach 18). Not seen in game.
+
+## Audit: how Starfield lights its own warm interiors (2026-12-01, owner: "can we audit starfield cells for lighting, like akila, the lodge especially, other places that might have warm lighting")
+Source: `SfInspect cellaudit <out dir> <cell>...` (new): the cell's lighting fields, its lighting template, every placed
+light with pack-ins expanded (three levels, transforms applied), the per-reference light overrides, and the other
+non-static bases. Floor area = 2 x 2 m tiles that hold any placed object (multi-storey rooms count once). Verified
+(Starfield.esm, read with Mutagen) unless labelled.
+
+| room | lights | per 100 m2 | shadow spots | aim down / side / up (spots) | median light height |
+|---|---|---|---|---|---|
+| The Lodge (CityNewAtlantisLodgeInt) | 498 | 22 | 298 (+111 non-shadow spots, 89 omnis) | 154 / 192 / 63 | 0.93 |
+| Akila Stoneroot Inn | 107 | 18 | 96 | 71 / 18 / 7 | 0.27 |
+| Akila The Rock | 337 | 25 | 324 | 284 / 26 / 14 | 0.68 |
+| Akila Coe Estate | 94 | 18 | 92 | 76 / 15 / 1 | 0.77 |
+| Akila Cartwright Manor | 82 | 16 | 81 | 53 / 24 / 4 | 0.73 |
+| Akila Langston Manor | 50 | 17 | 50 | 13 / 36 / 1 | 0.48 |
+| Akila GalBank | 160 | 22 | 144 | 80 / 61 / 7 | 0.67 |
+| Akila Coe Museum | 46 | 18 | 46 | 28 / 16 / 2 | 0.73 |
+| Akila Sanctum Universum | 27 | 10 | 24 | 14 / 1 / 9 | 0.86 |
+| New Atlantis Sanctum Universum | 50 | 13 | 25 | 22 / 10 / 0 | 0.44 |
+| Sonny DiFalco Estate | 910 | 16 | 659 | 389 / 398 / 86 | 0.64 |
+| Buried Temple 01 | 1141 | 9 | 812 | 285 / 527 / 203 | 0.52 |
+| **Ours: Whiterun, 26 rooms** | 320 | **3.2** | 56 aimed (the rest non-shadow omnis) | | |
+| **Ours: Dragonsreach** | 28 | **1.7** | 3 | | |
+
+Aim: the spot's local +X in world space (the axis is a supported hypothesis, above); height: 0 = the room's 5 % z, 1 =
+its 95 % z.
+- **Lights, not ambient, light the room.** Every audited room's environment map is `blackcube.dds`; the cell ambient is
+  the default (40, 36, 23) with no directional ambient in the template. The Lodge uses ShipInteriorLT (006658, ours too:
+  all its ambient / directional colours 0). The fill we put in a cube map (ENV_AMBIENT_SCALE) is something no vanilla
+  room does. Starfield's rooms get that fill from many lights instead.
+- **5 - 8 times our density, nearly all shadow-casting spotlights.** 10 - 25 lights per 100 m2, 60 - 100 % of them
+  ShadowSpotlight, base radius 8 m and FOV 150 (or 120). They aim down from the ceiling, sideways (wall washers) and up
+  (bounce). In the Lodge, sideways is the largest group. The Lodge also has 64 green-tinted spots
+  (LGT_Interior_Spot_SS_Green_002, (208, 240, 185)) among its warm ones. Supported hypothesis: these are hand-placed
+  bounce light off its green walls, standing in for indirect light.
+- **Every light is tuned where it is placed** (per-reference overrides; fractions over the 12 rooms):
+  - a radius offset on most (the base 8 m becomes a median of 4 - 10.5 m);
+  - a fade offset (Fade1PlusMinus, median +0.25 .. +1.0; that it multiplies the lumens like Skyrim's fade is a
+    supported hypothesis);
+  - an FOV offset;
+  - area-light sizes (LightArea width / height, e.g. 1.9 x 1.9 m);
+  - barndoors;
+  - volumetric strength;
+  - static shadow maps;
+  - contact-shadow components.
+
+  Lumens per m2 of floor: 420 - 2000, The Rock 11,700.
+- **Colour.** Most lights are named Warm_001 .. _011. Most references also carry a LightColors override, whose fields
+  Mutagen has not decoded: a colour such as (54, 253, 128, 255), a float of about -0.44, then 0xAB fill bytes.
+  **Unresolved** what it does. Until it is decoded, the base colours are the known part.
+- **Picture.** Each area has its own image space: LGT_LUT_Int_TheLodge_curve (10ED54) for the Lodge,
+  LGT_LUT_Int_AkilaCity_curve (1BF2FB) for all of Akila's interiors, LGT_LUT_Int_Gen_v05_curve for New Atlantis's
+  Sanctum. The Lodge also places 57 PostEffectVolume statics. What those volumes switch is **unresolved**.
+- **Fixtures.** Light fixtures are ordinary statics next to the lights: the Lodge has NA_Lodge_Chandelier01 x5,
+  LampFloor01 x21, CandleGen_* and LP_Lights_Vol_REF x4 (a volumetric light-shaft mesh, by name). Lights are placed
+  directly in the cell, not inside pack-ins (0 of 498 in the Lodge).
+- **What this means for Whiterun** (a proposal, to be confirmed with the owner):
+  - Light each room as Starfield does: about 15 - 20 lights per 100 m2, mostly 8 m shadow spotlights with Starfield's
+    warm bases. Place them where Skyrim's lights and fixtures are, plus down-lights under the ceiling, wall washers and
+    warm bounce spots off the floor.
+  - Use Skyrim's light positions and colours as the guide for where the warmth is, not as the lights themselves.
+  - Drop the ambient cube (blackcube, as vanilla).
+  - Use one of Starfield's warm interior image spaces (the Lodge's or Akila's) in place of our adapted DefaultImageSpace.
+
+## The Starfield rig, Dragonsreach first (2026-12-01, owner: "Yes, Dragonsreach first")
+Code: fo4sf.lightmodel.starfield_rig (Python, from the exported cell and its collision), PluginSpike RigLight and the
+"sf_rig" placement. The switch is LIGHT_RIG starfield in lighting.json (make_skyrim_interior.STARFIELD_RIG_CELLS). The
+rig room's converted Skyrim lights are not placed, and it has no ambient cube (ENV_AMBIENT 0) and no cell ambient of
+Skyrim's (CELL_AMBIENT template).
+- **Targets:** Skyrim's light on each floor point (5 per 3 m column and storey; a storey is a surface with 2.2 m or
+  more open above it, found by casting down through the collision) and on each wall within 3 m of one. Skyrim's light
+  there is skyrim_light_at with the cell's ambient (the rig must bring the ambient too), linearised, x RIG_K 63.1. RIG_K
+  is the reference light's illuminance at 4 m per Skyrim's seen light there: the matched rule's scale, measured light
+  falloff with distance attenuation.
+- **Lights:**
+  - "down": a copy of LGT_Interior_Spot_SS_Warm_006_8k (10ED80), FOV 150, hung 0.4 m under the ceiling (at most 6 m
+    above the floor), aimed down. Its reach is the hang height + 1.5 m (the Lodge shortens its kit lights to a median
+    4.3 m), so neighbours share the floor.
+  - "wash": a copy of LGT_Interior_Spot_NS_Warm_011_8k (25658A), 1.2 m off the wall and at most 3 m up, aimed at it.
+  - "glow": a copy of LGT_Interior_Omni_NS_Warm_003_4k (12A754) at each Skyrim light, radius 0.3 x Skyrim's (1.5 - 4 m),
+    matching Skyrim's light at 1 m. Its share is taken off the targets first.
+
+  Lumens are solved by weighted NNLS (Lee-Seung, 60 iterations; a column's five floor points weigh as much as one wall
+  point). Shadow downlights stop at the collision (ray cast); lights under 300 lm are dropped. Colour: the lit points'
+  Skyrim chroma as display sRGB, through the measured gel (LIGHT_COLOUR_GEL_MIRED 30). RIG_POWER in lighting.json
+  scales every rig light. Each light's own falloff, attenuation, shadow, volumetrics and flags are left as Starfield's.
+- **Dragonsreach, offline** (the Whiterun export and collision, 53 s): 181 lights (108 down, 45 wash, 28 glow, about
+  11 per 100 m2, against 28 converted lights before). Lumens: down median 2300 (p90 10000), wash 860, glow 4000. The
+  weighted fit is off by 40 % rms. The colours are near-white to warm (255, 255, 248 .. 255, 216, 144) before the gel,
+  as Dragonsreach's own Skyrim lights are near-white (fill 235, 221, 199; window 205, 218, 217).
+- **Assumptions to check in game:**
+  - the spot axis (+X);
+  - lumens spread over the cone;
+  - RIG_K at the pinned EV 4 (too dark or too bright overall: RIG_POWER);
+  - whether 108 shadow-casting spots in one hall cost too much.

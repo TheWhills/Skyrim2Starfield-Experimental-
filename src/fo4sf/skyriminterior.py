@@ -612,7 +612,8 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
     return out
 
 
-def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometry=None) -> dict:
+def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometry=None, light_rig=False,
+               rig_light_scale=None) -> dict:
     """The cell JSON PluginSpike reads (`cell`, `refs` with formkey / type / base_editor_id / model / pos / rot / scale /
     disabled): the references selected for conversion, every light (with its Skyrim "light" data: PluginSpike makes a
     Starfield light per distinct Skyrim light), the cell's "skyrim_lighting", and one COCMarkerHeading at the arrival
@@ -654,6 +655,14 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
     pts = lightmodel.sample_points(export["refs"])
     # 2026-11-29: lights right against a surface move into open space (lightmodel.clear_of_surfaces; geometry =
     # collision_geometry of the cell), before their lumens are fitted where their light lands
+    # 2026-12-01: Starfield's own rig (lightmodel.starfield_rig) from the Skyrim lights as exported, before anything
+    # below moves or splits them; PluginSpike places it in place of the converted lights when LIGHT_RIG is "starfield"
+    if light_rig and geometry is not None:
+        mean0 = lightmodel.room_mean_linear(export.get("lighting") or {}, export["refs"])
+        scale0 = rig_light_scale if rig_light_scale is not None else (
+            lightmodel.adaptation_scale(mean0) if mean0 is not None else 1.0)
+        out["sf_rig"] = lightmodel.starfield_rig(export["refs"], export.get("lighting") or {}, *geometry,
+                                                  light_scale=scale0)
     if geometry is not None:
         for r in refs:
             if r.get("type") == "Light" and isinstance(r.get("light"), dict):

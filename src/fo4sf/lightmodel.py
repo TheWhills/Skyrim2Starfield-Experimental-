@@ -482,3 +482,222 @@ def shadow_aim(pos_units, light: dict, points_m, tris):
     aim = "down" if (ceiling <= floor or floor >= SHADOW_HANG_M) else "up"
     r = lambda v: round(v, 2) if math.isfinite(v) else None
     return {"aim": aim, "floor_m": r(floor), "ceiling_m": r(ceiling)}
+
+
+# --- Starfield's own lighting rig (2026-12-01, docs/interior/lighting-model.md "Audit: how Starfield lights its own
+# warm interiors"; owner: "Yes, Dragonsreach first") -------------------------------------------------------------------
+# Starfield's warm rooms (the Lodge, Akila's inn and estates) are lit by 10 - 25 lights per 100 m2 and no ambient:
+# ShadowSpotlights hung under the ceiling and aimed down, spotlights washing the walls, small omnis at the fixtures. The
+# rig builds that for a converted room: Skyrim's lights are not converted one by one; they say how much light, and what
+# colour, each floor and wall point had in Skyrim (skyrim_light_at with the cell's ambient: the rig has none of its
+# own), and Starfield kit lights are placed and solved (non-negative least squares) to put that light back:
+#   - "down": one per RIG_GRID_M column and storey (floor = a surface with RIG_MIN_CLEAR_M or more open above it, up to
+#     the next surface), hung RIG_HANG_M under that ceiling but at most RIG_MAX_HANG_M above the floor;
+#   - "wash": a wall within RIG_WALL_M of a floor point gets a spot RIG_WASH_OFF_M off it, aimed at it;
+#   - "glow": each Skyrim light keeps a small omni at its place (the candle or fire itself), radius RIG_GLOW_R of its own.
+# Units: as starfield_point (the measured falloff with distance attenuation, as the vanilla kit lights have it), with
+# Skyrim's seen light (linear) x RIG_K = the reference light's illuminance at 4 m per its seen light there
+# (MATCH_REF), the scale the matched rule uses. A spot spreads its lumens over its cone (supported hypothesis, the
+# SHADOW_SPOT_LUMENS note); the axis is local +X (supported hypothesis, shadow_aim).
+RIG_TEMPLATES = {"down": "10ED80",     # LGT_Interior_Spot_SS_Warm_006_8k: ShadowSpotlight 8000 lm, 8 m (the Lodge: 33)
+                 "wash": "25658A",     # LGT_Interior_Spot_NS_Warm_011_8k: NonShadowSpotlight, FOV 150 (the Lodge: 88)
+                 "glow": "12A754"}     # LGT_Interior_Omni_NS_Warm_003_4k: omni 4000 lm, 2 m (the Lodge: 14)
+RIG_FOV = {"down": 150.0, "wash": 150.0, "glow": None}
+RIG_GRID_M = 3.0
+RIG_MIN_CLEAR_M = 2.2
+RIG_HANG_M = 0.4
+RIG_MAX_HANG_M = 6.0
+# a downlight reaches RIG_REACH_M past the floor below it (the Lodge shortens its 8 m kit lights where it places them:
+# median 4.3 m), so neighbours share the floor and none lights the whole room; five floor points per column
+RIG_REACH_M = 1.5
+RIG_MIN_REACH_M = 4.0
+RIG_WALL_M = 3.0
+RIG_WASH_OFF_M = 1.2
+RIG_WASH_HEIGHT_M = 3.0
+RIG_WASH_MERGE_M = 2.5
+RIG_GLOW_R = (0.3, 1.5, 4.0)           # fraction of the Skyrim radius, held to 1.5 .. 4 m
+RIG_MIN_LM, RIG_MAX_LM = 300.0, 60000.0
+RIG_ITER = 60
+RIG_MAX_LAYERS = 12
+
+
+def rig_k() -> float:
+    ref = MATCH_REF
+    e = FILL_REF_LM * starfield_falloff(ref["d_m"], ref["radius_m"], exponent=4, attenuation=True) / (4 * math.pi)
+    return e / skyrim_seen(ref["d_m"], ref["radius_m"], ref["fade"])
+
+
+def aim_rotation(d) -> list:
+    """Reference rotation (radians, as exterior.ref_matrix takes them) that turns local +X onto direction d:
+    R (1, 0, 0) = (cos y cos z, -cos y sin z, sin y), so y = asin(d_z), z = atan2(-d_y, d_x)."""
+    n = math.sqrt(sum(v * v for v in d)) or 1.0
+    x, y, z = (v / n for v in d)
+    return [0.0, math.asin(max(-1.0, min(1.0, z))), math.atan2(-y, x) if abs(x) + abs(y) > 1e-9 else 0.0]
+
+
+def _sf_window(d, r):
+    return max(0.0, 1 - (d / r) ** 4) / (d * d + SF_SOFT_M2) if d < r else 0.0
+
+
+def _linear_to_srgb(v):
+    v = max(0.0, min(1.0, v))
+    return 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+
+
+def rig_colour(rgb_linear) -> list:
+    """Display sRGB 0..255 (Starfield authors light colours as display sRGB, the survey) of a linear colour's
+    chroma, brightest channel 255, rounded to steps of 8 (fewer LIGH records)."""
+    m = max(rgb_linear) or 1.0
+    return [int(min(255, round(_linear_to_srgb(v / m) * 255 / 8) * 8)) for v in rgb_linear]
+
+
+def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0) -> dict:
+    """{"lights": [{"kind", "template", "pos" (units), "rot" (radians), "lumens", "radius_m", "fov", "color"}],
+    "targets": n, "fit": relative rms error} for a room: see the block comment above. refs: the cell's references
+    (positions in units; lights with their Skyrim "light"); points_m / tris: its collision (collision_geometry)."""
+    import numpy as np
+    from . import gearfit
+    pts = np.asarray(points_m, float)
+    if not len(pts) or not len(tris):
+        return {"lights": [], "targets": 0, "fit": None}
+    sky = [(r["light"], r["pos"]) for r in refs if r.get("type") == "Light" and isinstance(r.get("light"), dict)
+           and not r.get("disabled") and not r["light"].get("off_by_default")]
+    k = rig_k() * light_scale
+    up = np.array([0.0, 0.0, 1.0])
+    # columns: RIG_GRID_M tiles that hold a reference
+    cols = sorted({(math.floor(r["pos"][0] / UNITS_PER_M / RIG_GRID_M), math.floor(r["pos"][1] / UNITS_PER_M / RIG_GRID_M))
+                   for r in refs})
+    if not cols:
+        return {"lights": [], "targets": 0, "fit": None}
+    xy = np.array([[(i + 0.5) * RIG_GRID_M, (j + 0.5) * RIG_GRID_M] for i, j in cols])
+    top = float(pts[:, 2].max()) + 1.0
+    o = np.column_stack([xy, np.full(len(xy), top)])
+    down = np.tile([0.0, 0.0, -1.0], (len(xy), 1))
+    hits = [[] for _ in xy]                      # per column: surface heights, top first
+    alive = np.arange(len(xy))
+    for _ in range(RIG_MAX_LAYERS):
+        if not len(alive):
+            break
+        t = gearfit.ray_hits(o[alive], down[alive], pts, tris)
+        keep = []
+        for a, tt in zip(alive, t):
+            if np.isfinite(tt):
+                z = o[a, 2] - tt
+                hits[a].append(z)
+                o[a, 2] = z - 0.02
+                keep.append(a)
+        alive = np.array(keep, int)
+    storeys = []                                 # (x, y, floor z, ceiling z)
+    for (x, y), hs in zip(xy, hits):
+        for above, below in zip(hs, hs[1:]):
+            if above - below >= RIG_MIN_CLEAR_M:
+                storeys.append((x, y, below, above))
+    targets, lights, weight = [], [], []         # targets: (point m, normal, rgb linear wanted); weight: a column = a wall
+
+    def wanted(p_m, n):
+        tot = skyrim_light_at(lighting or {}, sky, [v * UNITS_PER_M for v in p_m], tuple(n))["total"]
+        return [_seen_linear(v) * k for v in tot]
+
+    q = RIG_GRID_M / 4
+    for x, y, fz, cz in storeys:
+        p = np.array([x, y, fz + 0.05])
+        targets.append((p, up, wanted(p, up)))
+        weight.append(0.2)
+        for dx, dy in ((-q, -q), (q, -q), (-q, q), (q, q)):     # the column's floor in more detail: nearby lights share it
+            pq = np.array([x + dx, y + dy, fz + 0.05])
+            targets.append((pq, up, wanted(pq, up)))
+            weight.append(0.2)
+        hz = min(cz - RIG_HANG_M, fz + RIG_MAX_HANG_M)
+        lights.append({"kind": "down", "pos": np.array([x, y, hz]), "axis": np.array([0.0, 0.0, -1.0]),
+                       "radius_m": round(max(RIG_MIN_REACH_M, hz - fz + RIG_REACH_M), 1), "own": len(targets) - 5})
+    # walls: four horizontal rays from each storey's floor point at 1.6 m (or half the room's height)
+    wo, wd, wf = [], [], []
+    for x, y, fz, cz in storeys:
+        h = fz + min(1.6, (cz - fz) / 2)
+        for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0)):
+            wo.append((x, y, h)); wd.append(d); wf.append((fz, cz))
+    if wo:
+        t = gearfit.ray_hits(np.array(wo, float), np.array(wd, float), pts, tris)
+        washers = []
+        for oo, dd, (fz, cz), tt in zip(wo, wd, wf, t):
+            if not (np.isfinite(tt) and 0.3 < tt <= RIG_WALL_M):
+                continue
+            dd = np.array(dd, float)
+            w = np.array(oo) + dd * tt
+            q = w - dd * min(RIG_WASH_OFF_M, tt - 0.1)
+            q[2] = min(cz - RIG_HANG_M, fz + RIG_WASH_HEIGHT_M)
+            if any(np.linalg.norm(q - u) < RIG_WASH_MERGE_M for u in washers):
+                continue
+            washers.append(q)
+            n = -dd
+            targets.append((w + n * 0.05, n, wanted(w + n * 0.05, n)))
+            weight.append(1.0)
+            axis = (w - q) / np.linalg.norm(w - q)
+            lights.append({"kind": "wash", "pos": q, "axis": axis, "radius_m": 8.0, "own": len(targets) - 1})
+    if not targets:
+        return {"lights": [], "targets": 0, "fit": None}
+    # glows: fixed (their light at 1 m matches Skyrim's light at 1 m), subtracted from what the others must give
+    glows = []
+    for L, pos in sky:
+        r_sky = float(L.get("radius") or 0.0) / UNITS_PER_M
+        if r_sky <= 0:
+            continue
+        rg = min(RIG_GLOW_R[2], max(RIG_GLOW_R[1], RIG_GLOW_R[0] * r_sky))
+        fade = min(max(float(L.get("fade", 1.0) or 0.0) + float(L.get("ref_fade_delta", 0.0) or 0.0), 0.05), MATCH_FADE_MAX)
+        e1 = skyrim_seen(1.0, r_sky, fade) * k
+        lm = e1 * 4 * math.pi / _sf_window(1.0, rg)
+        c = L.get("color") or (255, 255, 255)
+        glows.append({"kind": "glow", "pos": np.asarray(pos, float) / UNITS_PER_M, "radius_m": round(rg, 1),
+                      "lumens": min(RIG_MAX_LM, max(RIG_MIN_LM, lm)), "color": [int(v) for v in c[:3]]})
+    P = np.array([t[0] for t in targets]); N = np.array([t[1] for t in targets])
+    W = np.array([t[2] for t in targets])                         # wanted, linear rgb
+    tau = W @ np.array([0.2126, 0.7152, 0.0722])
+    for g in glows:
+        v = g["pos"][None] - P
+        d = np.maximum(np.linalg.norm(v, axis=1), NEAR_M)
+        ndl = np.maximum(0.0, (N * v).sum(1) / d)
+        win = np.array([_sf_window(x, g["radius_m"]) for x in d])
+        tau = tau - g["lumens"] * win / (4 * math.pi) * ndl
+    tau = np.maximum(tau, 0.0)
+    # transfer: target x light (spots: lumens over the cone's solid angle, nothing outside it)
+    G = np.zeros((len(targets), len(lights)))
+    for j, L in enumerate(lights):
+        fov = RIG_FOV[L["kind"]]
+        omega = 2 * math.pi * (1 - math.cos(math.radians(fov / 2)))
+        v = P - L["pos"][None]
+        d = np.maximum(np.linalg.norm(v, axis=1), NEAR_M)
+        u = v / d[:, None]
+        inside = (u @ L["axis"]) >= math.cos(math.radians(fov / 2))
+        ndl = np.maximum(0.0, -(N * u).sum(1))
+        win = np.array([_sf_window(x, L["radius_m"]) for x in d])
+        G[:, j] = np.where(inside, win / omega * ndl, 0.0)
+        if L["kind"] == "down":                                   # a shadow spot stops at walls
+            idx = np.nonzero(G[:, j])[0]
+            if len(idx):
+                h = gearfit.ray_hits(np.repeat(L["pos"][None], len(idx), 0), u[idx], pts, tris)
+                G[idx[h < d[idx] - 0.1], j] = 0.0
+    phi = np.array([tau[L["own"]] / max(G[L["own"], j], 1e-9) for j, L in enumerate(lights)])
+    sw = np.sqrt(np.asarray(weight, float))
+    Gw, tw = G * sw[:, None], tau * sw                            # weighted least squares
+    phi = np.clip(phi, 0.0, RIG_MAX_LM) + 1.0
+    for _ in range(RIG_ITER):                                      # Lee-Seung multiplicative NNLS
+        a = Gw @ phi
+        phi = phi * (Gw.T @ tw) / np.maximum(Gw.T @ a, 1e-12)
+        phi = np.minimum(phi, RIG_MAX_LM)
+    fit = float(np.sqrt(np.mean((Gw @ phi - tw) ** 2)) / max(float(np.sqrt(np.mean(tw ** 2))), 1e-9))
+    out = []
+    for j, L in enumerate(lights):
+        if phi[j] < RIG_MIN_LM:
+            continue
+        w = G[:, j] * phi[j]
+        rgb = (W * w[:, None]).sum(0) if w.sum() > 0 else W[L["own"]]
+        out.append({"kind": L["kind"], "template": RIG_TEMPLATES[L["kind"]],
+                    "pos": [round(float(v) * UNITS_PER_M, 1) for v in L["pos"]],
+                    "rot": [round(v, 4) for v in aim_rotation(L["axis"])], "lumens": float(f"{phi[j]:.2g}"),
+                    "radius_m": float(L["radius_m"]), "fov": RIG_FOV[L["kind"]], "color": rig_colour(rgb)})
+    for g in glows:
+        out.append({"kind": "glow", "template": RIG_TEMPLATES["glow"],
+                    "pos": [round(float(v) * UNITS_PER_M, 1) for v in g["pos"]], "rot": [0.0, 0.0, 0.0],
+                    "lumens": float(f"{g['lumens']:.2g}"), "radius_m": g["radius_m"], "fov": None,
+                    "color": [int(round(v / 8) * 8) if v < 252 else 255 for v in g["color"]]})
+    return {"lights": out, "targets": len(targets), "fit": round(fit, 3)}
