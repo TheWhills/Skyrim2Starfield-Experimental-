@@ -3057,3 +3057,14 @@ list whose number only the CK produces; SAM merges into existing lists, and crea
 while adding SFSE / Address Library / Steam-only. One plugin keeps it to one CK run for all creatures. **Alternatives:**
 a script per creature (copies drift); SAM fragments (no list for a new race; possible later as a packaging of the CK
 output, if other animation mods' indexes clash); one plugin per creature (a CK run each).
+
+## 2026-11-30: dragons on a race and graph of their own (Claude; spike docs/spikes/dragon-flight.md)
+**Decision:** a Skyrim-like dragon (flight, landing, hovering, perching) is built as its own race with a translated
+Skyrim behaviour graph, four movement types and a dragon combat style, not on FlyerARace or QuadrupedARace as they
+are; the ground parts (skeleton, body, ragdoll, clips, size) come from the creature pipeline. Three in-game gates in
+order: our own graph loads; Starfield's (dormant) flight AI runs; the graph / engine events match.
+**Why:** Starfield.exe has 37 of SkyrimSE.exe's 41 flight classes (take-off / land / hover / orbit paths, flight
+combat tree, flight event handlers) and every combat style keeps the flight section, but no Starfield content uses
+them; FlyerA has a single movement type and no take-off / landing tags.
+**Alternatives:** FlyerA template (always airborne, perches as furniture: what Starfield's flyers do; the fallback if
+gate 2 fails); SFSE-driven flight from scratch (only for what the engine's own code does not do).

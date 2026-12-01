@@ -1,0 +1,79 @@
+# Spike: Skyrim's dragon flight in Starfield (Claude, 2026-11-30)
+
+**Question (owner):** dragons must eventually do exactly what Skyrim's do (fly with wing movement, take off, land,
+hover, perch, breathe). Which Starfield base should the dragon be built on, and does that need engine work?
+
+**Method (read-only, no disassembly):** `scripts/npc/flight_probe.py --engine` (8.4 s) over Skyrim.esm / Starfield.esm,
+Skyrim's DragonBehavior.hkx, Starfield's graphs (.agx) and descriptors, and both executables' strings (MSVC RTTI
+class names, plain names). Output read from the owner's install; labels per docs/ai/research-log.md.
+
+## Findings
+
+**Skyrim: most of a dragon's behaviour is data (verified).**
+* DragonRace / AlduinRace / UndeadDragonRace: race flags Flies, Walks, NotPushable; movement types
+  Dragon_Default_MT for walk / run / swim / sneak and **Dragon_Flying_MT** for FLMV; also Dragon_Hovering_MT and
+  Dragon_Perching_MT (MNAM DragonDefault / DragonFlying / DragonHovering / DragonPerching).
+* DragonBehavior.hkx: 482 events, 153 variables, 66 state machines, 218 states, 214 clips. The top level switches
+  on the movement state: graph variables iState_DragonDefault / Flying / Hovering / Perching = the movement types'
+  MNAM. Machines for TakeOff (default, vertical, from each perch), Flight (cruise, flap, glide, feather, shout),
+  Hover (idle, turns, shout), Land (default, injured, hasty, crash, per perch), Perch (tower, amp, rock, word-wall,
+  tower attack, lake dive), flight kill grab, furniture (trap, mound, nest).
+* Combat styles: 11 dragon styles; the flight section CSFL (8 floats, xEdit's TES5 names: hover chance, dive-bomb
+  chance, ground-attack chance, hover time, ground-attack time, perch-attack chance, perch-attack time, flying-attack
+  chance), e.g. csDragon 0.52 / 0.36 / 0.85 / 0.42 / 1.0 / 0.5 / 0.5 / 0.75; 38 dragons use csDragon.
+* Perches: furniture DragonPerchRockL02, DragonPerchTower, DragonPerchWordwall (models under
+  Furniture\DragonFurniture), linked by keywords LinkDragonPerch(1-3).
+* Engine-only (the code, steered by the data above): 41 flight classes in SkyrimSE.exe, e.g.
+  CombatBehaviorTreeFlight, CombatPathRequestFlight / Landing / Hover / FlyingAttack, PathBuilderFly{TakeOff, Land,
+  Hover, Orbit, Action}Path, FlightTakeOff / Cruising / Hovering / Landing / Perching / Land / LandEnd /
+  CrashLandStart handlers, BGSProcedureHover / FlightGrab, DiveBombSpeedController, bhkCharacterStateFlying.
+
+**Starfield: the same flight code is in the executable (supported hypothesis: present, not shown to run).**
+* 37 of Skyrim's 41 flight classes are in Starfield.exe under the same names, among them every one listed above
+  except: DragonCameraState (Starfield: FlightCameraState), FlightActionGrab / Release handlers (the flight kill
+  grab), DiveBombSpeedController (Starfield: DiveBombPathController).
+* Settings: fDragonLandingZoneClearRadius, fCombatHoverTimeMin, fCombatPerchAttackTimeMin are strings in both
+  executables (built-in defaults; Skyrim.esm overrides the last two, Starfield.esm does not); every one of Starfield's
+  161 combat styles still has the 32-byte CSFL (121 all zero, 39 with Skyrim's generic flyer values 0.5 / 1.0 / 0.5 /
+  0.5 / 0.5 / 0.5 / 0.5 / 0.75), including cs_CCT_Flyer_Flanking_Balanced.
+* **No Starfield content uses it** (verified): no .agx graph names the events LandEnd, FlightCrashLandStart, Hover,
+  Perch, Glide or DiveBomb; TakeOff / Land appear only in ship graphs (ship code). Dormant code can be broken.
+* The movement-state switch exists in Starfield's graph format (verified): NT_ASSIGN_ISTATE nodes map a movement
+  type's MNAM to a graph state, e.g. human_root.agx HumanDefault 0 ... HumanSwimming 8, NPCZeroG 18 (20 states);
+  creature_root.agx FlyerADefault 0, CreatureFlyingDefault 0. So a dragon graph with DragonDefault / DragonFlying /
+  DragonHovering / DragonPerching states can be expressed (Skyrim's iState_<MNAM> variables, Starfield's table).
+
+**Starfield's flyer (FlyerARace: Cassowary, Bat ... 14 audio-template NPCs) is not a dragon (verified).**
+* One movement type, FlyerA_Default_MT, for both WKMV and FLMV: it does not switch between ground and air.
+* Graph creature_flying.agx: Idle, Walk / Run (4 directions, start / stop), SoarForward, PitchUp / PitchDown,
+  TurnLeft / Right, LeanRight; no take-off, landing or hover tags. 38 descriptors.
+* Its landing is furniture: CreatureFlyerAPerchStanding (AnimFurnPerchStanding, enter / exit through geometry;
+  descriptors furniture\perchstanding EnterFromStand / Idle / ExitToStand), the same idea as Skyrim's perches, but
+  entered by the furniture system, not by the flight AI's land path.
+
+## Verdict
+
+* **No engine reverse-engineering to understand Skyrim's dragons**: the behaviour is in data (graph, movement types,
+  combat styles, perches) and the code's interface is visible from names.
+* **Template: neither FlyerA nor QuadrupedA as they are.** A Skyrim-like dragon needs its own race with its own graph:
+  Skyrim's DragonBehavior translated (src/fo4sf/behavior_to_agx.py exists, never yet loaded in game), four movement
+  types (Default / Flying / Hovering / Perching) with the race's FLMV, a combat style with csDragon's CSFL, and the
+  perches as furniture. Everything a ground dragon on QuadrupedA builds (skeleton, body, ragdoll, clips, size) is
+  reused; only the race's graph, movement types and descriptor tags change. **Go**, with three gates, each a small
+  in-game test before the next is built:
+  1. **A graph of our own loads.** A race pointed at a new .agx (first a renamed copy of a vanilla graph with one
+     change) animates after the CK GenerateAnimInfo run. Everything after depends on this; never tested so far.
+  2. **The dormant flight AI runs.** A flying-capable race (FLMV to a flying MOVT, a CSFL with hover / landing on)
+     takes off, hovers and lands on its own in combat; console checks for the movement type. If it never leaves
+     one state: the SFSE plugin (native/combat) drives the movement state (the classes it would call are named
+     above), or the dragon flies Starfield's way (always airborne + perches).
+  3. **The graph / engine events match.** The flight handlers react to the translated graph's TakeOff / LandEnd /
+     FlightCrashLandStart; where a name differs, the SFSE plugin or the graph bridges it.
+* Breath (shout spells), the flight kill grab (its handlers are gone in Starfield), killmoves and the soul absorb stay
+  separate pieces after flight.
+
+## Unresolved
+* Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
+* Whether the game loads a new .agx graph name (gate 1), and whether the CK run needs anything more for it.
+* Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
+* How big actors path and collide (the capsule from the skeleton shell; shared with the ground dragon).
