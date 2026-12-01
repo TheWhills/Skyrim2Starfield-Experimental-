@@ -51,5 +51,25 @@ class ScleraTests(unittest.TestCase):
         self.assertNotIn(b"FULL", dict(E.hdpt_copy(rec, "x", "m.nif", 4, drop_full=True)))
 
 
+class RightEyeTests(unittest.TestCase):
+    def test_right_eye_takes_its_own_sclera(self):
+        """2026-11-30, owner: "only one eye is right" - right_eye.mat's sclera set inherits left_eye.mat's (Parent),
+        so a copy that only swaps named textures keeps vanilla's white on the right eye."""
+        left = {"Objects": [{"ID": "res:00000010:AAAA:BBBB", "Components": [{"Type": "BSMaterial::MRTextureFile",
+                "Index": 0, "Data": {"FileName": r"Data\Textures\Actors\human\faces\Eyes\ScleraBlank_sk1_color.dds"}}]}]}
+        right = {"Objects": [{"ID": "res:00000020:AAAA:BBBB", "Parent": "res:00000010:AAAA:BBBB", "Components": []},
+                             {"ID": "res:00000021:AAAA:BBBB", "Components": [{"Type": "BSMaterial::MRTextureFile",
+                              "Index": 3, "Data": {"FileName": r"Data\Textures\x\right_eye_rough.dds"}}]}]}
+        sets = E.sclera_sets(left)
+        self.assertEqual(sets, {"res:00000010:AAAA:BBBB"})
+        m = E.eye_material(right, "S2S_EyeDarkElf", "right", "textures/s2s/eyes/s2s_eyedarkelf_sclera_color.dds", sets)
+        own = m["Objects"][0]
+        self.assertEqual(own["Parent"], "res:00000010:AAAA:BBBB")
+        self.assertEqual(own["Components"], [{"Data": {"FileName": r"Data\Textures\s2s\eyes\s2s_eyedarkelf_sclera_color.dds"},
+                                              "Index": 0, "Type": "BSMaterial::MRTextureFile", "Version": 1}])
+        with self.assertRaises(ValueError):          # nothing to swap and nothing inherited: an error, as before
+            E.eye_material(right, "x", "right", "textures/a.dds")
+
+
 if __name__ == "__main__":
     unittest.main()

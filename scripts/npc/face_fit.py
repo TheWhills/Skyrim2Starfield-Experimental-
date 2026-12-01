@@ -1731,10 +1731,23 @@ def add_painted_tones(a, out, sky, rows, recs, test_subs, late_recs, conv_races)
     except (KeyError, ValueError, OSError) as e:
         return {"error": f"{type(e).__name__}: {e}", "stons": {}}
     adult_paint.write_textures(got["textures"], out, tc)
+    from fo4sf import skintone
     for edid, ston in got["stons"].items():
         i = test_subs[edid]
         t_, h, subs, fid = recs[i]
         recs[i] = (t_, h, race_heads.with_ston(subs, ston), fid)
+        # 2026-11-30 (owner, after the tones: "if you tried to change the face color it looked exactly the same as
+        # before", no face paint; the hands did change): with its Dermaesthetic layer kept, the game draws the NPC's
+        # baked face texture (the race-tone recolour, Jenassa's (82, 93, 82)) and not STON's face entry - so the
+        # painted face is its baked face colour too
+        face = got["textures"].get(f"{adult_paint.TONE_DIR}/{edid.lower()}_face_color.dds")
+        if face is not None:
+            bake = os.path.join(out, "textures", "actors", "character", "facecustomization", PLUGIN,
+                                f"{fid & 0xFFFFFF:08x}_color.dds")
+            os.makedirs(os.path.dirname(bake), exist_ok=True)
+            with open(bake, "wb") as fh:
+                fh.write(skintone.raw_dds(face[1]))
+            got["report"][edid]["baked_face"] = os.path.basename(bake)
         rows_by[edid]["race"]["skin"]["own_tone"] = got["report"][edid]
     for edid, why in got["report"].items():
         if isinstance(why, str):
@@ -1807,7 +1820,7 @@ def add_coloured_sclera(a, out, sky, sf_esm, sf_data, rows, recs, test_subs, mas
                 path = os.path.join(out, "materials", *[x.lower() for x in mp.split("\\")[1:]])
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "w", encoding="utf-8") as fh:
-                    json.dump(E.eye_material(tpl, label, side, rel), fh, indent=2)
+                    json.dump(E.eye_material(tpl, label, side, rel, E.sclera_sets(mats["left"])), fh, indent=2)
             done_mats.add(label)
             rep["eyes"][label] = {"sclera_vs_human": [round(float(x), 3) for x in ratio], "texture": rel}
         i = test_subs[row["edid"]]

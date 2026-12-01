@@ -939,3 +939,10 @@ why the mod needs no clothes of its own.
     are as dark as Skyrim's own eye textures (Skyrim's eye shader may light them brighter). Unverified in game.
   New flags: --no-painted-tones, --no-glove-tones, --no-eye-whites. A change to adult_own_head refits the own-head
   adults and the children (fit_code_hash's child group), not the other NPCs.
+- 2026-11-30 owner's look at the painted tones: hands now coloured but not the face's colour, the face "looked exactly
+  the same as before" with no paint (Jenassa), and "only one eye is right". Found: (1) with the Dermaesthetic layer
+  kept the game draws the NPC's baked face texture (Jenassa's 0000082f_color.dds was the race-tone recolour, median
+  (82, 93, 82)), not STON's face entry - the hands, from STON, did change. The painted face is now also written as the
+  NPC's baked face colour (add_painted_tones). (2) right_eye.mat names no sclera: its layer-2 texture set takes
+  left_eye.mat's through Parent; eye_sclera.eye_material gives such a set the sclera as its own texture. Both tried
+  first as loose files on the installed build (no plugin rebuild), owner to check after a game restart.

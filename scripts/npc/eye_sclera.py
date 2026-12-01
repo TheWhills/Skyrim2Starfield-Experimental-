@@ -49,12 +49,32 @@ def side_of(model: str) -> Optional[str]:
     return "left" if "lefteye" in m or "left_eye" in m else "right" if "righteye" in m or "right_eye" in m else None
 
 
-def eye_material(template: dict, label: str, side: str, sclera_texture: str) -> dict:
+def sclera_sets(mat: dict) -> set:
+    """IDs of a .mat's objects that name a sclera texture themselves (left_eye.mat: its layer-2 texture set)."""
+    return {o["ID"] for o in mat.get("Objects", []) if "ID" in o and any(
+        "sclerablank_sk" in str((c.get("Data") or {}).get("FileName", "")).lower() for c in o.get("Components", []))}
+
+
+def eye_material(template: dict, label: str, side: str, sclera_texture: str, inherited=()) -> dict:
+    """The eye material with its sclera texture swapped (a material of its own). inherited: IDs of vanilla texture
+    sets the template takes its sclera from (2026-11-30, owner: "only one eye is right" - right_eye.mat names no
+    sclera of its own: its layer-2 texture set has left_eye.mat's as Parent, so the copy kept vanilla's white); such
+    a set gets the sclera as its own texture."""
     from fo4sf import convert_material
-    new = "Data\\Textures\\" + sclera_texture.replace("/", "\\").split("\\", 1)[1] \
-        if sclera_texture.lower().startswith("textures") else sclera_texture
-    return convert_material.retextured(template, f"s2s_eye_{label}_{side}",
-                                       lambda x: new if "sclerablank_sk" in x.lower() else None)
+    rel = sclera_texture.replace("/", "\\")
+    new = "Data\\Textures\\" + rel.split("\\", 1)[1] if rel.lower().startswith("textures\\") else rel
+    inherited = set(inherited)
+    takes = any(o.get("Parent") in inherited for o in template.get("Objects", []))
+    mat = convert_material.retextured(template, f"s2s_eye_{label}_{side}",
+                                      lambda x: new if "sclerablank_sk" in x.lower() else None,
+                                      require=not takes)
+    for o in mat.get("Objects", []):
+        if o.get("Parent") in inherited:
+            comps = [c for c in o.setdefault("Components", []) if not (
+                c.get("Type") == "BSMaterial::MRTextureFile" and c.get("Index") == 0)]
+            comps.append({"Data": {"FileName": new}, "Index": 0, "Type": "BSMaterial::MRTextureFile", "Version": 1})
+            o["Components"] = comps
+    return mat
 
 
 def material_path(label: str, side: str) -> str:

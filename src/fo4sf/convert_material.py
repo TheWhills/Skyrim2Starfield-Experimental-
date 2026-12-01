@@ -104,7 +104,7 @@ def _new_id(old: str, salt: str) -> str:
 METALNESS_SLOT = 4      # MRTextureFile / TextureReplacement index: 0 albedo, 1 normal, 2 opacity, 3 roughness, 4 metalness, 5 AO
 
 
-def retextured(template: dict, salt: str, swap) -> dict:
+def retextured(template: dict, salt: str, swap, require: bool = True) -> dict:
     """A copy of a vanilla .mat (dict) as a material of its own: every object id remapped (_new_id with salt), vanilla
     parents kept, and each texture path for which swap(path) returns a new one replaced (2026-11-30: the hands
     material in a wearer's skin tone, an eye material with a coloured sclera). Raises ValueError when nothing was
@@ -128,7 +128,7 @@ def retextured(template: dict, salt: str, swap) -> dict:
                     return new
         return x
     mat = walk(mat)
-    if not done[0]:
+    if require and not done[0]:
         raise ValueError(f"{salt}: no texture swapped")
     return mat
 
