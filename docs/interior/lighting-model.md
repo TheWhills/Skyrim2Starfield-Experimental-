@@ -713,3 +713,9 @@ bases, 337 references). Verified unless labelled.
   hangs on or sits over (Starfield's room lights: down from ceilings); everything else stays a non-shadow omni. The
   colour stays Skyrim's (inside Starfield's own warm palette). Open: where a floor-level hearth's shadow spot aims;
   Starfield's limit on shadow lights in view.
+
+## Open fires converted (2026-11-30, owner on Dragonsreach: "the lighting just isnt at all right, we need a way to make it look like ksyrims, not with filters, exposure etc. with ligthing")
+- exterior.FIRE_EFFECT_MODEL_RE lets effects\FXfireWithEmbers* through the effect-mesh skip, and skyrimfire.FIRE_EFFECT
+  takes their coal beds (FXembers) and logs (FXwoodBurning) as flames too. Build 21:33 (verified, manifest): all five
+  fire models converted (FXfireWithEmbers01 11 shapes, _lite 3, 02 10, 03 2, Logs01 8), 77 references placed in 17
+  cells (Dragonsreach 18). Not seen in game.
