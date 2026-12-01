@@ -208,5 +208,14 @@ class GradientTests(unittest.TestCase):
         self.assertEqual(HP.gradient_palette(grads, "Afro"), {})
 
 
+class RaceHairColorTests(unittest.TestCase):
+    def test_race_default_hair_colours(self):
+        """Skyrim RACE HCLF: one 8-byte field, male then female CLFM (2026-12-01: Jenassa, no colour of her own,
+        is black in Skyrim: DarkElfRace's HairColor11Black)."""
+        subs = [(b"MNAM", b""), (b"FNAM", b""), (b"HCLF", struct.pack("<2I", 0xA0F, 0xA10))]
+        self.assertEqual(NR.race_hair_colors(subs), {False: 0xA0F, True: 0xA10})
+        self.assertEqual(NR.race_hair_colors([(b"MNAM", b"")]), {})
+
+
 if __name__ == "__main__":
     unittest.main()

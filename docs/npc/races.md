@@ -965,3 +965,19 @@ why the mod needs no clothes of its own.
   hue variation, the rest the skin's one colour: Jenassa's warmest skin (75, 71, 72) and Athis' chest (164, 165, 172)
   against his arms (156, 157, 164). Not changeable in a texture: Starfield's body / hands shader (BodySkin2Layer,
   UseSSS true) scatters light through thin skin with its own warm colour.
+- 2026-12-01 owner on Elrindir: "his hair is bumping around his elf ears". Cause (verified, faces.json and the
+  frame file): an own head's hair (face_fit.own_hair_files) moved each point like its nearest vanilla head vertex,
+  ears included: 825 of his hair's 4,012 points took more than 12 mm of the ears' up-and-back move (177 more than
+  25 mm, the ear tip 5.6 cm), so the hair tented around the ears. Now (headbake.without_ears) the hair follows the
+  head with the ears' own move taken out: ear vertices take the move of the nearest vertex off the ear. The ear mask
+  is how far the vanilla Ears phenotype keys of the head morph.dat move a vertex (face_fit.ear_weight_from_morph);
+  race_heads.region_weights' Ears share was tried first and covered the whole back of the scalp (rendered), letting
+  the scalp through the hair there. Renders before / after (Elrindir, Jenassa): the hair hangs as before, the elf ears
+  come through it, as Skyrim's elf hairstyles (HairMaleElf02, HairFemaleElf05) are made around them.
+- 2026-12-01 owner: "why is janessas hair like light brown when its black in game". Cause (verified): HirelingJenassa
+  has no hair colour (HCLF) of her own and the fallback table (npc_records.RACE_HAIR_COLOR) knew only four human
+  races, so she kept the template's colour. Skyrim's RACE records carry the default (HCLF: one 8-byte field, male and
+  female CLFM; Skyrim.esm: DarkElfRace / OrcRace / RedguardRace / ImperialRace HairColor11Black, NordRace / HighElfRace
+  HairColor04HoneyBlond, WoodElfRace HairColor08MediumBrown, BretonRace HairColor09DarkBrown). npc_dress now uses it;
+  the table stays as the last fallback. Changes besides Jenassa: Lucan, Caius, Ria (Imperial) BlackBrown -> the match
+  for HairColor11Black; Danica (Nord) Brown -> the match for HairColor04HoneyBlond; Redguards unchanged (Black).

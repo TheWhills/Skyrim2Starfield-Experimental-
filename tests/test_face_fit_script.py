@@ -794,3 +794,19 @@ class RaceNpcTests(unittest.TestCase):
         got = skintone.median_colour(skintone.decode_dds(colour(face)))
         self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(got, want)), (got, want))
         self.assertEqual(S.human_face_colour(tpl, None, False, body.__getitem__), (None, None))
+
+
+class EarWeightTests(unittest.TestCase):
+    def test_ear_weight_from_the_ear_keys_only(self):
+        """2026-12-01 (Elrindir's hair bulging around his ears): the ear mask is how far the vanilla Ears phenotype
+        keys move a vertex, full from EAR_FULL of their largest move; other regions' keys and unmoved vertices 0."""
+        import types
+        morph = types.SimpleNamespace(
+            keys=["male_eu_md2_Ears", "male_af_md1_Ears", "male_eu_md2_Nose", "Overweight"],
+            deltas={"male_eu_md2_Ears": {0: np.array([0.01, 0, 0]), 1: np.array([0.001, 0, 0])},
+                    "male_af_md1_Ears": {0: np.array([0.0, 0.002, 0])},
+                    "male_eu_md2_Nose": {2: np.array([0.05, 0, 0])},
+                    "Overweight": {3: np.array([0.05, 0, 0])}})
+        w = S.ear_weight_from_morph(morph, 5)
+        np.testing.assert_allclose(w, [1.0, 0.001 / (S.EAR_FULL * 0.01), 0, 0, 0])
+        self.assertIsNone(S.ear_weight_from_morph(types.SimpleNamespace(keys=[], deltas={}), 3))

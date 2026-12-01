@@ -178,6 +178,22 @@ class PartTests(unittest.TestCase):
         self.assertEqual(rep["shapes"][0]["left"], "far from the head")
         self.assertEqual(list(out), ["p.nif"])
 
+class WithoutEarsTests(unittest.TestCase):
+    def test_hair_by_the_ear_follows_the_skull(self):
+        """2026-12-01 (owner on Elrindir's hair bulging around his elf ears): an ear vertex takes the move of the
+        nearest vertex off the ear; a half-ear vertex half of it; vertices off the ears keep theirs."""
+        pts = np.array([[0.0, 0, 0], [0.1, 0, 0], [0.11, 0, 0], [0.12, 0, 0]])
+        disp = np.array([[0, 0, 0.001], [0, 0, 0.002], [0, 0.04, 0.0], [0, 0.05, 0.0]])
+        ear = np.array([0.0, 0.0, 0.5, 1.0])
+        got = headbake.without_ears(pts, disp, ear)
+        np.testing.assert_allclose(got[:2], disp[:2])
+        np.testing.assert_allclose(got[3], disp[1])
+        np.testing.assert_allclose(got[2], 0.5 * disp[2] + 0.5 * disp[1])
+
+    def test_no_ears_leaves_the_move(self):
+        d = np.ones((3, 3))
+        np.testing.assert_array_equal(headbake.without_ears(np.eye(3), d, np.zeros(3)), d)
+
 
 if __name__ == "__main__":
     unittest.main()

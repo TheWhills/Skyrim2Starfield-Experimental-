@@ -519,6 +519,48 @@ def folder_reader(folder, sf_data):
     return read
 
 
+_EAR_WEIGHTS: dict = {}
+
+
+EAR_FULL = 0.3     # of the vanilla ear sliders' largest move: from here on a vertex counts wholly as ear
+
+
+def ear_weight_from_morph(morph, nverts, full: float = EAR_FULL):
+    """Per head vertex 0-1: how far the vanilla Ears phenotype keys move it (the largest over them), 1 from `full` of
+    their largest move. Not race_heads.region_weights' Ears share: that fills unmoved vertices from their neighbours
+    and gave the whole back of the scalp to the ears (2026-12-01, checked on renders); these keys move the ear and a
+    little skin around it only."""
+    import race_heads
+    ear = np.zeros(nverts)
+    for k in morph.keys:
+        g = race_heads.PHENO_KEY.match(k)
+        if not g or g.group(4) != "Ears":
+            continue
+        for v, d in morph.deltas[k].items():
+            if v < nverts:
+                ear[v] = max(ear[v], float(np.linalg.norm(d)))
+    top = ear.max(initial=0.0)
+    return np.clip(ear / (full * top), 0.0, 1.0) if top > 0 else None
+
+
+def head_ear_weight(head_nif, sf_data, nverts):
+    """ear_weight_from_morph of a vanilla Starfield head (its sex's head morph.dat), or None when it does not match."""
+    if head_nif in _EAR_WEIGHTS:
+        return _EAR_WEIGHTS[head_nif]
+    import race_probe
+    from fo4sf import sfmorph
+    w = None
+    try:
+        sex = "female" if "female" in head_nif.lower() else "male"
+        morph = sfmorph.parse(hkx_to_af.vanilla_file(race_probe.SF_MORPH.format(sex=sex, part="head"), sf_data)[0])
+        if morph.num_vertices == nverts:
+            w = ear_weight_from_morph(morph, nverts)
+    except (SystemExit, KeyError, OSError, ValueError):
+        w = None
+    _EAR_WEIGHTS[head_nif] = w
+    return w
+
+
 def own_hair_files(out, row, hair_model, read, sf_data):
     """({Data-relative path: bytes}, report): an own-head adult's shared hairstyle (hair_model: its MODL, from the
     hairs plugin) with every point moved like its nearest vertex of the vanilla head as that head became the NPC's
@@ -532,16 +574,24 @@ def own_hair_files(out, row, hair_model, read, sf_data):
     if "head_disp" not in z.files:
         raise ValueError("its own head's frame file is from an older run (rerun with --refit)")
     head_raw = hkx_to_af.vanilla_file(str(z["head_nif"]), sf_data)[0]
-    _p, head_skin = facefit.starfield_head_parts(head_raw)
+    _paths, head_skin = facefit.starfield_head_parts(head_raw)
     src = "meshes/" + hair_model.replace("\\", "/").lower()
     out_nif = "meshes/" + f"{OWN_HAIR_DIR}/{row['edid'].lower()}.nif"
-    files, rep = headbake.baked_part_files(read(src), read, z["head_pts"], z["head_disp"], head_skin, out_nif)
+    disp = z["head_disp"]
+    ears = head_ear_weight(str(z["head_nif"]), sf_data, len(z["head_pts"]))
+    rep_ears = None
+    if ears is not None:
+        disp = headbake.without_ears(z["head_pts"], disp, ears)
+        moved = np.linalg.norm(z["head_disp"] - disp, axis=1)
+        rep_ears = {"ear_vertices": int((ears >= 0.5).sum()), "max_taken_out_m": round(float(moved.max()), 4)}
+    files, rep = headbake.baked_part_files(read(src), read, z["head_pts"], disp, head_skin, out_nif)
+    rep["ears"] = rep_ears or "no Ears region (hair follows the ears too)"
     try:
         fb = read(race_heads.twin(src))
     except (SystemExit, KeyError, OSError):
         fb = None
     if fb is not None:
-        f2, rep["facebones_twin"] = headbake.baked_part_files(fb, read, z["head_pts"], z["head_disp"], head_skin,
+        f2, rep["facebones_twin"] = headbake.baked_part_files(fb, read, z["head_pts"], disp, head_skin,
                                                               race_heads.twin(out_nif))
         files.update(f2)
     rep["from"] = hair_model
@@ -1497,6 +1547,7 @@ def npc_setup(a, sky, esm, sf_esm, npc_recs, report) -> dict:
     race_recs = skyrimload.records(esm, [b"RACE"])
     races = {fid: (npc_records.race_tints(rs), npc_records.race_defaults(rs)) for _t, _h, rs, fid in race_recs}
     race_edids = {fid: sfplugin.edid(rs) for _t, _h, rs, fid in race_recs}
+    race_hair = {fid: npc_records.race_hair_colors(rs) for _t, _h, rs, fid in race_recs}
     derma = npc_records.dermaesthetic_names(npc_recs)
     derma_paths = npc_records.dermaesthetic_paths(npc_recs)
     beard_map = {}
@@ -1507,7 +1558,7 @@ def npc_setup(a, sky, esm, sf_esm, npc_recs, report) -> dict:
                                 "starfield_hair_colors": sorted(names), "palette": bool(palette),
                                 "skyrim_strings": len(strings)}
     return dict(masters=masters, sf_hdpt=sf_hdpt, hdpt=hdpt, clfm=clfm, names=names, palette=palette,
-                voices=voices, strings=strings, index=index, races=races, race_edids=race_edids,
+                voices=voices, strings=strings, index=index, races=races, race_edids=race_edids, race_hair=race_hair,
                 derma=derma, derma_paths=derma_paths, part_type=npc_hair.part_type,
                 npc_parts=npc_hair.npc_parts, with_hair_color=npc_hair.with_hair_color, beard_map=beard_map)
 
@@ -1537,7 +1588,14 @@ def npc_dress(subs, n, npcs, real, row) -> list:
     drop = [k for k in (npc_records.HAIR, npc_records.FACIAL_HAIR) if k not in parts]
     subs = npc_records.with_parts(subs, real["sf_hdpt"], new, drop=drop, part_type=real["part_type"])
     color = real["clfm"].get(src.get("hair_color"))
-    name, how = npc_records.match_hair_color(color, real["names"], real["palette"])
+    race_default = None
+    if color is None:            # none of its own: its race's default (RACE HCLF), as Skyrim shows it
+        race_default = real["clfm"].get((real.get("race_hair", {}).get(src.get("race")) or {}).get(
+            bool(src.get("female"))))
+    name, how = npc_records.match_hair_color(color or race_default, real["names"], real["palette"])
+    if race_default is not None:
+        how = f"no Skyrim hair colour: the race's default {race_default.get('edid')} ({how})"
+        color = race_default
     if not name and color is None:
         name = npc_records.default_hair_color(real.get("race_edids", {}).get(src.get("race"), ""), real["names"])
         how = "no Skyrim hair colour: the race's usual" if name else how
