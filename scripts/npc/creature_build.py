@@ -438,8 +438,17 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None):
             raise ValueError(f"{p.name}: no animation node tagged {swap[0]} / {swap[1]} in {list(out)}")
     for n, data in out.items():
         put(graph_fork.GRAPH_DIR + n.lower() + ".agx", data)
+    links = {}                     # each copy's link list (graph_fork.renamed_tolink): without it a root loads nothing
+    for old, new in mapping.items():
+        try:
+            data = sf_read(graph_fork.tolink_key(old))
+        except KeyError:
+            continue
+        data, n = graph_fork.renamed_tolink(data, mapping)
+        put(graph_fork.tolink_key(new), data)
+        links[new] = data.decode("utf-8").split()
     rep["graph_paths"] = graph_fork.record_paths(mapping)
-    rep["graphs"] = {"copies": mapping, "references_rewritten": counts,
+    rep["graphs"] = {"copies": mapping, "references_rewritten": counts, "tolink": links,
                      "tags_swapped": {k: v for k, v in swapped.items() if v} if swap else None}
 
 

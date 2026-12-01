@@ -97,9 +97,14 @@ class names, plain names). Output read from the owner's install; labels per docs
   DLCs ship them for each graph they add (SFBGS004 / 047 / 050). Vanilla also has an empty DynamicIdleData\3018115481
   ("Version 1") for Critter_Root, which the CK did not write for our root.
 * **Supported hypothesis:** the frozen chicken is the graph without those tables. All three were added to "S2S Creature
-  AnimInfo" (copies of the CK's two; the empty idle table like vanilla's). Retest pending. If it still freezes, the
-  next suspects: graph refs to _Pathing / _IdleLocomotion resolved some other way than by name, or the game rejecting a
-  loose .agx with a name not in its archives.
+  AnimInfo" (copies of the CK's two; the empty idle table like vanilla's). Retest: still frozen in the rest pose.
+* **Second gap (verified, archives):** a root graph comes with `<graph>_tolink.txt`, the graphs it links in, one
+  `<file>.agx` per line: critter_root_tolink.txt = Critter_NonStrafing.agx, Furniture.agx (the race's SGNM list);
+  25 such files in Starfield - Animations.ba2 (human_root's lists 17), and the DLCs ship one with each wrapping graph
+  they add (SFBGS050 creature_strafing_minibotg_wrapping_tolink.txt = Creature_Strafing.agx). Our root had none, so
+  (supported hypothesis) it never linked our NonStrafing copy. graph_fork.renamed_tolink copies it with the names
+  pointed at our copies; rebuilt; retest after a fresh CK run pending. Next suspects if it still freezes: graph refs
+  to _Pathing / _IdleLocomotion resolved some other way than by name, or a loose .agx name the game does not know.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).

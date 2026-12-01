@@ -48,6 +48,15 @@ class GraphForkTests(unittest.TestCase):
         self.assertEqual(paths["animtextdata\\tables\\graphs\\critter_nonstrafing.agx"],
                          "AnimTextData\\Tables\\Graphs\\S2S_Chicken_Critter_NonStrafing.agx")
 
+    def test_tolink(self):
+        _o, mapping, _c = G.fork(GRAPHS, "S2S_Chicken_")
+        data, n = G.renamed_tolink(b"Critter_NonStrafing.agx\nFurniture.agx\n", mapping)
+        self.assertEqual(data, b"S2S_Chicken_Critter_NonStrafing.agx\nFurniture.agx\n")   # Furniture stays vanilla
+        self.assertEqual(n, 1)
+        data, n = G.renamed_tolink(b"critter_nonstrafing.agx\r\n", mapping)                  # any case, CRLF kept
+        self.assertEqual((data, n), (b"S2S_Chicken_Critter_NonStrafing.agx\r\n", 1))
+        self.assertEqual(G.tolink_key("Critter_Root"), "meshes/animtextdata/tables/graphs/critter_root_tolink.txt")
+
     def test_race_graphs(self):
         subs = [(b"EDID", sfplugin.zs("CritterRace")),
                 (b"NAM6", sfplugin.zs("AnimTextData\\Tables\\Graphs\\Critter_Root.agx")),

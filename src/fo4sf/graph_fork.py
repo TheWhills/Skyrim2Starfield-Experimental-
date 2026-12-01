@@ -94,6 +94,33 @@ def fork(graphs: Dict[str, bytes], prefix: str) -> Tuple[Dict[str, bytes], Dict[
     return out, mapping, counts
 
 
+TOLINK = "_tolink.txt"
+
+
+def tolink_key(name: str) -> str:
+    """Archive key of a graph's link list: <graph>_tolink.txt beside the .agx."""
+    return GRAPH_DIR + stem(name).lower() + TOLINK
+
+
+def renamed_tolink(data: bytes, mapping: Dict[str, str]) -> Tuple[bytes, int]:
+    """(data, count) of a <graph>_tolink.txt with every line naming a key of mapping pointed at its copy.
+
+    The file lists, one per line as <file>.agx, the graphs a root links in at load: vanilla critter_root_tolink.txt is
+    "Critter_NonStrafing.agx\\nFurniture.agx\\n", the race's SGNM list (verified, Starfield - Animations.ba2, 25 such
+    files; the DLCs ship one with each wrapping graph they add). Gate 1's first copy of Critter_Root had none and the
+    chicken stood still (2026-12-01): without it the root never loads its renamed subgraph (supported)."""
+    low = {k.lower(): v for k, v in mapping.items()}
+    out, count = [], 0
+    for line in data.decode("utf-8").splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        new = low.get(stem(body).lower()) if body.strip() else None
+        if new is not None:
+            line = new + ".agx" + line[len(body):]
+            count += 1
+        out.append(line)
+    return "".join(out).encode("utf-8"), count
+
+
 def record_paths(mapping: Dict[str, str]) -> Dict[str, str]:
     """{old record path, lower case: new record path} for RACE NAM6 / SGNM."""
     return {(RECORD_DIR + old + ".agx").lower(): RECORD_DIR + new + ".agx" for old, new in mapping.items()}
