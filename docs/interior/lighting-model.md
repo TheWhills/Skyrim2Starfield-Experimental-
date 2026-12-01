@@ -870,3 +870,28 @@ Code: scripts/interior/light_lab.py, tools/owner/light_lab.ps1, scripts/game/lab
 - **The converted lights already have Skyrim's shape.** Their spottiness is within 0.25 stop of Skyrim's.
 - **Their level is off:** the ground floor is 0.6 - 1.3 stops under Skyrim, upstairs 0.7 over. Supported hypothesis:
   the lights are too weak against the ambient cube. Next lab round: brighter lights and a lower ambient cube.
+
+### Rounds 2 and 3: the converted lights' level (verified, these shots; owner: "do that")
+Variants `old:power=P:ambient=A[:radius=R]`. Each is LIGHT_POWER P, the ambient cube at scale A and LIGHT_RADIUS_SCALE R.
+The Whiterun build uses P 2, A 75, R 1. Median vs Skyrim in stops, at entrance / room / back / upstairs:
+
+| variant | entrance | room | back | upstairs | spottiness over Skyrim |
+|---|---|---|---|---|---|
+| P2 A75 (Whiterun) | -0.99 | -1.29 | -0.64 | +0.73 | -0.04 .. +0.23 |
+| P4 A45 | -1.51 | -1.74 | -1.17 | +0.24 | +0.03 .. +0.29 |
+| P6 A45 | -1.48 | -1.72 | -1.15 | +0.30 | +0.04 .. +0.35 |
+| P6 A30 | -1.87 | -2.10 | -1.56 | -0.06 | +0.12 .. +0.45 |
+| P16 A30 | -1.72 | -2.04 | -1.45 | +0.23 | +0.22 .. +0.72 |
+| P32 A30 | -1.57 | -1.96 | -1.33 | +0.52 | +0.29 .. +0.93 |
+| P64 A30 | -1.37 | -1.92 | -1.15 | +0.88 | +0.44 .. +1.13 |
+| P32 A30 R1.5 | -0.85 | -1.83 | -0.87 | +1.39 | +0.47 .. +1.22 |
+
+- **The ambient cube sets the level of almost the whole picture.** A30 puts upstairs, lit mostly by ambient, on
+  Skyrim's level.
+- **More lumens barely light the ground floor.** P6 to P64 (+3.4 stops of lumens) raises its median only 0.2 - 0.5
+  stop. Upstairs rises 0.9 and spottiness 0.3 - 0.7: each light brightens a pool near itself.
+- **Skyrim's ground floor is 1.3 - 1.6 stops brighter than its upstairs; ours is level or darker.** Skyrim's
+  lights reach across the room. Ours pool near the light, whatever the lumens (supported hypothesis: Starfield's
+  falloff, not the lumens, is what differs).
+- **No setting of these three matches both floors.** The nearest is P32 A30 R1.5 at the entrance and back
+  (-0.85 / -0.87), but its upstairs is +1.39 and it is a stop spottier.

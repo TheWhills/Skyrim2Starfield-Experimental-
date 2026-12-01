@@ -31,7 +31,11 @@ class LightLabTests(unittest.TestCase):
         vs = LL.parse_variants("old, rig:2,rig:4.5")
         self.assertEqual([v["tag"] for v in vs], ["old", "rig2", "rig4p5"])
         self.assertEqual([v["gain"] for v in vs], [None, 2.0, 4.5])
-        for bad in ("rig", "old:1", "warm", "rig:2,rig:2"):
+        tuned = LL.parse_variants("old:power=4:ambient=45")[0]                # round 2: the old lights' level
+        self.assertEqual((tuned["tag"], tuned["params"]), ("oldp4a45", {"power": 4.0, "ambient": 45.0}))
+        self.assertEqual(LL.variant_lighting({"LIGHT_POWER": "2", "LIGHT_RIG": "starfield"}, tuned),
+                         {"LIGHT_POWER": "4"})
+        for bad in ("rig", "old:1", "old:warmth=2", "warm", "rig:2,rig:2"):
             with self.assertRaises(ValueError):
                 LL.parse_variants(bad)
         cell = {"cell": "WhiterunBreezehome", "cell_formkey": "0165A8:Skyrim.esm", "refs": [], "sf_rig": {"lights": [1]}}
