@@ -3090,3 +3090,18 @@ we need to rethink our approach"). **Alternatives:**
 - copy the Lodge's lights verbatim (no relation to Skyrim's rooms);
 - place kit lights at Skyrim's light positions only (Dragonsreach: 28 for 1,696 m2);
 - a light-probe / GI approach (Starfield has no baked GI to feed).
+
+## 2026-12-01: Dragonsreach rig v2: brighter by measurement, evened out, coal beds dimmed (Claude)
+- **Decision:**
+  - scale every rig light x 8 (RIG_GAIN), to the audited rooms' lumens per m2;
+  - widen the downlights' reach;
+  - move washers 2.5 m off the walls and solve them to 3 m of wall;
+  - add up-aimed shadow spots for the ceiling;
+  - give coal beds and burning logs 3 stops of emittance over the scene, not 8.
+- **Why:** the owner on v1 in game: "yeah that did not come out good". Measured 2.7 stops darker than the build before
+  it at the median, with black gaps and oval pools. v1 gave 330 lm/m2 against the vanilla ~2700 (docs/interior/
+  lighting-model.md, Rig v2).
+- **Alternatives:**
+  - revert Dragonsreach to converted lights (kept as the fallback: drop it from STARFIELD_RIG_CELLS);
+  - raise the exposure or image-space brightness (rejected, the owner: "not with filters, exposure etc.");
+  - non-shadow fill omnis (rejected: light through floors into the rooms above and below).
