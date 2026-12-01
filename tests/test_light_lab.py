@@ -95,6 +95,18 @@ class LightLabTests(unittest.TestCase):
         brighter = LL.compare({**f, "p50": f["p50"] * 4}, f)
         self.assertAlmostEqual(brighter["stops"], 2.0, places=2)
 
+    def test_flat_calibration_cell(self):
+        # 2026-12-01 (owner: "Yes, measure it"): the calibration cell again with the converted lights' flat settings
+        import light_calib as LC
+        self.assertEqual(LC.FLAT_LIGHTING, {"LIGHT_DISTANCE_ATTENUATION": "off", "LIGHT_RADIUS_EXPONENT": "1"})
+        self.assertTrue(LC.layout_path("W", LC.FLAT_CELL).endswith("light_calib_layout_S2SLightCalibFlat.json"))
+        self.assertTrue(LC.layout_path("W").endswith("light_calib_layout.json"))
+        self.assertEqual(LC.cell_json("m.nif", 0.5, LC.FLAT_CELL)["cell"], "S2SLightCalibFlat")
+        with open(os.path.join(REPO, "tools", "owner", "light_lab.ps1"), encoding="utf-8") as fh:
+            self.assertIn("light_calib.py make --work $Work --flat", fh.read())
+        with open(os.path.join(REPO, "scripts", "game", "calib_shot.ps1"), encoding="utf-8") as fh:
+            self.assertIn("type:tcl", fh.read())
+
     def test_owner_script_runs_the_lab(self):
         with open(os.path.join(REPO, "tools", "owner", "light_lab.ps1"), encoding="utf-8") as fh:
             ps = fh.read()
