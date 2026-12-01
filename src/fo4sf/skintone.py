@@ -299,6 +299,17 @@ def scaled_keeping_hue(lin, f):
     return np.where(peak > 1.0, out / np.maximum(peak, 1e-6), out).clip(0.0, 1.0)
 
 
+def hue_to(rgba, target):
+    """rgba with its median colour turned to target's hue and saturation, its brightness (luma, linear light) kept;
+    detail and alpha kept (2026-11-30: an own-head elf's tone textures at the hue of its Skyrim face - Skyrim's
+    head texture times its FaceGen tint - over the race tone's brightness; the race tones alone read green)."""
+    have = srgb_to_linear(np.array(median_colour(rgba), np.float32))
+    want = srgb_to_linear(np.array(target, np.float32))
+    f = want / np.maximum(have, 1e-4) * (float(have @ LUMA) / max(float(want @ LUMA), 1e-6))
+    out = linear_to_srgb(scaled_keeping_hue(srgb_to_linear(rgba[..., :3]), f))
+    return np.concatenate([np.round(out).clip(0, 255).astype(np.uint8), rgba[..., 3:4]], -1)
+
+
 def tone_ratio(from_colour, to_colour):
     """Per-channel factors (linear light) taking one sRGB colour to another."""
     a = srgb_to_linear(np.array(from_colour, np.float32))

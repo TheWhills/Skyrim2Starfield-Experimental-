@@ -380,8 +380,14 @@ def adult_own_head(n, fg, fg_bytes, al, model_space, base, base_bytes, conv, rac
             v_on, on = v_race, f"S2S_{conv['name']}Race's head"
     head = types.SimpleNamespace(vertices=v_on, triangles=tris, model_xf=starfield_head_node(nif_bytes))
     ctx = {"head": head, "al": al, "model_space": model_space, "base": base,
-           "base_tris": skyrim_head_triangles(base_bytes)}
+           "base_tris": skyrim_head_triangles(base_bytes), "mesh_path": mpath}
     disp, shape = child_shape_disp(ctx, fg, fg_bytes, tilt=True)
+    # where its Skyrim face tint lands on this head (2026-11-30, owner: Irileth's face "kindve green"): adult_paint
+    # paints it on the face of a tone of its own, as Frodnar's (child_paint_points)
+    try:
+        paint = child_paint_points(ctx, fg, fg_bytes, disp, shape, n, a, out, sf_data)
+    except (ValueError, KeyError, OSError, SystemExit) as e:
+        paint = {"error": f"{type(e).__name__}: {e}"}
     total = v_on + disp - v_van
     out_nif = "meshes/" + f"{ADULT_HEAD_DIR}\\{n['edid']}Head.nif".replace("\\", "/").lower()
     files = headbake.baked_head_files(nif_bytes, vread, mpath, v_van, total, out_nif)
@@ -414,7 +420,8 @@ def adult_own_head(n, fg, fg_bytes, al, model_space, base, base_bytes, conv, rac
                         node=np.asarray(head.model_xf, float), fg=np.asarray(fg, float),
                         base=np.asarray(base, float), model_space=bool(model_space))
     return {"model": f"{ADULT_HEAD_DIR}\\{n['edid']}Head.nif", "files": sorted(files), "shape": shape, "on": on,
-            "preview": preview, "max_move_m": round(float(mag.max()), 4), "frame": frame.replace(os.sep, "/")}
+            "preview": preview, "max_move_m": round(float(mag.max()), 4), "frame": frame.replace(os.sep, "/"),
+            "paint": paint}
 
 
 OWN_HEAD_FRAMES = "_own_head"     # in --out: <edid>.npz per adult own head (own_hair_files reads it)
@@ -1676,6 +1683,246 @@ def add_skyrim_eyes(a, out, sky, esm, sf_esm, sf_data, real, rows, by_edid, recs
     return rep
 
 
+def add_painted_tones(a, out, sky, rows, recs, test_subs, late_recs, conv_races) -> dict:
+    """An own-head NPC of a race with tones of its own gets a tone of its own (scripts/npc/adult_paint.py: its Skyrim
+    face colour and face paint on the race tone of its slot, body and hands at the same hue), appended to the race
+    plugin's tone groups (late_recs), its STON set to it. Returns the report; rows get race.skin.own_tone."""
+    import adult_paint
+    import race_heads
+    tc = getattr(a, "texconv", "") or ""
+    heads, todo = {}, []
+    for row in rows:
+        skin = (row.get("race") or {}).get("skin") or {}
+        paint = (row.get("own_head") or {}).get("paint") or {}
+        conv = conv_races.get((row.get("race") or {}).get("skyrim") or "")
+        t = (conv or {}).get("tones")
+        if not skin or not paint.get("file") or not t or row.get("edid") not in test_subs:
+            continue
+        female = bool(row.get("female"))
+        try:
+            if female not in heads:
+                heads[female] = race_heads.decode_any_dds(hkx_to_af.read_any(adult_paint.SKYRIM_HEAD[female], sky), tc)
+            data = hkx_to_af.read_any(paint["tint"], sky)
+            if not data:
+                raise KeyError(f"{paint['tint']} not in the Skyrim load order")
+            colour = adult_paint.skyrim_face_colour(heads[female], race_heads.decode_any_dds(data, tc))
+        except (KeyError, ValueError, OSError, SystemExit) as e:
+            row["race"]["skin"]["own_tone"] = f"none: {type(e).__name__}: {e}"
+            continue
+        todo.append({"edid": row["edid"], "female": female, "slot": skin["slot"], "tone_textures": t["textures"],
+                     "colour": colour, "folder": t["folder"], "row": row})
+    if not todo:
+        return {"stons": {}}
+    folders = {n["edid"]: n["folder"] for n in todo}
+    rows_by = {n["edid"]: n["row"] for n in todo}
+
+    def read_tone(rel, _folders=tuple(sorted(set(folders.values())))):
+        for folder in _folders:
+            path = os.path.join(folder, *rel.split("/"))
+            if os.path.isfile(path):
+                with open(path, "rb") as fh:
+                    return race_heads.decode_any_dds(fh.read(), tc)
+        raise OSError(f"{rel} not beside race_heads.json")
+
+    def paint(edid, face_rgba):
+        return child_paint_face({"child": {"paint": rows_by[edid]["own_head"]["paint"]}}, sky, tc, out)(edid, face_rgba)
+    try:
+        got = adult_paint.paint_tones(sfplugin.records(a.races_plugin, [b"AVMD"]), todo, read_tone, paint)
+    except (KeyError, ValueError, OSError) as e:
+        return {"error": f"{type(e).__name__}: {e}", "stons": {}}
+    adult_paint.write_textures(got["textures"], out, tc)
+    for edid, ston in got["stons"].items():
+        i = test_subs[edid]
+        t_, h, subs, fid = recs[i]
+        recs[i] = (t_, h, race_heads.with_ston(subs, ston), fid)
+        rows_by[edid]["race"]["skin"]["own_tone"] = got["report"][edid]
+    for edid, why in got["report"].items():
+        if isinstance(why, str):
+            rows_by[edid]["race"]["skin"]["own_tone"] = why
+    late_recs.extend(got["records"])
+    return {"stons": got["stons"], "first": got["first"], "groups": len(got["records"]),
+            "textures": sorted(got["textures"])}
+
+
+def add_coloured_sclera(a, out, sky, sf_esm, sf_data, rows, recs, test_subs, masters) -> dict:
+    """NPCs whose Skyrim eye has a coloured white (scripts/npc/eye_sclera.py: Dunmer red ...) wear copies of their eye
+    head parts on eye materials whose sclera is that colour (new records, added to recs; shared per Skyrim eye and
+    eye part). Runs after add_skyrim_eyes (row["eyes"]). Returns the report."""
+    import zipfile
+    import eye_sclera as E
+    import glove_tones
+    import skin_tone_probe
+    from fo4sf import eyeconvert
+    tc = getattr(a, "texconv", "") or ""
+    sfa = skin_tone_probe.TextureArchives(sf_data)
+    try:
+        human = eyeconvert.sky_geometry(eyeconvert.decode_raw(sky.texture(EYE_HUMAN_SKY), tc))["sclera"]
+        sclera_rgb = eyeconvert.decode_raw(sfa.read(E.SCLERA_TEX), tc)[..., :3]
+        cr = getattr(a, "content_resources", None) or os.path.join(a.starfield, "Tools", "ContentResources.zip")
+        with zipfile.ZipFile(cr) as z:
+            names = {n.lower(): n for n in z.namelist()}
+            mats = {side: json.loads(z.read(names[p.lower()])) for side, p in E.EYE_MATS.items()}
+    except (KeyError, ValueError, OSError, TypeError, AttributeError) as e:
+        return {"error": f"references: {type(e).__name__}: {e}"}
+    race_index = None
+    hdpts = {r[3]: (r, True) for r in sfplugin.records(sf_esm, [b"HDPT"])}
+    if getattr(a, "races_plugin", None) and os.path.basename(a.races_plugin) in masters:
+        race_index = masters.index(os.path.basename(a.races_plugin))
+        for r in sfplugin.records(a.races_plugin, [b"HDPT"]):
+            if r[3] >> 24 == 1:
+                hdpts[(race_index << 24) | (r[3] & 0xFFFFFF)] = (r, False)
+    read_model = folder_reader(os.path.dirname(os.path.abspath(a.races_plugin)) if race_index is not None else out,
+                               sf_data)
+    rep, ratios, done_mats, part_copy = {"eyes": {}, "npcs": 0}, {}, set(), {}
+    taken = {r[3] for r in recs if r}
+    k = [len(recs)]
+
+    def new_fid():
+        while sfplugin.new_form_id(k[0], masters=len(masters)) in taken:
+            k[0] += 1
+        fid = sfplugin.new_form_id(k[0], masters=len(masters))
+        taken.add(fid)
+        k[0] += 1
+        return fid
+    for row in rows:
+        eyes = row.get("eyes") or {}
+        label, tex = eyes.get("ecol"), eyes.get("texture")
+        if not label or not tex or row.get("edid") not in test_subs:
+            continue
+        if label not in ratios:
+            try:
+                g = eyeconvert.sky_geometry(eyeconvert.decode_raw(sky.texture(tex.replace("\\", "/").lower()), tc))
+                ratios[label] = E.sclera_ratio(g["sclera"], human)
+            except (KeyError, ValueError, OSError, TypeError, AttributeError) as e:
+                ratios[label] = None
+                rep["eyes"][label] = f"not measured: {type(e).__name__}: {e}"
+        ratio = ratios[label]
+        if ratio is None or not E.coloured(ratio):
+            continue
+        if label not in done_mats:
+            rel = f"textures/{E.OUT_DIR}/{label.lower()}_sclera_color.dds"
+            eyeconvert.encode(E.recoloured_sclera(sclera_rgb, ratio), os.path.join(out, *rel.split("/")), tc)
+            for side, tpl in mats.items():
+                mp = E.material_path(label, side)
+                path = os.path.join(out, "materials", *[x.lower() for x in mp.split("\\")[1:]])
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(E.eye_material(tpl, label, side, rel), fh, indent=2)
+            done_mats.add(label)
+            rep["eyes"][label] = {"sclera_vs_human": [round(float(x), 3) for x in ratio], "texture": rel}
+        i = test_subs[row["edid"]]
+        t_, h, subs, fid = recs[i]
+        new_subs, swapped = [], 0
+        for s, d in subs:
+            if s == b"PNAM" and len(d) == 4:
+                pf = glove_tones.u32(d)
+                hit = hdpts.get(pf)
+                if hit is not None and hdpt_type(hit[0]) in E.EYE_TYPES:
+                    key = (pf, label)
+                    if key not in part_copy:
+                        src, vanilla = hit
+                        model = next((bytes(x).split(bytes(1), 1)[0].decode("latin-1") for ss, x in src[2]
+                                      if ss == b"MODL"), "")
+                        side = E.side_of(model) or ("left" if hdpt_type(src) == 12 else "right")
+                        new_model = E.model_path(label, model)
+                        try:
+                            data = glove_tones.with_material(read_model("meshes/" + model.replace("\\", "/")),
+                                                             E.material_path(label, side))
+                        except (KeyError, ValueError, OSError, SystemExit, nifmod.NifError) as e:
+                            rep["eyes"][label]["error"] = f"{model}: {type(e).__name__}: {e}"
+                            part_copy[key] = None
+                        else:
+                            mpath = os.path.join(out, "meshes", *[x.lower() for x in new_model.split("\\")])
+                            os.makedirs(os.path.dirname(mpath), exist_ok=True)
+                            with open(mpath, "wb") as fh:
+                                fh.write(data)
+                            nf = new_fid()
+                            recs.append((b"HDPT", src[1], E.hdpt_copy(src, label, new_model, race_index, vanilla), nf))
+                            part_copy[key] = nf
+                    if part_copy[key] is not None:
+                        d, swapped = struct.pack("<I", part_copy[key]), swapped + 1
+            new_subs.append((s, d))
+        if swapped:
+            recs[i] = (t_, h, new_subs, fid)
+            row["eyes"]["white"] = rep["eyes"][label]
+            rep["npcs"] += 1
+    rep["parts"] = sum(1 for v in part_copy.values() if v is not None)
+    return rep
+
+
+def add_glove_tones(a, out, sf_esm, sf_data, rows, recs, test_subs, late_recs, masters) -> dict:
+    """Converted gloves whose bare-hand piece wears the NPC's own skin tone (scripts/npc/glove_tones.py): per tone
+    worn, copies of the hand piece (its model on a hands material with that tone's texture), its glove and outfit,
+    new records in this plugin (added before late_recs); the NPC's outfit set to the copy. Returns the report."""
+    import zipfile
+    import glove_tones as G
+    items_name = os.path.basename(a.items_plugin)
+    if items_name not in masters:
+        return {"error": f"{items_name} is not a master"}
+    items_index = masters.index(items_name)
+    items_recs = sfplugin.records(a.items_plugin, [b"ARMO", b"ARMA", b"OTFT"])
+    versions = [r for r in sfplugin.records(sf_esm, [b"AVMD"]) if (r[3] & 0xFFFFFF) in G.HANDS_GROUP.values()]
+    if getattr(a, "races_plugin", None):
+        versions += [r for r in sfplugin.records(a.races_plugin, [b"AVMD"])
+                     if (r[3] & 0xFFFFFF) in G.HANDS_GROUP.values() and r[3] >> 24 == 0]
+    versions += [r for r in late_recs if r[0] == b"AVMD" and (r[3] & 0xFFFFFF) in G.HANDS_GROUP.values()]
+    textures = G.hands_textures(versions)
+    wearers = []
+    for row in rows:
+        if row.get("edid") not in test_subs:
+            continue
+        subs = recs[test_subs[row["edid"]]][2]
+        doft = next((G.u32(d) for s, d in subs if s == b"DOFT" and len(d) >= 4), None)
+        st = next((bytes(d) for s, d in subs if s == b"STON"), b"")
+        ston = (st[0] if len(st) == 1 else G.u32(st)) if st else None
+        local = (0x01000000 | (doft & 0xFFFFFF)) if doft is not None and doft >> 24 == items_index else None
+        wearers.append({"edid": row["edid"], "female": bool(row.get("female")), "ston": ston, "outfit": local})
+    p = G.plan(items_recs, wearers, textures, items_index)
+    if not p["outfits"]:
+        return {"outfits": {}, "npcs": 0, "skipped": p["skipped"]}
+    cr = getattr(a, "content_resources", None) or os.path.join(a.starfield, "Tools", "ContentResources.zip")
+    try:
+        with zipfile.ZipFile(cr) as z:
+            names = {n.lower(): n for n in z.namelist()}
+            templates = {f: json.loads(z.read(names[G.VANILLA_MAT[f].lower()])) for f in (False, True)}
+    except (OSError, KeyError, ValueError) as e:
+        return {"error": f"vanilla hands materials: {type(e).__name__}: {e}"}
+    taken = {r[3] for r in recs if r}
+    k = [len(recs)]
+
+    def new_fid():
+        while sfplugin.new_form_id(k[0], masters=len(masters)) in taken:
+            k[0] += 1
+        fid = sfplugin.new_form_id(k[0], masters=len(masters))
+        taken.add(fid)
+        k[0] += 1
+        return fid
+    try:
+        got = G.build(items_recs, p["outfits"], textures, items_index, new_fid,
+                      folder_reader(os.path.dirname(os.path.abspath(a.items_plugin)), sf_data), templates)
+    except (KeyError, ValueError, OSError, SystemExit) as e:
+        return {"error": f"{type(e).__name__}: {e}"}
+    for rel, data in got["files"].items():
+        path = os.path.join(out, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(data)
+    recs.extend(got["records"])
+    npcs = 0
+    for w in wearers:
+        new = got["outfit_for"].get((w["outfit"], w["ston"]))
+        if new is None:
+            continue
+        i = test_subs[w["edid"]]
+        t_, h, subs, fid = recs[i]
+        o = struct.pack("<I", new)
+        recs[i] = (t_, h, sfplugin.edit(subs, {b"DOFT": o, b"SOFT": o}), fid)
+        row = next(r for r in rows if r.get("edid") == w["edid"])
+        row["glove_tone"] = {"outfit": f"{new:08X}", "ston": w["ston"]}
+        npcs += 1
+    return {"outfits": got["report"], "npcs": npcs, "materials": got["materials"], "skipped": p["skipped"]}
+
+
 def face_colors(subs, src, real, hair_color_name):
     """Eye colour (ECOL, from the Skyrim eyes head part's name), skin tone (STON 0-8, from the skin tone tint) and brow
     colour (BCOL = the hair colour; Skyrim brows take the hair colour) on the test NPC (owner 2026-11-06). NPCs without
@@ -2267,6 +2514,15 @@ def main(argv=None):
     ap.add_argument("--no-skyrim-eyes", action="store_true",
                     help="keep the vanilla Starfield eye colour matched by name instead of each NPC's Skyrim eye "
                          "texture converted (2026-11-30)")
+    ap.add_argument("--no-eye-whites", action="store_true",
+                    help="keep Starfield's white sclera for every NPC instead of eye parts with the coloured white of "
+                         "their Skyrim eyes (Dunmer red; eye_sclera.py, 2026-11-30)")
+    ap.add_argument("--no-glove-tones", action="store_true",
+                    help="converted gloves keep their bare-hand piece on the vanilla hands material (skin tone 3) "
+                         "instead of copies in each wearer's skin tone (glove_tones.py, 2026-11-30)")
+    ap.add_argument("--no-painted-tones", action="store_true",
+                    help="own-head NPCs of a race with tones keep the race tone of their slot instead of a tone of "
+                         "their own with their Skyrim face colour and paint (adult_paint.py, 2026-11-30)")
     ap.add_argument("--voice-lines", help="skyrim_voice.py's --out folder (lines.json + converted .wem / .ffxanim): the "
                                           "NPCs get their own voice type and their Skyrim greetings (needs "
                                           "--test-plugin); files go under <--out>\\Sound\\Voice")
@@ -2766,6 +3022,24 @@ def main(argv=None):
             se = report["skyrim_eyes"]
             print(f"Skyrim eyes: {len(se.get('converted', {}))} textures converted, {se.get('npcs', 0)} NPCs on them"
                   + (f", {len(se['failed'])} failed" if se.get("failed") else "") + (f" ({se['error']})" if se.get("error") else ""))
+            if not getattr(a, "no_eye_whites", False):
+                report["eye_whites"] = add_coloured_sclera(a, out, sky, sf_esm, sf_data, report["npcs"], recs,
+                                                           test_subs, masters)
+                ew = report["eye_whites"]
+                print(f"Coloured eye whites: {len(ew.get('eyes', {}))} Skyrim eyes, {ew.get('npcs', 0)} NPCs"
+                      + (f" ({ew['error']})" if ew.get("error") else ""))
+        if recs and conv_races and not getattr(a, "no_painted_tones", False):
+            report["painted_tones"] = add_painted_tones(a, out, sky, report["npcs"], recs, test_subs, late_recs,
+                                                        conv_races)
+            pt = report["painted_tones"]
+            print(f"Painted skin tones: {len(pt.get('stons', {}))} NPCs"
+                  + (f" ({pt['error']})" if pt.get("error") else ""))
+        if recs and a.items_plugin and not getattr(a, "no_glove_tones", False):
+            report["glove_tones"] = add_glove_tones(a, out, sf_esm, sf_data, report["npcs"], recs, test_subs,
+                                                    late_recs, masters)
+            gt = report["glove_tones"]
+            print(f"Glove copies in the wearer's skin tone: {len(gt.get('outfits', {}))} outfits, "
+                  f"{gt.get('npcs', 0)} NPCs" + (f" ({gt['error']})" if gt.get("error") else ""))
         recs.extend(late_recs)
         check_new_form_ids(recs, len(masters))
         report["changed_since_last_run"] = npc_changes(report["npcs"], recs, test_subs, out, previous_rows(out))

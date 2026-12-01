@@ -1,0 +1,55 @@
+"""scripts/npc/eye_sclera.py (2026-11-30, owner: "in skyrim the entire eye is red, like even the white part")."""
+import os
+import struct
+import sys
+import unittest
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "npc"))
+import eye_sclera as E  # noqa: E402
+
+Z = lambda t: t.encode() + b"\0"                                     # noqa: E731
+
+
+class ScleraTests(unittest.TestCase):
+    def test_coloured_or_not(self):
+        human = (0.78, 0.74, 0.70)
+        self.assertFalse(E.coloured(E.sclera_ratio((0.80, 0.75, 0.70), human)))       # a human white
+        red = E.sclera_ratio((0.78, 0.12, 0.08), human)                              # Skyrim's DeepRed white
+        self.assertTrue(E.coloured(red))
+
+    def test_recoloured_keeps_shading(self):
+        rgb = np.full((4, 4, 3), 200, np.uint8)
+        rgb[0, 0] = (120, 120, 120)                                                   # a vein / shadow
+        out = E.recoloured_sclera(rgb, (1.0, 0.2, 0.15))
+        self.assertGreater(int(out[1, 1, 0]), 3 * int(out[1, 1, 1]))                  # red now
+        self.assertLess(int(out[0, 0, 0]), int(out[1, 1, 0]))                         # the darker spot stays darker
+
+    def test_material_and_part(self):
+        tpl = {"Objects": [{"ID": "res:00000001:AAAA:BBBB", "Components": [{"Data": {"FileName":
+               "Data\\Textures\\Actors\\human\\faces\\Eyes\\ScleraBlank_sk1_color.dds"}}]},
+                           {"Components": [{"Data": {"FileName":
+                            "Data\\Textures\\Actors\\human\\faces\\Eyes\\Iris_Brown_color.dds"}}]}]}
+        m = E.eye_material(tpl, "S2S_EyeDarkElfDeepRed", "left", "textures/s2s/eyes/s2s_eyedarkelfdeepred_sclera_color.dds")
+        self.assertEqual(m["Objects"][0]["Components"][0]["Data"]["FileName"],
+                         "Data\\Textures\\s2s\\eyes\\s2s_eyedarkelfdeepred_sclera_color.dds")
+        self.assertEqual(m["Objects"][1]["Components"][0]["Data"]["FileName"],
+                         "Data\\Textures\\Actors\\human\\faces\\Eyes\\Iris_Brown_color.dds")   # the iris stays
+        self.assertNotEqual(m["Objects"][0]["ID"], "res:00000001:AAAA:BBBB")
+        self.assertEqual(E.side_of("S2S\\Races\\Dunmer\\Parts\\Human_Female_LeftEye_F.nif"), "left")
+        rec = (b"HDPT", b"", [(b"EDID", Z("S2S_DunmerRace_Human_Female_LeftEye_F")), (b"FULL", Z("Left Eye")),
+                              (b"MODL", Z("S2S\\Races\\Dunmer\\Parts\\Human_Female_LeftEye_F.nif")),
+                              (b"PNAM", struct.pack("<I", 12)), (b"RNAM", struct.pack("<I", 0x01000B34))], 0x01000B79)
+        subs = dict(E.hdpt_copy(rec, "S2S_EyeDarkElfDeepRed", "S2S\\Eyes\\x\\a.nif", 4, drop_full=False))
+        self.assertEqual(subs[b"EDID"], Z("S2S_Eye_S2S_EyeDarkElfDeepRed_S2S_DunmerRace_Human_Female_LeftEye_F"))
+        self.assertEqual(subs[b"MODL"], Z("S2S\\Eyes\\x\\a.nif"))
+        self.assertEqual(subs[b"RNAM"], struct.pack("<I", 0x04000B34))       # the race plugin's list, its master index
+        self.assertEqual(subs[b"PNAM"], struct.pack("<I", 12))
+        self.assertNotIn(b"FULL", dict(E.hdpt_copy(rec, "x", "m.nif", 4, drop_full=True)))
+
+
+if __name__ == "__main__":
+    unittest.main()

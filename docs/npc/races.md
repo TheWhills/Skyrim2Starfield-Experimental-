@@ -912,3 +912,30 @@ why the mod needs no clothes of its own.
   tone 0 clipped red - baked median (255, 200, 157) - so the light skin went yellow; skintone.scale_linear /
   match_median now bring a pixel past white back by its brightest channel (scaled_keeping_hue). Eyes: unresolved -
   the eye lists, texture paths and the race eye models' material (left_eye.mat, as vanilla) all check out offline.
+- 2026-11-30 owner's third look (after the skin-layer fix): Irileth's face grey "honestly kindve green", her gloved
+  hands pink, her eyes red but "in skyrim the entire eye is red, like even the white part". Found (verified offline):
+  - **Green:** the race tones were tinted from Starfield's warm human skin (race_heads, skintone.relative): Dunmer
+    female slot 6 face (87, 105, 99). What Skyrim draws: every race wears the same human head texture
+    (textures/actors/character/<sex>/<sex>head.dds; the elves' head texture sets differ only in normal maps) times the
+    NPC's FaceGen tint, twice, in gamma space - Irileth (179, 194, 201), Athis (186, 190, 192), Elrindir (241, 216,
+    192). Rejected first: turning the tones to the Skyrim tint preset colour (85, 118, 136) - Skyrim's screenshot of
+    Irileth renders warm ash-grey, not that blue. Built (owner's choice, "paint from Skyrim"): scripts/npc/adult_paint.py
+    - an own-head NPC of a race with tones gets a tone of its own: the race tone of its slot turned to the hue of its
+    Skyrim face (skintone.hue_to, brightness kept), its Skyrim face tint painted on (childpaint, as Frodnar's; the
+    correspondences now made for adult own heads too, adult_own_head -> child_paint_points), body and hands at the
+    same hue; appended to S2SRaceTest.esm's adult tone groups (STON 45+). faces.json race.skin.own_tone.
+  - **Hands:** a converted gauntlet hides Starfield's hands and brings its own bare-hand piece on DefaultHands<F|M>.mat,
+    whose colour is _sk3_color; the wearer's tone swaps onto the naked hands only. Built (owner: "skyrim hides the
+    hands in gloves like we're doing and just has the actual skin color on glove copies"): scripts/npc/glove_tones.py -
+    per tone worn (tone 3 needs none), a hands material with that tone's hands texture, the hand piece's model on it,
+    copies of its ARMA / ARMO / OTFT in S2SFaceTest.esm (links into S2SClothes moved to its master index), the NPC's
+    outfit set to the copy; shared per outfit and tone. faces.json glove_tones, row glove_tone.
+  - **Eye whites:** Starfield's eye material (left_eye.mat / right_eye.mat) has the iris (swapped by ECOL) and a fixed
+    sclera layer (ScleraBlank_sk1_color: no list swaps it); vanilla's bloodshot / jaundiced eyes are eye parts on their
+    own materials. Built: scripts/npc/eye_sclera.py - a Skyrim eye whose white is beyond 25% of a human Skyrim eye's
+    gets the sclera texture recoloured by that ratio, eye materials on it and copies of the NPC's eye parts and models
+    (shared per eye). Offline (Irileth, Athis, Elrindir, Jenassa, Ysolda): 4 coloured whites (DarkElfDeepRed dark red,
+    DarkElf red, WoodElf near-black olive), Ysolda's human eye left alone; 4 painted tones; 2 glove outfits. The whites
+    are as dark as Skyrim's own eye textures (Skyrim's eye shader may light them brighter). Unverified in game.
+  New flags: --no-painted-tones, --no-glove-tones, --no-eye-whites. A change to adult_own_head refits the own-head
+  adults and the children (fit_code_hash's child group), not the other NPCs.
