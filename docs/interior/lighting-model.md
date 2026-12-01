@@ -1000,3 +1000,6 @@ things ours lacks: cool window light on the entrance-hall floor and the fire pit
 - **Still missing (seen, not fixed here):** Skyrim's lattice windows glow (window glass emission: commit d5f6d1d0,
   on another branch, not in this build), its pillars cast sharp shadows across the entrance floor, and its fire pit
   burns as one big bright flame where ours shows small flames.
+- **In game (verified, 2026-12-01, `C:\Modding\work\s2s\light_lab\dr\new_*.png`):** SkyrimWhiterun.esm with this
+  setting measures +0.28 / +0.41 / -0.28 / -0.48 (entrance / room / back / upstairs), the lab's numbers to 0.01 stop;
+  black share down (great hall 9.5 % -> 6.8 %, Skyrim's 8.7 %).
