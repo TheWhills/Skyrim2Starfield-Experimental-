@@ -681,3 +681,35 @@ Linearised, each region against its own image's median (Skyrim 0.0232, ours 0.01
 - The 150 (2026-11-29) made up for corners the inverse-square lights did not reach; the flat lights reach them, so the
   ambient goes back to 75 (the 2026-11-21 16:12 match): about a stop off where only the ambient lights, little where a
   light does. riverwood_doors -AmbientScale 150 restores. The missing hearth fires (above) are the other half.
+
+## Survey: every Starfield light against Whiterun's Skyrim lights (2026-11-30, owner: "have we looked at all of starfields lights to see hue, color, spread etc and which best match to skyrim??")
+Source: `SfInspect lightdump <out.tsv>` (new): all 1575 LIGH of Starfield.esm, 56 fields by reflection, plus how often
+interior cells place each (temporary + persistent placed objects). Skyrim side: the Whiterun batch's exports (24 light
+bases, 337 references). Verified unless labelled.
+- **How Starfield lights its interiors** (placements in interior cells): ShadowSpotlight 52,637 - FOV 150 (34k) or 120
+  (13k), radius 8 m (48k), 8000 / 15000 lm most used; Omnidirectional 20,405 - small radii (2 m 6k, 5 m 4k, 3 m 3k);
+  NonShadowSpotlight 6,620. Rooms are lit by wide shadow-casting spots; omnis are local glows. No vanilla omni is a plain
+  shadow caster (the "Shadow" omnis GenLightShadow1 etc. carry flags 1 like any other; GenLightOrangeShadow1 1025).
+  Ours: every light a non-shadow omni (a LGT_Fire_Cauldron copy) - light passes through furniture, pillars and walls
+  and nothing is shaded: the even look.
+- **Skyrim's Whiterun lights** (LIGH DATA flags, xEdit TES5 bit names, supported): shadow casters (Omni Shadow 0x1000)
+  are the hearths WRFireLightShadow01 x17 (216, 170, 101, flicker), WRCandlePulseShadow x13 (pulse),
+  WRChandlierFlickerShadow x12, DefaultTorch01_Fast x4, WRUderforgeOmniBrightShadow x3, WRTempleofKLightShadow x2,
+  DefaultSunlight01Omni x3 - about 2 per room. Non-shadow: candles WRCandleFlickerNS x107 (254, 234, 152, flicker),
+  window fills WRWindowFill x90 (205, 218, 217) and Warm x14, bounces x11, torches NS x15, WRInteriorLightYellow x6.
+- **Colour**: Starfield's interior palette (by use): Warm_001 (250, 251, 230), _002 (250, 233, 207), _003
+  (254, 233, 169), _006 (251, 203, 132), _007 (255, 223, 128), _011 (242, 197, 91), _008 / _012 (235, 170, 18).
+  Skyrim's sit inside it: Yellow / bounce ~ _002, candles ~ _003 / _007, the hearth ~ _006. Starfield's fire lights
+  are much deeper: LGT_Fire_* (254, 98, 22) at 1900 K, LGT_MemorialFire (198, 64, 19). Vanilla colours with a
+  temperature follow Helland's black-body fit in sRGB exactly (3000 K = (255, 177, 109), 2700 K = (255, 166, 87)), so
+  Color is authored as display sRGB.
+- **Temperature**: PbrLightTemperatureK holds 5200 (508), a float-bit pattern 0x41200000 = 10.0 read as an integer
+  (930: unset), a few real values (1900 fires, 2600 - 3500 warm spots). UsePbrValue (512) is on 186 lights, 150 of
+  them with Color white (255, 255, 255): supported hypothesis that the temperature colours a light only with
+  UsePbrValue, which our lights lack - why 2026-11-29's temperatures showed nothing.
+- **Flicker**: FlickerEffect Flicker 9 / Pulse 5 / None 1561; the fire lights flicker through an EffectSequence
+  component (period 1 s, amplitude 1.33). Ours already carry Skyrim's flicker (LIGHT_FLICKER subtle).
+- **Matches** (to test in game): Skyrim's shadow lights -> a ShadowSpotlight, FOV 150, aimed away from the surface it
+  hangs on or sits over (Starfield's room lights: down from ceilings); everything else stays a non-shadow omni. The
+  colour stays Skyrim's (inside Starfield's own warm palette). Open: where a floor-level hearth's shadow spot aims;
+  Starfield's limit on shadow lights in view.

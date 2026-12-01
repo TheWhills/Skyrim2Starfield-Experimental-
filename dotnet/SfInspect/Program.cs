@@ -127,6 +127,40 @@ switch (args[1])
                                       $"near clip {l.NearClip} shadowOffset {l.ShadowOffset} layer {l.Layer} volumetric {l.VolumetricLightIntensityScale}");
         }
         break;
+    case "lightdump":   // lightdump <out.tsv>: every LIGH, each scalar field (reflection), + where interiors place it
+        {               // (2026-11-30, owner: "have we looked at all of starfields lights to see hue, color, spread")
+            var uses = new Dictionary<Mutagen.Bethesda.Plugins.FormKey, List<string>>();
+            foreach (var c in cells)
+                foreach (var r in c.Temporary.Concat(c.Persistent).OfType<IPlacedObjectGetter>())
+                {
+                    if (r.Base.IsNull) continue;
+                    if (!uses.TryGetValue(r.Base.FormKey, out var lst)) uses[r.Base.FormKey] = lst = new List<string>();
+                    lst.Add($"{c.EditorID}|{Name(c.LightingTemplate.FormKey)}");
+                }
+            var props = typeof(ILightGetter).GetProperties().Concat(typeof(ILightGetter).GetInterfaces().SelectMany(i => i.GetProperties()))
+                .GroupBy(p => p.Name).Select(g => g.First()).Where(p => p.GetIndexParameters().Length == 0)
+                .OrderBy(p => p.Name).ToList();
+            string Cell(object? v) => v switch
+            {
+                null => "",
+                System.Drawing.Color col => $"{col.R},{col.G},{col.B}",
+                string s => s.Replace('\t', ' '),
+                Mutagen.Bethesda.Plugins.IFormLinkGetter fl => fl.IsNull ? "" : fl.FormKey.ToString(),
+                System.Collections.IEnumerable e => "[" + string.Join(";", e.Cast<object?>().Take(8).Select(x => x?.ToString())) + "]",
+                _ => v.ToString()!.Replace('\t', ' ').Replace('\n', ' ')
+            };
+            using var w = new StreamWriter(args[2]);
+            w.WriteLine(string.Join('\t', new[] { "FormID", "interior_uses", "top_cells" }.Concat(props.Select(p => p.Name))));
+            foreach (var l in mod.Lights)
+            {
+                var u = uses.GetValueOrDefault(l.FormKey) ?? new List<string>();
+                var top = string.Join(";", u.GroupBy(x => x).OrderByDescending(g => g.Count()).Take(4).Select(g => $"{g.Key}x{g.Count()}"));
+                var vals = props.Select(p => { try { return Cell(p.GetValue(l)); } catch (Exception e) { return "ERR " + e.GetType().Name; } });
+                w.WriteLine(string.Join('\t', new[] { l.FormKey.ID.ToString("X6"), u.Count.ToString(), top }.Concat(vals)));
+            }
+            Console.WriteLine($"{mod.Lights.Count} LIGH, {props.Count} fields -> {args[2]}");
+        }
+        break;
     case "imgsdump":   // imgsdump <out dir> [hex form id | EditorID substr]...: IMGS REFL / RDIF blobs + their strings
         {                  // (2026-11-21, docs/interior/lighting-model.md: Starfield's exposure settings, unresolved)
             var outDir = args[2];
