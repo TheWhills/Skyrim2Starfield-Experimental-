@@ -1317,7 +1317,7 @@ def skyrim_weight_mwgt(weight, scale, how: str = "path"):
     if how == "muscular":
         return 0.0, scale * w / 100.0, 0.0
     t = (w - 50.0) / 50.0
-    return scale * max(-t, 0.0), scale * max(t, 0.0), 0.0
+    return scale * max(-t, 0.0) + 0.0, scale * max(t, 0.0) + 0.0, 0.0       # + 0.0: no -0.0 at weight 50
 
 
 def with_weight(subs, mwgt):
