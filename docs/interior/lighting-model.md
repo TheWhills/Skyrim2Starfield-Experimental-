@@ -1091,3 +1091,32 @@ so their spot and aim tiles are void. Verified unless labelled:
   1.8) gives 0.105, a plain inverse square 0.076: the softened curve holds.
 - **For Dragonsreach:** Lodge-style window light is buildable: a warm shadow spot at each window, tilted into the hall
   with X / Y, its strength by Fade (no new light record per level). Not built yet.
+
+## Light spread across a floor (2026-12-01, owner on the study's 1.6 m tiles: "Are those tiles big enough to see light fade and spread tho" - "Yes")
+`FO4Port_S2SLightSpread` (`light_calib.py make --spread`, `light_lab.ps1 -LightsOnly -Spread`; shots
+`calib_shot.ps1 -Cell FO4Port_S2SLightSpread -X <pad x> -Height 34 -Y -8`, read with `analyze --spread --shots <dir>`):
+six 22 m pads (3 x 3 `WRIntCastleFloorWoodMid01Quad`, centred), one 4000 lm light each, each pad with its own
+10-tile ladder (lumens doubling) so the shot reads light, not pixels; the pad's trapezoid (the camera a little off
+vertical) is measured row by row. Results `C:\Modding\work\s2s\light_lab_dr\light_spread_result.json`, shots
+`...\spread\spread_pad0..5.png`. Light on the floor (ladder units) r m out from under the light (verified):
+
+| r m | omni 3 m up | 150 spot down 3 m up | 150 spot down 6 m up | 90 spot tilted 45 east, 3 m | the same, ref fade 0.5 |
+|---|---|---|---|---|---|
+| 0 | 59 | 242 | 68 | (dark) | (dark) |
+| 2 | 36 | 117 | 55 | 147 (peak) | 72 |
+| 4 | 14 | 24 | 29 | 59 | 29 |
+| 6 | 5.7 | 5.8 | 12 | 18 | 9.0 |
+| 8 | 2.5 | 1.3 | 4.1 | 8.3 | 4.2 |
+
+- **A Starfield point light spreads across a floor as the measured model says** ((1 - (d/R)^4) / (d^2 + 1.8) x N.L,
+  within 5 % to 9.5 m), **and as Skyrim's light of the same radius does, linearised, within 5 % to 6 m**; past 6 m
+  Starfield keeps more (7 m: 0.069 of the centre, Skyrim 0.048). With the radius set the same, the fall-off shape is
+  not what separates the two games (supported hypothesis: the difference is in what lights a room, how many and where,
+  and the exposure / tone curve, not in one light's curve).
+- **A 150 degree spot pointing down makes a pool**: 4.1x the omni under it, 2.6x at 3 m out, equal at 6 m, half at
+  8 m - its light fades well inside the cone's edge. Hung at 6 m the same spot spreads wide and even (6 m out still
+  18 % of its centre): Starfield's spots light rooms evenly only when hung high.
+- **A tilted spot is a window light**: a 90 degree spot tilted 45 degrees lays a comet-shaped pool from 1 m out,
+  brightest at 2 m, still 3.3x the omni's light at 8 m. The Lodge's look.
+- **ref fade 0.5 halves the light everywhere** (0.47 - 0.50 at every distance): the pool's shape stays.
+- **The omni's radius window**: R 8 matches R 12 to 4 m, then cuts it off by 7 m.

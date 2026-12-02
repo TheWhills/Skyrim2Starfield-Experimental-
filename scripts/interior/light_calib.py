@@ -307,6 +307,247 @@ def study_cell_json(model_rel, scale, spots=None, center=(0.0, 0.0)):
     return cell
 
 
+# ---- spread (2026-12-01, owner on the study's 1.6 m tiles: "Are those tiles big enough to see light fade and spread
+# tho" - "Yes") ----------------------------------------------------------------------------------------------------
+# FO4Port_S2SLightSpread: one light per pad, each pad a continuous 22 m floor (3 x 3 WRIntCastleFloorWoodMid01Quad,
+# 7.31 m, centred), PAD_SPACING apart in a row along x; south of each pad its own ladder (LADDER_N tiles of
+# WRIntCastleFloorWoodMid01 x0.5 under 1.5 m omnis of 2 m reach, lumens doubling) so each shot reads light, not
+# pixels (the tone curve is the same everywhere in one frame). Shots: calib_shot.ps1 -X <pad x> per pad (make prints
+# the commands); analyze --spread --shots <dir>: brightness profiles out from under each light.
+SPREAD_CELL = "S2SLightSpread"
+PAD_MODEL_RX = re.compile(r"WRIntCastleFloorWoodMid01Quad\.nif$", re.I)
+LADDER_MODEL_RX = re.compile(r"WRIntCastleFloorWoodMid01\.nif$", re.I)
+PAD_TILE_M = 7.31
+PAD_SPACING_M = 40.0
+LADDER_Y_M = -14.0
+LADDER_N = 10
+LADDER_STEP_M = 2.5
+LADDER_LIGHT = {"h": 1.5, "r": 2.0, "lm0": 24.0}          # lumens lm0 x 2^k, k = 0 .. LADDER_N - 1
+SPREAD_GAIN = 16.0
+SPREAD_PADS = [
+    {"note": "omni 3 m up, R 12", "h": 3.0, "r": 12.0},
+    {"note": "shadow spot FOV 150 down, 3 m up, R 12", "h": 3.0, "r": 12.0,
+     "spot": {"type": "ShadowSpotlight", "fov": 150, "rot_deg": [0, 270, 0]}},
+    {"note": "shadow spot FOV 150 down, 6 m up, R 12", "h": 6.0, "r": 12.0,
+     "spot": {"type": "ShadowSpotlight", "fov": 150, "rot_deg": [0, 270, 0]}},
+    {"note": "shadow spot FOV 90 tilted 45 east, 3 m up, R 12", "h": 3.0, "r": 12.0, "x_off": -6.0,
+     "spot": {"type": "ShadowSpotlight", "fov": 90, "rot_deg": [0, 315, 0]}},
+    {"note": "the same, ref fade 0.5", "h": 3.0, "r": 12.0, "x_off": -6.0,
+     "spot": {"type": "ShadowSpotlight", "fov": 90, "rot_deg": [0, 315, 0]}, "ref": {"fade": 0.5}},
+    {"note": "omni 3 m up, R 8 (the template's)", "h": 3.0, "r": 8.0},
+]
+
+
+def pad_x(i):
+    return (i - (len(SPREAD_PADS) - 1) / 2) * PAD_SPACING_M
+
+
+def spread_cell_json(pad_rel, ladder_rel):
+    refs = [{"formkey": "SPREAD:arrival", "type": "Static", "base_editor_id": "COCMarkerHeading", "model": "",
+             "pos": [0.0, -STAND_M * UNITS_PER_M, 20.0], "rot": [0.0, 0.0, 0.0], "scale": 1.0, "disabled": 0},
+            {"formkey": "SPREAD:stand", "type": "Static", "base_editor_id": "S2SCalibStand", "model": ladder_rel,
+             "pos": [0.0, -STAND_M * UNITS_PER_M, 0.0], "rot": [0.0, 0.0, 0.0], "scale": 0.5, "disabled": 0}]
+
+    def light(fk, x, y, h, r, lm, spot=None, ref=None):
+        L = {"radius": r * UNITS_PER_M, "color": [255, 255, 255], "fade": 1.0, "flicker": False,
+             "falloff_exponent": 1.0, "calib_lumens": round(lm * SPREAD_GAIN, 1)}
+        if spot:
+            L["study_spot"] = spot
+        if ref:
+            L["ref"] = ref
+        return {"formkey": fk, "type": "Light", "base_editor_id": "S2SSpreadLight", "model": "",
+                "pos": [x * UNITS_PER_M, y * UNITS_PER_M, h * UNITS_PER_M], "rot": [0.0, 0.0, 0.0], "scale": 1.0,
+                "disabled": 0, "light": L}
+    for i, p in enumerate(SPREAD_PADS):
+        cx = pad_x(i)
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                refs.append({"formkey": f"SPREAD:pad{i}_{a + 1}{b + 1}", "type": "Static", "base_editor_id": "S2SPad",
+                             "model": pad_rel, "pos": [(cx + a * PAD_TILE_M) * UNITS_PER_M, b * PAD_TILE_M * UNITS_PER_M,
+                                                       0.0], "rot": [0.0, 0.0, 0.0], "scale": 1.0, "disabled": 0})
+        refs.append(light(f"SPREAD:light{i}", cx + p.get("x_off", 0.0), 0.0, p["h"], p["r"], TEST_LM, p.get("spot"),
+                          p.get("ref")))
+        for k in range(LADDER_N):
+            x = cx + (k - (LADDER_N - 1) / 2) * LADDER_STEP_M
+            refs.append({"formkey": f"SPREAD:lad{i}_{k}", "type": "Static", "base_editor_id": "S2SLadder",
+                         "model": ladder_rel, "pos": [x * UNITS_PER_M, LADDER_Y_M * UNITS_PER_M, 0.0],
+                         "rot": [0.0, 0.0, 0.0], "scale": 0.5, "disabled": 0})
+            refs.append(light(f"SPREAD:ladlight{i}_{k}", x, LADDER_Y_M, LADDER_LIGHT["h"], LADDER_LIGHT["r"],
+                              LADDER_LIGHT["lm0"] * 2 ** k))
+    return {"schema_version": 2, "cell": SPREAD_CELL, "cell_formkey": None, "refs": refs}
+
+
+def model_rel_matching(manifest, rx):
+    for it in manifest.get("items", []):
+        src = it["source"].replace("/", "\\")
+        if rx.search(src):
+            return re.sub(r"^meshes\\", "", src, flags=re.I)
+    return None
+
+
+def _models(h, r):
+    """Brightness on the floor r m across from under a light h m up, relative to straight under it: Starfield's
+    measured point light (N.L x (1 - (d / R)^4) / (d^2 + 1.8)) and Skyrim's (N.L x (1 - (d / R)^2), gamma space,
+    linearised ^2.2) for the same R."""
+    def sf(rr, R):
+        d = math.hypot(h, rr)
+        return (h / d) * max(0.0, 1 - (d / R) ** 4) / (d * d + 1.8)
+
+    def sk(rr, R):
+        d = math.hypot(h, rr)
+        return ((h / d) * max(0.0, 1 - (d / R) ** 2)) ** 2.2
+    return sf, sk
+
+
+def spread_profiles(img_lum, blobs_pad, ladder_vals, pad, pad_box):
+    """Radial (or, tilted spot, along x) brightness profile from a pad's shot: pixels -> light through the ladder
+    (log2 lumens, piecewise linear), binned by distance from the light's floor point. pad_box: (y0, x0, y1, x1)
+    pixels of the 3 x 3 pad (22 m square)."""
+    import numpy as np
+    lad = sorted(zip(ladder_vals, range(LADDER_N)))
+
+    def light_of(v):
+        for (v0, k0), (v1, k1) in zip(lad, lad[1:]):
+            if v0 <= v <= v1 and v1 > v0:
+                return 2 ** (k0 + (k1 - k0) * (v - v0) / (v1 - v0))
+        return None
+    y0, x0, y1, x1 = (int(v) for v in pad_box)
+    side = 3 * PAD_TILE_M
+    v = img_lum[y0:y1, x0:x1]
+    ys, xs = np.mgrid[y0:y1, x0:x1]
+    # the camera is a little off vertical: the pad shows as a trapezoid, so x is metres across each row's own edges
+    # (blobs_pad: the pad's mask over the same box), y metres down the box
+    if blobs_pad is not None:
+        mk = blobs_pad
+        left = np.array([np.argmax(r) if r.any() else 0 for r in mk], float)
+        right = np.array([len(r) - np.argmax(r[::-1]) if r.any() else len(r) for r in mk], float)
+        width = np.maximum(right - left, 1.0)
+        dx = ((xs - x0) - left[:, None]) / width[:, None] * side - side / 2 - pad.get("x_off", 0.0)
+    else:
+        dx = (xs - x0) / (x1 - x0) * side - side / 2 - pad.get("x_off", 0.0)
+    dy = (ys - y0) / (y1 - y0) * side - side / 2
+    out = []
+    tilted = "x_off" in pad
+    for r in np.arange(0.0, 10.5, 0.5):
+        if tilted:                                              # along x through the floor point, 1 m wide band
+            m = (np.abs(dy) < 0.5) & (np.abs(dx - r) < 0.25)
+        else:
+            rr = np.hypot(dx, dy)
+            m = (rr >= max(0.0, r - 0.25)) & (rr < r + 0.25)
+        if m.sum() < 20:
+            break
+        val = float(np.median(v[m]))
+        out.append((float(r), light_of(val)))
+    return out
+
+
+def _blobs(rgb, step=4):
+    """Connected regions that differ from the frame's median colour (the void), on a 1/step grid: [(y0, x0, y1, x1,
+    n)] in full-size pixels, largest first."""
+    import numpy as np
+    small = rgb[::step, ::step]
+    bg = np.median(small.reshape(-1, 3), 0)
+    mask = np.abs(small - bg).max(2) > 0.03
+    h, w = mask.shape
+    seen = np.zeros((h, w), bool)
+    out = []
+    for y_, x_ in zip(*np.nonzero(mask)):
+        if seen[y_, x_]:
+            continue
+        stack, pts = [(int(y_), int(x_))], []
+        seen[y_, x_] = True
+        while stack:
+            y, x = stack.pop()
+            pts.append((y, x))
+            for yy, xx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= yy < h and 0 <= xx < w and mask[yy, xx] and not seen[yy, xx]:
+                    seen[yy, xx] = True
+                    stack.append((yy, xx))
+        a = np.array(pts)
+        out.append((a[:, 0].min() * step, a[:, 1].min() * step, (a[:, 0].max() + 1) * step, (a[:, 1].max() + 1) * step,
+                    len(pts)))
+    return sorted(out, key=lambda b: -b[4])
+
+
+def cmd_spread_make(a):
+    work = a.work
+    with open(os.path.join(work, "convert", "manifest.json"), encoding="utf-8") as fh:
+        manifest = json.load(fh)
+    pad_rel, lad_rel = model_rel_matching(manifest, PAD_MODEL_RX), model_rel_matching(manifest, LADDER_MODEL_RX)
+    if not (pad_rel and lad_rel):
+        sys.exit("WRIntCastleFloorWoodMid01(Quad) not converted in this batch (Dragonsreach's lab batch has them)")
+    cell = spread_cell_json(pad_rel, lad_rel)
+    path = os.path.join(work, "cells", SPREAD_CELL + ".json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(cell, fh, indent=1)
+    txt = os.path.join(work, "cells.txt")
+    lines = []
+    if os.path.exists(txt):
+        with open(txt, encoding="utf-8") as fh:
+            lines = [ln.strip() for ln in fh if ln.strip() and not ln.strip().endswith(SPREAD_CELL + ".json")]
+    with open(txt, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines + [path]) + "\n")
+    lj = os.path.join(work, "convert", "lighting.json")
+    cfg = {}
+    if os.path.exists(lj):
+        with open(lj, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    cfg[SPREAD_CELL] = dict(CALIB_LIGHTING)
+    with open(lj, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=1)
+    print(f"spread cell FO4Port_{SPREAD_CELL}: {len(SPREAD_PADS)} pads -> {path}")
+    for i, p in enumerate(SPREAD_PADS):
+        print(f"  pad {i} ({p['note']}): calib_shot.ps1 -Cell FO4Port_{SPREAD_CELL} -X {pad_x(i):g} -Height 34 -Y -8 "
+              f"-Out <dir>\\spread_pad{i}.png")
+
+
+def cmd_spread_analyze(a):
+    import numpy as np
+    from PIL import Image
+    res = {}
+    for i, p in enumerate(SPREAD_PADS):
+        shot = os.path.join(a.shots, f"spread_pad{i}.png")
+        if not os.path.exists(shot):
+            continue
+        img = np.asarray(Image.open(shot).convert("RGB")).astype(float) / 255
+        lin = np.where(img <= 0.04045, img / 12.92, ((img + 0.055) / 1.055) ** 2.4)
+        lum = lin @ np.array([0.2126, 0.7152, 0.0722])
+        blobs = _blobs(img)
+        h, w = lum.shape
+        pad = min((b for b in blobs[:6]), key=lambda b: abs((b[1] + b[3]) / 2 - w / 2) - b[4] * 1e-6)
+        tile_px = (pad[3] - pad[1]) / (3 * PAD_TILE_M) * 1.83
+        lad = [b for b in blobs if b[0] > pad[2] and abs((b[3] - b[1]) - tile_px) < tile_px * 0.5
+               and abs((b[1] + b[3]) / 2 - (pad[1] + pad[3]) / 2) < (pad[3] - pad[1])]
+        lad = sorted(sorted(lad, key=lambda b: b[0])[:LADDER_N], key=lambda b: b[1])
+        if len(lad) != LADDER_N:
+            print(f"pad {i}: found {len(lad)} ladder tiles, expected {LADDER_N}: skipped")
+            continue
+        vals = []
+        for y0, x0, y1, x1, _ in lad:
+            cy, cx, ry, rx = (y0 + y1) / 2, (x0 + x1) / 2, (y1 - y0) * 0.2, (x1 - x0) * 0.2
+            vals.append(float(np.median(lum[int(cy - ry):int(cy + ry), int(cx - rx):int(cx + rx)])))
+        bg = np.median(img[::4, ::4].reshape(-1, 3), 0)
+        mk = np.abs(img[pad[0]:pad[2], pad[1]:pad[3]] - bg).max(2) > 0.03
+        prof = spread_profiles(lum, mk, vals, p, pad[:4])
+        sf, sk = _models(p["h"], 0)
+        base = next((v for _, v in prof if v), None)
+        rows = []
+        for r, v in prof:
+            rows.append({"r": r, "light": v, "rel": round(v / base, 4) if v and base else None,
+                         "sf_model": round(sf(r, p["r"]) / sf(0, p["r"]), 4),
+                         "skyrim_R": round(sk(r, p["r"]) / sk(0, p["r"]), 4)})
+        res[i] = {"note": p["note"], "ladder_monotonic": vals == sorted(vals), "profile": rows}
+        print(f"pad {i}: {p['note']}  (ladder {'ok' if vals == sorted(vals) else 'NOT monotonic'})")
+        print("     r m   light/at 0   Starfield model   Skyrim (same R)")
+        for row in rows:
+            print(f"   {row['r']:5.1f}   {row['rel'] if row['rel'] is not None else 'off ladder':>10}   "
+                  f"{row['sf_model']:>10}   {row['skyrim_R']:>10}")
+    out = os.path.join(a.work, "light_spread_result.json")
+    with open(out, "w", encoding="utf-8") as fh:
+        json.dump(res, fh, indent=1)
+    print(f"written: {out}")
+
+
 def layout_path(work, cell=CELL):
     return os.path.join(work, "light_calib_layout.json" if cell == CELL else f"light_calib_layout_{cell}.json")
 
@@ -548,7 +789,11 @@ def main(argv=None):
     ap.add_argument("--round", type=int, default=1, help="--study: the round (1: study_layout, 2, 3)")
     ap.add_argument("--study", action="store_true",
                     help="the light study (FO4Port_S2SLightStudy: spotlights, aiming, per-placement overrides)")
+    ap.add_argument("--spread", action="store_true", help="the spread cell (FO4Port_S2SLightSpread): make / analyze")
+    ap.add_argument("--shots", help="analyze --spread: the folder with spread_pad<i>.png")
     a = ap.parse_args(argv)
+    if a.spread:
+        return cmd_spread_make(a) if a.cmd == "make" else cmd_spread_analyze(a)
     return cmd_make(a) if a.cmd == "make" else cmd_analyze(a)
 
 

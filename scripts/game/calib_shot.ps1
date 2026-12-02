@@ -4,7 +4,7 @@
 #   calib_shot.ps1 -Cell FO4Port_S2SLightCalibFlat -Out C:\Modding\work\s2s\light_lab\calib_flat.png
 # -Y: the pitch stops just short of straight down (2026-12-01: a 75 m view centred north of the grid), so the camera
 # stands south of the middle
-param([Parameter(Mandatory)][string]$Cell, [Parameter(Mandatory)][string]$Out, [double]$Height = 75, [double]$Y = -12,
+param([Parameter(Mandatory)][string]$Cell, [Parameter(Mandatory)][string]$Out, [double]$Height = 75, [double]$Y = -12, [double]$X = 0,
       [int]$CocWaitMs = 20000)
 $ErrorActionPreference = "Stop"
 $env:LEGACY = '1'
@@ -17,8 +17,8 @@ function Send($seq) {
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'console_open.ps1') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Starfield console not opened safely (code $LASTEXITCODE): nothing typed" }
 Send "type:coc $Cell|key:enter|wait:400|key:grave|wait:$CocWaitMs"
-$h = $Height.ToString("0.#", [cultureinfo]::InvariantCulture); $y = $Y.ToString("0.#", [cultureinfo]::InvariantCulture)
-Send ("key:grave|wait:900|type:tgm|key:enter|wait:300|type:tcl|key:enter|wait:300|type:player.setpos x 0|key:enter|wait:300|" +
+$h = $Height.ToString("0.#", [cultureinfo]::InvariantCulture); $y = $Y.ToString("0.#", [cultureinfo]::InvariantCulture); $x = $X.ToString("0.#", [cultureinfo]::InvariantCulture)
+Send ("key:grave|wait:900|type:tgm|key:enter|wait:300|type:tcl|key:enter|wait:300|type:player.setpos x $x|key:enter|wait:300|" +
       "type:player.setpos y $y|key:enter|wait:300|type:player.setpos z $h|key:enter|wait:300|type:player.setangle z 0|" +
       "key:enter|wait:300|type:tm|key:enter|wait:300|key:grave|wait:1500")
 # straight down: small mouse steps (large ones are dropped), past the clamp

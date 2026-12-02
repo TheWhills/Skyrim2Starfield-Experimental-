@@ -207,6 +207,32 @@ class LightLabTests(unittest.TestCase):
                   'obj.Radius = rr.GetSingle()'):
             self.assertIn(s, cs)
 
+    def test_light_spread_cell(self):
+        # 2026-12-01 (owner: "Are those tiles big enough to see light fade and spread tho" - "Yes"): one light per 22 m
+        # pad, each pad with its own ladder; the profile read through the ladder and binned out from the light
+        import light_calib as LC
+        cell = LC.spread_cell_json("pad.nif", "lad.nif")
+        n = len(LC.SPREAD_PADS)
+        self.assertEqual(sum(r["base_editor_id"] == "S2SPad" for r in cell["refs"]), 9 * n)
+        self.assertEqual(sum(r["base_editor_id"] == "S2SLadder" for r in cell["refs"]), LC.LADDER_N * n)
+        self.assertEqual(sum(r["type"] == "Light" for r in cell["refs"]), (LC.LADDER_N + 1) * n)
+        ladder = sorted(r["light"]["calib_lumens"] for r in cell["refs"] if r["formkey"].startswith("SPREAD:ladlight0_"))
+        self.assertAlmostEqual(ladder[1] / ladder[0], 2.0)
+        sf, sk = LC._models(3.0, 0)
+        self.assertAlmostEqual(sf(0, 12) / sf(0, 12), 1.0)
+        self.assertLess(sk(6, 12) / sk(0, 12), sf(6, 12) / sf(0, 12))   # Skyrim's tail drops faster past 6 m
+        # a synthetic pad lit as 1 / (1 + r^2), read back through a ladder of known values
+        side = 3 * LC.PAD_TILE_M
+        px = 200
+        yy, xx = np.mgrid[0:px, 0:px]
+        r = np.hypot((xx + 0.5) / px * side - side / 2, (yy + 0.5) / px * side - side / 2)
+        light = 64.0 / (1 + r ** 2)
+        vals = [2 ** k for k in range(LC.LADDER_N)]                      # pixel value = light (a linear "tone curve")
+        prof = LC.spread_profiles(light, None, vals, {"h": 3.0, "r": 12.0}, (0, 0, px, px))
+        got = dict(prof)
+        self.assertAlmostEqual(got[0.0] / 64.0, 1.0, delta=0.15)
+        self.assertAlmostEqual(got[3.0] / (64.0 / 10), 1.0, delta=0.15)
+
     def test_flat_calibration_cell(self):
         # 2026-12-01 (owner: "Yes, measure it"): the calibration cell again with the converted lights' flat settings
         import light_calib as LC

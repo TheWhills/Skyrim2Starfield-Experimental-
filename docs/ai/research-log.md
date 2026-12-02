@@ -459,3 +459,7 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   lumens on axis at any cone 90 - 150; spot axis local +X, (0, 270, 0) down, Y tilts along x, X along y;
   PlacedObject.Lighting.Fade1PlusMinus is a multiplier (0 = off), Fov90PlusMinus adds to the cone, PlacedObject.Radius
   offsets the radius. **Correction:** SHADOW_SPOT_LUMENS 0.37 assumed lumens spread over the cone (they are not).
+- 2026-12-01 light spread across a floor (lighting-model.md "Light spread across a floor"): **verified** - a point
+  light's spread matches the measured model and, at the same radius, Skyrim's linearised curve within 5 % to 6 m;
+  a 150 degree down spot hung 3 m up pools (fades well inside its cone), hung 6 m up spreads evenly; a 45 degree
+  tilted 90 degree spot lays a long raking pool; PlacedObject fade 0.5 halves the light at every distance.

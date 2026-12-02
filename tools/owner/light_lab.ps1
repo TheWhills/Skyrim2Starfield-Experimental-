@@ -23,6 +23,7 @@ param(
     # overrides); shots: scripts\game\calib_shot.ps1 -Cell FO4Port_S2SLightStudy, then light_calib.py analyze --study
     [switch]$Study,
     [int]$StudyRound = 1,
+    [switch]$Spread,
     [switch]$NoInstall,
     # the Whiterun build's (riverwood_doors.ps1) defaults, so a variant here looks as it would there
     [double]$AmbientScale = 75,
@@ -73,6 +74,10 @@ if ($Calib) {
     if ($LASTEXITCODE -ne 0) { Fail "light_calib make" }
     & python -I scripts\interior\light_calib.py make --work $Work --flat
     if ($LASTEXITCODE -ne 0) { Fail "light_calib make --flat" }
+}
+if ($Spread) {
+    & python -I scripts\interior\light_calib.py make --work $Work --spread
+    if ($LASTEXITCODE -ne 0) { Fail "light_calib make --spread" }
 }
 if ($Study) {
     & python -I scripts\interior\light_calib.py make --work $Work --study --round $StudyRound
