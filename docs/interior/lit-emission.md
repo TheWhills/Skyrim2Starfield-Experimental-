@@ -111,3 +111,6 @@ Dragonsreach's light lab (`light_lab.ps1 -Cell WhiterunDragonsreach`), the entra
   Skyrim's; ours is a neutral white where Skyrim's is slightly cyan.
 - Candle wax now glows warm yellow (seen in the Bannered Mare, not measured against Skyrim).
 - Shots: `C:\Modding\work\s2s\light_lab_dr\shots\{skyrim,glow,glow30}_entrance.png`.
+- **In game (verified, 2026-12-01, `C:\Modding\work\s2s\light_lab\dr\glass_*.png`, SkyrimWhiterun.esm built with
+  EMIT_GAIN 30):** the entrance's window glass p90 197 (the lab's 197, Skyrim's 203); the room's medians unchanged
+  (+0.35 / +0.41 / -0.26 / -0.50 stops).
