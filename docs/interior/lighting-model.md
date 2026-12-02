@@ -1445,3 +1445,35 @@ What it teaches (supported hypotheses for our converter, none measured in Starfi
 4. Using Lux itself would mean converting its plugin layer (the exporter reads Skyrim.esm alone), its 1,900 beams and 268
    shadow planes, and re-shooting every Skyrim reference with Lux. Lux's permissions would need checking before
    anything built from it is shared.
+
+## The Bannered Mare with Lux (2026-12-02)
+
+Owner: "It should become Skyrims Lux but let's make it reversible". `make_skyrim_interior.py --lighting-overlay`
+(fo4sf.lightoverlay, decisions.md 2026-12-02) laid Lux over the Bannered Mare: template Lux_LTHouseDarkLowSouth
+(ambient 10 grey), image space Lux_ISHouses, 18 vanilla lights removed, 26 Lux lights added (2 shadow spots:
+Lux_FarmSpot150 / 100, 6.6 / 5.1 m up, FOV 130 / 85, aimed along their local +X: nearly level, towards -y), 135 other
+Lux references (shadow planes, beams, panels) not converted. Light lab `light_lab.ps1 -Work ...\light_lab_lux_bm
+-LightingOverlay ...\lux_overlay.json`, the same two variants and camera spots as "Three more Whiterun rooms with flag 64".
+Shots: C:\Modding\work\s2s\light_lab_lux_bm\shots\lux\ (grid_lux_bm.jpg; luxcmp.py measures them).
+
+Median luminance in stops against **vanilla** Skyrim (no Skyrim-with-Lux reference exists yet), the Claude app's panel
+masked out of every shot (top right, 22 % x 53 %: it was on screen for the Lux shots):
+
+| Ours | Entrance | Room | Back | Upstairs | Mean abs | p90 / p10 (stops) | Warmth (R / B) |
+|---|---|---|---|---|---|---|---|
+| Skyrim, vanilla | 0 | 0 | 0 | 0 | 0 | 5.1 | 2.39 |
+| vanilla, lights only | +0.39 | -1.59 | +0.30 | -0.22 | 0.62 | 4.0 | 1.85 |
+| vanilla + fill | +1.02 | -0.13 | +0.82 | +0.27 | 0.56 | 4.2 | 1.80 |
+| Lux, lights only | -2.71 | -7.14 | -0.68 | -7.75 | 4.57 | 8.7 | 4.47 |
+| Lux + fill | -0.32 | -2.64 | +0.06 | -2.47 | 1.37 | 6.7 | 2.34 |
+
+- **Verified** (in game): converted as it stands, Lux's lights leave the room far darker than vanilla Skyrim: the
+  main room and upstairs near black with the lights alone (-7 stops), -2.5 with the fill rig; contrast and warmth well
+  above vanilla's (the flames' orange).
+- **Supported hypothesis** (the light model): Lux's room is darker than vanilla's in Skyrim too, before eye adaptation:
+  the model's room mean 0.055 against vanilla's 0.238 (-2.1 stops). Our converted Lux room is 2 - 5 stops under that,
+  so part of the dark is ours: Starfield's fixed exposure (no eye adaptation, light_scale 1 in the lab), the two key
+  spots (aim along +X: supported hypothesis, 348 of Lux's 666 spots point down that way; lumens x the cone's share) and
+  Lux's shadow planes left out.
+- **Unresolved:** how bright Skyrim-with-Lux really is at these spots. Next: Lux installed in Skyrim (needs the real
+  `Lux - Resources.esp`, research-log 2026-12-02) and the same four shots, then tune against those.
