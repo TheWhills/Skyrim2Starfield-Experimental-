@@ -1,4 +1,4 @@
-﻿// Plugin writer for converted assets (S2 -> WP-08 / WP-10).
+// Plugin writer for converted assets (S2 -> WP-08 / WP-10).
 //   dotnet run -- <output dir> <manifest.json> [cell.json ... | @cells.txt (one cell.json path per line)]
 // Creates FO4Port.esm with one STAT per converted item and, for each cell export from dotnet/Fo4Export, an interior cell
 // "FO4Port_<cell>" holding every reference whose model was converted, placed at the Fallout 4 position / 70 (metres), same rotation
@@ -21,6 +21,9 @@ using Noggog;
 
 const float UnitsPerMetre = 70f;
 const uint FirstId = 0x800;
+// LIGH flag bit 64 drops a light's inverse square (measured 2026-12-02, lighting-model.md "Flag 64 drops the inverse
+// square"); Mutagen names it DisableSpecular
+const Light.Flag NoDistanceAttenuation = (Light.Flag)64;
 var outDir = args[0];
 Directory.CreateDirectory(outDir);
 
@@ -335,9 +338,10 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
     // window shape, without the hard rim of 4 (supported hypothesis, fo4sf.lightmodel.SF_RADIUS_EXPONENT)
     if (radiusExp != "keep") SetProp(nl, "RadiusFalloutExponent", float.Parse(radiusExp, CultureInfo.InvariantCulture));
     // 2026-11-29 (owner: "the whites are just too concentrated"): LIGHT_DISTANCE_ATTENUATION off sets the light's
-    // DisableDistanceAttenuation flag (Light.Flag 128; vanilla: the sun stand-in spots), so it is its radius window alone,
-    // Skyrim's flat shape (fo4sf.lightmodel.SF_DISTANCE_ATTENUATION)
-    if (distAtt == "off") nl.Flags |= Light.Flag.DisableDistanceAttenuation;
+    // no-inverse-square flag, so it is its radius window alone, Skyrim's flat shape (fo4sf.lightmodel.SF_DISTANCE_ATTENUATION).
+    // 2026-12-02 (owner: "Yes, switch it"): measured in the spread cell, that is LIGH flag 64 (Mutagen's name:
+    // DisableSpecular), not 128 (Mutagen's DisableDistanceAttenuation: no change on an omni, cuts a spot to a disc)
+    if (distAtt == "off") nl.Flags |= NoDistanceAttenuation;
     if (extraFlags != 0) { nl.Flags |= (Light.Flag)extraFlags; nl.EditorID += $"_F{extraFlags}"; }
     if (tplLm > 0)
     {

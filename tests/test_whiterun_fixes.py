@@ -467,14 +467,24 @@ class InteriorLookTests(unittest.TestCase):
     def test_flat_lights_keep_the_reference_illuminance_and_light_the_corners(self):
         from fo4sf import lightmodel as LM
         self.assertFalse(LM.SF_DISTANCE_ATTENUATION)
-        # no inverse square: the light right at the source is no brighter than its window; the window is the shape
-        self.assertAlmostEqual(LM.starfield_falloff(0.1, 4.0), (1 - 0.1 / 4) / LM.SF_FLAT_D2, places=9)
-        self.assertAlmostEqual(LM.starfield_falloff(3.2, 4.0) / LM.starfield_falloff(0.8, 4.0), 0.25, places=9)
+        # no inverse square: the light right at the source is no brighter than its window; the window is the shape,
+        # the shader's saturate(1 - (d/R)^(2e))^2 (e 1: (1 - (d/R)^2)^2), over SF_FLAT_D2 1 (measured: 11x at 3 m)
+        self.assertEqual(LM.SF_FLAT_D2, 1.0)
+        self.assertAlmostEqual(LM.starfield_falloff(0.1, 4.0), (1 - (0.1 / 4) ** 2) ** 2, places=9)
+        self.assertAlmostEqual(LM.starfield_falloff(2.0, 4.0), 0.5625, places=9)
+        self.assertEqual(LM.starfield_falloff(4.0, 4.0), 0.0)
+        self.assertAlmostEqual(LM.sf_window(4.0, 8.0, 4), (1 - 0.5 ** 8) ** 2, places=9)
+        # the calibrated path with the inverse square is unchanged
+        self.assertAlmostEqual(LM.starfield_falloff(4.0, 8.0, 4, True), (1 - 0.5 ** 4) / (16 + 1.8), places=9)
         # the reference light (8 m, fade 1) gets the lumens that give its measured illuminance at 4 m
         want = LM.starfield_falloff(4.0, 8.0, attenuation=True) / LM.starfield_falloff(4.0, 8.0)
         self.assertAlmostEqual(LM.match_scale({"radius": 560, "fade": 1.0}, 4.0), want, places=6)
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
-            self.assertIn("nl.Flags |= Light.Flag.DisableDistanceAttenuation", fh.read())
+            cs = fh.read()
+        # flag 64, not Mutagen's DisableDistanceAttenuation (128: measured, no change on an omni)
+        self.assertIn("const Light.Flag NoDistanceAttenuation = (Light.Flag)64;", cs)
+        self.assertIn('if (distAtt == "off") nl.Flags |= NoDistanceAttenuation;', cs)
+        self.assertNotIn("Light.Flag.DisableDistanceAttenuation", cs)
 
     def test_a_light_that_fills_the_room_becomes_ambient_and_a_smaller_light(self):
         from fo4sf import lightmodel as LM
@@ -678,7 +688,7 @@ class InteriorLookTests(unittest.TestCase):
         self.assertNotIn("WhiterunDragonsreach", MSI.STARFIELD_RIG_CELLS)
         # (and later that day, owner: "Yes do that now": its own lab - fill 1.0, the windows' daylight, the hearth)
         self.assertEqual({k: v for k, v in MSI.FILL_LIGHT_CELLS["WhiterunDragonsreach"].items() if k != "lighting"},
-                         {"gain": 1.0, "ambient": 15.0})
+                         {"gain": 0.7, "ambient": 15.0, "tone": 1.39})   # 2026-12-02: flag 64, the lab's best
         fill = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=0.7 / 8,
                                           rig_fill=True)
         self.assertEqual({L["kind"] for L in fill["sf_rig"]["lights"]}, {"fill"})
@@ -689,8 +699,8 @@ class InteriorLookTests(unittest.TestCase):
                 json.dump({"WhiterunDragonsreach": dict(MSI.RIG_LIGHTING)}, fh)
             a = types.SimpleNamespace(lighting_template=None, light_merge_m=None)
             e = MSI.write_lighting(work, "WhiterunDragonsreach", a)
-        self.assertEqual((e["LIGHT_RIG"], e["LIGHT_RADIUS_EXPONENT"]), ("add", "4"))
-        self.assertEqual((e["DAYLIGHT_POWER"], e["DAYLIGHT_COOL_MIRED"], e["HEARTH_POWER"]), ("3", "40", "4"))
+        self.assertEqual((e["LIGHT_RIG"], e["LIGHT_RADIUS_EXPONENT"]), ("add", "1"))
+        self.assertEqual((e["DAYLIGHT_POWER"], e["DAYLIGHT_COOL_MIRED"], e["HEARTH_POWER"]), ("1", "40", "1"))
         self.assertNotIn("ENV_AMBIENT", e)
         self.assertNotEqual(e.get("CELL_AMBIENT"), "template")
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:

@@ -483,3 +483,7 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   effect. **Supported hypothesis:** Mutagen's names are one bit off here (64 = DisableDistanceAttenuation, 128 = beam
   / direct-spot mode). **Correction:** the converter's LIGHT_DISTANCE_ATTENUATION off sets 128, the wrong bit.
   **Unresolved:** whether 64 also drops specular or shadows.
+- 2026-12-02 Dragonsreach with flag 64 (lighting-model.md "Dragonsreach with flag 64"): **verified** in game - the
+  flag changes a real room (the 2026-12-01 settings +1.5 .. +3.3 stops); with Skyrim's window (exponent 1) and the
+  daylight / hearth boosts back at x1 the lab lands -0.04 .. +0.60 stop on Skyrim at four spots. The other Whiterun
+  rooms under flag 64: **unresolved** (not measured).

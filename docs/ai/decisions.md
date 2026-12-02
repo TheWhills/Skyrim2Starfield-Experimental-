@@ -3134,3 +3134,13 @@ texture (drops Skyrim's albedo factor).
   no brighter than unlit (sRGB 83 vs 85), and at x30 at Skyrim's level (p90 197 vs 203).
 - Alternatives: a gain for windows only (candles were not measured; their wax glow looks like Skyrim's); adaptive
   emittance (the exposure is fixed, so it would not help).
+
+## 2026-12-02: converted lights drop the inverse square with LIGH flag 64 (Claude)
+- Decision: LIGHT_DISTANCE_ATTENUATION off sets LIGH flag 64 (not Mutagen's DisableDistanceAttenuation, 128); the
+  light model's flat path is the shader's window over 1.0; Dragonsreach's fill room settings go to fill 0.7, exponent 1,
+  daylight / hearth x1, tone 1.39.
+- Why: owner, "Yes, switch it"; the spread cell measured 64 removing the inverse square on every light kind and 128
+  doing nothing on omnis; the Dragonsreach lab with flag 64 is -0.04 .. +0.60 stop on Skyrim at those settings.
+- Alternatives: keep 128 (a no-op on omnis: the converted lights kept the inverse square the model said they lacked);
+  keep the 2026-12-01 boosts (+1.5 .. +3.3 stops with flag 64); converted lights alone without fill (spottier, darker
+  corners).

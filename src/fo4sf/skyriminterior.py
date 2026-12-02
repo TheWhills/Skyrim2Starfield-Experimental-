@@ -613,7 +613,8 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
 
 
 def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometry=None, light_rig=False,
-               rig_light_scale=None, rig_fill=False, rig_shadow_clear_m=0.0) -> dict:
+               rig_light_scale=None, rig_fill=False, rig_shadow_clear_m=0.0,
+               rig_tone_exp=None) -> dict:
     """The cell JSON PluginSpike reads (`cell`, `refs` with formkey / type / base_editor_id / model / pos / rot / scale /
     disabled): the references selected for conversion, every light (with its Skyrim "light" data: PluginSpike makes a
     Starfield light per distinct Skyrim light), the cell's "skyrim_lighting", and one COCMarkerHeading at the arrival
@@ -663,7 +664,7 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
             lightmodel.adaptation_scale(mean0) if mean0 is not None else 1.0)
         out["sf_rig"] = lightmodel.starfield_rig(export["refs"], export.get("lighting") or {}, *geometry,
                                                   light_scale=scale0, fill=rig_fill,
-                                                  shadow_clear_m=rig_shadow_clear_m)
+                                                  shadow_clear_m=rig_shadow_clear_m, tone_exp=rig_tone_exp)
     if geometry is not None:
         for r in refs:
             if r.get("type") == "Light" and isinstance(r.get("light"), dict):

@@ -1334,4 +1334,38 @@ The spread cell (FO4Port_S2SLightSpread, `light_lab.ps1 -Spread -SpreadPads flag
 found), on spots it cuts the pool to a disc. The bit that does what the setting means is 64. Switching it is not a
 drop-in: every converted light would come out about 10x (3+ stops) brighter at 3 m unless its lumens are rescaled, and
 the window exponent then sets the whole shape (Skyrim's is (1 - (d/R)^2); Starfield's window with e = 1 is
-(1 - (d/R)^2)^2 in light, and how that shows on screen through the tone curve is the twin's job). Not changed yet.
+(1 - (d/R)^2)^2 in light, and how that shows on screen through the tone curve is the twin's job). **Switched the same
+day** (below).
+
+## Dragonsreach with flag 64 (2026-12-02, owner: "Yes, switch it")
+The converter now sets LIGH flag 64 for LIGHT_DISTANCE_ATTENUATION off (PluginSpike `NoDistanceAttenuation`), and
+fo4sf.lightmodel's flat-light model is the measured one: the shader's window saturate(1 - (d/R)^(2e))^2 over
+SF_FLAT_D2 1.0 (was the guess (1 - (d/R)^e) / 1.8), so match_scale gives a flat light its lumens by what it really does.
+The model's inverse-square path (the calibration fit the reference lumens rest on) is unchanged.
+
+Light lab on Dragonsreach (S2SLightLab.esm, the four camera spots of the tone round, light_lab.py measure;
+shots and grids in `C:\Modding\work\s2s\light_lab_drlag64_cmp`), median light against Skyrim's, stops
+(entrance / back / room / upstairs):
+
+| variant | entrance | back | room | upstairs | warmth (Skyrim 1.86 / 1.94 / 2.29 / 2.39) |
+|---|---|---|---|---|---|
+| flag 128 (before): fill 0.7, exponent 4, day 3, hearth 4, tone 1.39 | -0.01 | -0.34 | +0.45 | -0.17 | 1.73 / 1.90 / 1.87 / 2.32 |
+| flag 64, the same settings | +2.64 | +1.50 | +2.06 | +3.29 | 1.21 / 1.35 / 2.07 / 3.41 |
+| flag 64, exponent 1 | +1.48 | +0.29 | +0.28 | +1.19 | 1.38 / 1.58 / 1.86 / 2.98 |
+| **flag 64, exponent 1, day 1, hearth 1** (now the build's) | +0.60 | -0.04 | +0.29 | +0.35 | 1.57 / 1.74 / 1.86 / 2.49 |
+| flag 64, exponent 1, converted lights alone (no fill rig) | +0.66 | -1.39 | -0.60 | +0.52 | 1.20 / 1.33 / 2.08 / 3.36 |
+
+- **Verified in game:** the flag works in a real room: the same settings went 1.5 - 3.3 stops brighter. The window
+  light now carries across the entrance hall (the carpet near white) and the hearth lights the whole upstairs.
+- The daylight x3 / hearth x4 boosts (2026-12-01) were made up for the old steep tail, as the window-reach note above
+  said; with flag 64 they overshoot, and at x1 the room lands within -0.04 .. +0.60 stop of Skyrim (mean |0.32|, the
+  flag-128 setup |0.24|: about as close, with the light now reaching the far parts of the hall). Exponent 1 (Skyrim's
+  window) beats 4 by 0.2 - 2.1 stops.
+- The converted lights alone are 0.85 - 1 spottier than Skyrim and 6 - 17 % black: Skyrim's look still needs the fill
+  (or Skyrim's ambient), flag or not.
+- The build: make_skyrim_interior FILL_LIGHT_CELLS Dragonsreach = fill 0.7, ambient 15, tone 1.39 (now passed to the
+  build's fill solve, as the lab did), DAYLIGHT_POWER 1, HEARTH_POWER 1, cool 40; FILL_LIGHTING exponent 1.
+- **Unverified:** the other Whiterun interiors (no fill rig, INTERIOR_LIGHTING: flag 64 now, lumens by the new model).
+  Their lights now reach as far as the model always assumed, so expect them brighter away from their lights than the
+  last build; not measured yet. The entrance carpet reads near white in every Starfield variant (Skyrim: tan): a
+  material / exposure question, not this flag.

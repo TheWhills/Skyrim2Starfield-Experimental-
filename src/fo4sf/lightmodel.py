@@ -130,16 +130,32 @@ SF_RADIUS_EXPONENT = 1.0
 # window alone: (1 - (d/R)^2), Skyrim's own shape. Supported hypothesis (the flag's name and where vanilla uses it); what
 # it puts in place of 1 / (d^2 + 1.8) is unresolved: SF_FLAT_D2 assumes the near-field value (1.8 m^2), so a light keeps
 # its brightness right at the source and the lumens rule below holds the reference light's measured illuminance.
+# 2026-12-02 (owner: "Yes, switch it"; lighting-model.md "Flag 64 drops the inverse square"): measured in game, flag 128
+# never did that (no change on an omni, a spot cut to a disc); LIGH flag 64 does (Mutagen: DisableSpecular), on omni and
+# both spot kinds, verified. With it a light is the shader's window alone, saturate(1 - (d/R)^(2e))^2 (TiledDeferredLight;
+# e the RadiusFalloutExponent: e 1 gives (1 - (d/R)^2)^2, about Skyrim's (1 - (d/R)^2)^2.2), and SF_FLAT_D2 1.0: the
+# omni 3 m up was 11.0x its unflagged twin, (9 + 1.8) / 11.0 = 0.98 on this model's scale (the shader's 1 / (0 + 1))
 SF_DISTANCE_ATTENUATION = False
-SF_FLAT_D2 = SF_SOFT_M2
+SF_FLAT_D2 = 1.0
+
+
+def sf_window(d_m: float, radius_m: float, exponent: float) -> float:
+    """Starfield's radius window as the shader has it (verified): saturate(1 - (d/R)^(2e))^2."""
+    if not math.isfinite(radius_m):
+        return 1.0
+    return max(0.0, 1 - (d_m / radius_m) ** (2 * exponent)) ** 2
 
 
 def starfield_falloff(d_m: float, radius_m: float = float("inf"), exponent: float = None,
                       attenuation: bool = None) -> float:
+    """With distance attenuation: the calibration cell's measured fit (window (1 - (d/R)^n), 1 / (d^2 + 1.8)), which the
+    reference lumens rest on. Without (flag 64): the shader's window over SF_FLAT_D2."""
     n = SF_RADIUS_EXPONENT if exponent is None else exponent
-    win = max(0.0, 1 - (d_m / radius_m) ** n) if math.isfinite(radius_m) else 1.0
     att = SF_DISTANCE_ATTENUATION if attenuation is None else attenuation
-    return win / (d_m * d_m + SF_SOFT_M2) if att else win / SF_FLAT_D2
+    if not att:
+        return sf_window(d_m, radius_m, n) / SF_FLAT_D2
+    win = max(0.0, 1 - (d_m / radius_m) ** n) if math.isfinite(radius_m) else 1.0
+    return win / (d_m * d_m + SF_SOFT_M2)
 
 
 def starfield_point(lumens: float, radius_m: float, light_pos_units, p_units, n=(0.0, 0.0, 1.0)) -> float:
