@@ -298,7 +298,8 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
     if (spot != "") radius *= float.Parse(Setting(cell, "SHADOW_SPOT_RADIUS_SCALE", "1"), CultureInfo.InvariantCulture);
     // a shadow spotlight's lumens: x SHADOW_SPOT_LUMENS (lighting.json, default 0.37 = a 150 degree cone's solid angle
     // over the full sphere, supported hypothesis that Starfield's lumens spread over the cone: the same light per area)
-    double spotLm = spot == "" ? 1.0 : double.Parse(Setting(cell, "SHADOW_SPOT_LUMENS", "0.37"), CultureInfo.InvariantCulture);
+    double spotLm = spot == "" || spot.StartsWith("study:") ? 1.0
+        : double.Parse(Setting(cell, "SHADOW_SPOT_LUMENS", "0.37"), CultureInfo.InvariantCulture);
     float spotFov = float.Parse(Setting(cell, "SHADOW_SPOT_FOV", "150"), CultureInfo.InvariantCulture);
     bool flicker = L.TryGetProperty("flicker", out var fl) && fl.ValueKind == JsonValueKind.True;
     var falloffOverride = Setting(cell, "LIGHT_FALLOFF_EXPONENT", "");
@@ -398,7 +399,16 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
         nl.AreaLight.Type = AreaLight.TypeOption.Sphere;
         nl.AreaLight.Radius = F("area_radius_m", 0f);
     }
-    if (spot != "")
+    if (spot.StartsWith("study:"))
+    {
+        // the light study cell (light_calib.py --study): "study:<LightType>:<fov>", exact lumens (calib_lumens)
+        var parts = spot.Split(':');
+        SetProp(nl, "Type", parts[1]);
+        SetProp(nl, "FOV", float.Parse(parts[2], CultureInfo.InvariantCulture));
+        SetProp(nl, "InnerFOV", 0f);
+        nl.EditorID += "_Study";
+    }
+    else if (spot != "")
     {
         SetProp(nl, "Type", "ShadowSpotlight");
         SetProp(nl, "FOV", spotFov);
@@ -1259,9 +1269,31 @@ foreach (var cellPath in cellPaths)
             // its local +X (supported hypothesis, fo4sf.lightmodel.shadow_aim)
             var spot = skyLight && Setting(src4, "SHADOW_LIGHTS", "spot") == "spot" && lj.TryGetProperty("shadow_spot", out var ss)
                        && ss.ValueKind == JsonValueKind.String ? ss.GetString()! : "";
-            var lightBase = skyLight ? SkyrimLight(src4, lj, omni, spot) : omni;
+            // 2026-12-01 (owner: "Run the study"): the light study cell's lights (light_calib.py --study): "study_spot"
+            // {type, fov, rot_deg} and per-placement overrides "ref" {fade, fov, end_cap, radius} (vanilla: the Lodge's
+            // 494 of 498 placed lights carry them)
+            JsonElement studySpot = default, studyRef = default;
+            bool isStudySpot = skyLight && lj.TryGetProperty("study_spot", out studySpot) && studySpot.ValueKind == JsonValueKind.Object;
+            if (isStudySpot)
+                spot = string.Create(CultureInfo.InvariantCulture, $"study:{studySpot.GetProperty("type").GetString()}:{studySpot.GetProperty("fov").GetSingle():0.###}");
+            // a study spot may name its own base (a vanilla spotlight, not the omni turned into one)
+            var baseTpl = isStudySpot && studySpot.TryGetProperty("template", out var stp) && stp.ValueKind == JsonValueKind.String
+                ? new FormKey(sfEsm, Convert.ToUInt32(stp.GetString()!, 16)) : omni;
+            var lightBase = skyLight ? SkyrimLight(src4, lj, baseTpl, spot) : omni;
             obj = new PlacedObject(Id($"REFR:{cellName}:{src}"), release) { Base = new FormLinkNullable<IPlaceableObjectGetter>(lightBase), Position = pos };
-            if (spot != "") { obj.Rotation = new P3Float(0f, (float)(spot == "down" ? 1.5 * Math.PI : 0.5 * Math.PI), 0f); shadowSpots++; }
+            if (isStudySpot)
+            {
+                var rd = studySpot.GetProperty("rot_deg");
+                obj.Rotation = new P3Float((float)(rd[0].GetDouble() * Math.PI / 180), (float)(rd[1].GetDouble() * Math.PI / 180), (float)(rd[2].GetDouble() * Math.PI / 180));
+            }
+            else if (spot != "") { obj.Rotation = new P3Float(0f, (float)(spot == "down" ? 1.5 * Math.PI : 0.5 * Math.PI), 0f); shadowSpots++; }
+            if (skyLight && lj.TryGetProperty("ref", out studyRef) && studyRef.ValueKind == JsonValueKind.Object)
+            {
+                float R(string k) => studyRef.TryGetProperty(k, out var v) ? v.GetSingle() : 0f;
+                obj.Lighting = new PlacedObjectLighting { Fade1PlusMinus = R("fade"), Fov90PlusMinus = R("fov"), EndDistanceCap = R("end_cap"),
+                                                          ShadowDepthBias = R("bias") };
+                if (studyRef.TryGetProperty("radius", out var rr)) obj.Radius = rr.GetSingle();
+            }
             if (spot == "up")
             {
                 // the floor round a low shadow light (its cone shines up): a non-shadow point light of the same colour,

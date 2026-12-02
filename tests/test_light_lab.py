@@ -179,6 +179,34 @@ class LightLabTests(unittest.TestCase):
                          {"SUN_LEVEL": "200", "SUN_XY": "90", "SUN_Z": "45", "LIGHT_FALLOFF_EXPONENT": "0.5",
                           "CONTACT_SHADOWS": "1", "SHADOW_SPOT_AREA_M": "2"})
 
+    def test_light_study_cell(self):
+        # 2026-12-01 (owner: "Run the study"): spotlights, aiming and per-placement overrides on the calibration ladder;
+        # each light over its tile's visible middle (the lab's corner-piece floor sits 3.4 m off its origin, unscaled)
+        import light_calib as LC
+        for lay in (LC.study_layout, LC.study2_layout, LC.study3_layout, LC.study4_layout, LC.study5_layout):
+            spots = lay()
+            self.assertEqual(len(spots), LC.COLS * LC.ROWS)
+            self.assertEqual(sum(s["role"] == "ladder" for s in spots), len(LC.LADDER_STEPS))
+        cell = LC.study_cell_json("m.nif", 0.5, LC.study5_layout(), center=(0.25, 3.4))
+        lights = [r for r in cell["refs"] if r["type"] == "Light"]
+        tiles = {r["formkey"]: r for r in cell["refs"] if r["formkey"].startswith("CALIB:tile")}
+        self.assertEqual(len(lights), 36)
+        for i, L in enumerate(lights):
+            t, s = tiles[f"CALIB:tile{i:02d}"], LC.study5_layout()[i]
+            k = 0.5 * (s.get("tile_scale") or 1.0)
+            self.assertAlmostEqual(L["pos"][0] - t["pos"][0], 0.25 * k * 70, places=3)
+            self.assertAlmostEqual(L["pos"][1] - t["pos"][1], 3.4 * k * 70, places=3)
+            self.assertAlmostEqual(L["light"]["calib_lumens"], round(s["lumens"] * LC.STUDY_GAIN, 1))
+        big = [s for s in LC.study5_layout() if s.get("tile_scale")]
+        self.assertEqual(len(big), 6)
+        aimed = next(L for L in lights if (L["light"].get("study_spot") or {}).get("rot_deg") == [30, 300, 0])
+        self.assertEqual(aimed["light"]["study_spot"]["type"], "NonShadowSpotlight")
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            cs = fh.read()
+        for s in ('spot.StartsWith("study:")', "Fade1PlusMinus = R(\"fade\")", "ShadowDepthBias = R(\"bias\")",
+                  'obj.Radius = rr.GetSingle()'):
+            self.assertIn(s, cs)
+
     def test_flat_calibration_cell(self):
         # 2026-12-01 (owner: "Yes, measure it"): the calibration cell again with the converted lights' flat settings
         import light_calib as LC

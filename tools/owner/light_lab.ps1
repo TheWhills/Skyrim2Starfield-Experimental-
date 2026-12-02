@@ -19,6 +19,10 @@ param(
     # 2026-12-01 (owner: "Yes, measure it"): also the light falloff calibration cells, FO4Port_S2SLightCalib (Starfield's
     # default falloff) and FO4Port_S2SLightCalibFlat (the converted lights' flat settings); shots: scripts\game\calib_shot.ps1
     [switch]$Calib,
+    # 2026-12-01 (owner: "Run the study"): the light study cell FO4Port_S2SLightStudy (spotlights, aiming, per-placement
+    # overrides); shots: scripts\game\calib_shot.ps1 -Cell FO4Port_S2SLightStudy, then light_calib.py analyze --study
+    [switch]$Study,
+    [int]$StudyRound = 1,
     [switch]$NoInstall,
     # the Whiterun build's (riverwood_doors.ps1) defaults, so a variant here looks as it would there
     [double]$AmbientScale = 75,
@@ -69,6 +73,10 @@ if ($Calib) {
     if ($LASTEXITCODE -ne 0) { Fail "light_calib make" }
     & python -I scripts\interior\light_calib.py make --work $Work --flat
     if ($LASTEXITCODE -ne 0) { Fail "light_calib make --flat" }
+}
+if ($Study) {
+    & python -I scripts\interior\light_calib.py make --work $Work --study --round $StudyRound
+    if ($LASTEXITCODE -ne 0) { Fail "light_calib make --study" }
 }
 Step "4. $Plugin"
 $env:STARFIELD_DATA = "$SF\Data"

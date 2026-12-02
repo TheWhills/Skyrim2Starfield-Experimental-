@@ -86,6 +86,21 @@ def pick_floor(manifest):
     return rel, src
 
 
+def tile_center_m(work, manifest, src):
+    """(x, y) of the converted model's geometry centre from its origin (m, unscaled), (0, 0) if unreadable. 2026-12-01:
+    the lab batch's floor (WRIntCastleFloorCapCor02, a corner piece) sits off its origin, so a light over the origin
+    missed the tile for a narrow spot (study rounds 1 - 4)."""
+    try:
+        import make_items
+        item = next(i for i in manifest["items"] if i["source"].replace("/", "\\") == src)
+        path = os.path.join(work, "convert", "meshes", *item["model"].split("\\"))
+        with open(path, "rb") as fh:
+            b = make_items.geometry_bounds(fh.read())
+        return (0.0, 0.0) if b is None else ((b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2)
+    except (OSError, StopIteration, ImportError, ValueError):
+        return (0.0, 0.0)
+
+
 def tile_size_m(work, manifest, src):
     """The converted model's horizontal size (m) from its NIF's geometry boxes, None if unreadable."""
     try:
@@ -104,6 +119,192 @@ def tile_size_m(work, manifest, src):
 # DisableDistanceAttenuation and RadiusFalloffExponent 1), never measured until then: make --flat
 FLAT_CELL = "S2SLightCalibFlat"
 FLAT_LIGHTING = {"LIGHT_DISTANCE_ATTENUATION": "off", "LIGHT_RADIUS_EXPONENT": "1"}
+
+
+# 2026-12-01 (owner: "Run the study", after the Lodge audit showed 494 of its 498 placed lights tuned per placement):
+# FO4Port_S2SLightStudy, the same ladder (rows 0 - 2) with Starfield's spotlights and per-placement overrides on the test
+# rows (make --study / analyze --study). Each test tile reads as its light's brightness on the tile relative to the
+# ladder's 4000 lm omni at 2 m, x TEST_LM / its own lumens (narrow spots get fewer lumens to stay on the ladder).
+# Spotlight rotation: "down" = (0, 270, 0) degrees is the converter's (supported); row 5 tries four conventions for a
+# spot 3 m south of its tile, 3 m up, aimed at it (45 degrees down, towards +y): the lit one names the convention.
+STUDY_CELL = "S2SLightStudy"
+SPOT_DOWN = [0.0, 270.0, 0.0]
+# every study light x STUDY_GAIN (ratios unchanged): at x1 the castle floor tile the lab's batch picks read black below
+# the ladder's +0.5 stop (first shot, 2026-12-01)
+STUDY_GAIN = 16.0
+
+
+def study_layout():
+    """[{role, note, height_m, offset_m (south of the tile), lumens, spot {type, fov, rot_deg} | None, ref {..} | None}]
+    in grid order; rows 0 - 2 the ladder of layout()."""
+    out = [{"role": "ladder", "value": k, "note": f"ladder {k / 2:+g} stops", "height_m": LADDER_HEIGHT_M,
+            "offset_m": 0.0, "lumens": TEST_LM * 2 ** (k / 2), "spot": None, "ref": None} for k in LADDER_STEPS]
+
+    def t(note, lm=TEST_LM, h=2.0, off=0.0, spot=None, ref=None):
+        out.append({"role": "test", "value": len(out), "note": note, "height_m": h, "offset_m": off, "lumens": lm,
+                    "spot": spot, "ref": ref})
+    ss = lambda fov, rot=SPOT_DOWN, typ="ShadowSpotlight": {"type": typ, "fov": fov, "rot_deg": list(rot)}
+    # row 3: spotlight brightness against the omni, all straight above at 2 m
+    t("omni (= ladder 0)")
+    t("shadow spot FOV 150 down", spot=ss(150))
+    t("shadow spot FOV 120 down", spot=ss(120))
+    t("shadow spot FOV 60 down, 500 lm", lm=500, spot=ss(60))
+    t("non-shadow spot FOV 150 down", spot=ss(150, typ="NonShadowSpotlight"))
+    t("omni, ref fade +1", ref={"fade": 1.0})
+    # row 4: per-placement overrides
+    t("omni, ref fade +0.54", ref={"fade": 0.54})
+    t("omni, ref fade -0.5", ref={"fade": -0.5})
+    t("omni, ref radius -4", ref={"radius": -4.0})
+    t("omni, ref end cap 2.2", ref={"end_cap": 2.2})
+    t("shadow spot FOV 150, ref fov -116, 125 lm", lm=125, spot=ss(150), ref={"fov": -116.0})
+    t("shadow spot FOV 150, ref fade +1", spot=ss(150), ref={"fade": 1.0})
+    # row 5: aiming (3 m south, 3 m up, 45 degrees down towards +y) and the omni there for comparison
+    for name, rot in (("A (0, 315, 90)", (0, 315, 90)), ("B (0, 315, 270)", (0, 315, 270)),
+                      ("C (0, 45, 90)", (0, 45, 90)), ("D (0, 45, 270)", (0, 45, 270))):
+        t(f"shadow spot FOV 60 aimed {name}", h=3.0, off=3.0, spot=ss(60, rot))
+    t("omni 3 m south, 3 m up", h=3.0, off=3.0)
+    t("omni 1.5 m south, 3 m up", h=3.0, off=1.5)
+    assert len(out) == COLS * ROWS
+    return out
+
+
+def study2_layout():
+    """Round 2 (2026-12-01, after round 1: ref fade +1 no change, +0.54 x0.57, -0.5 dark; narrow spots off their
+    tiles): rows 3 - 4 more per-placement values, row 5 big tiles (STUDY_BIG_TILE x) under a FOV 60 spot 3 m straight
+    above with six rotations, to see where each cone lands."""
+    out = [s for s in study_layout() if s["role"] == "ladder"]
+
+    def t(note, lm=TEST_LM, h=2.0, spot=None, ref=None, big=False):
+        out.append({"role": "test", "value": len(out), "note": note, "height_m": h, "offset_m": 0.0, "lumens": lm,
+                    "spot": spot, "ref": ref, **({"tile_scale": STUDY_BIG_TILE} if big else {})})
+    ss = lambda fov, rot=SPOT_DOWN: {"type": "ShadowSpotlight", "fov": fov, "rot_deg": list(rot)}
+    for f in (0.0, 0.25, 0.75, 1.6, 2.0, 0.54):
+        t(f"omni, ref fade {f:+g}" + (" (all fields 0)" if f == 0 else ""), ref={"fade": f})
+    t("omni, ref radius +2", ref={"radius": 2.0})
+    t("omni, ref radius 4 (as is)", ref={"radius": 4.0})
+    t("omni, ref end cap 6", ref={"end_cap": 6.0})
+    t("shadow spot FOV 150, ref fov -30", spot=ss(150), ref={"fov": -30.0})
+    t("shadow spot FOV 150, ref fov +20", spot=ss(150), ref={"fov": 20.0})
+    t("shadow spot FOV 90 down", spot=ss(90))
+    for rot in ((0, 270, 0), (0, 90, 0), (90, 0, 0), (270, 0, 0), (0, 0, 0), (0, 300, 0)):
+        t(f"big tile, spot FOV 60 3 m up, rot {rot}", h=3.0, spot=ss(60, rot), big=True)
+    assert len(out) == COLS * ROWS
+    return out
+
+
+STUDY_BIG_TILE = 3.0
+VANILLA_SPOT = "12C555"       # LGT_Interior_Spot_SS_Warm_004_4k: ShadowSpotlight, FOV 150, 4000 lm, 8 m
+
+
+def study5_layout():
+    """Round 5 (2026-12-01, lights now over the tiles' middle): spot brightness below the ladder's clip (fewer lumens),
+    the radius / end-cap overrides 6 m away (where they should bite), and the X rotation's sign for aiming."""
+    out = [s for s in study_layout() if s["role"] == "ladder"]
+
+    def t(note, lm=TEST_LM, h=2.0, spot=None, ref=None, big=False):
+        out.append({"role": "test", "value": len(out), "note": note, "height_m": h, "offset_m": 0.0, "lumens": lm,
+                    "spot": spot, "ref": ref, **({"tile_scale": STUDY_BIG_TILE} if big else {})})
+    sp = lambda fov, rot=SPOT_DOWN: {"type": "NonShadowSpotlight", "fov": fov, "rot_deg": list(rot)}
+    t("non-shadow spot FOV 150 down, 1000 lm", lm=1000, spot=sp(150))
+    t("non-shadow spot FOV 120 down, 1000 lm", lm=1000, spot=sp(120))
+    t("non-shadow spot FOV 90 down, 1000 lm", lm=1000, spot=sp(90))
+    t("non-shadow spot FOV 60 down, 500 lm", lm=500, spot=sp(60))
+    t("non-shadow spot FOV 30 down, 250 lm", lm=250, spot=sp(30))
+    t("omni, ref fade 1.4", ref={"fade": 1.4})
+    t("omni 6 m up", h=6.0)
+    t("omni 6 m up, ref fade 1 radius -4", h=6.0, ref={"fade": 1.0, "radius": -4.0})
+    t("omni 6 m up, ref fade 1 radius +4", h=6.0, ref={"fade": 1.0, "radius": 4.0})
+    t("omni 6 m up, ref fade 1 end cap 4", h=6.0, ref={"fade": 1.0, "end_cap": 4.0})
+    t("non-shadow spot FOV 150 6 m up, 1000 lm", lm=1000, h=6.0, spot=sp(150))
+    t("non-shadow spot FOV 150, ref fade 1 fov +20, 1000 lm", lm=1000, spot=sp(150), ref={"fade": 1.0, "fov": 20.0})
+    for rot in ((30, 300, 0), (330, 300, 0), (0, 300, 90), (0, 300, 270), (30, 270, 0), (0, 240, 0)):
+        t(f"big tile, non-shadow spot FOV 60 3 m up, rot {rot}", lm=1000, h=3.0, spot=sp(60, rot), big=True)
+    assert len(out) == COLS * ROWS
+    return out
+
+
+def study4_layout():
+    """Round 4 (2026-12-01): narrow spots light nothing straight below (round 3, every rotation, vanilla base too):
+    shadowing or aim? Non-shadow narrow spots, shadow spots with a shadow depth bias (vanilla placements: 0.15 - 0.3),
+    and the aim rotations again on big tiles with non-shadow spots."""
+    out = [s for s in study_layout() if s["role"] == "ladder"]
+
+    def t(note, lm=TEST_LM, h=2.0, spot=None, ref=None, big=False):
+        out.append({"role": "test", "value": len(out), "note": note, "height_m": h, "offset_m": 0.0, "lumens": lm,
+                    "spot": spot, "ref": ref, **({"tile_scale": STUDY_BIG_TILE} if big else {})})
+    sp = lambda fov, typ="ShadowSpotlight", rot=SPOT_DOWN: {"type": typ, "fov": fov, "rot_deg": list(rot)}
+    t("non-shadow spot FOV 90 down", spot=sp(90, "NonShadowSpotlight"))
+    t("non-shadow spot FOV 60 down, 1000 lm", lm=1000, spot=sp(60, "NonShadowSpotlight"))
+    t("non-shadow spot FOV 30 down, 250 lm", lm=250, spot=sp(30, "NonShadowSpotlight"))
+    t("shadow spot FOV 90, ref fade 1 bias 0.25", spot=sp(90), ref={"fade": 1.0, "bias": 0.25})
+    t("shadow spot FOV 60, ref fade 1 bias 0.25, 1000 lm", lm=1000, spot=sp(60), ref={"fade": 1.0, "bias": 0.25})
+    t("shadow spot FOV 150, ref fade 1 bias 0.25", spot=sp(150), ref={"fade": 1.0, "bias": 0.25})
+    t("shadow spot FOV 60 6 m up, 4000 lm", h=6.0, spot=sp(60))
+    t("non-shadow spot FOV 60 6 m up, 4000 lm", h=6.0, spot=sp(60, "NonShadowSpotlight"))
+    t("shadow spot FOV 150 (round 1: 3.1)", spot=sp(150))
+    t("non-shadow spot FOV 150 (round 1: 3.1)", spot=sp(150, "NonShadowSpotlight"))
+    t("non-shadow spot FOV 120 down", spot=sp(120, "NonShadowSpotlight"))
+    t("omni (= ladder 0)")
+    for rot in ((0, 270, 0), (0, 300, 0), (0, 315, 90), (0, 315, 270), (0, 315, 0), (0, 315, 180)):
+        t(f"big tile, non-shadow spot FOV 60 3 m up, rot {rot}", lm=1000, h=3.0, spot=sp(60, "NonShadowSpotlight", rot),
+          big=True)
+    assert len(out) == COLS * ROWS
+    return out
+
+
+def study3_layout():
+    """Round 3 (2026-12-01): round 2's per-placement tests again with fade 1 (an override with fade 0 turns the light
+    off: rounds 1 - 2's radius / end cap / fov tiles were off for that), and spots built on a vanilla spotlight
+    (VANILLA_SPOT) instead of the omni turned into one (narrow omni-based spots lit nothing straight below)."""
+    out = [s for s in study_layout() if s["role"] == "ladder"]
+
+    def t(note, lm=TEST_LM, h=2.0, spot=None, ref=None, big=False):
+        out.append({"role": "test", "value": len(out), "note": note, "height_m": h, "offset_m": 0.0, "lumens": lm,
+                    "spot": spot, "ref": ref, **({"tile_scale": STUDY_BIG_TILE} if big else {})})
+    vs = lambda fov, rot=SPOT_DOWN: {"type": "ShadowSpotlight", "fov": fov, "rot_deg": list(rot), "template": VANILLA_SPOT}
+    t("omni, ref fade 1, radius +2", ref={"fade": 1.0, "radius": 2.0})
+    t("omni, ref fade 1, radius 4", ref={"fade": 1.0, "radius": 4.0})
+    t("omni, ref fade 1, radius -4", ref={"fade": 1.0, "radius": -4.0})
+    t("omni, ref fade 1, end cap 6", ref={"fade": 1.0, "end_cap": 6.0})
+    t("omni, ref fade 1, end cap 2.2", ref={"fade": 1.0, "end_cap": 2.2})
+    t("vanilla spot FOV 150, ref fade 1, fov -30", spot=vs(150), ref={"fade": 1.0, "fov": -30.0})
+    t("vanilla spot FOV 150 down", spot=vs(150))
+    t("vanilla spot FOV 120 down", spot=vs(120))
+    t("vanilla spot FOV 90 down", spot=vs(90))
+    t("vanilla spot FOV 60 down, 1000 lm", lm=1000, spot=vs(60))
+    t("vanilla spot FOV 60 rot (0, 90, 0), 1000 lm", lm=1000, spot=vs(60, (0, 90, 0)))
+    t("omni-based spot FOV 60 down, 1000 lm", lm=1000,
+      spot={"type": "ShadowSpotlight", "fov": 60, "rot_deg": list(SPOT_DOWN)})
+    for rot in ((0, 270, 0), (0, 300, 0), (0, 315, 0), (0, 315, 90), (0, 315, 180), (0, 315, 270)):
+        t(f"big tile, vanilla spot FOV 60 3 m up, rot {rot}", lm=1000, h=3.0, spot=vs(60, rot), big=True)
+    assert len(out) == COLS * ROWS
+    return out
+
+
+def study_cell_json(model_rel, scale, spots=None, center=(0.0, 0.0)):
+    """center: the tile model's geometry centre from its origin (m, unscaled; tile_center_m): each light hangs over it."""
+    spots = spots or study_layout()
+    cell = cell_json(model_rel, scale, STUDY_CELL)
+    cell["refs"] = [r for r in cell["refs"] if not r["formkey"].startswith("CALIB:light")]
+    for i, s in enumerate(spots):
+        x, y = spot_xy(i)
+        k = scale * (s.get("tile_scale") or 1.0)                # the tile's visible middle, not its origin
+        x, y = x + center[0] * k, y + center[1] * k
+        if s.get("tile_scale"):
+            for r in cell["refs"]:
+                if r["formkey"] == f"CALIB:tile{i:02d}":
+                    r["scale"] = round(r["scale"] * s["tile_scale"], 3)
+        light = {"radius": RADIUS_M * UNITS_PER_M, "color": [255, 255, 255], "fade": 1.0, "flicker": False,
+                 "falloff_exponent": 1.0, "calib_lumens": round(s["lumens"] * STUDY_GAIN, 1)}
+        if s["spot"]:
+            light["study_spot"] = s["spot"]
+        if s["ref"]:
+            light["ref"] = s["ref"]
+        cell["refs"].append({"formkey": f"CALIB:light{i:02d}", "type": "Light", "base_editor_id": "S2SStudyLight",
+                             "model": "", "pos": [x * UNITS_PER_M, (y - s["offset_m"]) * UNITS_PER_M,
+                                                  s["height_m"] * UNITS_PER_M],
+                             "rot": [0.0, 0.0, 0.0], "scale": 1.0, "disabled": 0, "light": light})
+    return cell
 
 
 def layout_path(work, cell=CELL):
@@ -141,8 +342,11 @@ def cmd_make(a):
     model_rel, src = pick
     size = tile_size_m(work, manifest, src)
     scale = round(min(1.0, TILE_M / size), 3) if size else 0.3
-    name = FLAT_CELL if getattr(a, "flat", False) else CELL
-    cell = cell_json(model_rel, scale, name)
+    study = getattr(a, "study", False)
+    name = STUDY_CELL if study else FLAT_CELL if getattr(a, "flat", False) else CELL
+    spots = ({2: study2_layout, 3: study3_layout, 4: study4_layout, 5: study5_layout}.get(getattr(a, "round", 1) or 1, study_layout)()) if study else None
+    cell = (study_cell_json(model_rel, scale, spots, tile_center_m(work, manifest, src)) if study
+            else cell_json(model_rel, scale, name))
     path = os.path.join(work, "cells", name + ".json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
@@ -166,8 +370,9 @@ def cmd_make(a):
         json.dump(cfg, fh, indent=1)
     with open(layout_path(work, name), "w", encoding="utf-8") as fh:
         json.dump({"model": model_rel, "scale": scale, "tile_m": size, "cols": COLS, "rows": ROWS,
-                   "spots": [dict(zip(("role", "value", "falloff_exponent", "height_m", "lumens"), s))
-                             for s in layout()]}, fh, indent=1)
+                   "spots": spots if study else
+                   [dict(zip(("role", "value", "falloff_exponent", "height_m", "lumens"), s)) for s in layout()]},
+                  fh, indent=1)
     print(f"light calibration cell FO4Port_{name}: {COLS * ROWS} tiles of {model_rel} x{scale} "
           f"({size or 0:.2f} m model), {SPACING_M:g} m apart -> {path}")
 
@@ -268,12 +473,55 @@ def analyze(values, spots):
     return out
 
 
+def sf_point(h, off, r=RADIUS_M):
+    """A Starfield point light's light on the floor, measured falloff (lighting-model.md): N.L x (1 - (d / r)^4) /
+    (d^2 + 1.8), for a light h up and off across from the point."""
+    d = math.hypot(h, off)
+    return (h / d) * max(0.0, 1 - (d / r) ** 4) / (d * d + 1.8) if d < r else 0.0
+
+
+def study_results(values, spots):
+    """[{note, measured (x the ladder's 4000 lm omni at 2 m, per TEST_LM), omni_model}] for the study's test tiles."""
+    lad = sorted(((math.log2(s["lumens"] / TEST_LM), v) for s, v in zip(spots, values) if s["role"] == "ladder"),
+                 key=lambda t: t[1])
+    out = []
+    for s, v in zip(spots, values):
+        if s["role"] != "test":
+            continue
+        m = None
+        for (l0, v0), (l1, v1) in zip(lad, lad[1:]):
+            if v0 <= v <= v1 and v1 > v0:
+                m = 2 ** (l0 + (l1 - l0) * (v - v0) / (v1 - v0))
+                break
+        if m is None and lad:
+            m = "above" if v > lad[-1][1] else "below"
+        out.append({"note": s["note"], "value": round(v, 5),
+                    "measured": round(m * TEST_LM / s["lumens"], 3) if isinstance(m, float) else m,
+                    "omni_model": round(sf_point(s["height_m"], s["offset_m"]) / sf_point(LADDER_HEIGHT_M, 0.0), 3)})
+    return out
+
+
 def cmd_analyze(a):
     import numpy as np
     from PIL import Image
     img = np.asarray(Image.open(a.shot).convert("RGB")).astype(float) / 255
     lin = np.where(img <= 0.04045, img / 12.92, ((img + 0.055) / 1.055) ** 2.4)
     lum = 0.2126 * lin[..., 0] + 0.7152 * lin[..., 1] + 0.0722 * lin[..., 2]
+    if getattr(a, "study", False):
+        with open(layout_path(a.work, STUDY_CELL), encoding="utf-8") as fh:
+            spots = json.load(fh)["spots"]
+        blobs = find_tiles(img, len(spots))
+        if len(blobs) != len(spots):
+            sys.exit(f"found {len(blobs)} tiles, expected {len(spots)}: look straight down with the whole grid in view")
+        res = study_results([tile_value(lum, b) for b in blobs], spots)
+        print("light on the tile, x a 4000 lm omni 2 m above (per 4000 lm)   | a point light there by the measured falloff")
+        for r in res:
+            print(f"  {r['note']:48} {r['measured'] if r['measured'] is not None else '?':>8}   | {r['omni_model']}")
+        out = os.path.join(a.work, "light_study_result.json")
+        with open(out, "w", encoding="utf-8") as fh:
+            json.dump(res, fh, indent=1)
+        print(f"written: {out}")
+        return
     with open(layout_path(a.work, FLAT_CELL if getattr(a, "flat", False) else CELL), encoding="utf-8") as fh:
         spots = [tuple(s[k] for k in ("role", "value", "falloff_exponent", "height_m", "lumens"))
                  for s in json.load(fh)["spots"]]
@@ -297,6 +545,9 @@ def main(argv=None):
     ap.add_argument("--work", required=True)
     ap.add_argument("--shot", help="analyze: the screenshot")
     ap.add_argument("--flat", action="store_true", help="the flat-light copy (FO4Port_S2SLightCalibFlat, FLAT_LIGHTING)")
+    ap.add_argument("--round", type=int, default=1, help="--study: the round (1: study_layout, 2, 3)")
+    ap.add_argument("--study", action="store_true",
+                    help="the light study (FO4Port_S2SLightStudy: spotlights, aiming, per-placement overrides)")
     a = ap.parse_args(argv)
     return cmd_make(a) if a.cmd == "make" else cmd_analyze(a)
 

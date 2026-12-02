@@ -1063,3 +1063,31 @@ the earlier `lightdump` (1575 LIGH), the game's INIs (read only), and the Dragon
 - **Left untested:** the external-emittance / linked-day spots (0x1000) for window daylight that follows the time of
   day; volumetric beams (Skyrim's `FXAmbBeamXbDustBig02` dust shafts in Dragonsreach are not converted); a shader
   replacement (outside the plugin: out of scope).
+
+## Light study: Starfield's spotlights, aiming and per-placement overrides (2026-12-01, owner: "Run the study")
+Why: the Lodge's sunlight is no sun (lighting-model.md "Probe"), but warm shadow spots at the windows aimed into the
+room, and 494 of its 498 placed lights carry per-placement overrides (`PlacedObject.Lighting`: Fov90PlusMinus,
+Fade1PlusMinus, EndDistanceCap, ShadowDepthBias; plus Radius, barndoors, a static shadow map). Cell
+`FO4Port_S2SLightStudy` (`light_calib.py make --study --round N`, `light_lab.ps1 -LightsOnly -Study -StudyRound N`,
+shot with `calib_shot.ps1 -Cell FO4Port_S2SLightStudy`, read with `analyze --study`): the calibration ladder (rows 0 - 2)
+and 18 test tiles, read as the light on a tile relative to a 4000 lm omni 2 m above, per lumen. Results in
+`C:\Modding\work\s2s\light_lab_dr\light_study_round{1..5}.json`; rounds 1 - 3 had the lights 1.3 m off their tiles (the
+lab batch's floor is a corner piece, `WRIntCastleFloorCapCor02`, 3.4 m off its origin unscaled; fixed for rounds 4 - 5),
+so their spot and aim tiles are void. Verified unless labelled:
+- **Spot brightness: about 4x an omni of the same lumens on its axis, whatever the cone** (150 / 120 / 90 degrees:
+  3.98 / 3.97 / 3.88; 60: 3.58, 30: 2.09 where the tile reaches the cone's soft edge; FOV 150 6 m up: 4.07x the omni
+  there). Starfield does not spread a spot's lumens over its cone (`SHADOW_SPOT_LUMENS` 0.37 assumed it did: our
+  shadow spots give about 1.5x an omni on axis). Shadow and non-shadow spots alike; a vanilla spot base (12C555)
+  behaves as our omni turned into a spot.
+- **Aiming: a spot shines along local +X; (0, 270, 0) degrees is straight down; Y tilts it along x (300: 30 degrees
+  east, 240: 30 west), X along y (+30: 30 degrees south, 330: 30 north; X 30 / Y 300: south-east).** Z applied with a
+  tilt gives no pool on the tile (supported: Z turns before the tilt), so aim with X and Y.
+- **Per-placement overrides** (`PlacedObject.Lighting`): Fade1PlusMinus is the light's multiplier, not an offset
+  (0: off; 0.25 / 0.54 / 0.75 / 1 / 1.4 -> 0.26 / 0.54 / 0.79 / 1.03 / 1.41); an override left at 0 turns the light
+  off. Fov90PlusMinus adds to the cone (150 - 30 = 120: 2.76 like a 120 spot). `PlacedObject.Radius` is an offset to
+  the base's radius (-4 on 8 m: dark at 6 m; +4: 1.24x there). EndDistanceCap 2.2 / 4 / 6 and ShadowDepthBias 0.25:
+  no visible change.
+- **The omni's falloff, lights centred:** 6 m up 0.111 of the 2 m light; the measured model (1 - (d/R)^4) / (d^2 +
+  1.8) gives 0.105, a plain inverse square 0.076: the softened curve holds.
+- **For Dragonsreach:** Lodge-style window light is buildable: a warm shadow spot at each window, tilted into the hall
+  with X / Y, its strength by Fade (no new light record per level). Not built yet.

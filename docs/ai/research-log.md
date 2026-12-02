@@ -455,3 +455,7 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   Rectangle area shadow spots change nothing measurable in Dragonsreach's lab; **supported hypothesis** - Starfield's
   interior sun only lights sky-lit / space cells, XCLL's Unknown1 holds inherit bits (0x79F on 11,430 interiors),
   LIGH flag 0x1000 marks daylight-linked lights.
+- 2026-12-01 light study (lighting-model.md "Light study"): **verified** - a spot is about 4x an omni of the same
+  lumens on axis at any cone 90 - 150; spot axis local +X, (0, 270, 0) down, Y tilts along x, X along y;
+  PlacedObject.Lighting.Fade1PlusMinus is a multiplier (0 = off), Fov90PlusMinus adds to the cone, PlacedObject.Radius
+  offsets the radius. **Correction:** SHADOW_SPOT_LUMENS 0.37 assumed lumens spread over the cone (they are not).
