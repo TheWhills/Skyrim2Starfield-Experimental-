@@ -39,6 +39,10 @@ from .skyrimflames import FlameMixin
 # a white surface has per linear unit of Skyrim's light under our matched point lights if Starfield's lumens and
 # LuminousEmittance (nits) are physical (supported hypothesis), so the glow sits against the room's lights as in Skyrim.
 EMIT_SCALE = None                 # None: lightmodel.physical_env_scale() (20.1 on 2026-11-29)
+# 2026-12-01 (owner: "Start with the window glass glow"): Dragonsreach's light lab, same spots as Skyrim: at the
+# physical scale the castle windows' glass measured no brighter than with no glow at all (sRGB 83 vs 85; Skyrim's near
+# white); EMIT_GAIN multiplies the emittance (lit-emission.md "Dragonsreach")
+EMIT_GAIN = 30.0
 
 
 def _emit_linear(v: float) -> float:
@@ -58,7 +62,7 @@ def emission_params(emit: dict, scale: Optional[float] = None) -> tuple:
     top = max(lin)
     if top <= 0:
         return (0.0, 0.0, 0.0), 0.0
-    return tuple(round(c / top, 4) for c in lin), round(top * scale, 3)
+    return tuple(round(c / top, 4) for c in lin), round(top * scale * EMIT_GAIN, 3)
 
 
 def emissive_pixels(diffuse_rgba, glow_rgba=None, albedo_tint=None):

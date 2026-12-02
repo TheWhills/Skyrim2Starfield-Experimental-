@@ -100,3 +100,14 @@ no errors, 5.4 s.
 - If it reads too dim or too bright, EMIT_SCALE is the one number to move. The owner's same-spot pair decides.
 - The next build reconverts every model, as any change to the converter modules does (checkpoint signature).
   Shapes without a glow come out unchanged.
+
+## Dragonsreach: the glow measured, x30 (2026-12-01, owner: "Start with the window glass glow"; verified, light lab)
+Dragonsreach's light lab (`light_lab.ps1 -Cell WhiterunDragonsreach`), the entrance spot, the castle windows
+(`wrintcastlewallstrwin01` / `...double`, material `wrwindows01_07c68356`: emittance 16.08 at the physical scale):
+- **At the physical scale the glass is no brighter than with no glow at all** (window area sRGB 83 vs 85). Skyrim's
+  panes are near white and cyan: the brightest cool pixels sRGB p90 203, top 2 % (222, 248, 246); ours p90 93.
+  The "Expected in game" model above is off by about 30x in our exposure.
+- **`skyrimconvert.EMIT_GAIN` = 30** (emittance 482): p90 197, top 2 % (206, 211, 212). The brightness matches
+  Skyrim's; ours is a neutral white where Skyrim's is slightly cyan.
+- Candle wax now glows warm yellow (seen in the Bannered Mare, not measured against Skyrim).
+- Shots: `C:\Modding\work\s2s\light_lab_dr\shots\{skyrim,glow,glow30}_entrance.png`.

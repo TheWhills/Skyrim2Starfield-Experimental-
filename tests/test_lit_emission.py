@@ -73,17 +73,19 @@ class EmissionParamTests(unittest.TestCase):
     def test_window_and_candle(self):
         tint, em = skyrimconvert.emission_params({"color": (0.882, 1.0, 1.0), "multiple": 1.5}, scale=20.0)
         self.assertEqual(tint, (0.882, 1.0, 1.0))           # every channel over 1: linear, as Skyrim's seen light
-        self.assertAlmostEqual(em, 30.0, places=3)
+        self.assertAlmostEqual(em, 30.0 * skyrimconvert.EMIT_GAIN, places=3)
         tint, em = skyrimconvert.emission_params({"color": (1.0, 0.804, 0.463), "multiple": 1.14}, scale=20.0)
         self.assertEqual(tint[0], 1.0)
         self.assertAlmostEqual(tint[1], (0.804 * 1.14) ** 2.2 / 1.14, places=3)
         self.assertAlmostEqual(tint[2], (0.463 * 1.14) ** 2.2 / 1.14, places=3)
-        self.assertAlmostEqual(em, 22.8, places=3)
+        self.assertAlmostEqual(em, 22.8 * skyrimconvert.EMIT_GAIN, places=3)
 
     def test_default_scale_is_the_light_model_s(self):
         from fo4sf import lightmodel
         _t, em = skyrimconvert.emission_params({"color": (1.0, 1.0, 1.0), "multiple": 2.0})
-        self.assertAlmostEqual(em, 2.0 * lightmodel.physical_env_scale(), places=2)
+        self.assertAlmostEqual(em, 2.0 * lightmodel.physical_env_scale() * skyrimconvert.EMIT_GAIN, places=2)
+        # 2026-12-01: x30 put Dragonsreach's window glass at Skyrim's (light lab: sRGB p90 197 vs 203; x1: 93)
+        self.assertEqual(skyrimconvert.EMIT_GAIN, 30.0)
 
     def test_pixels(self):
         d = np.zeros((2, 2, 4), np.uint8)
