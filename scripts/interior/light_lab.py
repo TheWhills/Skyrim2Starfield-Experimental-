@@ -51,7 +51,11 @@ CLEAR_M = 1.0                 # a spot this far or more from anything at eye hei
 # fov = SHADOW_SPOT_FOV (their cone, default 150)
 OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_SCALE", "edge": "LIGHT_RADIUS_EXPONENT",
               "day": "DAYLIGHT_POWER", "cool": "DAYLIGHT_COOL_MIRED", "hearth": "HEARTH_POWER", "nofill": None,
-              "spot": "SHADOW_SPOT_LUMENS", "fov": "SHADOW_SPOT_FOV", "throw": "SHADOW_SPOT_RADIUS_SCALE"}
+              "spot": "SHADOW_SPOT_LUMENS", "fov": "SHADOW_SPOT_FOV", "throw": "SHADOW_SPOT_RADIUS_SCALE",
+              # an interior sun (PluginSpike SUN_*; 2026-12-01 probe): level 0 - 255, rotation XY / Z degrees, shadows 0/1
+              "sun": "SUN_LEVEL", "xy": "SUN_XY", "z": "SUN_Z", "shade": "SUN_SHADOWS",
+              # falloff exponent override, contact shadows 0/1, shadow spots as Rectangle area lights (metres)
+              "ex": "LIGHT_FALLOFF_EXPONENT", "contact": "CONTACT_SHADOWS", "area": "SHADOW_SPOT_AREA_M"}
 FILL_LIGHTING = {"LIGHT_RIG": "add"}       # fill: the rig's fill lights beside the converted lights
 
 

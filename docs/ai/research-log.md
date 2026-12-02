@@ -450,3 +450,8 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   - LuminousEmittance is in nits on the same scale as our lights' lumens.
 
   **Unresolved**: how bright the glass looks in game.
+- 2026-12-01 Starfield light / shadow probe (lighting-model.md "Probe: Starfield's lights, shadows and interior sun"):
+  **verified** - interior directional with SunlightShadows, ContactShadowComponent, FalloffExponent 0.2 - 0.5 and
+  Rectangle area shadow spots change nothing measurable in Dragonsreach's lab; **supported hypothesis** - Starfield's
+  interior sun only lights sky-lit / space cells, XCLL's Unknown1 holds inherit bits (0x79F on 11,430 interiors),
+  LIGH flag 0x1000 marks daylight-linked lights.

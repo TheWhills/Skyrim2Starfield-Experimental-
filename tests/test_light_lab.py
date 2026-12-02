@@ -166,7 +166,18 @@ class LightLabTests(unittest.TestCase):
         self.assertLess(LL.image_stats(flat)["floor_range"], 0.01)
         self.assertGreater(LL.image_stats(pooled)["floor_range"], 3.0)
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
-            self.assertIn('"SHADOW_SPOT_RADIUS_SCALE", "1"', fh.read())
+            cs = fh.read()
+        self.assertIn('"SHADOW_SPOT_RADIUS_SCALE", "1"', cs)
+        # the 2026-12-01 probe's knobs (owner: "probe starfields shaders and lights and shadow system"), all off by default
+        for s in ('Setting(src4, "SUN_LEVEL", "")', 'Cell.Flag.SunlightShadows', 'Setting(cell, "LIGHT_FALLOFF_EXPONENT", "")',
+                  'Setting(cell, "CONTACT_SHADOWS", "0") == "1"', 'Setting(cell, "SHADOW_SPOT_AREA_M", "0")',
+                  'AreaLight.TypeOption.Rectangle', 'IContactShadowComponentGetter'):
+            self.assertIn(s, cs)
+        probe = LL.variant_lighting({}, LL.parse_variants("fill:1:sun=200:xy=90:z=45:ex=0.5:contact=1:area=2")[0])
+        self.assertEqual({k: probe[k] for k in ("SUN_LEVEL", "SUN_XY", "SUN_Z", "LIGHT_FALLOFF_EXPONENT", "CONTACT_SHADOWS",
+                                                "SHADOW_SPOT_AREA_M")},
+                         {"SUN_LEVEL": "200", "SUN_XY": "90", "SUN_Z": "45", "LIGHT_FALLOFF_EXPONENT": "0.5",
+                          "CONTACT_SHADOWS": "1", "SHADOW_SPOT_AREA_M": "2"})
 
     def test_flat_calibration_cell(self):
         # 2026-12-01 (owner: "Yes, measure it"): the calibration cell again with the converted lights' flat settings

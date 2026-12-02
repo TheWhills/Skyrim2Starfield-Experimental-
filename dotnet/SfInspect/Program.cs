@@ -16,6 +16,21 @@
 using Mutagen.Bethesda.Plugins.Cache;
 using Mutagen.Bethesda.Starfield;
 
+if (args.Length > 0 && args[0] == "members")   // members <type name>...: an enum's values or a type's properties
+{                                              // (2026-12-01, owner: "probe starfields shaders and lights and shadow system")
+    var all = AppDomain.CurrentDomain.GetAssemblies().Concat(new[] { typeof(StarfieldMod).Assembly }).Distinct()
+        .SelectMany(a => { try { return a.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { return e.Types.OfType<Type>().ToArray(); } });
+    foreach (var name in args.Skip(1))
+        foreach (var ty in all.Where(x => x.FullName == name || x.FullName == "Mutagen.Bethesda.Starfield." + name))
+        {
+            Console.WriteLine($"== {ty.FullName}");
+            if (ty.IsEnum)
+                foreach (var v in Enum.GetValues(ty)) Console.WriteLine($"  {v} = {Convert.ToInt64(v)}");
+            else
+                foreach (var p in ty.GetProperties().Where(p => p.DeclaringType == ty)) Console.WriteLine($"  {p.Name} : {p.PropertyType.Name}");
+        }
+    return;
+}
 if (args.Length > 0 && args[0] == "reflect")
 {
     foreach (var asm in AppDomain.CurrentDomain.GetAssemblies().Concat(new[] { typeof(Mutagen.Bethesda.Plugins.ModKey).Assembly, typeof(StarfieldMod).Assembly }).Distinct())
@@ -157,6 +172,40 @@ switch (args[1])
             Console.WriteLine($"{bases.Count} bases, {n} placed; rotation x / y (z ignored), 15 degree bins; mean height in the cell's 5 - 95 % z range:");
             foreach (var kv in hist.OrderByDescending(kv => kv.Value.n).Take(12)) Console.WriteLine($"  {kv.Value.n,6}  {kv.Key}  height {kv.Value.h / kv.Value.n:0.00}");
             if (args.Length > 4) File.WriteAllLines(args[4], rows);
+        }
+        break;
+    case "sunprobe":    // sunprobe: interior cells' sun / sky flags with their directional light, and area lights by shape
+        {               // (2026-12-01, owner: "probe starfields shaders and lights and shadow system")
+            var interiors = cells.Where(c => ((int)(c.Flags ?? 0) & 1) != 0).ToList();
+            Console.WriteLine($"{interiors.Count} interior cells");
+            foreach (var f in new[] { Cell.Flag.ShowSky, Cell.Flag.UseSkyLighting, Cell.Flag.SunlightShadows })
+            {
+                var with = interiors.Where(c => (c.Flags ?? 0).HasFlag(f)).ToList();
+                Console.WriteLine($"-- {f}: {with.Count}");
+                foreach (var c in with.Take(12))
+                {
+                    var L = c.Lighting;
+                    Console.WriteLine($"   {c.EditorID} {c.FormKey} flags={(int)c.Flags} template={Name(c.LightingTemplate.FormKey)} " +
+                        (L == null ? "no XCLL" : $"dir={L.DirectionalColor.R},{L.DirectionalColor.G},{L.DirectionalColor.B} rotXY={L.DirectionalRotationXY} rotZ={L.DirectionalRotationZ} fade={L.DirectionalFade} type={L.InteriorType}"));
+                }
+            }
+            // XCLL's unnamed Int32 (Skyrim / FO4 keep their template-inherit bits at the end of XCLL) and the directional
+            var withL = interiors.Where(c => c.Lighting != null).ToList();
+            Console.WriteLine($"-- interiors with XCLL: {withL.Count}; Unknown1: " + string.Join(", ", withL.GroupBy(c => c.Lighting!.Unknown1)
+                .OrderByDescending(g => g.Count()).Take(10).Select(g => $"0x{g.Key:X} x{g.Count()}")));
+            Console.WriteLine("   directional set (not black): " + withL.Count(c => c.Lighting!.DirectionalColor.R + c.Lighting.DirectionalColor.G + c.Lighting.DirectionalColor.B > 0)
+                + ", e.g. " + string.Join("; ", withL.Where(c => c.Lighting!.DirectionalColor.R + c.Lighting.DirectionalColor.G + c.Lighting.DirectionalColor.B > 0)
+                    .Take(6).Select(c => $"{c.EditorID} {c.Lighting!.DirectionalColor.R},{c.Lighting.DirectionalColor.G},{c.Lighting.DirectionalColor.B} 0x{c.Lighting.Unknown1:X} tpl={Name(c.LightingTemplate.FormKey)}")));
+            var areas = mod.Lights.Where(l => l.AreaLight != null).GroupBy(l => l.AreaLight!.Type).ToList();
+            foreach (var g in areas)
+            {
+                Console.WriteLine($"-- AreaLight {g.Key}: {g.Count()} LIGH");
+                foreach (var l in g.Take(8))
+                    Console.WriteLine($"   {l.EditorID} {l.FormKey.ID:X6} {l.Type} w={l.AreaLight!.Width} h={l.AreaLight.Height} r={l.AreaLight.Radius} diffuse={l.AreaLight.IsDiffuse} lm={l.PbrLuminousPowerLm} radius={l.Radius} flags={(int)l.Flags}");
+            }
+            var bd = mod.Lights.Where(l => l.Barndoors != null && l.Barndoors.HasBarndoor).ToList();
+            Console.WriteLine($"-- barndoors: {bd.Count}; flag 0x1000 on {mod.Lights.Count(l => ((int)l.Flags & 0x1000) != 0)} LIGH, e.g. " +
+                string.Join(", ", mod.Lights.Where(l => ((int)l.Flags & 0x1000) != 0).Take(6).Select(l => $"{l.EditorID} {l.Type}")));
         }
         break;
     case "lightdump":   // lightdump <out.tsv>: every LIGH, each scalar field (reflection), + where interiors place it

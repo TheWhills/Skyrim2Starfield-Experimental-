@@ -301,11 +301,14 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
     double spotLm = spot == "" ? 1.0 : double.Parse(Setting(cell, "SHADOW_SPOT_LUMENS", "0.37"), CultureInfo.InvariantCulture);
     float spotFov = float.Parse(Setting(cell, "SHADOW_SPOT_FOV", "150"), CultureInfo.InvariantCulture);
     bool flicker = L.TryGetProperty("flicker", out var fl) && fl.ValueKind == JsonValueKind.True;
+    var falloffOverride = Setting(cell, "LIGHT_FALLOFF_EXPONENT", "");
+    bool contactShadows = Setting(cell, "CONTACT_SHADOWS", "0") == "1";
+    float spotAreaM = float.Parse(Setting(cell, "SHADOW_SPOT_AREA_M", "0"), CultureInfo.InvariantCulture);
     // the cap on (power x fade x area): 16 before 2026-11-21 held Sven's 65.7 m light to 64000 lm where the rule gives
     // 135x (the audit: his house 1.8 stops under the rest); LIGHT_MAX_SCALE, default 256
     double maxScale = double.Parse(Setting(cell, "LIGHT_MAX_SCALE", "256"), CultureInfo.InvariantCulture);
     var key = string.Create(CultureInfo.InvariantCulture,
-        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}:{spot}:{spotLm:0.###}:{spotFov:0.#}:{lmScale:0.###}:{role}:{roleLm:0.###}");
+        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}:{spot}:{spotLm:0.###}:{spotFov:0.#}:{lmScale:0.###}:{role}:{roleLm:0.###}:{falloffOverride}:{(contactShadows ? 1 : 0)}:{spotAreaM:0.##}");
     if (lightBases.TryGetValue(key, out var have)) return have;
     if (!SfCache().TryResolve<ILightGetter>(template, out var tpl))
         throw new InvalidOperationException($"OMNI_LIGHT {template} is not a LIGH in Starfield.esm");
@@ -369,6 +372,24 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
         SetProp(nl, "FlickerMovementAmplitude", F("flicker_movement", 0f) / UnitsPerMetre);   // Skyrim units -> metres
     }
     if (falloffMode == "skyrim") SetProp(nl, "FalloffExponent", F("falloff_exponent", 1f));
+    // 2026-12-01 (owner: "probe starfields shaders and lights and shadow system"): LIGHT_FALLOFF_EXPONENT forces
+    // FalloffExponent (vanilla: 2 / 1, a few 0.2 - 0.75); CONTACT_SHADOWS 1 gives the light the ContactShadowComponent
+    // most vanilla lights carry (copied from LGT_Interior_Omni_NS_Warm_003_4k 12A754; LGT_Fire_Cauldron has none);
+    // SHADOW_SPOT_AREA_M makes a shadow spot a diffuse Rectangle area light that wide and high (vanilla AreaRect softboxes)
+    if (falloffOverride != "") SetProp(nl, "FalloffExponent", float.Parse(falloffOverride, CultureInfo.InvariantCulture));
+    if (contactShadows && GetProp(nl, "Components") is System.Collections.IList cl0
+        && !cl0.Cast<object>().Any(o => o.GetType().Name.Contains("ContactShadow"))
+        && SfCache().TryResolve<ILightGetter>(new FormKey(sfEsm, 0x12A754), out var csTpl)
+        && csTpl.Components.OfType<IContactShadowComponentGetter>().FirstOrDefault() is { } csGetter)
+        cl0.Add(csGetter.DeepCopy());
+    if (spot != "" && spotAreaM > 0f)
+    {
+        nl.AreaLight ??= new AreaLight();
+        nl.AreaLight.Type = AreaLight.TypeOption.Rectangle;
+        nl.AreaLight.Width = spotAreaM;
+        nl.AreaLight.Height = spotAreaM;
+        nl.AreaLight.IsDiffuse = true;
+    }
     // 2026-11-21 (owner: walls right at a light far too bright): a light's size (FLAD AreaLight, Type Sphere) from the
     // cell JSON's area_radius_m; the calibration cell's rows 4, 5 measure what it does to the falloff near the light
     if (F("area_radius_m", 0f) > 0f)
@@ -1190,6 +1211,20 @@ foreach (var cellPath in cellPaths)
     if (root.TryGetProperty("skyrim_lighting", out var skyLighting) && skyLighting.ValueKind == JsonValueKind.Object
         && Setting(src4, "CELL_AMBIENT", "template") == "skyrim")
         SkyrimAmbient(cell, src4, skyLighting, new FormKey(sfEsm, Convert.ToUInt32(ltHex, 16)));
+    // 2026-12-01 (owner: "probe starfields shaders and lights and shadow system"): an interior sun. SUN_LEVEL (0 - 255)
+    // sets the cell's directional light to a warm white of that level, SUN_XY / SUN_Z its rotation (XCLL
+    // DirectionalRotationXY / Z, degrees), and the cell gets Cell.Flag.SunlightShadows (vanilla: 31 space cells only;
+    // unresolved whether it shades an ordinary interior). Needs the cell's own lighting (CELL_AMBIENT skyrim).
+    if (cell.Lighting is CellLighting sunCl && Setting(src4, "SUN_LEVEL", "") is var sunLevel && sunLevel != "")
+    {
+        var lv = float.Parse(sunLevel, CultureInfo.InvariantCulture);
+        sunCl.DirectionalColor = System.Drawing.Color.FromArgb(0, (int)Math.Clamp(lv, 0, 255), (int)Math.Clamp(lv * 0.95f, 0, 255), (int)Math.Clamp(lv * 0.88f, 0, 255));
+        sunCl.DirectionalRotationXY = (int)float.Parse(Setting(src4, "SUN_XY", "0"), CultureInfo.InvariantCulture);
+        sunCl.DirectionalRotationZ = (int)float.Parse(Setting(src4, "SUN_Z", "45"), CultureInfo.InvariantCulture);
+        sunCl.DirectionalFade = 1f;
+        if (Setting(src4, "SUN_SHADOWS", "1") != "0") cell.Flags |= Cell.Flag.SunlightShadows;
+        Console.WriteLine($"cell {cellName}: interior sun {sunCl.DirectionalColor.R},{sunCl.DirectionalColor.G},{sunCl.DirectionalColor.B} rotation {sunCl.DirectionalRotationXY} / {sunCl.DirectionalRotationZ}, flags {cell.Flags}");
+    }
     var lit = new List<P3Float>();
     var placedBySource = new Dictionary<string, FormKey>();               // Skyrim / FO4 ref -> its new reference
     int lights = 0, placed = 0, skipped = 0, disabled = 0, innerDoors = 0, effectRefs = 0, itemsPlaced = 0;

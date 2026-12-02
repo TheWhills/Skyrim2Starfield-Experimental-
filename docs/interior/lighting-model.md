@@ -1031,3 +1031,35 @@ New knobs: `nofill=R` (no fill light within R m of a shadow light: `starfield_ri
 - FOV 170 broke the spot (flat and brighter: unresolved what the engine does past 150).
 - Best balance: nofill 4, spot 3 (+0.85 stop of floor contrast at the entrance, brightness kept). Not applied: left
   to the owner.
+
+## Probe: Starfield's lights, shadows and interior sun (2026-12-01, owner: "Just probe starfields shaders and lights and shadow system to see if we can figure out anything")
+Sources: Mutagen's Starfield types (`SfInspect members <type>`, new), Starfield.esm (`SfInspect <esm> sunprobe`, new),
+the earlier `lightdump` (1575 LIGH), the game's INIs (read only), and the Dragonsreach light lab against Skyrim's shots
+(entrance / back; base = the in-game setting). Verified unless labelled.
+- **What the data model offers.** Light types: Omnidirectional / ShadowSpotlight / NonShadowSpotlight only (no
+  shadow-casting omni). Flags: CanBeCarried, OffByDefault, DisableSpecular, DisableDistanceAttenuation,
+  IsDirectSpotlight, UsePbrValue, FocusSpotlightBeam, ExternallyControlled, plus unnamed 0x1000 on 4 LIGH
+  (`LGT_Interior_Spot_SS_ExternalEmmitance`, `LGT_Exterior_Sun_S_ExternalEmiitance`, `LGT_CaveEntrance_Spot_LinkedDay_02 / 03`:
+  supported hypothesis, lights that follow the daylight outside; placed 228 times). AreaLight None / Rectangle (201 LIGH,
+  the `LGT_Interior_AreaRect_*` softboxes) / Sphere (13). Barndoors (310), gobos, VolumetricLightIntensityScale.
+  ContactShadowComponent on 65,500 of 79,700 interior placements; our base `LGT_Fire_Cauldron` has none.
+  Cell flags ShowSky (0 interiors), UseSkyLighting (250, pack-in storage and space cells), **SunlightShadows (31, all
+  space cells)**. XCLL's unnamed Int32 is 0x79F on 11,430 of 11,985 interiors (supported hypothesis: FO4's inherit bits).
+  INI: uShadows 4, uContactShadows 4, uVolumetricLighting 4 (all on).
+- **Tested in the lab, against the base (entrance floor range 3.46, +0.35 stop):**
+
+| knob (PluginSpike / lab param) | entrance floor / stops | change |
+|---|---|---|
+| interior sun 200, four rotations, SunlightShadows on / off (`SUN_*`; sun / xy / z / shade) | 3.46 / +0.35 | none (0.00) |
+| contact shadows on the converted lights (`CONTACT_SHADOWS`; contact) | 3.46 / +0.35 | none (pixels 0.28 / 255) |
+| FalloffExponent 0.5 / 0.2 (`LIGHT_FALLOFF_EXPONENT`; ex) | 3.50 / +0.36, 3.52 / +0.37 | +0.01 .. +0.02 stop |
+| shadow spots as 2 m Rectangle area lights (`SHADOW_SPOT_AREA_M`; area), with nofill 4, spot 3 | 4.30 / +0.04 | none against nofill 4, spot 3 |
+
+- **Read:** Starfield's falloff is fixed (FalloffExponent and the area shape leave the reach alone; with the earlier
+  measurement: inverse square inside a (1 - (d / R)^4) window), and an ordinary interior gets no directional / sun
+  light from its cell (supported hypothesis: the sun and its shadows are for sky-lit and space cells). So the long,
+  raking shadows of Skyrim's few broad lights cannot be rebuilt from Starfield's light records: only shadow spots
+  cast shadows, and their light stays near them.
+- **Left untested:** the external-emittance / linked-day spots (0x1000) for window daylight that follows the time of
+  day; volumetric beams (Skyrim's `FXAmbBeamXbDustBig02` dust shafts in Dragonsreach are not converted); a shader
+  replacement (outside the plugin: out of scope).
