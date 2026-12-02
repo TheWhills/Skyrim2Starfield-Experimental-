@@ -311,20 +311,8 @@ class Source:
         lt = cell_lighting(fields, self.plugin_name)
         ltmp = next((struct.unpack_from("<I", d)[0] for sig, d in fields if sig == b"LTMP" and len(d) >= 4), 0)
         tpl = self.lighting_templates().get(ltmp) if ltmp else None
-        if not tpl:
-            return lt
-        lt = dict(lt or {})
-        inherits = lt.get("inherits")
-        # 0x1 / 0x2 / 0x20 / 0x40: xEdit's XCLL Inherits flags; the directional ambient follows the ambient flag
-        # (supported hypothesis: the CK shows them together as "Ambient Colors")
-        for bit, key in ((0x1, "ambient"), (0x2, "directional"), (0x1, "directional_ambient"),
-                         (0x20, "directional_rotation"), (0x40, "directional_fade")):
-            if key in tpl and (key not in lt or (inherits is not None and inherits & bit)):
-                v = tpl[key]
-                lt[key] = {k: list(c) for k, c in v.items()} if isinstance(v, dict) else \
-                    (list(v) if isinstance(v, list) else v)
-                lt.setdefault("from_template", []).append(key)
-        return lt
+        from . import lightoverlay
+        return lightoverlay.merge_template(lt, tpl)
 
     def doors(self) -> dict:
         """{door fid: (cell fid, or None for a worldspace door, (dest fid, pos, rot, flags))} of every persistent

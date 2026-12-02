@@ -27,6 +27,10 @@ param(
     # 2026-12-02: the spread room's pad set, shape (2026-12-01) or flags (LIGH flag candidates for no inverse square)
     [string]$SpreadPads = "shape",
     [switch]$NoInstall,
+    # 2026-12-02 (owner: "It should become Skyrims Lux but let's make it reversible"): a lighting mod's interiors laid
+    # over Skyrim.esm's (SkyLightTwin overlay JSON, fo4sf.lightoverlay); empty = vanilla. Use its own -Work folder, so
+    # the vanilla lab stays as it is. Changing it needs a full run (the export), not -LightsOnly.
+    [string]$LightingOverlay = "",
     # the Whiterun build's (riverwood_doors.ps1) defaults, so a variant here looks as it would there
     [double]$AmbientScale = 75,
     [double]$ExposureMin = 4,
@@ -55,12 +59,14 @@ if (-not (Test-Path $Texconv)) {
 $staging = Join-Path $Work "convert"
 if ($LightsOnly -and -not (Test-Path (Join-Path $Work "exports\$Cell.json"))) { Fail "-LightsOnly needs one full run first" }
 if (-not $LightsOnly) {
-    Step "1. export $Cell (no doors to the outside)"
+    Step "1. export $Cell (no doors to the outside)$(if ($LightingOverlay) { ', lighting overlay ' + $LightingOverlay })"
+    $ovArgs = @(); if ($LightingOverlay) { $ovArgs = @("--lighting-overlay", $LightingOverlay) }
     & python -I scripts\interior\make_skyrim_interior.py batch --skyrim "$SKY\Skyrim.esm" --work $Work --cells $Cell `
         --ambient-scale $AmbientScale.ToString($inv) --exposure auto --starfield-esm "$SF\Data\Starfield.esm" `
         --exposure-min $ExposureMin.ToString($inv) --exposure-max $ExposureMax.ToString($inv) `
         --exposure-compensation $ExposureCompensation.ToString($inv) --exposure-brightness $ExposureBrightness.ToString($inv) `
-        --meter-darks $MeterDarks.ToString($inv) --meter-brights $MeterBrights.ToString($inv) --adapt-speed $AdaptSpeed.ToString($inv)
+        --meter-darks $MeterDarks.ToString($inv) --meter-brights $MeterBrights.ToString($inv) --adapt-speed $AdaptSpeed.ToString($inv) `
+        @ovArgs
     if ($LASTEXITCODE -ne 0) { Fail "batch" }
     Step "2. convert its models (resumable)"
     & python -I scripts\terrain\make_skyrim_objects.py convert --work $Work --skyrim-data $SKY `

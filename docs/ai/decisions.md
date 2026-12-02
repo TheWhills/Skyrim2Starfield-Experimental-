@@ -3144,3 +3144,21 @@ texture (drops Skyrim's albedo factor).
 - Alternatives: keep 128 (a no-op on omnis: the converted lights kept the inverse square the model said they lacked);
   keep the 2026-12-01 boosts (+1.5 .. +3.3 stops with flag 64); converted lights alone without fill (spottier, darker
   corners).
+
+## 2026-12-02: the interiors' lighting target becomes Skyrim with Lux, behind a switch (Claude)
+- Decision: the interior converter can lay a lighting mod's interiors over Skyrim.esm's (`make_skyrim_interior.py
+  --lighting-overlay <json>`, fo4sf.lightoverlay; the JSON from `SkyLightTwin overlay <out> Skyrim.esm <mod plugins>`).
+  With Lux the cell takes Lux's template / image space, the vanilla lights Lux disables are dropped, the ones it moves
+  follow, and Lux's own lights are added; its shadow spotlights become Starfield ShadowSpotlights with Lux's rotation
+  and cone (lumens x the cone's share of the sphere). The target for Whiterun's look is Skyrim with Lux.
+- Why: owner, "It should become Skyrims Lux but let's make it reversible" (after the Lux study: Lux gets depth from
+  high shadow spots and warmth from its light colours, vanilla from ambient and grading, which our rooms copy flat).
+- Reversible: leave out `--lighting-overlay` (light_lab.ps1 `-LightingOverlay`) and every cell is vanilla Skyrim's, as
+  before; the overlay JSON and the Lux plugins stay outside the repo; the Lux labs use their own work folders.
+- Alternatives: borrow Lux's ideas on the vanilla conversion (keeps the vanilla target); parse Lux.esp in Python
+  (the reader is single-plugin; Mutagen resolves the load order already).
+- Not yet: Lux's other references (shadow planes, dust beams, window panels: 135 in the Bannered Mare), Skyrim-with-Lux
+  reference shots (needs Lux installed in Skyrim). **Verified:** the download's Lux.esp names `Lux - Resources.esp` as a
+  master; the archive's `Lux - Master plugin.esm` (ESM + ESL, masters Skyrim + Dawnguard) holds 16 records, IDs
+  0x800 - 0x810; Lux.esp refers to Resources IDs past those (358 references unresolved across 653 cells; Whiterun: one
+  base, 000811, in the Bannered Mare). **Supported hypothesis:** `Lux - Resources.esp` is a separate Lux download.

@@ -31,6 +31,19 @@ def _norm(a):
     return (a[0] / n, a[1] / n, a[2] / n) if n > 0 else (0.0, 0.0, 0.0)
 
 
+def in_spot(light: dict, light_pos, p) -> bool:
+    """True unless the light is a spotlight ("spot" {dir, fov}, fo4sf.lightoverlay: a lighting mod's shadow spots) and p
+    lies outside its cone (full angle fov; supported hypothesis that Skyrim's FOV is the full angle, as Starfield's)."""
+    s = light.get("spot")
+    if not s:
+        return True
+    v = _sub(p, light_pos)
+    d = math.sqrt(_dot(v, v))
+    if d <= 0:
+        return True
+    return _dot(_norm(v), s["dir"]) >= math.cos(math.radians(float(s["fov"])) / 2.0)
+
+
 def skyrim_point(light: dict, light_pos, p, n=(0.0, 0.0, 1.0)) -> tuple:
     """RGB (0..1+, gamma space) one Skyrim light adds at point p (game units) on a surface facing n: colour x fade x
     (1 - (d / r)^2) x max(0, N.L). fade = the base's fade + the reference's XLIG fade offset (ref_fade_delta;
@@ -40,7 +53,7 @@ def skyrim_point(light: dict, light_pos, p, n=(0.0, 0.0, 1.0)) -> tuple:
     r = float(light.get("radius") or 0.0)
     v = _sub(light_pos, p)
     d = math.sqrt(_dot(v, v))
-    if r <= 0 or d >= r:
+    if r <= 0 or d >= r or not in_spot(light, light_pos, p):
         return (0.0, 0.0, 0.0)
     att = 1.0 - (d / r) ** 2
     ndl = max(0.0, _dot(n, _norm(v))) if d > 0 else 1.0
@@ -189,7 +202,7 @@ def distance_fit(light: dict, light_pos, points) -> tuple:
     r = float(light.get("radius") or 0.0) / UNITS_PER_M
     if r <= 0:
         return 1.0, None
-    ds = sorted(math.dist(light_pos, p) / UNITS_PER_M for p in points)
+    ds = sorted(math.dist(light_pos, p) / UNITS_PER_M for p in points if in_spot(light, light_pos, p))
     ds = [d for d in ds if d < r]
     if not ds:
         return 1.0, None
@@ -385,7 +398,7 @@ def fill_split(light: dict, light_pos, points):
     """None, or {"cover", "far_m", "ambient" (linear RGB, Skyrim units), "radius" (units), "fade", "match_m"} for a
     Skyrim light that lights the room (points: sample_points, game units): the even part as ambient and the smaller light
     that stays. Off-by-default lights are not fills."""
-    if light.get("off_by_default") or not points:
+    if light.get("off_by_default") or not points or light.get("spot"):    # a spot is a key light, not a fill
         return None
     r = float(light.get("radius") or 0.0) / UNITS_PER_M
     if r < FILL_MIN_RADIUS_M:
@@ -495,7 +508,7 @@ SHADOW_SPOT_FOV = 150.0
 def shadow_aim(pos_units, light: dict, points_m, tris):
     """{"aim": "down" | "up", "floor_m", "ceiling_m"} for a Skyrim shadow-casting light (flags & SKYRIM_OMNI_SHADOW),
     else None. floor / ceiling: the distance straight down / up to the cell's collision (inf if none)."""
-    if not (int(light.get("flags") or 0) & SKYRIM_OMNI_SHADOW):
+    if not (int(light.get("flags") or 0) & SKYRIM_OMNI_SHADOW) or light.get("spot"):
         return None
     import numpy as np
     from . import gearfit
@@ -523,6 +536,8 @@ HEARTH_MIN_RADIUS_M = 5.0
 def light_role(ref: dict):
     """"daylight", "hearth" or None for a Skyrim light reference (its "light" and "base_editor_id")."""
     L = ref.get("light") or {}
+    if L.get("spot"):                 # a lighting mod's shadow spot keeps its own aim and power (fo4sf.lightoverlay)
+        return None
     name = ref.get("base_editor_id") or ""
     if HEARTH_NAME_RE.search(name) and not re.search(r"candle", name, re.I):
         return "hearth" if float(L.get("radius") or 0.0) / UNITS_PER_M >= HEARTH_MIN_RADIUS_M else None

@@ -498,3 +498,13 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   high, down-pointing shadow spots per room (9 - 60 m, fade 1 - 12) carry the light; flames 255, 143, 43; window fills
   beige / grey; image space neutral (contrast 1, adaptation 1). **Supported hypothesis:** a high shadow key spot per
   room (flag 64) would give our rooms Skyrim's depth better than more fill; not tried. Lux's look in game: not seen.
+
+## 2026-12-02: what the downloaded Lux needs from `Lux - Resources.esp` (Claude)
+- **Verified** (Mutagen `SkyLightTwin overlay` over Skyrim.esm + the archive's `Lux - Master plugin.esm` renamed to
+  `Lux - Resources.esp` + Lux.esp; fo4land read of the renamed file): the archive's master plugin has masters
+  Skyrim.esm and Dawnguard.esm, flags 0x201 (ESM, ESL), 13 STAT and 3 LIGH, own IDs 0x800 - 0x810. Across the 653
+  interior cells Lux.esp touches, references to `Lux - Resources.esp` IDs it lacks stay unresolved (358 references;
+  also Dragonborn 78, HearthFires 77, Dawnguard 31, those plugins not loaded). Whiterun: the Bannered Mare's base 000811
+  only; the Drunken Huntsman, Warmaiden's, Dragonsreach and Jorrvaskr resolve fully.
+- **Supported hypothesis:** the real `Lux - Resources.esp` is a separate Lux download that holds these records (and
+  Lux's meshes: the archive has plugins only). **Unresolved:** what base 000811 is.

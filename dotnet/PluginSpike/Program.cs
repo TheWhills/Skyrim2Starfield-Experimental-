@@ -302,7 +302,11 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
     if (spot != "") radius *= float.Parse(Setting(cell, "SHADOW_SPOT_RADIUS_SCALE", "1"), CultureInfo.InvariantCulture);
     // a shadow spotlight's lumens: x SHADOW_SPOT_LUMENS (lighting.json, default 0.37 = a 150 degree cone's solid angle
     // over the full sphere, supported hypothesis that Starfield's lumens spread over the cone: the same light per area)
-    double spotLm = spot == "" || spot.StartsWith("study:") ? 1.0
+    // 2026-12-02: a lighting mod's own spotlight ("spot", fo4sf.lightoverlay) as a study spot of its cone: lumens x the
+    // cone's share of the sphere (as SHADOW_SPOT_LUMENS: Starfield spreads a spot's lumens over its cone, supported)
+    double spotLm = spot == "" ? 1.0
+        : spot.StartsWith("study:") ? (L.TryGetProperty("spot", out var modSpotL) && modSpotL.ValueKind == JsonValueKind.Object
+                                       && modSpotL.TryGetProperty("cone_fraction", out var cf) ? cf.GetDouble() : 1.0)
         : double.Parse(Setting(cell, "SHADOW_SPOT_LUMENS", "0.37"), CultureInfo.InvariantCulture);
     float spotFov = float.Parse(Setting(cell, "SHADOW_SPOT_FOV", "150"), CultureInfo.InvariantCulture);
     bool flicker = L.TryGetProperty("flicker", out var fl) && fl.ValueKind == JsonValueKind.True;
@@ -1284,6 +1288,16 @@ foreach (var cellPath in cellPaths)
             // 494 of 498 placed lights carry them)
             JsonElement studySpot = default, studyRef = default;
             bool isStudySpot = skyLight && lj.TryGetProperty("study_spot", out studySpot) && studySpot.ValueKind == JsonValueKind.Object;
+            // 2026-12-02 (owner: "It should become Skyrims Lux but let's make it reversible"): a lighting mod's shadow
+            // spotlight ("spot" {fov, rot_deg}, fo4sf.lightoverlay) keeps its own aim and cone: a ShadowSpotlight placed with
+            // the Skyrim reference's rotation (both games' spots shine along local +X: supported hypothesis)
+            if (!isStudySpot && skyLight && lj.TryGetProperty("spot", out var modSpot) && modSpot.ValueKind == JsonValueKind.Object)
+            {
+                using var sd = JsonDocument.Parse(string.Create(CultureInfo.InvariantCulture,
+                    $"{{\"type\":\"ShadowSpotlight\",\"fov\":{modSpot.GetProperty("fov").GetDouble()},\"rot_deg\":{modSpot.GetProperty("rot_deg").GetRawText()}}}"));
+                studySpot = sd.RootElement.Clone();
+                isStudySpot = true;
+            }
             if (isStudySpot)
                 spot = string.Create(CultureInfo.InvariantCulture, $"study:{studySpot.GetProperty("type").GetString()}:{studySpot.GetProperty("fov").GetSingle():0.###}");
             // a study spot may name its own base (a vanilla spotlight, not the omni turned into one)

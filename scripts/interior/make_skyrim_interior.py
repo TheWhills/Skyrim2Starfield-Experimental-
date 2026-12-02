@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from fo4sf import exterior, fo4land, lightmodel, skyriminterior, skyrimrefs  # noqa: E402
+from fo4sf import exterior, fo4land, lightmodel, lightoverlay, skyriminterior, skyrimrefs  # noqa: E402
 
 
 FURNITURE_TYPES = ("Furniture", "IdleMarker")
@@ -198,7 +198,36 @@ ADAPT_LOOK = {"Settings.OverrideToneMapping": False, "Settings.Cinematic.ColorGr
               "Settings.Cinematic.TintColorValue.Value.z": 0.50196}
 
 
-def skyrim_grading(exports, image_spaces) -> dict:
+def load_overlay(a):
+    """The lighting mod overlay (--lighting-overlay, fo4sf.lightoverlay), or None: vanilla Skyrim's lighting."""
+    path = getattr(a, "lighting_overlay", "") or ""
+    if not path:
+        return None
+    ov = lightoverlay.load(path)
+    print(f"lighting overlay {path}: {' + '.join(ov.get('plugins', []))}, {len(ov.get('cells', {}))} interior cells")
+    return ov
+
+
+def overlaid(exports, ov, base_lights):
+    """The exports with the overlay laid over each cell it touches (fo4sf.lightoverlay.apply), with a line per cell."""
+    if not ov:
+        return exports
+    out = []
+    for e in exports:
+        n = lightoverlay.apply(e, lightoverlay.cell(ov, e["cell"]), ov.get("plugins", []), base_lights)
+        lo = n.get("lighting_overlay")
+        if lo:
+            print(f"  {e['cell']}: {lo['template']} / {lo['image_space']}: {len(lo['removed'])} vanilla lights removed, "
+                  f"{len(lo['changed'])} changed, {lo['added']} added ({lo['added_spots']} shadow spots, "
+                  f"{lo['added_initially_disabled']} initially disabled), {lo['other_refs_not_converted']} other "
+                  f"references of the mod not converted, {lo['unresolved']} unresolved")
+        else:
+            print(f"  {e['cell']}: not in the overlay (vanilla lighting)")
+        out.append(n)
+    return out
+
+
+def skyrim_grading(exports, image_spaces, by_formkey=None) -> dict:
     """Skyrim's final colour grade (IMGS CNAM saturation / brightness / contrast, TNAM tint amount + colour) of the image
     space most of the batch's cells use (2026-11-21, owner: "colors overall are different": Riverwood's FarmInteriorIS
     adds saturation 1.05, contrast 1.2, brightness 1.15 and a 5 % orange tint, which we did not carry). {} if none."""
@@ -206,7 +235,9 @@ def skyrim_grading(exports, image_spaces) -> dict:
     used = Counter((e.get("lighting") or {}).get("image_space") for e in exports)
     used.pop(None, None)
     for fk, _n in used.most_common():
-        ims = image_spaces.get(int(fk.split(":")[0], 16)) if image_spaces else None
+        # a lighting overlay's image spaces by formkey; Skyrim.esm's by FormID (another plugin's FormID is not Skyrim's)
+        ims = (by_formkey or {}).get(fk) or (image_spaces.get(int(fk.split(":")[0], 16))
+                                            if image_spaces and fk.endswith(":Skyrim.esm") else None)
         if ims:
             return dict(ims, formkey=fk)
     return {}
@@ -311,7 +342,10 @@ def cmd_export(a):
     work = outside_repo(a.work)
     os.makedirs(work, exist_ok=True)
     nav_defaults = load(a.navmesh_defaults) if a.navmesh_defaults else None
-    exp = skyriminterior.export_interior(a.skyrim, a.cell, navmesh_defaults=nav_defaults)
+    ov = load_overlay(a)
+    with fo4land.Plugin(a.skyrim) as p:
+        src = skyriminterior.Source(p, navmesh_defaults=nav_defaults)
+        exp = overlaid([src.export(a.cell)], ov, src.lights)[0]
     sub, skipped = exterior.select(exp, skyrimrefs.CONVERT_TYPES)
     by_model = {}
     for r in sub["refs"]:
@@ -365,10 +399,12 @@ def cmd_batch(a):
             sys.exit(str(e))
         if not picked:
             sys.exit("no interior cell matches (--cells / --find / --connected-from / --from-world)")
-        exports = [src.export(n) for n in picked]
+        ov = load_overlay(a)
+        exports = overlaid([src.export(n) for n in picked], ov, src.lights)
         ext_doors = (skyriminterior.exterior_doors(src, exports, getattr(a, "from_world", "") or "")
                      if a.exterior else [])
-        skyrim_grade = skyrim_grading(exports, src.image_spaces())
+        skyrim_grade = skyrim_grading(exports, src.image_spaces(),
+                                      lightoverlay.image_spaces(ov) if ov else None)
     doors = skyriminterior.link_load_doors(exports, exterior=a.exterior)
     batch_nav = {n["formkey"] for e in exports for n in e["navmeshes"]}
     adapt_blob = write_adapt_imagespace(work, a, skyrim_grade)
@@ -443,7 +479,8 @@ def cmd_batch(a):
         print(f"exterior: {len(ext_doors)} worldspace load doors lead into the batch "
               f"({', '.join(d['src'] for d in ext_doors[:6])}); {doors['to_exterior']} batch doors lead out -> "
               f"{os.path.join(work, 'exterior_doors.json')}")
-    rep = {"cells": rows, "models": len(models), "load_doors": doors}
+    rep = {"cells": rows, "models": len(models), "load_doors": doors,
+           "lighting_overlay": getattr(a, "lighting_overlay", "") or None}
     save(os.path.join(work, "batch.json"), rep)
     for r in rows:
         print(f"  {r['cell'][:40]:40} {r['to_convert']:>5} refs  {r['navmeshes']} navmesh  "
@@ -517,6 +554,9 @@ def parser():
     ap.add_argument("--skyrim", help="Skyrim.esm (read-only)")
     ap.add_argument("--cell", help="export: interior cell EditorID (from list)")
     ap.add_argument("--work", help="work folder OUTSIDE the repo")
+    ap.add_argument("--lighting-overlay", default="",
+                    help="export / batch: a lighting mod's interiors (SkyLightTwin overlay JSON, e.g. Lux) laid over "
+                         "Skyrim.esm's (fo4sf.lightoverlay); leave it out for vanilla Skyrim's lighting")
     ap.add_argument("--lighting-template", help="export: Starfield LGTM FormID hex for the cell (default 006658)")
     ap.add_argument("--light-merge-m", type=float, help="export: merge lights closer than this many metres (default 1)")
     ap.add_argument("--navmesh-defaults", help="export: navmesh_defaults.json from navmesh_survey.py (values of the "

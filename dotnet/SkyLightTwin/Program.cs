@@ -31,6 +31,108 @@ if (args.Length >= 3 && args[0] == "cells")
             }
     return 0;
 }
+// overlay <out.json> <plugin>... (2026-12-02, owner: "It should become Skyrims Lux but let's make it reversible"): the
+// lighting a lighting mod (Lux) leaves in every interior cell it touches, plugins in load order (Skyrim.esm first), in
+// the shape fo4sf.lightoverlay applies to an interior export: per cell its XCLL / lighting template / image space and
+// every placed light with its base resolved through the whole load order; the image spaces those cells use. Only the
+// converter's --lighting-overlay reads it: without that flag the build stays on vanilla Skyrim.
+if (args.Length >= 3 && args[0] == "overlay")
+{
+    var mods = args.Skip(2).Select(p => SkyrimMod.CreateFromBinaryOverlay(p, SkyrimRelease.SkyrimSE)).ToList();
+    var lcAll = mods.ToImmutableLinkCache();
+    var names = mods.Select(m => m.ModKey.FileName.String).ToList();
+    int[] Rgb(Color c) => new[] { (int)c.R, c.G, c.B };
+    object Amb6(IAmbientColorsGetter a) => new Dictionary<string, int[]> {
+        ["x+"] = Rgb(a.DirectionalXPlus), ["x-"] = Rgb(a.DirectionalXMinus), ["y+"] = Rgb(a.DirectionalYPlus),
+        ["y-"] = Rgb(a.DirectionalYMinus), ["z+"] = Rgb(a.DirectionalZPlus), ["z-"] = Rgb(a.DirectionalZMinus) };
+    var cellKeys = new List<FormKey>();
+    foreach (var m in mods.Skip(1))
+        foreach (var blk in m.Cells.Records)
+            foreach (var sub in blk.SubBlocks)
+                foreach (var c in sub.Cells)
+                    if (c.Flags.HasFlag(Cell.Flag.IsInteriorCell) && !cellKeys.Contains(c.FormKey)) cellKeys.Add(c.FormKey);
+    var cellsOut = new SortedDictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+    var imageSpaces = new SortedDictionary<string, object>();
+    int unresolvedAll = 0;
+    foreach (var ck in cellKeys)
+    {
+        ICellGetter? win = null; string winMod = "";
+        var refs = new Dictionary<FormKey, (IPlacedObjectGetter r, string placedBy, string lastBy)>();
+        foreach (var m in mods)
+            foreach (var blk in m.Cells.Records)
+                foreach (var sub in blk.SubBlocks)
+                    foreach (var c in sub.Cells.Where(c => c.FormKey == ck))
+                    {
+                        win = c; winMod = m.ModKey.FileName;
+                        foreach (var r in c.Temporary.Concat(c.Persistent).OfType<IPlacedObjectGetter>())
+                            refs[r.FormKey] = (r, refs.TryGetValue(r.FormKey, out var old) ? old.placedBy : m.ModKey.FileName, m.ModKey.FileName);
+                    }
+        if (win == null || string.IsNullOrEmpty(win.EditorID)) continue;
+        var cellLights = new List<object>();
+        var added = new Dictionary<string, int>();
+        var unresolvedKeys = new SortedSet<string>();
+        int unresolved = 0;
+        foreach (var (r, placedBy, lastBy) in refs.Values)
+        {
+            if (!r.Base.TryResolve(lcAll, out var b)) { unresolved++; unresolvedKeys.Add(r.Base.FormKey.ToString()); continue; }
+            var p = r.Placement;
+            if (b is ILightGetter L && p != null)
+            {
+                cellLights.Add(new
+                {
+                    formkey = r.FormKey.ToString(), placed_by = placedBy, last_by = lastBy, base_editor_id = L.EditorID ?? "",
+                    base_formkey = L.FormKey.ToString(), base_by = L.FormKey.ModKey.FileName.String,
+                    radius = L.Radius, color = Rgb(L.Color), flags = (int)L.Flags, fade = L.FadeValue, fov = L.FOV,
+                    falloff_exponent = L.FalloffExponent, flicker_period = L.FlickerPeriod,
+                    flicker_intensity = L.FlickerIntensityAmplitude, flicker_movement = L.FlickerMovementAmplitude,
+                    model = L.Model?.File.ToString() ?? "", xrds = r.Radius, xlig_fade = r.LightData?.FadeOffset,
+                    xlig_fov = r.LightData?.FovOffset, record_flags = r.MajorRecordFlagsRaw, deleted = r.IsDeleted,
+                    enable_parent = r.EnableParent == null ? null : new { reference = r.EnableParent.Reference.FormKey.ToString(), flags = (int)r.EnableParent.Flags },
+                    pos = new[] { p.Position.X, p.Position.Y, p.Position.Z }, rot = new[] { p.Rotation.X, p.Rotation.Y, p.Rotation.Z },
+                    scale = r.Scale ?? 1f
+                });
+            }
+            else if (placedBy != names[0])
+            {
+                var k = $"{b.GetType().Name.Replace("BinaryOverlay", "")} {b.EditorID}";
+                added[k] = added.GetValueOrDefault(k) + 1;
+            }
+        }
+        unresolvedAll += unresolved;
+        var X = win.Lighting;
+        object? xcll = X == null ? null : new
+        {
+            ambient = Rgb(X.AmbientColor), directional = Rgb(X.DirectionalColor), fog_near_color = Rgb(X.FogNearColor),
+            directional_rotation = new[] { X.DirectionalRotationXY, X.DirectionalRotationZ }, directional_fade = X.DirectionalFade,
+            directional_ambient = Amb6(X.AmbientColors), fog_far_color = Rgb(X.FogFarColor),
+            light_fade_begin = X.LightFadeBegin, light_fade_end = X.LightFadeEnd, inherits = (int)X.Inherits
+        };
+        object? tmpl = null;
+        if (win.LightingTemplate.TryResolve(lcAll, out var t))
+            tmpl = new { editor_id = t.EditorID, formkey = t.FormKey.ToString(), ambient = Rgb(t.AmbientColor), directional = Rgb(t.DirectionalColor),
+                         directional_rotation = new[] { t.DirectionalRotationXY, t.DirectionalRotationZ }, directional_fade = t.DirectionalFade,
+                         directional_ambient = Amb6(t.DirectionalAmbientColors) };
+        string? ims = null;
+        if (win.ImageSpace.TryResolve(lcAll, out var im))
+        {
+            ims = im.FormKey.ToString();
+            if (!imageSpaces.ContainsKey(ims))
+            {
+                var d = new Dictionary<string, object?> { ["editor_id"] = im.EditorID ?? "" };
+                if (im.Hdr is { } h) d["hdr"] = new { eye_adapt_speed = h.EyeAdaptSpeed, bloom_scale = h.BloomScale, white = h.White, eye_adapt_strength = h.EyeAdaptStrength };
+                if (im.Cinematic is { } cn) d["cinematic"] = new { saturation = cn.Saturation, brightness = cn.Brightness, contrast = cn.Contrast };
+                if (im.Tint is { } tn) d["tint"] = new[] { tn.Amount, tn.Color.R / 255f, tn.Color.G / 255f, tn.Color.B / 255f };
+                imageSpaces[ims] = d;
+            }
+        }
+        cellsOut[win.EditorID] = new { formkey = ck.ToString(), winner = winMod, xcll, template = tmpl, image_space = ims,
+                                       unresolved, unresolved_bases = unresolvedKeys, lights = cellLights, other_refs_added = added };
+    }
+    var jo = new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+    File.WriteAllText(args[1], JsonSerializer.Serialize(new { schema = 1, plugins = names, cells = cellsOut, image_spaces = imageSpaces }, jo));
+    Console.WriteLine($"{args[1]}: {cellsOut.Count} interior cells from {string.Join(" + ", names)}, {imageSpaces.Count} image spaces, {unresolvedAll} references with an unresolved base");
+    return 0;
+}
 // lights <out.json> <EditorID substring> <plugin>... (2026-12-02, owner: "Could you just look at Lux and see if it teaches
 // us anything"): the interior cells whose EditorID holds the substring, as the plugins (in load order) leave them: the
 // winning cell record (template, XCLL), every placed light (base fields, the reference's XRDS / XLIG / flags, which
