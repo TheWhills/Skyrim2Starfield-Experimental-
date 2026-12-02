@@ -1403,3 +1403,45 @@ lab's arrival is trespassing and a guard's arrest dialogue took the camera). Med
 - Shots, grids (rows Skyrim / old / fill) and measure.json: `C:\Modding\work\s2s\light_lab_bm\shots\flag64`,
   `C:\Modding\work\s2s\light_lab\shots\flag64`, `C:\Modding\work\s2s\light_lab_wm\shots\flag64`.
 - Not changed in the build: these rooms still get the converted lights alone (no fill rig) at the next build.
+
+## What Lux does to Whiterun's interiors (2026-12-02, owner: "Could you just look at Lux and see if it teaches us anything"; verified from the data, not seen in game)
+Lux 7.0 (Nexus 43158, the owner's download; plugins only, read in place: `C:\Modding\work\s2s\lux_study`). Its Lux.esp
+lists "Lux - Resources.esp" as a master; the archive's "Lux - Master plugin.esm" loaded under that name resolves all
+but 3 of its references. Dump: `SkyLightTwin lights <out.json> Whiterun <Skyrim.esm> <Update.esm> <Dawnguard.esm>
+<HearthFires.esm> <Dragonborn.esm> ["Lux - Resources.esp" Lux.esp]` (new command; every light of every matching cell as
+the load order leaves it, plus the cells' templates and image spaces in `<out>.records.txt`). Vanilla vs Lux,
+Whiterun's 27 interiors:
+
+- **Lux re-lights every room from scratch.** It disables 313 of the 328 vanilla lights and places 429 of its own (444
+  live). In the Bannered Mare only 11 of its 26 sit within 1 m of a vanilla light's spot.
+- **Ambient cut to a quarter, and grey.** Every room's template becomes a Lux one (Lux_LTHouse{Dark,Bright,Brighter}
+  Low{North,South,East,West}): ambient 10 / 15 / 20 grey and directional 20 / 30 / 40 grey (vanilla
+  WhiteRunIntLightingTemplate: ambient 57, 53, 49, directional 64, 73, 74). The compass word is the directional
+  light's rotation (XY 80 - 180, Z 200 - 315), so each room's dim key comes from its window side.
+- **Its contrast comes from one or two shadow spotlights per room.** Lux_FarmSpot* hang under the roof (7 - 16 m),
+  point down, fov 90 (+/-50 per placement), 205 grey, shadowed; radius 1024 plus a per-placement offset gives
+  9 - 60 m, fade 5 plus an offset gives 1 - 12. Fade x radius^2 per room (Lux / vanilla): Bannered Mare 465 / 395, Drunken
+  Huntsman 604 / 202, Warmaiden's 3248 / 183, Dragonsreach 59615 / 2450, Jorrvaskr 45765 / 488. Lux takes light out of the ambient and
+  puts it into a shadowing key light. That is the depth our fill rig lacks: our fill is many unshadowed omnis, and
+  the lab measures it flatter than Skyrim.
+- **Its warmth is in the flames' own colour.** Candles and fires are 255, 143, 43 with reach 3.6 - 4 m (vanilla candle
+  254, 234, 152 at 1.8 m; fire 216, 170, 101); chandeliers 255, 173, 100. Window fills are beige 180, 167, 137 or grey
+  158 at 2.9 m (vanilla WRWindowFill 205, 218, 217, cyan). Large windows 512 (7.3 m) warm 255, 216, 176 or cold 168.
+- **Neutral image space.** Lux_ISHouses: saturation / brightness / contrast 1 / 1 / 1, eye adaptation strength 1, bloom
+  0.6 (vanilla WhiteRunIntIS: 0.95 / 0.95 / 1.22, strength 3). Like our pinned exposure, the look is left to the lights.
+- **Geometry as lighting:** 268 Lux_Shadow (Lux_plane.nif, a bare plane; supported hypothesis: invisible shadow
+  casters for the key spots), 1,900 dust beams (FXAmbBeamDust: visible light shafts), and 60 window panels.
+
+What it teaches (supported hypotheses for our converter, none measured in Starfield):
+1. Depth comes from a shadowing key light, not from more fill. In Starfield a shadow spot with flag 64, hung high
+   and pointing down, is the same tool (flag 64 works on shadow spots, verified; a down spot 6 m up spreads evenly,
+   verified). One or two per room in place of part of the fill rig is the experiment: it should lower the black-share
+   and floor-range gap (fill 0 - 2.5 % / 3.0 - 5.1 stops against Skyrim's 0 - 8 % / 3.3 - 6.3).
+2. Window lights stay short and are not cyan. This agrees with the window-reach note above and with the Bannered Mare
+   kitchen overshoot: the fill and the window lights should not both carry the daylight.
+3. Warmth is a light colour, not a grade. This is the lever for the warmth gap (Bannered Mare 2.1 vs 4.0). Vanilla's
+   warmth comes from its warm ambient (57, 53, 49) and contrast 1.22, so matching vanilla means keeping its colours. Lux shows
+   how far a saturated flame colour goes.
+4. Using Lux itself would mean converting its plugin layer (the exporter reads Skyrim.esm alone), its 1,900 beams and 268
+   shadow planes, and re-shooting every Skyrim reference with Lux. Lux's permissions would need checking before
+   anything built from it is shared.

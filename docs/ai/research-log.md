@@ -493,3 +493,8 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   settings bring them to mean |0.51| (Warmaiden's |0.23|), erring bright beside windows and in the Drunken Huntsman's
   bedroom (+1.0 .. +1.4). **Supported hypothesis:** the fill rig should go to every room, with less fill near windows
   and in small rooms; not built.
+- 2026-12-02 Lux in Whiterun (lighting-model.md "What Lux does to Whiterun's interiors"): **verified** from the data -
+  Lux disables 313 of 328 vanilla lights and places 429; templates ambient 10 - 20 grey (vanilla 57, 53, 49); one or two
+  high, down-pointing shadow spots per room (9 - 60 m, fade 1 - 12) carry the light; flames 255, 143, 43; window fills
+  beige / grey; image space neutral (contrast 1, adaptation 1). **Supported hypothesis:** a high shadow key spot per
+  room (flag 64) would give our rooms Skyrim's depth better than more fill; not tried. Lux's look in game: not seen.
