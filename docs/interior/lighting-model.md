@@ -1344,7 +1344,7 @@ SF_FLAT_D2 1.0 (was the guess (1 - (d/R)^e) / 1.8), so match_scale gives a flat 
 The model's inverse-square path (the calibration fit the reference lumens rest on) is unchanged.
 
 Light lab on Dragonsreach (S2SLightLab.esm, the four camera spots of the tone round, light_lab.py measure;
-shots and grids in `C:\Modding\work\s2s\light_lab_drlag64_cmp`), median light against Skyrim's, stops
+shots and grids in `C:\Modding\work\s2s\light_lab_dr\flag64_cmp`), median light against Skyrim's, stops
 (entrance / back / room / upstairs):
 
 | variant | entrance | back | room | upstairs | warmth (Skyrim 1.86 / 1.94 / 2.29 / 2.39) |
