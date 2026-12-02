@@ -463,3 +463,8 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   light's spread matches the measured model and, at the same radius, Skyrim's linearised curve within 5 % to 6 m;
   a 150 degree down spot hung 3 m up pools (fades well inside its cone), hung 6 m up spreads evenly; a 45 degree
   tilted 90 degree spot lays a long raking pool; PlacedObject fade 0.5 halves the light at every distance.
+- 2026-12-02 Skyrim twin (lighting-model.md "The Skyrim twin"): **verified** in Skyrim - light adds in display units
+  (ladder linear in fade); a light's own display light is N.L x (1 - (d/R)^2) x fade (shader formula, within 0.02);
+  Dragonsreach's ambient 0.15 display units. **Verified** in Starfield - display ~ light^0.72 (each lumen doubling x3
+  linear) under image space 1C6C37. **Supported hypothesis:** a converted light should add (A + L)^1.39 - A^1.39, not
+  L^2.2 (correction to lightmodel._seen_linear's use for converted lights / the rig's targets).

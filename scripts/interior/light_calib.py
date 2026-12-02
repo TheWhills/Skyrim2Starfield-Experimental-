@@ -441,6 +441,70 @@ def spread_profiles(img_lum, blobs_pad, ladder_vals, pad, pad_box):
     return out
 
 
+# ---- the Skyrim twin (2026-12-01, owner: "What tests can we run to definitely figure out the rest of the lighting
+# unknowns" - "Yes build it") ----------------------------------------------------------------------------------------
+# S2SLightTwin.esp (dotnet/SkyLightTwin from make --twin's spec): the spread cell's layout in Skyrim - the same pads
+# (vanilla WRIntCastleFloorWoodMid01Quad 0D06CF) and ladder tiles (WRIntCastleFloorWoodMid01 08780F x0.5), the same
+# positions (metres x 70 = Skyrim units), Skyrim lights copied from WRInteriorLightBounce01 (074ED6: steady, no
+# shadow) with their radius / colour / fade set. The ladder steps the fade (Skyrim's light is colour x fade):
+# TWIN_LADDER_FADE0 x 2^k. Dragonsreach's lighting template (06175D) and image space (036ED2), so the ambient and the
+# tone curve are the room's; pad 5 has no light (its ambient alone). Pad 3: Skyrim's shadow omni and a pillar 3 m east.
+TWIN_CELL = "S2SLightTwin"
+TWIN_PLUGIN = "S2SLightTwin.esp"
+TWIN_PAD_BASE, TWIN_LADDER_BASE, TWIN_PILLAR_BASE = "0D06CF", "08780F", "087837"
+TWIN_LIGHT_TEMPLATE, TWIN_LIGHTING_TEMPLATE, TWIN_IMAGE_SPACE = "074ED6", "06175D", "036ED2"
+TWIN_LADDER_FADE0 = 0.0625
+# Dragonsreach's own XCLL values (its export's "lighting": template 06175D), fog off: through the template the pads
+# were hazed out from 18 m up (2026-12-01)
+TWIN_CELL_LIGHTING = {"ambient": [91, 80, 64], "directional": [64, 73, 74],
+                      "directional_ambient": {"x+": [100, 80, 67], "x-": [81, 80, 61], "y+": [91, 83, 64],
+                                              "y-": [91, 76, 64], "z+": [43, 38, 29], "z-": [138, 121, 99]}}
+TWIN_PADS = [
+    {"note": "white omni 3 m up, R 12", "h": 3.0, "r": 12.0, "color": [255, 255, 255]},
+    {"note": "hearth-coloured omni (216, 170, 101), R 12", "h": 3.0, "r": 12.0, "color": [216, 170, 101]},
+    {"note": "window-coloured omni (205, 218, 217), R 12", "h": 3.0, "r": 12.0, "color": [205, 218, 217]},
+    {"note": "white shadow omni 3 m up, R 12, a pillar 3 m east", "h": 3.0, "r": 12.0, "color": [255, 255, 255],
+     "shadow": True, "pillar_east_m": 3.0},
+    {"note": "white omni 3 m up, R 8", "h": 3.0, "r": 8.0, "color": [255, 255, 255]},
+    {"note": "no light: the room's ambient alone", "h": 3.0, "r": 12.0, "color": None},
+]
+
+
+def twin_spec():
+    """The Skyrim twin's spec for dotnet/SkyLightTwin: positions in Skyrim units."""
+    U = UNITS_PER_M
+    statics = [{"base": "000032", "pos": [0.0, -STAND_M * U, 20.0], "rot_deg": [0, 0, 0]}]   # COCMarkerHeading
+    lights = []
+    for i, p in enumerate(TWIN_PADS):
+        cx = pad_x(i)
+        for a in (-1, 0, 1):
+            for b in (-1, 0, 1):
+                statics.append({"base": TWIN_PAD_BASE, "pos": [(cx + a * PAD_TILE_M) * U, b * PAD_TILE_M * U, 0.0]})
+        if p["color"]:
+            lights.append({"pos": [cx * U, 0.0, p["h"] * U], "radius": p["r"] * U, "color": p["color"], "fade": 1.0,
+                           "shadow": bool(p.get("shadow"))})
+        if p.get("pillar_east_m"):
+            statics.append({"base": TWIN_PILLAR_BASE, "pos": [(cx + p["pillar_east_m"]) * U, 0.0, 0.0]})
+        for k in range(LADDER_N):
+            x = cx + (k - (LADDER_N - 1) / 2) * LADDER_STEP_M
+            statics.append({"base": TWIN_LADDER_BASE, "pos": [x * U, LADDER_Y_M * U, 0.0], "scale": 0.5})
+            lights.append({"pos": [x * U, LADDER_Y_M * U, LADDER_LIGHT["h"] * U], "radius": LADDER_LIGHT["r"] * U,
+                           "color": [255, 255, 255], "fade": TWIN_LADDER_FADE0 * 2 ** k})
+    return {"cell": TWIN_CELL, "light_template": TWIN_LIGHT_TEMPLATE, "lighting_template": TWIN_LIGHTING_TEMPLATE,
+            "image_space": TWIN_IMAGE_SPACE, "cell_lighting": TWIN_CELL_LIGHTING, "statics": statics, "lights": lights}
+
+
+def cmd_twin_make(a):
+    spec = twin_spec()
+    out = os.path.join(a.work, "light_twin_spec.json")
+    with open(out, "w", encoding="utf-8") as fh:
+        json.dump(spec, fh, indent=1)
+    print(f"Skyrim twin spec -> {out}: {len(spec['statics'])} statics, {len(spec['lights'])} lights; build with "
+          f"dotnet run --project dotnet\\SkyLightTwin -- {out} <work>\\{TWIN_PLUGIN} <Skyrim Data>\\Skyrim.esm")
+    for i, p in enumerate(TWIN_PADS):
+        print(f"  pad {i} ({p['note']}): x {pad_x(i):g} m = {pad_x(i) * UNITS_PER_M:g} units")
+
+
 def _blobs(rgb, step=4):
     """Connected regions that differ from the frame's median colour (the void), on a 1/step grid: [(y0, x0, y1, x1,
     n)] in full-size pixels, largest first."""
@@ -501,12 +565,13 @@ def cmd_spread_make(a):
               f"-Out <dir>\\spread_pad{i}.png")
 
 
-def cmd_spread_analyze(a):
+def cmd_spread_analyze(a, pads=None, prefix="spread_pad", out_name="light_spread_result.json"):
+    pads = pads or SPREAD_PADS
     import numpy as np
     from PIL import Image
     res = {}
-    for i, p in enumerate(SPREAD_PADS):
-        shot = os.path.join(a.shots, f"spread_pad{i}.png")
+    for i, p in enumerate(pads):
+        shot = os.path.join(a.shots, f"{prefix}{i}.png")
         if not os.path.exists(shot):
             continue
         img = np.asarray(Image.open(shot).convert("RGB")).astype(float) / 255
@@ -516,8 +581,21 @@ def cmd_spread_analyze(a):
         h, w = lum.shape
         pad = min((b for b in blobs[:6]), key=lambda b: abs((b[1] + b[3]) / 2 - w / 2) - b[4] * 1e-6)
         tile_px = (pad[3] - pad[1]) / (3 * PAD_TILE_M) * 1.83
-        lad = [b for b in blobs if b[0] > pad[2] and abs((b[3] - b[1]) - tile_px) < tile_px * 0.5
+        lad = [b for b in blobs if b[0] > pad[2] and (b[3] - b[1]) > tile_px * 0.5 and (b[2] - b[0]) < tile_px * 2
                and abs((b[1] + b[3]) / 2 - (pad[1] + pad[3]) / 2) < (pad[3] - pad[1])]
+        lad = sorted(lad, key=lambda b: b[1])
+        # Skyrim's bloom joins the brightest tiles into one blob (2026-12-02): split a blob wider than one tile step
+        # into equal parts at the step of the single tiles
+        singles = [b for b in lad if (b[3] - b[1]) < tile_px * 1.6]
+        if len(singles) >= 2 and len(lad) < LADDER_N:
+            cs = sorted((b[1] + b[3]) / 2 for b in singles)
+            step = float(np.median(np.diff(cs)))
+            split = []
+            for b in lad:
+                n = max(1, int(round((b[3] - b[1]) / step))) if (b[3] - b[1]) >= tile_px * 1.6 else 1
+                w_ = (b[3] - b[1]) / n
+                split += [(b[0], int(b[1] + j * w_), b[2], int(b[1] + (j + 1) * w_), b[4] // n) for j in range(n)]
+            lad = split
         lad = sorted(sorted(lad, key=lambda b: b[0])[:LADDER_N], key=lambda b: b[1])
         if len(lad) != LADDER_N:
             print(f"pad {i}: found {len(lad)} ladder tiles, expected {LADDER_N}: skipped")
@@ -542,7 +620,7 @@ def cmd_spread_analyze(a):
         for row in rows:
             print(f"   {row['r']:5.1f}   {row['rel'] if row['rel'] is not None else 'off ladder':>10}   "
                   f"{row['sf_model']:>10}   {row['skyrim_R']:>10}")
-    out = os.path.join(a.work, "light_spread_result.json")
+    out = os.path.join(a.work, out_name)
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(res, fh, indent=1)
     print(f"written: {out}")
@@ -790,8 +868,11 @@ def main(argv=None):
     ap.add_argument("--study", action="store_true",
                     help="the light study (FO4Port_S2SLightStudy: spotlights, aiming, per-placement overrides)")
     ap.add_argument("--spread", action="store_true", help="the spread cell (FO4Port_S2SLightSpread): make / analyze")
-    ap.add_argument("--shots", help="analyze --spread: the folder with spread_pad<i>.png")
+    ap.add_argument("--shots", help="analyze --spread: the folder with spread_pad<i>.png (--twin: twin_pad<i>.png)")
+    ap.add_argument("--twin", action="store_true", help="the Skyrim twin (S2SLightTwin.esp): make the spec / analyze")
     a = ap.parse_args(argv)
+    if a.twin:
+        return cmd_twin_make(a) if a.cmd == "make" else cmd_spread_analyze(a, TWIN_PADS, "twin_pad", "light_twin_result.json")
     if a.spread:
         return cmd_spread_make(a) if a.cmd == "make" else cmd_spread_analyze(a)
     return cmd_make(a) if a.cmd == "make" else cmd_analyze(a)

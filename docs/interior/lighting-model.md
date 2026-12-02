@@ -1143,3 +1143,30 @@ back against Skyrim (floor range Skyrim 6.63 / 5.64):
   across the entrance floor and light the pillars from one side (x81).
 - The pools come out white and hard-edged (x27 - x81), not Skyrim's soft cyan bands with pillar shadows: the room's
   floor contrast moves from 3.46 to 3.84 - 4.22 stops (Skyrim 6.63). Not applied to Dragonsreach (WINDOW_SPOTS off).
+
+## The Skyrim twin: one Skyrim light measured in Skyrim (2026-12-02, owner: "What tests can we run to definitely figure out the rest of the lighting unknowns" - "Yes build it")
+`S2SLightTwin.esp` (`light_calib.py make --twin` writes the spec, `dotnet/SkyLightTwin` builds it; installed in Skyrim's
+Data with `*S2SLightTwin.esp` added to `%LOCALAPPDATA%\Skyrim Special Edition\plugins.txt`, the original kept as
+`plugins.txt.s2s-backup-2026-12-01`; undo: delete the esp, restore the backup): the spread cell's layout in Skyrim -
+the same 22 m pads (vanilla 0D06CF) and ladders (08780F x0.5; fade 0.0625 x 2^k), lights copied from
+WRInteriorLightBounce01, Dragonsreach's own ambient / directional / directional-ambient values with no fog (through
+the template the pads hazed out from 18 m up), image space 036ED2. Shots: `skyrim_calib_shot.ps1` (fov 110, 18 m up,
+pitch 80; Skyrim's positive pitch looks down), read with `analyze --twin`. Verified, these shots
+(`C:\Modding\work\s2s\light_lab_dr\twin\twin_pad0..5.png`):
+- **Skyrim adds light in display (gamma) units.** Its ladder, converted to display values, steps exactly with fade
+  (each doubling adds double the step: 0.007, 0.013, 0.026, 0.051, 0.111, 0.21, 0.41): display = albedo x (ambient +
+  sum of lights). The ambient-only pad sits on the same line (0.150 against its intercept 0.157).
+- **One Skyrim light's own light (display units, its ambient subtracted) is N.L x (1 - (d/R)^2) x fade**, the shader
+  code's formula, within 0.02 at every distance (R 12: 1.0 / 0.82 / 0.66 / 0.55 / 0.45 / 0.34 / 0.26 / 0.19 / 0.13 /
+  0.07 at 0 .. 10 m; R 8 likewise, cut at 7 m). Dragonsreach's ambient is flat: 0.15 in display units on this floor;
+  a fade-1 white light 3 m up adds about 0.22 under it.
+- **Starfield's tone curve is not Skyrim's:** on the spread cell's ladder each doubling of lumens raises the screen's
+  linear value about 3x (display 1.65x) through the darks and mids (rolling off above linear 0.3): display ~
+  light^0.72, where Skyrim's display is proportional to light.
+- **Colour:** at the pad centres (wood floor, the room's warm ambient) white light r/b 1.47, window colour 1.42,
+  hearth colour 2.18: the window light's colour barely shows; Skyrim's cyan entrance is not its window lights' colour.
+- **Consequence (supported, the next test's to prove):** to put Skyrim's display value A + L(r) on screen through
+  Starfield's curve, a Starfield light must add E(r) ~ (A + L(r))^1.39 - A^1.39 (1 / 0.72 = 1.39), not L^2.2 as the
+  converter's linearisation assumes. Over an ambient the tail of that target falls about like L itself: far from a
+  light Skyrim's dim light still lifts the floor visibly, which one Starfield point light (inverse square) does not -
+  why the converted rooms looked spotty and needed the fill lights.

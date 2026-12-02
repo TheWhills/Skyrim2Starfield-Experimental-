@@ -252,6 +252,27 @@ class LightLabTests(unittest.TestCase):
         self.assertAlmostEqual(got[0.0] / 64.0, 1.0, delta=0.15)
         self.assertAlmostEqual(got[3.0] / (64.0 / 10), 1.0, delta=0.15)
 
+    def test_skyrim_twin_spec(self):
+        # 2026-12-02 (owner: "Yes build it"): the spread cell's layout in Skyrim (dotnet/SkyLightTwin builds the esp)
+        import light_calib as LC
+        spec = LC.twin_spec()
+        U = LC.UNITS_PER_M
+        pads = [s for s in spec["statics"] if s["base"] == LC.TWIN_PAD_BASE]
+        self.assertEqual(len(pads), 9 * len(LC.TWIN_PADS))
+        self.assertEqual(sum(s["base"] == LC.TWIN_PILLAR_BASE for s in spec["statics"]), 1)
+        lit = [p for p in LC.TWIN_PADS if p["color"]]
+        self.assertEqual(len(spec["lights"]), len(lit) + LC.LADDER_N * len(LC.TWIN_PADS))
+        first = spec["lights"][0]                                      # pad 0's light, as the Starfield pad's
+        self.assertEqual(first["pos"], [LC.pad_x(0) * U, 0.0, 3.0 * U])
+        self.assertEqual((first["radius"], first["fade"], first["shadow"]), (12.0 * U, 1.0, False))
+        fades = sorted(L["fade"] for L in spec["lights"][1:1 + LC.LADDER_N])
+        self.assertAlmostEqual(fades[1] / fades[0], 2.0)
+        self.assertEqual(spec["cell_lighting"]["ambient"], [91, 80, 64])
+        with open(os.path.join(REPO, "dotnet", "SkyLightTwin", "Program.cs"), encoding="utf-8") as fh:
+            cs = fh.read()
+        for s in ("Light.Flag.ShadowOmnidirectional", "FogFar = 1_000_000f", "Inherits = 0", "tpl.Duplicate"):
+            self.assertIn(s, cs)
+
     def test_flat_calibration_cell(self):
         # 2026-12-01 (owner: "Yes, measure it"): the calibration cell again with the converted lights' flat settings
         import light_calib as LC
