@@ -24,6 +24,8 @@ param(
     [switch]$Study,
     [int]$StudyRound = 1,
     [switch]$Spread,
+    # 2026-12-02: the spread room's pad set, shape (2026-12-01) or flags (LIGH flag candidates for no inverse square)
+    [string]$SpreadPads = "shape",
     [switch]$NoInstall,
     # the Whiterun build's (riverwood_doors.ps1) defaults, so a variant here looks as it would there
     [double]$AmbientScale = 75,
@@ -76,7 +78,7 @@ if ($Calib) {
     if ($LASTEXITCODE -ne 0) { Fail "light_calib make --flat" }
 }
 if ($Spread) {
-    & python -I scripts\interior\light_calib.py make --work $Work --spread
+    & python -I scripts\interior\light_calib.py make --work $Work --spread --pads $SpreadPads
     if ($LASTEXITCODE -ne 0) { Fail "light_calib make --spread" }
 }
 if ($Study) {

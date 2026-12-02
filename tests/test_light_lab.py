@@ -252,6 +252,28 @@ class LightLabTests(unittest.TestCase):
         self.assertAlmostEqual(got[0.0] / 64.0, 1.0, delta=0.15)
         self.assertAlmostEqual(got[3.0] / (64.0 / 10), 1.0, delta=0.15)
 
+    def test_spread_flag_pads(self):
+        # 2026-12-02 (owner: "Yes" - can a light drop the inverse square): one LIGH flag candidate per pad, the pads
+        # centred on x 0, the flags carried to PluginSpike as "light_flags" and ORed into the light's base
+        import light_calib as LC
+        pads = LC.SPREAD_FLAG_PADS
+        cell = LC.spread_cell_json("pad.nif", "lad.nif", pads)
+        lights = {r["formkey"]: r for r in cell["refs"] if r["type"] == "Light"}
+        self.assertEqual(len(lights), (LC.LADDER_N + 1) * len(pads))
+        self.assertEqual([lights[f"SPREAD:light{i}"]["light"].get("light_flags", 0) for i in range(len(pads))],
+                         [p.get("flags", 0) for p in pads])
+        self.assertNotIn("light_flags", lights["SPREAD:ladlight0_0"]["light"])   # the ladders stay plain
+        xs = [lights[f"SPREAD:light{i}"]["pos"][0] for i in range(len(pads))]
+        self.assertAlmostEqual(xs[0], -xs[-1])
+        self.assertEqual(LC.PAD_SETS["flags"][1], "flags_pad")
+        c2 = LC.spread_cell_json("pad.nif", "lad.nif", LC.SPREAD_FLAG2_PADS)
+        l2 = {r["formkey"]: r["light"] for r in c2["refs"] if r["type"] == "Light"}
+        self.assertAlmostEqual(l2["SPREAD:light0"]["calib_lumens"], round(LC.TEST_LM / 16 * LC.SPREAD_GAIN, 1))
+        self.assertEqual(l2["SPREAD:light5"]["calib_lumens"], round(LC.TEST_LM * LC.SPREAD_GAIN, 1))
+        self.assertEqual(LC.pad_x(0), -LC.pad_x(len(LC.SPREAD_PADS) - 1))      # the shape set as before
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            self.assertIn("nl.Flags |= (Light.Flag)extraFlags", fh.read())
+
     def test_fill_target_tone_exponent(self):
         # 2026-12-02 (the Skyrim twin): the fills solved to Skyrim's display light ^ TONE_EXP, not ^ 2.2
         from fo4sf import lightmodel as LM

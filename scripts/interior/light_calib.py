@@ -336,21 +336,72 @@ SPREAD_PADS = [
      "spot": {"type": "ShadowSpotlight", "fov": 90, "rot_deg": [0, 315, 0]}, "ref": {"fade": 0.5}},
     {"note": "omni 3 m up, R 8 (the template's)", "h": 3.0, "r": 8.0},
 ]
+# 2026-12-02 (owner: "Yes" - test whether a light can drop the inverse square): TiledDeferredLight computes
+# saturate(1 - (k d^2)^e)^2 x (bit ? 1 : 1 / (d^2 + 1)) with a per-light bit (docs/interior/lighting-model.md "What
+# Starfield's shaders say"). LIGH flag 128 alone on omnis did not set it (2026-12-01). Vanilla carries 128 only on
+# spotlights ("DirectSpot" / sun stand-ins), always with the unnamed bit 1: 129, 193 (+ DisableSpecular 64), 705
+# (+ UsePbrValue 512). One candidate per pad ("light_flags", ORed into the light base by PluginSpike), the 150 degree
+# down spot's own control beside them: `make --spread --pads flags`, shots flags_pad<i>.png.
+_DOWN150 = {"type": "ShadowSpotlight", "fov": 150, "rot_deg": [0, 270, 0]}
+SPREAD_FLAG_PADS = [
+    {"note": "omni 3 m up, R 12, flags 129 (1 + 128)", "h": 3.0, "r": 12.0, "flags": 129},
+    {"note": "shadow spot FOV 150 down, 3 m up, R 12 (control)", "h": 3.0, "r": 12.0, "spot": _DOWN150},
+    {"note": "the same, flags 128", "h": 3.0, "r": 12.0, "spot": _DOWN150, "flags": 128},
+    {"note": "the same, flags 1", "h": 3.0, "r": 12.0, "spot": _DOWN150, "flags": 1},
+    {"note": "the same, flags 129 (1 + 128)", "h": 3.0, "r": 12.0, "spot": _DOWN150, "flags": 129},
+    {"note": "non-shadow spot FOV 150 down, 3 m up, R 12, flags 193 (vanilla's direct spots)", "h": 3.0, "r": 12.0,
+     "spot": {"type": "NonShadowSpotlight", "fov": 150, "rot_deg": [0, 270, 0]}, "flags": 193},
+    {"note": "omni 3 m up, R 12, flags 1", "h": 3.0, "r": 12.0, "flags": 1},
+]
+# Round 2 (2026-12-02, after round 1: 128 cut the shadow spot's pool to a ~3.3 m disc at the same centre light; the
+# non-shadow spot with 193 ran off the ladder, a flat bright disc): non-shadow spots at 1/16 of the lumens, 128 vs 64
+# vs both, hung at 3 and 6 m (a beam without inverse square keeps its centre light when hung higher), cone 150 vs 90
+_NS = {"type": "NonShadowSpotlight", "fov": 150, "rot_deg": [0, 270, 0]}
+SPREAD_FLAG2_PADS = [
+    {"note": "non-shadow spot FOV 150 down, 3 m up, 1/16 lm (control)", "h": 3.0, "r": 12.0, "spot": _NS, "lm": 1 / 16},
+    {"note": "the same, flags 128", "h": 3.0, "r": 12.0, "spot": _NS, "lm": 1 / 16, "flags": 128},
+    {"note": "the same, flags 193", "h": 3.0, "r": 12.0, "spot": _NS, "lm": 1 / 16, "flags": 193},
+    {"note": "the same, flags 64", "h": 3.0, "r": 12.0, "spot": _NS, "lm": 1 / 16, "flags": 64},
+    {"note": "non-shadow spot FOV 150, 6 m up, 1/16 lm, flags 128", "h": 6.0, "r": 12.0, "spot": _NS, "lm": 1 / 16,
+     "flags": 128},
+    {"note": "shadow spot FOV 150 down, 6 m up, flags 128", "h": 6.0, "r": 12.0, "spot": _DOWN150, "flags": 128},
+    {"note": "non-shadow spot FOV 90 down, 3 m up, 1/16 lm, flags 128", "h": 3.0, "r": 12.0,
+     "spot": dict(_NS, fov=90), "lm": 1 / 16, "flags": 128},
+]
+# Round 3 (2026-12-02, after round 2: flag 64 - Mutagen's "DisableSpecular" - removed the non-shadow spot's inverse
+# square, 128 only cut its pool to a disc): 64 on the light types the conversion uses, omni and shadow spot, at 1/16 lm;
+# hung 3 and 6 m (no inverse square: the centre stays), radius 12 and 6 (the window alone shapes the light)
+SPREAD_FLAG3_PADS = [
+    {"note": "omni 3 m up, R 12, 1/16 lm (control)", "h": 3.0, "r": 12.0, "lm": 1 / 16},
+    {"note": "omni 3 m up, R 12, 1/16 lm, flags 64", "h": 3.0, "r": 12.0, "lm": 1 / 16, "flags": 64},
+    {"note": "omni 6 m up, R 12, 1/16 lm, flags 64", "h": 6.0, "r": 12.0, "lm": 1 / 16, "flags": 64},
+    {"note": "omni 3 m up, R 6, 1/16 lm, flags 64", "h": 3.0, "r": 6.0, "lm": 1 / 16, "flags": 64},
+    {"note": "shadow spot FOV 150 down, 3 m up, R 12, 1/16 lm, flags 64", "h": 3.0, "r": 12.0, "spot": _DOWN150,
+     "lm": 1 / 16, "flags": 64},
+]
+PAD_SETS = {"shape": (SPREAD_PADS, "spread_pad", "light_spread_result.json"),
+            "flags3": (SPREAD_FLAG3_PADS, "flags3_pad", "light_spread_flags3_result.json"),
+            "flags": (SPREAD_FLAG_PADS, "flags_pad", "light_spread_flags_result.json"),
+            "flags2": (SPREAD_FLAG2_PADS, "flags2_pad", "light_spread_flags2_result.json")}
 
 
-def pad_x(i):
-    return (i - (len(SPREAD_PADS) - 1) / 2) * PAD_SPACING_M
+def pad_x(i, n=None):
+    n = len(SPREAD_PADS) if n is None else n
+    return (i - (n - 1) / 2) * PAD_SPACING_M
 
 
-def spread_cell_json(pad_rel, ladder_rel):
+def spread_cell_json(pad_rel, ladder_rel, pads=None):
+    pads = SPREAD_PADS if pads is None else pads
     refs = [{"formkey": "SPREAD:arrival", "type": "Static", "base_editor_id": "COCMarkerHeading", "model": "",
              "pos": [0.0, -STAND_M * UNITS_PER_M, 20.0], "rot": [0.0, 0.0, 0.0], "scale": 1.0, "disabled": 0},
             {"formkey": "SPREAD:stand", "type": "Static", "base_editor_id": "S2SCalibStand", "model": ladder_rel,
              "pos": [0.0, -STAND_M * UNITS_PER_M, 0.0], "rot": [0.0, 0.0, 0.0], "scale": 0.5, "disabled": 0}]
 
-    def light(fk, x, y, h, r, lm, spot=None, ref=None):
+    def light(fk, x, y, h, r, lm, spot=None, ref=None, flags=0):
         L = {"radius": r * UNITS_PER_M, "color": [255, 255, 255], "fade": 1.0, "flicker": False,
              "falloff_exponent": 1.0, "calib_lumens": round(lm * SPREAD_GAIN, 1)}
+        if flags:
+            L["light_flags"] = int(flags)
         if spot:
             L["study_spot"] = spot
         if ref:
@@ -358,15 +409,16 @@ def spread_cell_json(pad_rel, ladder_rel):
         return {"formkey": fk, "type": "Light", "base_editor_id": "S2SSpreadLight", "model": "",
                 "pos": [x * UNITS_PER_M, y * UNITS_PER_M, h * UNITS_PER_M], "rot": [0.0, 0.0, 0.0], "scale": 1.0,
                 "disabled": 0, "light": L}
-    for i, p in enumerate(SPREAD_PADS):
-        cx = pad_x(i)
+    for i, p in enumerate(pads):
+        cx = pad_x(i, len(pads))
         for a in (-1, 0, 1):
             for b in (-1, 0, 1):
                 refs.append({"formkey": f"SPREAD:pad{i}_{a + 1}{b + 1}", "type": "Static", "base_editor_id": "S2SPad",
                              "model": pad_rel, "pos": [(cx + a * PAD_TILE_M) * UNITS_PER_M, b * PAD_TILE_M * UNITS_PER_M,
                                                        0.0], "rot": [0.0, 0.0, 0.0], "scale": 1.0, "disabled": 0})
-        refs.append(light(f"SPREAD:light{i}", cx + p.get("x_off", 0.0), 0.0, p["h"], p["r"], TEST_LM, p.get("spot"),
-                          p.get("ref")))
+        refs.append(light(f"SPREAD:light{i}", cx + p.get("x_off", 0.0), 0.0, p["h"], p["r"], TEST_LM * p.get("lm", 1.0),
+                          p.get("spot"),
+                          p.get("ref"), p.get("flags", 0)))
         for k in range(LADDER_N):
             x = cx + (k - (LADDER_N - 1) / 2) * LADDER_STEP_M
             refs.append({"formkey": f"SPREAD:lad{i}_{k}", "type": "Static", "base_editor_id": "S2SLadder",
@@ -540,7 +592,8 @@ def cmd_spread_make(a):
     pad_rel, lad_rel = model_rel_matching(manifest, PAD_MODEL_RX), model_rel_matching(manifest, LADDER_MODEL_RX)
     if not (pad_rel and lad_rel):
         sys.exit("WRIntCastleFloorWoodMid01(Quad) not converted in this batch (Dragonsreach's lab batch has them)")
-    cell = spread_cell_json(pad_rel, lad_rel)
+    pads, prefix, _ = PAD_SETS[getattr(a, "pads", "shape")]
+    cell = spread_cell_json(pad_rel, lad_rel, pads)
     path = os.path.join(work, "cells", SPREAD_CELL + ".json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(cell, fh, indent=1)
@@ -559,10 +612,10 @@ def cmd_spread_make(a):
     cfg[SPREAD_CELL] = dict(CALIB_LIGHTING)
     with open(lj, "w", encoding="utf-8") as fh:
         json.dump(cfg, fh, indent=1)
-    print(f"spread cell FO4Port_{SPREAD_CELL}: {len(SPREAD_PADS)} pads -> {path}")
-    for i, p in enumerate(SPREAD_PADS):
-        print(f"  pad {i} ({p['note']}): calib_shot.ps1 -Cell FO4Port_{SPREAD_CELL} -X {pad_x(i):g} -Height 34 -Y -8 "
-              f"-Out <dir>\\spread_pad{i}.png")
+    print(f"spread cell FO4Port_{SPREAD_CELL}: {len(pads)} pads -> {path}")
+    for i, p in enumerate(pads):
+        print(f"  pad {i} ({p['note']}): calib_shot.ps1 -Cell FO4Port_{SPREAD_CELL} -X {pad_x(i, len(pads)):g} -Height 34 "
+              f"-Y -8 -Out <dir>\\{prefix}{i}.png")
 
 
 def cmd_spread_analyze(a, pads=None, prefix="spread_pad", out_name="light_spread_result.json"):
@@ -870,11 +923,13 @@ def main(argv=None):
     ap.add_argument("--spread", action="store_true", help="the spread cell (FO4Port_S2SLightSpread): make / analyze")
     ap.add_argument("--shots", help="analyze --spread: the folder with spread_pad<i>.png (--twin: twin_pad<i>.png)")
     ap.add_argument("--twin", action="store_true", help="the Skyrim twin (S2SLightTwin.esp): make the spec / analyze")
+    ap.add_argument("--pads", choices=sorted(PAD_SETS), default="shape",
+                    help="--spread: shape (the 2026-12-01 pads) or flags (LIGH flag candidates for no inverse square)")
     a = ap.parse_args(argv)
     if a.twin:
         return cmd_twin_make(a) if a.cmd == "make" else cmd_spread_analyze(a, TWIN_PADS, "twin_pad", "light_twin_result.json")
     if a.spread:
-        return cmd_spread_make(a) if a.cmd == "make" else cmd_spread_analyze(a)
+        return cmd_spread_make(a) if a.cmd == "make" else cmd_spread_analyze(a, *PAD_SETS[a.pads])
     return cmd_make(a) if a.cmd == "make" else cmd_analyze(a)
 
 

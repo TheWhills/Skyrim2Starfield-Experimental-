@@ -476,3 +476,10 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   1C6C37 rooms tone-map with GlobalImageSpace's ACESReference W 11.2 E 0.7, which reproduces the measured "x3 per
   doubling, rolling off above linear 0.3"; display ~ light^0.72 holds in darks / lower mids only (correction). LGT_NoLut's
   LUT is the identity and its cinematic block neutral, so the colour gap is upstream of post-processing (supported).
+- 2026-12-02 light flags in game (lighting-model.md "Flag 64 drops the inverse square"): **verified** - LIGH flag 64
+  removes the inverse square on omni, shadow-spot and non-shadow-spot lights (centre 10.7 - 11.8x the control at 3 m,
+  1 / (d^2 + 1) predicts 10x; omni 6 m = 3 m; profile = the window `saturate(1 - (d/R)^8)^2 x N.L` within 0.04);
+  flag 128 keeps the inverse square and cuts a spot's pool to a disc sized by its cone, nothing on an omni; flag 1 no
+  effect. **Supported hypothesis:** Mutagen's names are one bit off here (64 = DisableDistanceAttenuation, 128 = beam
+  / direct-spot mode). **Correction:** the converter's LIGHT_DISTANCE_ATTENUATION off sets 128, the wrong bit.
+  **Unresolved:** whether 64 also drops specular or shadows.

@@ -174,6 +174,16 @@ switch (args[1])
             if (args.Length > 4) File.WriteAllLines(args[4], rows);
         }
         break;
+    case "lightflags":  // lightflags <flag name>: the lights carrying a Light.Flag, by type / falloff, with examples (2026-12-02,
+        {               // owner: "Yes" - test whether a light can drop the inverse square; TiledDeferredLight has the path)
+            var want = Enum.Parse<Light.Flag>(args[2]);
+            var with = mod.Lights.Where(l => l.Flags.HasFlag(want)).ToList();
+            Console.WriteLine($"{with.Count} of {mod.Lights.Count} lights carry {want}");
+            foreach (var g in with.GroupBy(l => $"{l.Type} [{l.Flags}] falloff {l.FalloffExponent:0.##}/{l.RadiusFalloutExponent:0.##}").OrderByDescending(g => g.Count()))
+                Console.WriteLine($"  {g.Count(),4}  {g.Key}  e.g. " + string.Join(", ", g.Take(4).Select(l =>
+                    $"{l.FormKey.ID:X6} {l.EditorID} {l.PbrLuminousPowerLm} lm r {l.Radius:0.#} fov {l.FOV:0}")));
+        }
+        break;
     case "sunprobe":    // sunprobe: interior cells' sun / sky flags with their directional light, and area lights by shape
         {               // (2026-12-01, owner: "probe starfields shaders and lights and shadow system")
             var interiors = cells.Where(c => ((int)(c.Flags ?? 0) & 1) != 0).ToList();

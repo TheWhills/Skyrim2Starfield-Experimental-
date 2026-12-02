@@ -42,6 +42,7 @@ Starfield must be closed while a script writes into the mods folders.
 | Skyrim SE Data | `C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data` (`$sky`) |
 | Starfield install | `D:\SteamLibrary\steamapps\common\Starfield` (`$sf`) |
 | MO2 mods folder | `$env:LOCALAPPDATA\ModOrganizer\Starfield\mods` (`$mods`) |
+| Start the game for tests (through MO2, not Steam) | `C:\Modding\MO2\ModOrganizer.exe "moshortcut://Starfield:sfse_loader"`. MO2's "SFSE" entry points at `D:\Program Files (x86)\Steam\steamapps\common\Starfield` (not the install) and fails with error 267 (2026-12-02) |
 | Converted outfits: S2SArmorTest.esm, meshes, morphs, `gear_fit.json` | `$mods\S2S Armor Test` (`$armor`) |
 | Test NPCs: S2SFaceTest.esm, `faces.json` (NPC ids), face textures | `$mods\S2S Face Test` (`$face`) |
 | Race heads test: S2SRaceTest.esm, head morph.dat, `race_heads.json` (NPC ids) | `$mods\S2S Race Test` |

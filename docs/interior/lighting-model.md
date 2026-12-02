@@ -637,7 +637,8 @@ Linearised, each region against its own image's median (Skyrim 0.0232, ours 0.01
 ## Flat lights: DisableDistanceAttenuation, window exponent 1 (2026-11-29, owner on Warmaiden's / the Bannered Mare / a hearth with a spit: "the whites are just too concentrated ... so bright right on the food ... right on the logs ... the room itself still isnt fully lit, very bright at the light spots and not so much in corners, and the exposure adjusting is making it hard to know what the lighting actually is")
 - Starfield's LIGH flags (Mutagen Light.Flag, verified by reflection on Mutagen.Bethesda.Starfield 0.48.1):
   OffByDefault 32, DisableSpecular 64, **DisableDistanceAttenuation 128**, IsDirectSpotlight 256, UsePbrValue 512,
-  FocusSpotlightBeam 1024, ExternallyControlled 8192. Starfield.esm (SfInspect lightstats): 33 lights carry 128, mostly
+  FocusSpotlightBeam 1024, ExternallyControlled 8192. **Correction (2026-12-02, measured):** in game 64 is the one that
+  drops the inverse square and 128 cuts a spot's pool to a disc; see "Flag 64 drops the inverse square". Starfield.esm (SfInspect lightstats): 33 lights carry 128, mostly
   with 64: the sun stand-in spotlights (LGT_Exterior_Sun_S_15k / _002 / _ExternalEmiitance), direct spots
   (LGT_Generic_DSpot_DS_01K_DirectSpot), gobo samples. Supported hypothesis: it removes the inverse square (the sun does
   not fall off), leaving the radius window.
@@ -1248,10 +1249,8 @@ measured 0.369 / 0.236 / 0.096 / 0.042 at 3 / 4 / 6 / 8 m, shader 0.372 / 0.230 
 - So the measurements were right: an inverse square (d^2 + 1, the +1 keeping it finite at the light) under a window
   that is flat until near the radius. Skyrim's window is (1 - (d/R)^2) with no inverse square (the twin).
 - **A no-distance-attenuation path exists** in the shader (flag set: the window alone, no inverse square, which is
-  Skyrim's shape). The 2026-12-01 test of LIGH flag 128 (DisableDistanceAttenuation in Mutagen's names) saw no change,
-  so which record field sets this bit is **unresolved** (the engine's light upload; Ghidra on Starfield.exe or another
-  spread-cell run with other flags would settle it). If a record can set it, a Starfield light could fall off exactly
-  like Skyrim's (window e = 1 gives (1 - (d/R)^2)^2, near Skyrim's shape) without the two-light composite.
+  Skyrim's shape). The 2026-12-01 test of LIGH flag 128 (DisableDistanceAttenuation in Mutagen's names) saw no change.
+  **Settled the same day: LIGH flag 64 sets it** (see "Flag 64 drops the inverse square" below).
 
 **The picture after lighting (verified, HDRComposite variant 014), in order:**
 1. scene + bloom x BloomScale x exposure;
@@ -1288,3 +1287,51 @@ measured 0.369 / 0.236 / 0.096 / 0.042 at 3 / 4 / 6 / 8 m, shader 0.372 / 0.230 
 - **For a closer Skyrim look the image space is a lever (not yet tried):** Skyrim's display is about proportional to
   light and clips; an image space of our own could pick the curve (Hable's long linear section, or ACESReference with
   another E), and carry cinematic saturation / a warm LUT if the colour gap stays after the light colours are checked.
+
+## Flag 64 drops the inverse square (2026-12-02, owner: "Should I test whether a light can drop the inverse-square fade?" - "Yes")
+The spread cell (FO4Port_S2SLightSpread, `light_lab.ps1 -Spread -SpreadPads flags | flags2 | flags3`, PluginSpike
+`light_flags` per test light), three rounds of pads, one overhead shot each (calib_shot.ps1), `light_calib.py analyze
+--spread --pads ...`. Light under each pad read off its ladder (display -> linear by the ladder's own steps). Results:
+`C:\Modding\work\s2s\light_lab_dr\light_spread_flags*_result.json`, shots in `spread_flags\`.
+
+| pad (3 m up, R 12 unless said) | lumens | centre light | against its control |
+|---|---|---|---|
+| shadow spot FOV 150, control / flags 1 / 128 / 129 | 1 | 243 / 243 / 244 / 244 | 1.0 (profiles the same within 0.01) |
+| omni, flags 1 / 129 | 1 | 60.5 / 60.2 | 1.0 |
+| non-shadow spot FOV 150, control / 128 | 1/16 | 13.9 / 14.1 | 1.0 (128: pool cut to a disc) |
+| the same, flags 64 | 1/16 | 163.8 | **11.8x** |
+| the same, flags 193 (64 + 128 + 1: vanilla's direct spots) | 1/16 | 154.7 | **11.1x**, in 128's disc |
+| omni, control / flags 64 | 1/16 | 3.55 / 38.9 | **11.0x** |
+| omni 6 m up, flags 64 | 1/16 | 39.2 | 1.0x the 3 m one (inverse square: 0.27x) |
+| omni R 6, flags 64 | 1/16 | 38.7 | the same centre, shorter reach |
+| shadow spot, flags 64 | 1/16 | 162.9 | **10.7x** (control 243 / 16 = 15.2) |
+| spots 6 m up, flags 128 (shadow / non-shadow) | 1 / 1/16 | 63.7 / 4.0 | 0.26 / 0.29x their 3 m pads: inverse square kept |
+
+- **Verified: LIGH flag bit 64 sets the shader's no-distance-attenuation bit** on omni, shadow-spot and
+  non-shadow-spot lights. 1 / (d^2 + 1) at 3 m predicts 10x; measured 10.7 - 11.8x (the ladder reads bright pools a
+  little high). An omni's light no longer depends on its height (6 m = 3 m within 1 %).
+- **Verified: the shape is then the window alone.** Omni R 12, flags 64, against `saturate(1 - (d/R)^8)^2 x N.L`:
+  1.02 / 0.87 / 0.73 / 0.60 / 0.52 / 0.45 / 0.41 / 0.30 / 0.23 / 0.12 at 1 - 10 m out, model 0.95 / 0.83 / 0.71 / 0.60 /
+  0.51 / 0.44 / 0.37 / 0.31 / 0.23 / 0.13 (within 0.04; with the inverse square 0.86 ... 0.01). Omni 6 m up: within 0.04
+  too. R 6: 0.84 / 0.60 / 0.29 at 2 / 3 / 4 m, model 0.81 / 0.63 / 0.36 (supported: the hard rim reads a little short).
+- A spot with 64 is the same times its cone's edge: shadow and non-shadow spots with 64 have the same profile
+  (0.65 / 0.43 / 0.27 at 2 / 3 / 4 m, both).
+- **Verified: 128 keeps the inverse square** (6 m pads 0.26 - 0.29x of 3 m) and **cuts a spot's pool to a disc** whose size
+  follows the cone (about 3 m radius at FOV 150 from 3 m, about 0.5 m at FOV 90). No effect on an omni. Flag 1: no
+  effect on either.
+- **So Mutagen's names are off by one bit for these** (supported hypothesis, from these two bits only): 64 behaves as
+  DisableDistanceAttenuation, 128 as a beam / disc mode (Mutagen's next name: IsDirectSpotlight). Vanilla's 29 lights
+  with 128 are all direct spots / sun stand-ins (flags 193 / 129 / 705), most also with 64, which fits: a sun does not
+  fall off.
+- **Unresolved:** whether 64 also turns off specular (Mutagen's name for it; nothing shiny in the cell), and whether
+  shadows still cast with it (no occluders in the cell).
+- **What a flagged light's lumens mean (verified at the centre):** everywhere inside the window it lights as the
+  unflagged light does at the light itself (1 / (0 + 1)). A light hung 3 m up needs about 1/10 the lumens with the flag
+  to light the floor under it the same.
+
+**Correction for the converter.** LIGHT_DISTANCE_ATTENUATION off (on in make_skyrim_interior's INTERIOR_LIGHTING since
+2026-11-29) sets 128 (`Light.Flag.DisableDistanceAttenuation`): on omnis it does nothing (as the 2026-11-30 calibration
+found), on spots it cuts the pool to a disc. The bit that does what the setting means is 64. Switching it is not a
+drop-in: every converted light would come out about 10x (3+ stops) brighter at 3 m unless its lumens are rescaled, and
+the window exponent then sets the whole shape (Skyrim's is (1 - (d/R)^2); Starfield's window with e = 1 is
+(1 - (d/R)^2)^2 in light, and how that shows on screen through the tone curve is the twin's job). Not changed yet.

@@ -309,8 +309,12 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
     // the cap on (power x fade x area): 16 before 2026-11-21 held Sven's 65.7 m light to 64000 lm where the rule gives
     // 135x (the audit: his house 1.8 stops under the rest); LIGHT_MAX_SCALE, default 256
     double maxScale = double.Parse(Setting(cell, "LIGHT_MAX_SCALE", "256"), CultureInfo.InvariantCulture);
+    // 2026-12-02 (owner: "Yes" - can a light drop the inverse square; TiledDeferredLight has a per-light path without it):
+    // the cell JSON's "light_flags" ORs raw LIGH flag bits into the base (the spread room's flag pads; vanilla's direct
+    // spots carry 193 = 1 + 64 + 128, bit 1 unnamed in Mutagen)
+    int extraFlags = L.TryGetProperty("light_flags", out var lfv) && lfv.ValueKind == JsonValueKind.Number ? lfv.GetInt32() : 0;
     var key = string.Create(CultureInfo.InvariantCulture,
-        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}:{spot}:{spotLm:0.###}:{spotFov:0.#}:{lmScale:0.###}:{role}:{roleLm:0.###}:{falloffOverride}:{(contactShadows ? 1 : 0)}:{spotAreaM:0.##}");
+        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}:{spot}:{spotLm:0.###}:{spotFov:0.#}:{lmScale:0.###}:{role}:{roleLm:0.###}:{falloffOverride}:{(contactShadows ? 1 : 0)}:{spotAreaM:0.##}:{extraFlags}");
     if (lightBases.TryGetValue(key, out var have)) return have;
     if (!SfCache().TryResolve<ILightGetter>(template, out var tpl))
         throw new InvalidOperationException($"OMNI_LIGHT {template} is not a LIGH in Starfield.esm");
@@ -334,6 +338,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
     // DisableDistanceAttenuation flag (Light.Flag 128; vanilla: the sun stand-in spots), so it is its radius window alone,
     // Skyrim's flat shape (fo4sf.lightmodel.SF_DISTANCE_ATTENUATION)
     if (distAtt == "off") nl.Flags |= Light.Flag.DisableDistanceAttenuation;
+    if (extraFlags != 0) { nl.Flags |= (Light.Flag)extraFlags; nl.EditorID += $"_F{extraFlags}"; }
     if (tplLm > 0)
     {
         // bigger than the template: more lumens to reach as far; smaller: the template's (scaling down made the inn darker)
