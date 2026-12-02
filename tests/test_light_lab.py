@@ -252,6 +252,22 @@ class LightLabTests(unittest.TestCase):
         self.assertAlmostEqual(got[0.0] / 64.0, 1.0, delta=0.15)
         self.assertAlmostEqual(got[3.0] / (64.0 / 10), 1.0, delta=0.15)
 
+    def test_fill_target_tone_exponent(self):
+        # 2026-12-02 (the Skyrim twin): the fills solved to Skyrim's display light ^ TONE_EXP, not ^ 2.2
+        from fo4sf import lightmodel as LM
+        self.assertAlmostEqual(LM.TONE_EXP, 1.39)
+        W, D, H = 9.0, 6.0, 4.0
+        pts, tris = box(W, D, H)
+        refs = [{"type": "Static", "pos": [x * 70, y * 70, 0.0]} for x, y in ((1, 1), (4.5, 3), (8, 5), (1, 5), (8, 1))]
+        refs.append({"type": "Light", "pos": [1.5 * 70, 3 * 70, 0.5 * 70],
+                     "light": {"radius": 7 * 70, "fade": 1.5, "color": [216, 170, 101]}})
+        old = LM.starfield_rig(refs, {"ambient": [91, 80, 64]}, pts, tris, fill=True)
+        new = LM.starfield_rig(refs, {"ambient": [91, 80, 64]}, pts, tris, fill=True, tone_exp=LM.TONE_EXP)
+        lm = lambda r: sum(L["lumens"] for L in r["lights"])
+        self.assertGreater(lm(new), lm(old))                             # x^1.39 > x^2.2 below 1: more light wanted
+        v = LL.parse_variants("fill:0.7:tone=1.39")[0]
+        self.assertEqual((v["tag"], v["params"]["tone"]), ("fill0p7t1p39", 1.39))
+
     def test_skyrim_twin_spec(self):
         # 2026-12-02 (owner: "Yes build it"): the spread cell's layout in Skyrim (dotnet/SkyLightTwin builds the esp)
         import light_calib as LC

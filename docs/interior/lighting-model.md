@@ -1170,3 +1170,23 @@ pitch 80; Skyrim's positive pitch looks down), read with `analyze --twin`. Verif
   converter's linearisation assumes. Over an ambient the tail of that target falls about like L itself: far from a
   light Skyrim's dim light still lifts the floor visibly, which one Starfield point light (inverse square) does not -
   why the converted rooms looked spotty and needed the fill lights.
+
+## The measured tone target in Dragonsreach (2026-12-02, owner: "Yes"; verified, light lab)
+`lightmodel.starfield_rig(tone_exp=)` (lab param `tone`): the fill lights solved to Skyrim's display light ^ 1.39
+(`TONE_EXP`, from the Skyrim twin and the spread cell's ladders) in place of ^ 2.2. At the same gain the solve keeps
+261 fills (207), 618 k lm (492 k), fit 0.477 (0.513). Against Skyrim (stops; floor range; black share):
+
+| variant (A15, edge 4, day x3, cool 40, hearth x4) | entrance | back | room | great hall | max off |
+|---|---|---|---|---|---|
+| fill 1.0, old target (in game now) | +0.35 | -0.26 | +0.42 | -0.47 | 0.47 |
+| **fill 0.7, tone 1.39** | **-0.01** | **-0.34** | **+0.45** | **-0.17** | **0.45** |
+| fill 1.0, tone 1.39 | +0.48 | +0.13 | +0.66 | +0.22 | 0.66 |
+| fill 0.5, tone 1.39 | -0.45 | -0.74 | +0.28 | -0.50 | 0.74 |
+
+- **fill 0.7, tone 1.39 balances the room best** (mean off 0.24 stop, was 0.38; the great hall -0.47 -> -0.17).
+- **It is flatter than Skyrim:** floor range 2.8 - 3.8 stops (Skyrim 5.2 - 6.6), black share 1 - 4 % (Skyrim 3 - 12 %),
+  the darks (p10) 2 - 3x Skyrim's. Skyrim's picture has deeper darks and brighter pools than any fill setting gives.
+- **Colour, not light, is the largest difference left:** Skyrim's entrance is golden floor and greenish pillars, ours
+  pale grey-beige under the same light: median saturation entrance 0.33 vs 0.24 (back 0.33 vs 0.30, great hall
+  even). Supported hypothesis: the image space's grade or the converted albedo, to be measured next (not lighting).
+- Not applied to Dragonsreach.

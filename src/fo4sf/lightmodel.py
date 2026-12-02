@@ -354,6 +354,12 @@ def env_illuminance(radiance: float) -> float:
     return math.pi * radiance * physical_env_scale() / ENV_MATCHED_SCALE
 
 
+# 2026-12-02 (lighting-model.md "The Skyrim twin"): Skyrim's display = its light (added in display units); Starfield's
+# display ~ light^0.72 (image space 1C6C37's toe, each lumen doubling x3 linear) - so Starfield needs light ~ Skyrim's
+# display ^ (1 / 0.72) to show the same picture
+TONE_EXP = 1.39
+
+
 def _seen_linear(v: float) -> float:
     v = max(0.0, v)
     return v ** SKYRIM_GAMMA if v <= 1.0 else v
@@ -655,7 +661,7 @@ def rig_colour(rgb_linear) -> list:
 
 
 def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0, fill: bool = False,
-                  shadow_clear_m: float = 0.0) -> dict:
+                  shadow_clear_m: float = 0.0, tone_exp: float = None) -> dict:
     """{"lights": [{"kind", "template", "pos" (units), "rot" (radians), "lumens", "radius_m", "fov", "color"}],
     "targets": n, "fit": relative rms error} for a room: see the block comment above. refs: the cell's references
     (positions in units; lights with their Skyrim "light"); points_m / tris: its collision (collision_geometry).
@@ -703,9 +709,13 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
                 storeys.append((x, y, below, above))
     targets, lights, weight = [], [], []         # targets: (point m, normal, rgb linear wanted); weight: a column = a wall
 
+    # tone_exp (2026-12-02, the Skyrim twin: Skyrim's screen is its light, Starfield's screen ~ light^0.72): the light
+    # a target needs is Skyrim's total display light ^ tone_exp (TONE_EXP 1.39 measured; None: SKYRIM_GAMMA, as before)
+    te = SKYRIM_GAMMA if tone_exp is None else tone_exp
+
     def wanted(p_m, n):
         tot = skyrim_light_at(lighting or {}, sky, [v * UNITS_PER_M for v in p_m], tuple(n))["total"]
-        return [_seen_linear(v) * k for v in tot]
+        return [(max(0.0, v) ** te if v <= 1.0 else v) * k for v in tot]
 
     q = RIG_GRID_M / 4
     for x, y, fz, cz in storeys:

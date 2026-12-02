@@ -58,7 +58,9 @@ OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_S
               "ex": "LIGHT_FALLOFF_EXPONENT", "contact": "CONTACT_SHADOWS", "area": "SHADOW_SPOT_AREA_M",
               # 2026-12-01 (owner: "Build it"): window lights as tilted shadow spots (PluginSpike WINDOW_SPOTS):
               # win 1 = add, 2 = replace; wlm = their lumens x; wfov = their cone
-              "win": None, "wlm": "WINDOW_SPOT_LUMENS", "wfov": "WINDOW_SPOT_FOV", "wrad": "WINDOW_SPOT_RADIUS_M"}
+              "win": None, "wlm": "WINDOW_SPOT_LUMENS", "wfov": "WINDOW_SPOT_FOV", "wrad": "WINDOW_SPOT_RADIUS_M",
+              # 2026-12-02 (the Skyrim twin): the fill solve's tone exponent (lightmodel.TONE_EXP 1.39; default 2.2)
+              "tone": None}
 WINDOW_MODES = {1: "add", 2: "replace"}
 FILL_LIGHTING = {"LIGHT_RIG": "add"}       # fill: the rig's fill lights beside the converted lights
 
@@ -256,7 +258,8 @@ def cmd_make(a):
         if v["kind"] in ("rig", "fill"):
             rig = lightmodel.starfield_rig(export["refs"], export.get("lighting") or {}, *geometry,
                                            light_scale=v["gain"] / lightmodel.RIG_GAIN, fill=v["kind"] == "fill",
-                                           shadow_clear_m=(v.get("params") or {}).get("nofill", 0.0))
+                                           shadow_clear_m=(v.get("params") or {}).get("nofill", 0.0),
+                                           tone_exp=(v.get("params") or {}).get("tone"))
         out = variant_cell(cell, v, rig)
         if "ambient" in (v.get("params") or {}):         # its own ambient cube (Lab_<tag>.dds) at this scale
             import make_skyrim_interior as MSI
