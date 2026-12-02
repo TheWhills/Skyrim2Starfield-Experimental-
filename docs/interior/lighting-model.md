@@ -1211,3 +1211,25 @@ against Skyrim; warmth (red / blue of the mid-tones):
 - **Colour again:** Skyrim's inn is orange (warmth 4.0 in the main room); ours 2.1 - 2.4, and the timber reads grey.
   The same gap as Dragonsreach's saturation: not the lights' level.
 - Darks: black share 0.4 - 2 % (Skyrim 2 - 8 %): flatter than Skyrim, as in Dragonsreach.
+
+## How Skyrim lights its windows (2026-12-02, owner: "Can you figure out how Skyrim handles that window boost. Is it based on time of day, location, type of window, specific location?"; verified from the data)
+Sources: the Whiterun interiors batch's exports (26 cells, every light reference with its base and reference fields)
+and Skyrim.esm's cells (`dotnet run --project dotnet\SkyLightTwin -- cells <Skyrim.esm> Whiterun`, new).
+- **There is no window boost in Skyrim.** 114 window-type lights in Whiterun's interiors: WRWindowFill x90 (all with
+  the base's colour 205, 218, 217 and fade 1.5), WRWindowFillWarm x14, WRUderforgeOmniBrightShadow x3 (Dragonsreach,
+  white shadow omnis, fade 3), DefaultSunlight01Omni x3 / DefaultSunlightBounceAmb01(NS) x4 (shadow sun stand-ins in
+  the Hall of the Dead and the Jarl's quarters).
+- **Not time of day:** none of the 114 has an enable parent (what scripts switch lights with), none starts disabled,
+  none is persistent; no Whiterun interior has Skyrim's Use Sky Lighting flag (only Show Sky on the above-ground rooms,
+  which draws the sky through openings; basements, catacombs, the jail and the Jarl's quarters lack even that). Every
+  room's base light is the one lighting template, WhiteRunIntLightingTemplate (Dragonsreach its own ambient 91, 80, 64).
+- **Not the type of window:** one light record, WRWindowFill, for every window, the same colour and fade.
+- **Per placement, by hand: the reach.** Each placed WRWindowFill carries a radius offset (XRDS) on the base's 2.9 m:
+  Dragonsreach's hall windows reach 6.9 m (and one is faded x2: 3.0), the Jarl's quarters' 3.4 - 7.2 m, the Bannered
+  Mare's 2.8 - 4.7 m, small houses 1.9 - 3.5 m. A window's light is as bright at the window in every room; the
+  designer sets only how far it carries, by the size of the room.
+- **So our DAYLIGHT_POWER x3 was not Skyrim's:** it made up, in Dragonsreach, for the converted lights' too-steep
+  tail (the twin: Skyrim's light lifts the floor far from the light, a Starfield point light does not). Applied the same
+  everywhere it triples every window light at the window - right for Dragonsreach's distant camera spots, 1.7 - 1.9
+  stops too bright beside the Bannered Mare's short-reach windows. The fix to make is the conversion's tail per light
+  (each light by its own reach and fade, through the twin's measured mapping), not a per-room boost.

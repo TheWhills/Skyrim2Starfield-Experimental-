@@ -13,6 +13,24 @@ using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
 using Noggog;
 
+// cells <Skyrim.esm> <EditorID substring>: interior cells' flags, lighting template, image space and XCLL (2026-12-02,
+// owner: "Can you figure out how Skyrim handles that window boost. Is it based on time of day, location, type of window")
+if (args.Length >= 3 && args[0] == "cells")
+{
+    using var esm = SkyrimMod.CreateFromBinaryOverlay(args[1], SkyrimRelease.SkyrimSE);
+    var lc = esm.ToImmutableLinkCache();
+    foreach (var blk in esm.Cells.Records)
+        foreach (var sub in blk.SubBlocks)
+            foreach (var c in sub.Cells.Where(c => (c.EditorID ?? "").Contains(args[2], StringComparison.OrdinalIgnoreCase)))
+            {
+                var L = c.Lighting;
+                var ltName = c.LightingTemplate.TryResolve(lc, out var t) ? t.EditorID : c.LightingTemplate.FormKey.ToString();
+                var ims = c.ImageSpace.TryResolve(lc, out var im) ? im.EditorID : c.ImageSpace.FormKey.ToString();
+                Console.WriteLine($"{c.EditorID,-36} flags [{c.Flags}] template {ltName} imagespace {ims} skyregion {c.SkyAndWeatherFromRegion.FormKey}" +
+                    (L == null ? "  no XCLL" : $"  XCLL inherits [{L.Inherits}] amb {L.AmbientColor.R},{L.AmbientColor.G},{L.AmbientColor.B} dir {L.DirectionalColor.R},{L.DirectionalColor.G},{L.DirectionalColor.B} rot {L.DirectionalRotationXY}/{L.DirectionalRotationZ} fade {L.DirectionalFade}"));
+            }
+    return 0;
+}
 if (args.Length < 3) { Console.Error.WriteLine("usage: SkyLightTwin <spec.json> <out.esp> <Skyrim.esm>"); return 2; }
 var spec = JsonDocument.Parse(File.ReadAllText(args[0])).RootElement;
 var skyKey = ModKey.FromNameAndExtension("Skyrim.esm");
