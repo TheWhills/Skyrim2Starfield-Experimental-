@@ -1190,3 +1190,24 @@ pitch 80; Skyrim's positive pitch looks down), read with `analyze --twin`. Verif
   pale grey-beige under the same light: median saturation entrance 0.33 vs 0.24 (back 0.33 vs 0.30, great hall
   even). Supported hypothesis: the image space's grade or the converted albedo, to be measured next (not lighting).
 - Not applied to Dragonsreach.
+
+## Second room: the Bannered Mare (2026-12-02, owner: "can you check a different interior to see if the lighting we have is holding up"; verified, light lab)
+`light_lab.ps1 -Cell WhiterunBanneredMare -Work ...\light_lab_bm`, spots kitchen (entrance) / main room / back (a wall
+beside a window) / upstairs, Skyrim shot at the same spots (Skyrim: an NPC in front of the main-room camera). Stops
+against Skyrim; warmth (red / blue of the mid-tones):
+
+| setting | kitchen | main room | back | upstairs | warmth main room |
+|---|---|---|---|---|---|
+| in game now (converted lights, ambient 75) | +0.35 | -1.79 | -0.47 | -0.71 | 1.96 |
+| Dragonsreach's (fill 1.0, day x3 cool 40, hearth x4) | +1.90 | +0.03 | +1.69 | +0.13 | 2.40 |
+| newest (fill 0.7, tone 1.39, same boosts) | +1.77 | -0.12 | +1.65 | +0.11 | 2.13 |
+| Skyrim | | | | | **3.98** |
+
+- **The fill lights hold up in the open room:** the main room and upstairs come within 0.15 stop of Skyrim with either
+  fill setting, where the in-game converted lights are 1.8 / 0.7 stops dark.
+- **The window boost does not:** the kitchen and back spots, both beside the inn's 7 WRWindowFill lights, are 1.7 -
+  1.9 stops too bright. DAYLIGHT_POWER x3 was tuned in Dragonsreach's tall hall; in a low inn the same lights sit
+  close to the walls the camera sees (supported).
+- **Colour again:** Skyrim's inn is orange (warmth 4.0 in the main room); ours 2.1 - 2.4, and the timber reads grey.
+  The same gap as Dragonsreach's saturation: not the lights' level.
+- Darks: black share 0.4 - 2 % (Skyrim 2 - 8 %): flatter than Skyrim, as in Dragonsreach.
