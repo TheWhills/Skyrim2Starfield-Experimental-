@@ -293,6 +293,9 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
     var falloffMode = Setting(cell, "LIGHT_FALLOFF", "keep");
     float radius = Math.Max(F("radius", 300f) / UnitsPerMetre, 1f) * rscale, fade = Math.Max(F("fade", 1f), 0.05f);
     if (radiusCapM > 0f) radius = Math.Min(radius, radiusCapM);
+    // 2026-12-01 (owner on Skyrim's pillar shadows: "Do that now"): SHADOW_SPOT_RADIUS_SCALE lengthens a shadow spot's
+    // reach (Starfield's radius window ends it about where Skyrim's light still casts the pillars' long shadows)
+    if (spot != "") radius *= float.Parse(Setting(cell, "SHADOW_SPOT_RADIUS_SCALE", "1"), CultureInfo.InvariantCulture);
     // a shadow spotlight's lumens: x SHADOW_SPOT_LUMENS (lighting.json, default 0.37 = a 150 degree cone's solid angle
     // over the full sphere, supported hypothesis that Starfield's lumens spread over the cone: the same light per area)
     double spotLm = spot == "" ? 1.0 : double.Parse(Setting(cell, "SHADOW_SPOT_LUMENS", "0.37"), CultureInfo.InvariantCulture);

@@ -383,6 +383,8 @@ def cmd_batch(a):
         cell = skyriminterior.plugin_cell(e, sub["refs"], batch_nav, geometry=geometry,
                                           light_rig=e["cell"] in STARFIELD_RIG_CELLS or e["cell"] in FILL_LIGHT_CELLS,
                                           rig_fill=e["cell"] in FILL_LIGHT_CELLS,
+                                          rig_shadow_clear_m=FILL_LIGHT_CELLS.get(e["cell"], {}).get("shadow_clear_m",
+                                                                                                    0.0),
                                           rig_light_scale=(FILL_LIGHT_CELLS[e["cell"]]["gain"] / lightmodel.RIG_GAIN
                                                            if e["cell"] in FILL_LIGHT_CELLS
                                                            else 1.0 if adapt_blob is not None else None))

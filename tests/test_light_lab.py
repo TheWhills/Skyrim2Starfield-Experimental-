@@ -139,6 +139,35 @@ class LightLabTests(unittest.TestCase):
         for s in ('"DAYLIGHT_COOL_MIRED"', '"DAYLIGHT_POWER"', '"HEARTH_POWER"', "lmScale * roleLm"):
             self.assertIn(s, cs)
 
+    def test_shadow_light_floor_left_to_its_shadow_spot(self):
+        # 2026-12-01 (owner on Skyrim's pillar shadows: "Do that now"): no fill light near a shadow-casting light
+        from fo4sf import lightmodel as LM
+        W, D, H = 15.0, 6.0, 4.0
+        pts, tris = box(W, D, H)
+        refs = [{"type": "Static", "pos": [x * 70, y * 70, 0.0]} for x in (1, 4, 7, 10, 13) for y in (1, 5)]
+        refs.append({"type": "Light", "pos": [1.5 * 70, 3 * 70, 3 * 70],
+                     "light": {"radius": 9 * 70, "fade": 1.0, "color": [255, 255, 255], "flags": LM.SKYRIM_OMNI_SHADOW}})
+        all_ = LM.starfield_rig(refs, {"ambient": [91, 80, 64]}, pts, tris, fill=True)["lights"]
+        clear = LM.starfield_rig(refs, {"ambient": [91, 80, 64]}, pts, tris, fill=True, shadow_clear_m=4.0)["lights"]
+        near = lambda Ls: [L for L in Ls if math.hypot(L["pos"][0] / 70 - 1.5, L["pos"][1] / 70 - 3) < 4.0]
+        self.assertTrue(near(all_))
+        self.assertEqual(near(clear), [])
+        self.assertTrue(clear)                                           # the rest of the room keeps its fills
+        v = LL.parse_variants("fill:1:nofill=4:spot=3:throw=2")[0]
+        self.assertEqual((v["tag"], v["params"]["nofill"]), ("fill1n4s3t2", 4.0))
+        self.assertEqual({k: LL.variant_lighting({}, v)[k] for k in ("SHADOW_SPOT_LUMENS", "SHADOW_SPOT_RADIUS_SCALE")},
+                         {"SHADOW_SPOT_LUMENS": "3", "SHADOW_SPOT_RADIUS_SCALE": "2"})
+        self.assertNotIn("nofill", " ".join(LL.variant_lighting({}, v)))  # a rig setting, not a lighting.json one
+        # the floor band's range: pools and shadows raise it
+        flat = np.full((90, 160, 3), 120, np.uint8)
+        pooled = flat.copy()
+        pooled[60:85, 20:60] = 250
+        pooled[60:85, 100:140] = 15
+        self.assertLess(LL.image_stats(flat)["floor_range"], 0.01)
+        self.assertGreater(LL.image_stats(pooled)["floor_range"], 3.0)
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            self.assertIn('"SHADOW_SPOT_RADIUS_SCALE", "1"', fh.read())
+
     def test_flat_calibration_cell(self):
         # 2026-12-01 (owner: "Yes, measure it"): the calibration cell again with the converted lights' flat settings
         import light_calib as LC

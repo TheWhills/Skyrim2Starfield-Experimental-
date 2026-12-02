@@ -606,10 +606,14 @@ def rig_colour(rgb_linear) -> list:
     return [int(min(255, round(_linear_to_srgb(v / m) * 255 / 8) * 8)) for v in rgb_linear]
 
 
-def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0, fill: bool = False) -> dict:
+def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0, fill: bool = False,
+                  shadow_clear_m: float = 0.0) -> dict:
     """{"lights": [{"kind", "template", "pos" (units), "rot" (radians), "lumens", "radius_m", "fov", "color"}],
     "targets": n, "fit": relative rms error} for a room: see the block comment above. refs: the cell's references
-    (positions in units; lights with their Skyrim "light"); points_m / tris: its collision (collision_geometry)."""
+    (positions in units; lights with their Skyrim "light"); points_m / tris: its collision (collision_geometry).
+    shadow_clear_m (fill only; 2026-12-01, owner on Skyrim's pillar shadows: "Do that now"): no fill light within this
+    many metres (across) of a Skyrim shadow-casting light over the same floor, so the non-shadow fills do not light
+    in the shadows its Starfield shadow spot casts (the floor there stays a target: the fills further off still reach)."""
     import numpy as np
     from . import gearfit
     pts = np.asarray(points_m, float)
@@ -619,6 +623,8 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
            and not r.get("disabled") and not r["light"].get("off_by_default")]
     k = rig_k() * RIG_GAIN * light_scale
     up = np.array([0.0, 0.0, 1.0])
+    shadow_xyz = [tuple(v / UNITS_PER_M for v in pos) for L, pos in sky
+                  if int(L.get("flags") or 0) & SKYRIM_OMNI_SHADOW] if shadow_clear_m > 0 else []
     # columns: RIG_GRID_M tiles that hold a reference
     cols = sorted({(math.floor(r["pos"][0] / UNITS_PER_M / RIG_GRID_M), math.floor(r["pos"][1] / UNITS_PER_M / RIG_GRID_M))
                    for r in refs})
@@ -663,6 +669,8 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
             targets.append((pq, up, wanted(pq, up)))
             weight.append(0.2)
         if fill:
+            if any(math.hypot(x - sx, y - sy) < shadow_clear_m and fz - 0.5 <= sz <= cz for sx, sy, sz in shadow_xyz):
+                continue                                          # the shadow light's own floor (shadow_clear_m)
             lights.append({"kind": "fill", "pos": np.array([x, y, min(cz - RIG_FILL_DROP_M, fz + RIG_FILL_HEIGHT_M)]),
                            "axis": np.array([0.0, 0.0, -1.0]), "radius_m": RIG_FILL_R_M, "own": len(targets) - 5})
             continue

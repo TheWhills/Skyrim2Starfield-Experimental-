@@ -1003,3 +1003,31 @@ things ours lacks: cool window light on the entrance-hall floor and the fire pit
 - **In game (verified, 2026-12-01, `C:\Modding\work\s2s\light_lab\dr\new_*.png`):** SkyrimWhiterun.esm with this
   setting measures +0.28 / +0.41 / -0.28 / -0.48 (entrance / room / back / upstairs), the lab's numbers to 0.01 stop;
   black share down (great hall 9.5 % -> 6.8 %, Skyrim's 8.7 %).
+
+## Dragonsreach lab: pillar shadows (2026-12-01, owner: "Do that now"; verified, these shots)
+Skyrim's entrance has long, raking pillar shadows from its 3 shadow lights (`WRUderforgeOmniBrightShadow`, shadow omni).
+Ours: those 3 are Starfield shadow spots aimed down (`SHADOW_LIGHTS` spot), but 207 non-shadow fill lights light the
+floor evenly. Measure: `floor_range`, the floor band's p90 / p10 in stops (`light_lab.image_stats`; same textures in
+both games). Skyrim: entrance 6.63, back 5.64. Ours: 3.46 / 4.38. Base: fill 1.0, A15, edge 4, day x3, cool 40, hearth x4.
+New knobs: `nofill=R` (no fill light within R m of a shadow light: `starfield_rig(shadow_clear_m=)`), `spot=S`
+(SHADOW_SPOT_LUMENS, default 0.37), `throw=T` (SHADOW_SPOT_RADIUS_SCALE, new in PluginSpike), `fov=F` (SHADOW_SPOT_FOV).
+
+| variant | entrance floor / stops | back floor / stops |
+|---|---|---|
+| base (in game now) | 3.46 / +0.35 | 4.38 / -0.26 |
+| nofill 4, spot 3 | 4.30 / +0.04 | 4.46 / -0.36 |
+| nofill 4, spot 6, throw 2.5 | 4.49 / +0.05 | 4.49 / -0.34 |
+| nofill 6, spot 1 | 4.69 / -1.12 | 3.94 / -0.84 |
+| nofill 6, spot 6 | 6.04 / -0.91 | 3.87 / -0.77 |
+| nofill 6, spot 6, fov 170 | 1.22 / +0.88 | 2.54 / +1.15 |
+| nofill 9, spot 1.5 | 6.85 / -2.20 | 4.38 / -1.97 |
+
+- **Skyrim's floor contrast comes only with the fills cleared 6 - 9 m round the shadow lights, and then the entrance is
+  1 - 2 stops too dark.** The shadow spot gives a bright pool straight under it, the pillars round it go dark; no long
+  raking shadows.
+- **The shadow spot's reach is not the limit:** throw 2 / 2.5 (radius 9.4 -> 18.8 m) changed nothing (to 0.01). Its
+  power barely moves the room (spot 3 -> 6: +0.01 .. +0.2). Supported hypothesis: Starfield's inverse-square falloff
+  (measured above) keeps a light's effect near it, where Skyrim's broad falloff throws its shadows across the hall.
+- FOV 170 broke the spot (flat and brighter: unresolved what the engine does past 150).
+- Best balance: nofill 4, spot 3 (+0.85 stop of floor contrast at the entrance, brightness kept). Not applied: left
+  to the owner.

@@ -46,8 +46,12 @@ CLEAR_M = 1.0                 # a spot this far or more from anything at eye hei
 # 1 since 2026-11-29, 4 = Starfield's own; measured 2026-12-01: 1 cuts the far part of each light)
 # 2026-12-01 (Dragonsreach's windows and fire pit): day = DAYLIGHT_POWER (the window lights' lumens x), cool =
 # DAYLIGHT_COOL_MIRED (their colour that many mired bluer, no warming gel), hearth = HEARTH_POWER (lightmodel.light_role)
+# 2026-12-01 (Skyrim's pillar shadows): nofill = no fill light within that many metres of a shadow light (fill only,
+# lightmodel.starfield_rig shadow_clear_m), spot = SHADOW_SPOT_LUMENS (the shadow spots' lumens x, default 0.37),
+# fov = SHADOW_SPOT_FOV (their cone, default 150)
 OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_SCALE", "edge": "LIGHT_RADIUS_EXPONENT",
-              "day": "DAYLIGHT_POWER", "cool": "DAYLIGHT_COOL_MIRED", "hearth": "HEARTH_POWER"}
+              "day": "DAYLIGHT_POWER", "cool": "DAYLIGHT_COOL_MIRED", "hearth": "HEARTH_POWER", "nofill": None,
+              "spot": "SHADOW_SPOT_LUMENS", "fov": "SHADOW_SPOT_FOV", "throw": "SHADOW_SPOT_RADIUS_SCALE"}
 FILL_LIGHTING = {"LIGHT_RIG": "add"}       # fill: the rig's fill lights beside the converted lights
 
 
@@ -241,7 +245,8 @@ def cmd_make(a):
         rig = None
         if v["kind"] in ("rig", "fill"):
             rig = lightmodel.starfield_rig(export["refs"], export.get("lighting") or {}, *geometry,
-                                           light_scale=v["gain"] / lightmodel.RIG_GAIN, fill=v["kind"] == "fill")
+                                           light_scale=v["gain"] / lightmodel.RIG_GAIN, fill=v["kind"] == "fill",
+                                           shadow_clear_m=(v.get("params") or {}).get("nofill", 0.0))
         out = variant_cell(cell, v, rig)
         if "ambient" in (v.get("params") or {}):         # its own ambient cube (Lab_<tag>.dds) at this scale
             import make_skyrim_interior as MSI
@@ -273,6 +278,7 @@ def cmd_make(a):
 BLOCKS = (16, 9)
 CLIP = 250
 BLACK = 0.002
+FLOOR_BAND = (0.61, 0.94)
 
 
 def srgb_to_linear(v):
@@ -289,6 +295,11 @@ def image_stats(rgb, crop: float = 0.06) -> dict:
     import numpy as np
     a = np.asarray(rgb)[..., :3]
     h, w = a.shape[:2]
+    # floor_range (2026-12-01, Skyrim's pillar shadows): the floor band's (FLOOR_BAND of the height, the camera level)
+    # p90 over p10 in stops: light pools and shadows on the floor raise it (same textures in both games)
+    fl = srgb_to_linear(a[int(h * FLOOR_BAND[0]): int(h * FLOOR_BAND[1]), int(w * crop): w - int(w * crop)]) \
+        @ np.array([0.2126, 0.7152, 0.0722])
+    floor_range = float(np.log2((np.percentile(fl, 90) + 1e-5) / (np.percentile(fl, 10) + 1e-5))) if fl.size else None
     a = a[int(h * crop): h - int(h * crop), int(w * crop): w - int(w * crop)]
     lin = srgb_to_linear(a)
     lum = lin @ np.array([0.2126, 0.7152, 0.0722])
@@ -299,7 +310,8 @@ def image_stats(rgb, crop: float = 0.06) -> dict:
     rb = float(lin[..., 0][mid].mean() / max(lin[..., 2][mid].mean(), 1e-6)) if mid.any() else None
     return {"p10": round(p10, 5), "p50": round(p50, 5), "p90": round(p90, 5),
             "clipped": round(float((a.max(-1) >= CLIP).mean()), 4), "black": round(float((lum < BLACK).mean()), 4),
-            "spottiness": round(float(np.log2(blocks + 1e-4).std()), 3), "warmth": round(rb, 3) if rb else None}
+            "spottiness": round(float(np.log2(blocks + 1e-4).std()), 3), "warmth": round(rb, 3) if rb else None,
+            "floor_range": round(floor_range, 2) if floor_range is not None else None}
 
 
 def compare(st: dict, ref: dict) -> dict:
@@ -323,7 +335,8 @@ def cmd_measure(a):
     for var, spots in sorted(shots.items()):
         for spot, st in sorted(spots.items()):
             line = f"{var:>8} {spot:<9} p10/50/90 {st['p10']:.4f} {st['p50']:.4f} {st['p90']:.4f}  clipped {st['clipped']:.1%}" \
-                   f"  black {st['black']:.1%}  spottiness {st['spottiness']:.2f}  warmth {st['warmth']}"
+                   f"  black {st['black']:.1%}  spottiness {st['spottiness']:.2f}  warmth {st['warmth']}" \
+                   f"  floor {st.get('floor_range')}"
             if var != "skyrim" and spot in ref:
                 c = compare(st, ref[spot])
                 rep["against_skyrim"].setdefault(var, {})[spot] = c
