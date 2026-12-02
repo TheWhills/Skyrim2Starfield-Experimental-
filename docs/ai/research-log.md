@@ -487,3 +487,9 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   flag changes a real room (the 2026-12-01 settings +1.5 .. +3.3 stops); with Skyrim's window (exponent 1) and the
   daylight / hearth boosts back at x1 the lab lands -0.04 .. +0.60 stop on Skyrim at four spots. The other Whiterun
   rooms under flag 64: **unresolved** (not measured).
+- 2026-12-02 three more Whiterun rooms with flag 64 (lighting-model.md "Three more Whiterun rooms with flag 64"):
+  **verified** in game - the converted lights alone (flag 64) leave the Bannered Mare, the Drunken Huntsman and
+  Warmaiden's about 1 stop under Skyrim on the open floor (mean signed -0.51 over 12 spots); Dragonsreach's fill
+  settings bring them to mean |0.51| (Warmaiden's |0.23|), erring bright beside windows and in the Drunken Huntsman's
+  bedroom (+1.0 .. +1.4). **Supported hypothesis:** the fill rig should go to every room, with less fill near windows
+  and in small rooms; not built.

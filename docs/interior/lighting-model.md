@@ -1369,3 +1369,37 @@ shots and grids in `C:\Modding\work\s2s\light_lab_dr\flag64_cmp`), median light 
   Their lights now reach as far as the model always assumed, so expect them brighter away from their lights than the
   last build; not measured yet. The entrance carpet reads near white in every Starfield variant (Skyrim: tan): a
   material / exposure question, not this flag.
+
+## Three more Whiterun rooms with flag 64 (2026-12-02, owner: "Yes, measure them"; verified, light lab)
+Light lab per room (`light_lab.ps1 -Cell <room>`, the room's four camera spots, `light_lab.py measure`), two variants
+each: **old** = the converted lights as the next build makes them (INTERIOR_LIGHTING: flag 64, exponent 1, the new
+lumens, ambient 75; no fill rig) and **fill** = Dragonsreach's build settings (fill 0.7, ambient 15, edge 1, day x1,
+cool 40, hearth x1, tone 1.39). Skyrim shot at the same spots (Warmaiden's new, at noon with tdetect: at night the
+lab's arrival is trespassing and a guard's arrest dialogue took the camera). Median light against Skyrim, stops:
+
+| room (spots) | variant | 1 | 2 | 3 | 4 | mean abs |
+|---|---|---|---|---|---|---|
+| Bannered Mare (kitchen / main room / back / upstairs) | flag 128, in game now | +0.35 | -1.79 | -0.47 | -0.71 | 0.83 |
+| | old, flag 64 | +0.68 | -1.60 | +0.39 | -0.22 | 0.72 |
+| | fill | +1.34 | -0.16 | +0.96 | +0.32 | 0.70 |
+| Drunken Huntsman (entrance / room / back / upstairs) | old, flag 64 | -0.90 | -1.06 | -0.57 | +1.07 | 0.90 |
+| | fill | +0.42 | +0.37 | +0.28 | +1.38 | 0.61 |
+| Warmaiden's (entrance / room / back / upstairs) | old, flag 64 | -1.20 | -1.07 | -1.55 | -0.07 | 0.97 |
+| | fill | +0.08 | -0.33 | +0.31 | +0.21 | 0.23 |
+
+- **Flag 64 alone does not light these rooms like Skyrim.** The converted lights now reach further, but the open
+  floor stays about 1 stop dark (Bannered Mare main room -1.60, was -1.79; Drunken Huntsman and Warmaiden's ground
+  floors -0.6 .. -1.6). Mean signed -0.51 stop over the 12 spots.
+- **Dragonsreach's fill settings carry over:** Warmaiden's within 0.33 stop at all four spots, the Drunken Huntsman's
+  ground floor within 0.42, the Bannered Mare's main room -0.16. Mean signed +0.43 (fill errs bright).
+- **Where fill overshoots:** spots beside windows (Bannered Mare kitchen +1.34, back +0.96: both face its window
+  fills) and the Drunken Huntsman's upstairs bedroom (+1.38; old already +1.07, so the converted lights themselves are
+  bright there). Supported hypothesis: small rooms and window walls want less fill, as the Bannered Mare's window note
+  above found with the old day x3.
+- **Still flatter than Skyrim:** black share 0 - 2.5 % with fill (Skyrim 0 - 8 %), floor range 3.0 - 5.1 stops (Skyrim
+  3.3 - 6.3). Skyrim's Bannered Mare main room stays far warmer (warmth 3.98 vs 2.14): the colour gap, not light level.
+- **Seen in the grids:** Warmaiden's forge burns in Skyrim and is dark in ours (room spot); its hearth-lit wall at the
+  entrance is orange in Skyrim, beige in ours. Not lighting level; not followed up.
+- Shots, grids (rows Skyrim / old / fill) and measure.json: `C:\Modding\work\s2s\light_lab_bm\shots\flag64`,
+  `C:\Modding\work\s2s\light_lab\shots\flag64`, `C:\Modding\work\s2s\light_lab_wm\shots\flag64`.
+- Not changed in the build: these rooms still get the converted lights alone (no fill rig) at the next build.
