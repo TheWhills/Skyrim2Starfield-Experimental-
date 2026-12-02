@@ -1233,3 +1233,58 @@ and Skyrim.esm's cells (`dotnet run --project dotnet\SkyLightTwin -- cells <Skyr
   everywhere it triples every window light at the window - right for Dragonsreach's distant camera spots, 1.7 - 1.9
   stops too bright beside the Bannered Mare's short-reach windows. The fix to make is the conversion's tail per light
   (each light by its own reach and fade, through the twin's measured mapping), not a per-room boost.
+
+## What Starfield's shaders say (2026-12-02, owner: "Should we look in ghidra to confirm all those tests for were done right?" - "Yes, read it")
+Source: `Starfield - Shaders.ba2` -> shadersfx/shaderspc_dx12_105.fxp, 5794 DXIL variants (`scripts/re/sf_shaders.py`
+lists records and writes out a record's variants; disassembled with the Windows SDK's `dxc -dumpbin`). Read:
+TiledDeferredLight (580 variants; variant 002), HDRComposite (variant 014). Image space values from Starfield.esm's
+IMGS reflection blobs (the decoder of "Starfield's image space settings" above).
+
+**Light falloff (verified, TiledDeferredLight).** Per light and pixel, with d the distance:
+`saturate(1 - (k d^2)^e)^2 x (flag ? 1 : 1 / (d^2 + 1))`; k and e come from the light's GPU record (k per light,
+e a half float, the LIGH falloff exponent); the flag is bit 0 of the record's row 0 .w. With e = 4 (vanilla's
+falloff exponent 4, so (d/R)^8 inside the window) this is the spread cell's measured curve within 0.02 (radius 12:
+measured 0.369 / 0.236 / 0.096 / 0.042 at 3 / 4 / 6 / 8 m, shader 0.372 / 0.230 / 0.095 / 0.041; radius 8 likewise).
+- So the measurements were right: an inverse square (d^2 + 1, the +1 keeping it finite at the light) under a window
+  that is flat until near the radius. Skyrim's window is (1 - (d/R)^2) with no inverse square (the twin).
+- **A no-distance-attenuation path exists** in the shader (flag set: the window alone, no inverse square, which is
+  Skyrim's shape). The 2026-12-01 test of LIGH flag 128 (DisableDistanceAttenuation in Mutagen's names) saw no change,
+  so which record field sets this bit is **unresolved** (the engine's light upload; Ghidra on Starfield.exe or another
+  spread-cell run with other flags would settle it). If a record can set it, a Starfield light could fall off exactly
+  like Skyrim's (window e = 1 gives (1 - (d/R)^2)^2, near Skyrim's shape) without the two-light composite.
+
+**The picture after lighting (verified, HDRComposite variant 014), in order:**
+1. scene + bloom x BloomScale x exposure;
+2. the tone curve, chosen by the image space's CurveType: none (saturate), ACES fit `x(2.51x + 0.03) / (x(2.43x +
+   0.59) + 0.14)`, **ACESReference** (the same with a white point W and toe E: `x((0.56/W + 2.43 + E/W^2)x + 0.03) /
+   (x(2.43x + 0.59) + E)`, 1 at x = W), or **Hable**'s piecewise power curve (toe / linear / shoulder, from
+   HableToeStrength / ToeLength / ShoulderStrength / ShoulderLength / ShoulderAngle; toe length ^ 2.2 as in Hable's
+   published code). Applied per channel;
+3. the image space's cinematic settings: saturation around Rec. 709 luma (0.2125, 0.7154, 0.0721), tint (colour x
+   luma, by its alpha), brightness (x), contrast (around a mid value), fade colour;
+4. an S-curve and a gamma encode `1.055 x^(1/g) - 0.055` from a second constant buffer (not image-space values;
+   **supported hypothesis:** the game's display brightness / contrast options, so they shape every screenshot alike);
+5. the 16^3 colour LUT (a 256 x 16 strip), blended by a mask texture, optionally renormalised to the LUT's black and
+   white.
+
+**Our rooms' image space, LGT_NoLut 1C6C37:** OverrideToneMapping false, so the curve is the global image space's
+(GlobalImageSpace: ACESReference, W 11.2, E 0.7); cinematic all neutral (saturation, brightness, contrast 1, tint alpha
+0); LUT ColorLUT.dds, read: the identity (grey 0.2 -> 51/255, warm (0.8, 0.53, 0.27) -> (204, 136, 68)).
+- **The measured tone curve is ACESReference at E 0.7 (supported hypothesis, strong):** its linear slope is 1.7 - 1.8
+  through the darks (x3.2 - 3.4 per doubling of light), 1.46 at linear 0.16, about 1.2 at 0.3, 1.0 at 0.4. The spread
+  ladders read "about x3 per doubling through darks and mids, rolling off above linear 0.3" (display ~ light^0.72).
+  Other toes miss: E 0.14 rolls off by 0.17 (slope 1.28), E 7 is x3.7 per doubling in the darks, E 0.022 never above
+  x2.4. **Correction to "display ~ light^0.72" as a law:** it holds in the darks and lower mids only; the curve
+  steepens slightly in the deepest darks and flattens above linear 0.3 (bright pools compress: a stop of light at
+  linear 0.5 shows as about 0.75 stop).
+- **Post-processing does not take the colour out (supported):** with a neutral cinematic block and the identity LUT
+  the only colour change after lighting is the per-channel curve, which in the darks and mids *raises* saturation
+  (slope > 1 per channel). The grey timber and the warmth gap (Bannered Mare 2.1 - 2.4 vs Skyrim's 4.0) come from
+  before the tone curve: the lights' and ambient's colour, the materials, or the environment / indirect light.
+- **Why the vanilla interior image spaces looked green-grey (verified):** LGT_LUT_Int_Gen_v01_curve (122393) uses
+  Hable (toe 0.5 / 0.3, shoulder 9.9 / 0.8, angle 0.3) and the LUT LGT_LUT_Int_Generic_01_curve.dds, which pulls warm
+  colours a long way to grey ((0.8, 0.53, 0.27) -> (0.71, 0.60, 0.42): red / blue 2.96 -> 1.67), lifts black to a green
+  (5, 12, 0) and tints the whites blue (241, 246, 254). The 2026-11 switch to LGT_NoLut was right.
+- **For a closer Skyrim look the image space is a lever (not yet tried):** Skyrim's display is about proportional to
+  light and clips; an image space of our own could pick the curve (Hable's long linear section, or ACESReference with
+  another E), and carry cinematic saturation / a warm LUT if the colour gap stays after the light colours are checked.

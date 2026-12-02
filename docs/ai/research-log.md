@@ -468,3 +468,11 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   Dragonsreach's ambient 0.15 display units. **Verified** in Starfield - display ~ light^0.72 (each lumen doubling x3
   linear) under image space 1C6C37. **Supported hypothesis:** a converted light should add (A + L)^1.39 - A^1.39, not
   L^2.2 (correction to lightmodel._seen_linear's use for converted lights / the rig's targets).
+- 2026-12-02 Starfield's shaders read (lighting-model.md "What Starfield's shaders say"): **verified** - point-light
+  falloff `saturate(1 - (k d^2)^e)^2 / (d^2 + 1)`, e = 4 matching the spread cell within 0.02; the shader has a
+  no-inverse-square path (per-light bit), its record field **unresolved** (LIGH flag 128 showed no effect). **Verified**
+  HDRComposite order: bloom, exposure, curve (none / ACES fit / ACESReference with W, E / Hable piecewise), cinematic
+  (saturation, tint, brightness, contrast, fade), S-curve + gamma, 16^3 LUT. **Supported hypothesis (strong):** our
+  1C6C37 rooms tone-map with GlobalImageSpace's ACESReference W 11.2 E 0.7, which reproduces the measured "x3 per
+  doubling, rolling off above linear 0.3"; display ~ light^0.72 holds in darks / lower mids only (correction). LGT_NoLut's
+  LUT is the identity and its cinematic block neutral, so the colour gap is upstream of post-processing (supported).
