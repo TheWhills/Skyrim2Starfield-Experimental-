@@ -3127,3 +3127,10 @@ Using the light model's scale keeps the glow in Skyrim's ratio to the room's lig
 LayeredEmissivityComponent on the standard template (vanilla uses it on effects), the ambient scale 150 instead of the
 physical 20.1 (7.5x brighter; it is the cube's empirical scale, not the lights'), the glow map alone as the emissive
 texture (drops Skyrim's albedo factor).
+
+## 2026-12-01: Skyrim's lit glow at 30x the physical scale (Claude)
+- Decision: `skyrimconvert.EMIT_GAIN` = 30 on every glowing lit shape (window glass, candle wax, ...).
+- Why: owner, "Start with the window glass glow"; Dragonsreach's light lab measured the glass at the physical scale
+  no brighter than unlit (sRGB 83 vs 85), and at x30 at Skyrim's level (p90 197 vs 203).
+- Alternatives: a gain for windows only (candles were not measured; their wax glow looks like Skyrim's); adaptive
+  emittance (the exposure is fixed, so it would not help).
