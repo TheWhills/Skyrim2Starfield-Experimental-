@@ -55,7 +55,11 @@ OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_S
               # an interior sun (PluginSpike SUN_*; 2026-12-01 probe): level 0 - 255, rotation XY / Z degrees, shadows 0/1
               "sun": "SUN_LEVEL", "xy": "SUN_XY", "z": "SUN_Z", "shade": "SUN_SHADOWS",
               # falloff exponent override, contact shadows 0/1, shadow spots as Rectangle area lights (metres)
-              "ex": "LIGHT_FALLOFF_EXPONENT", "contact": "CONTACT_SHADOWS", "area": "SHADOW_SPOT_AREA_M"}
+              "ex": "LIGHT_FALLOFF_EXPONENT", "contact": "CONTACT_SHADOWS", "area": "SHADOW_SPOT_AREA_M",
+              # 2026-12-01 (owner: "Build it"): window lights as tilted shadow spots (PluginSpike WINDOW_SPOTS):
+              # win 1 = add, 2 = replace; wlm = their lumens x; wfov = their cone
+              "win": None, "wlm": "WINDOW_SPOT_LUMENS", "wfov": "WINDOW_SPOT_FOV", "wrad": "WINDOW_SPOT_RADIUS_M"}
+WINDOW_MODES = {1: "add", 2: "replace"}
 FILL_LIGHTING = {"LIGHT_RIG": "add"}       # fill: the rig's fill lights beside the converted lights
 
 
@@ -119,6 +123,8 @@ def variant_lighting(base: dict, v: dict) -> dict:
         for k, val in (v.get("params") or {}).items():
             if OLD_PARAMS.get(k):
                 out[OLD_PARAMS[k]] = f"{val:g}"
+            elif k == "win":
+                out["WINDOW_SPOTS"] = WINDOW_MODES.get(int(val), "off")
         if v["kind"] == "fill":
             out.update(FILL_LIGHTING)
     return out

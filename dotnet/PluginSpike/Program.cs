@@ -1,4 +1,4 @@
-// Plugin writer for converted assets (S2 -> WP-08 / WP-10).
+﻿// Plugin writer for converted assets (S2 -> WP-08 / WP-10).
 //   dotnet run -- <output dir> <manifest.json> [cell.json ... | @cells.txt (one cell.json path per line)]
 // Creates FO4Port.esm with one STAT per converted item and, for each cell export from dotnet/Fo4Export, an interior cell
 // "FO4Port_<cell>" holding every reference whose model was converted, placed at the Fallout 4 position / 70 (metres), same rotation
@@ -293,6 +293,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = 
     var falloffMode = Setting(cell, "LIGHT_FALLOFF", "keep");
     float radius = Math.Max(F("radius", 300f) / UnitsPerMetre, 1f) * rscale, fade = Math.Max(F("fade", 1f), 0.05f);
     if (radiusCapM > 0f) radius = Math.Min(radius, radiusCapM);
+    if (radiusCapM < 0f) radius = -radiusCapM;      // a negative cap: this reach exactly (WINDOW_SPOT_RADIUS_M)
     // 2026-12-01 (owner on Skyrim's pillar shadows: "Do that now"): SHADOW_SPOT_RADIUS_SCALE lengthens a shadow spot's
     // reach (Starfield's radius window ends it about where Skyrim's light still casts the pillars' long shadows)
     if (spot != "") radius *= float.Parse(Setting(cell, "SHADOW_SPOT_RADIUS_SCALE", "1"), CultureInfo.InvariantCulture);
@@ -1238,7 +1239,7 @@ foreach (var cellPath in cellPaths)
     var lit = new List<P3Float>();
     var placedBySource = new Dictionary<string, FormKey>();               // Skyrim / FO4 ref -> its new reference
     int lights = 0, placed = 0, skipped = 0, disabled = 0, innerDoors = 0, effectRefs = 0, itemsPlaced = 0;
-    int shadowSpots = 0;
+    int shadowSpots = 0, windowSpots = 0;
     // 2026-12-01: LIGHT_RIG "starfield" (lighting.json) with the cell JSON's "sf_rig": the rig replaces the converted lights
     // "add" (2026-12-01, light lab round 4): the rig's lights (its fill lights) beside the converted lights, which stay
     var rigMode = Setting(src4, "LIGHT_RIG", "skyrim");
@@ -1293,6 +1294,29 @@ foreach (var cellPath in cellPaths)
                 obj.Lighting = new PlacedObjectLighting { Fade1PlusMinus = R("fade"), Fov90PlusMinus = R("fov"), EndDistanceCap = R("end_cap"),
                                                           ShadowDepthBias = R("bias") };
                 if (studyRef.TryGetProperty("radius", out var rr)) obj.Radius = rr.GetSingle();
+            }
+            // 2026-12-01 (owner: "Build it"; lighting-model.md "Light spread across a floor"): a window light (role
+            // daylight with "window_aim", fo4sf.lightmodel.window_aim) as a shadow spot tilted into the room - the Lodge's
+            // window light. WINDOW_SPOTS off (default) | add (beside the converted light) | replace; WINDOW_SPOT_FOV (90),
+            // WINDOW_SPOT_LUMENS (x the light's own lumens, default 1; a spot is ~4x an omni on its axis)
+            var winMode = Setting(src4, "WINDOW_SPOTS", "off");
+            if (skyLight && winMode != "off" && lj.TryGetProperty("window_aim", out var wa) && wa.ValueKind == JsonValueKind.Object)
+            {
+                var wfov = float.Parse(Setting(src4, "WINDOW_SPOT_FOV", "90"), CultureInfo.InvariantCulture);
+                var wlm = double.Parse(Setting(src4, "WINDOW_SPOT_LUMENS", "1"), CultureInfo.InvariantCulture);
+                // WINDOW_SPOT_RADIUS_M (0 = the Skyrim light's own reach; 2026-12-01: Dragonsreach's 3 - 7 m left small patches)
+                var wrad = float.Parse(Setting(src4, "WINDOW_SPOT_RADIUS_M", "0"), CultureInfo.InvariantCulture);
+                var wBase = SkyrimLight(src4, lj, omni, string.Create(CultureInfo.InvariantCulture, $"study:ShadowSpotlight:{wfov:0.#}"), -wrad, wlm);
+                var wr = wa.GetProperty("rot_deg");
+                var wpos = wa.TryGetProperty("pos", out var wp) && wp.ValueKind == JsonValueKind.Array ? Pos(wp) : pos;   // inside the room
+                var wo = new PlacedObject(Id($"REFR:{cellName}:{src}:window"), release)
+                {
+                    Base = new FormLinkNullable<IPlaceableObjectGetter>(wBase), Position = wpos,
+                    Rotation = new P3Float((float)(wr[0].GetDouble() * Math.PI / 180), (float)(wr[1].GetDouble() * Math.PI / 180), (float)(wr[2].GetDouble() * Math.PI / 180))
+                };
+                windowSpots++;
+                if (winMode == "replace") { obj = wo; spot = ""; }
+                else { cell.Temporary.Add(wo); lights++; }
             }
             if (spot == "up")
             {
@@ -1439,6 +1463,7 @@ foreach (var cellPath in cellPaths)
     block.SubBlocks.Add(sub);
     mod.Cells.Records.Add(block);
     if (shadowSpots > 0) Console.WriteLine($"  {shadowSpots} shadow spotlights (Skyrim's shadow lights)");
+    if (windowSpots > 0) Console.WriteLine($"  {windowSpots} window spotlights (tilted into the room, WINDOW_SPOTS {Setting(src4, "WINDOW_SPOTS", "off")})");
     Console.WriteLine($"cell {cellName} {cell.FormKey}: placed {placed} references + {lights} lights ({disabled} initially disabled), skipped {skipped}"
         + (effectRefs > 0 ? $", {effectRefs} Starfield effects (particle fires)" : "")
         + (innerDoors > 0 ? $", {innerDoors} room doors left out (open doorways)" : "") + navNote);

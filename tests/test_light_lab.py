@@ -207,6 +207,25 @@ class LightLabTests(unittest.TestCase):
                   'obj.Radius = rr.GetSingle()'):
             self.assertIn(s, cs)
 
+    def test_window_light_aims_away_from_its_wall(self):
+        # 2026-12-01 (owner: "Build it"): a window light's tilted shadow spot, the Lodge's window light
+        from fo4sf import lightmodel as LM
+        pts, tris = box(10.0, 8.0, 5.0)
+        near_west = LM.window_aim([1.0 * 70, 4.0 * 70, 3.0 * 70], pts, tris)
+        self.assertEqual(near_west["dir"], [1.0, 0.0])                   # away from the west wall: east
+        self.assertEqual(near_west["rot_deg"], [0.0, 315.0, 0.0])        # Y 315: 45 degrees east of straight down
+        near_north = LM.window_aim([5.0 * 70, 7.5 * 70, 3.0 * 70], pts, tris)
+        self.assertEqual(near_north["dir"], [0.0, -1.0])                 # south
+        self.assertEqual(near_north["rot_deg"], [45.0, 270.0, 0.0])      # X 45: south (light study)
+        self.assertIsNone(LM.window_aim([5.0 * 70, 4.0 * 70, 3.0 * 70], pts, tris))   # mid-room: no window light
+        v = LL.parse_variants("fill:1:win=2:wlm=3:wfov=90")[0]
+        lit = LL.variant_lighting({}, v)
+        self.assertEqual((lit["WINDOW_SPOTS"], lit["WINDOW_SPOT_LUMENS"], lit["WINDOW_SPOT_FOV"]), ("replace", "3", "90"))
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            cs = fh.read()
+        for s in ('Setting(src4, "WINDOW_SPOTS", "off")', '"window_aim"', 'if (winMode == "replace")'):
+            self.assertIn(s, cs)
+
     def test_light_spread_cell(self):
         # 2026-12-01 (owner: "Are those tiles big enough to see light fade and spread tho" - "Yes"): one light per 22 m
         # pad, each pad with its own ladder; the profile read through the ladder and binned out from the light

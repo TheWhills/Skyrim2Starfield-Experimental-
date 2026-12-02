@@ -510,6 +510,54 @@ def light_role(ref: dict):
     return None
 
 
+# 2026-12-01 (owner: "Build it", after the light spread test: a 90 degree shadow spot tilted 45 degrees lays a long,
+# raking pool - the Lodge's window light): a window light becomes a shadow spot aimed into the room. A window light
+# hangs at its window: the nearest wall (of WINDOW_DIRS horizontal rays through the collision, at the light's height)
+# within WINDOW_NEAR_M; the beam leans WINDOW_TILT_DEG from straight down, away from that wall. A daylight light further
+# from every wall (Dragonsreach's WRUderforgeOmniBrightShadow, 3.5 - 6.8 m: a hall's middle) is no window light: None.
+# Starfield rotation (light study, verified): (0, 270, 0) degrees is straight down, Y tilts the beam towards +x
+# (Y - 270 degrees), X towards -y (X degrees); combined for a diagonal (supported).
+WINDOW_DIRS = 16
+WINDOW_TILT_DEG = 45.0
+WINDOW_OPEN_CAP_M = 20.0
+WINDOW_NEAR_M = 3.0
+WINDOW_INSET_M = 1.5
+WINDOW_HANG_M = 6.0
+WINDOW_CEIL_GAP_M = 0.5
+
+
+def window_aim(pos_units, points_m, tris, tilt_deg: float = WINDOW_TILT_DEG):
+    """{"dir": [ux, uy], "wall_m", "rot_deg": [x, y, z]} for a shadow spot at a window light: aimed away from the
+    nearest wall when one is within WINDOW_NEAR_M, else None (also without geometry)."""
+    import numpy as np
+    from . import gearfit
+    if points_m is None or not len(points_m):
+        return None
+    o = np.asarray(pos_units, float) / UNITS_PER_M
+    hs = [2 * math.pi * k / WINDOW_DIRS for k in range(WINDOW_DIRS)]
+    d = np.array([(math.cos(h), math.sin(h), 0.0) for h in hs])
+    t = gearfit.ray_hits(np.repeat(o[None], len(hs), 0), d, np.asarray(points_m, float), tris)
+    t = np.minimum(np.nan_to_num(t, posinf=WINDOW_OPEN_CAP_M), WINDOW_OPEN_CAP_M)
+    k = int(np.argmin(t))
+    if t[k] > WINDOW_NEAR_M:
+        return None
+    ux, uy = -math.cos(hs[k]), -math.sin(hs[k])
+    rot = [round((-tilt_deg * uy) % 360.0, 1), round((270.0 + tilt_deg * ux) % 360.0, 1), 0.0]
+    # the spot hangs WINDOW_INSET_M into the room: at the light itself (in the window's recess) the shadow spot's own
+    # shadows from the lattice and wall held all its light back (2026-12-01 lab: x1 and x3 measured the same)
+    px, py = float(o[0] + ux * WINDOW_INSET_M), float(o[1] + uy * WINDOW_INSET_M)
+    # hung high like the Lodge's (6.5 m): WINDOW_HANG_M over the floor below, at most WINDOW_CEIL_GAP_M under the
+    # ceiling (2026-12-01 lab: at the window lights' own 2.8 m the beams ran into pillars and benches: small patches)
+    v = gearfit.ray_hits(np.array([[px, py, o[2]]] * 2), np.array([[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]),
+                         np.asarray(points_m, float), tris)
+    floor_z = o[2] - v[0] if math.isfinite(v[0]) else o[2] - 3.0
+    ceil_z = o[2] + v[1] if math.isfinite(v[1]) else floor_z + WINDOW_HANG_M + WINDOW_CEIL_GAP_M
+    pz = min(floor_z + WINDOW_HANG_M, ceil_z - WINDOW_CEIL_GAP_M)
+    p = [round(px * UNITS_PER_M, 1), round(py * UNITS_PER_M, 1), round(float(pz) * UNITS_PER_M, 1)]
+    return {"dir": [round(ux, 3), round(uy, 3)], "wall_m": round(float(t[k]), 2), "rot_deg": rot, "pos": p,
+            "hang_m": round(float(pz - floor_z), 2)}
+
+
 # --- Starfield's own lighting rig (2026-12-01, docs/interior/lighting-model.md "Audit: how Starfield lights its own
 # warm interiors"; owner: "Yes, Dragonsreach first") -------------------------------------------------------------------
 # Starfield's warm rooms (the Lodge, Akila's inn and estates) are lit by 10 - 25 lights per 100 m2 and no ambient:

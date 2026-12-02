@@ -1120,3 +1120,26 @@ vertical) is measured row by row. Results `C:\Modding\work\s2s\light_lab_dr\ligh
   brightest at 2 m, still 3.3x the omni's light at 8 m. The Lodge's look.
 - **ref fade 0.5 halves the light everywhere** (0.47 - 0.50 at every distance): the pool's shape stays.
 - **The omni's radius window**: R 8 matches R 12 to 4 m, then cuts it off by 7 m.
+
+## Lodge-style window light in Dragonsreach (2026-12-01, owner: "Build it"; verified, light lab)
+`lightmodel.window_aim`: a daylight light within WINDOW_NEAR_M (3 m) of a wall gets a shadow spot aimed away from that
+wall, tilted 45 degrees down, WINDOW_INSET_M (1.5 m) into the room, hung WINDOW_HANG_M (6 m) over the floor (at most
+0.5 m under the ceiling). PluginSpike `WINDOW_SPOTS` off (default) | add | replace, `WINDOW_SPOT_LUMENS` (x the
+light's own), `WINDOW_SPOT_FOV`, `WINDOW_SPOT_RADIUS_M`; lab params win / wlm / wfov / wrad. Dragonsreach: 6 window
+lights (the 3 WRUderforgeOmniBrightShadow are 3.5 - 6.8 m from any wall: hall lights, left as they are). Entrance /
+back against Skyrim (floor range Skyrim 6.63 / 5.64):
+
+| variant (replace) | entrance stops / floor | back stops / floor |
+|---|---|---|
+| none (in game now) | +0.35 / 3.46 | -0.26 / 4.38 |
+| at the light (in the window recess), x1 - x3 | +0.24 / 3.49 | -0.31 / 4.2 |
+| 1.5 m in, 2.8 m up, x9 - x81, reach 12 m | +0.25 .. +0.28 / 3.5 | -0.29 .. -0.31 / 4.3 |
+| 1.5 m in, **6 m up**, x27, reach 14 m, FOV 90 | +0.24 / 3.57 | -0.31 / 4.2 |
+| 1.5 m in, 6 m up, x27, FOV 120 | +0.27 / 3.84 | -0.31 / 4.2 |
+| 1.5 m in, 6 m up, x81, FOV 120 | +0.29 / 4.22 | -0.28 / 4.19 |
+
+- In the window recess the spots light nothing (x1 = x3): their own shadows from the lattice and wall. At 2.8 m up
+  they light a small patch by the wall (their beams run into pillars and benches). Hung 6 m up they lay a large pool
+  across the entrance floor and light the pillars from one side (x81).
+- The pools come out white and hard-edged (x27 - x81), not Skyrim's soft cyan bands with pillar shadows: the room's
+  floor contrast moves from 3.46 to 3.84 - 4.22 stops (Skyrim 6.63). Not applied to Dragonsreach (WINDOW_SPOTS off).

@@ -708,6 +708,11 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
             role = lightmodel.light_role(r)
             if role:
                 r["light"]["role"] = role
+            # 2026-12-01: a window light's tilted shadow spot (lightmodel.window_aim; PluginSpike WINDOW_SPOTS)
+            if role == "daylight" and geometry is not None:
+                aim = lightmodel.window_aim(r["pos"], *geometry)
+                if aim:
+                    r["light"]["window_aim"] = aim
     mean = lightmodel.room_mean_linear(export.get("lighting") or {}, export["refs"])
     if mean is not None:
         out["skyrim_mean_light"] = round(mean, 4)
