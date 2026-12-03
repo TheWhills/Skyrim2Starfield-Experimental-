@@ -60,7 +60,10 @@ OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_S
               # win 1 = add, 2 = replace; wlm = their lumens x; wfov = their cone
               "win": None, "wlm": "WINDOW_SPOT_LUMENS", "wfov": "WINDOW_SPOT_FOV", "wrad": "WINDOW_SPOT_RADIUS_M",
               # 2026-12-02 (the Skyrim twin): the fill solve's tone exponent (lightmodel.TONE_EXP 1.39; default 2.2)
-              "tone": None}
+              "tone": None,
+              # 2026-12-02 (window lights in small rooms): noday=1 solves the fill without Skyrim's window lights
+              # (lightmodel.starfield_rig fill_without_daylight); noday=2 without any omni light ("omni")
+              "noday": None}
 WINDOW_MODES = {1: "add", 2: "replace"}
 FILL_LIGHTING = {"LIGHT_RIG": "add"}       # fill: the rig's fill lights beside the converted lights
 
@@ -259,7 +262,9 @@ def cmd_make(a):
             rig = lightmodel.starfield_rig(export["refs"], export.get("lighting") or {}, *geometry,
                                            light_scale=v["gain"] / lightmodel.RIG_GAIN, fill=v["kind"] == "fill",
                                            shadow_clear_m=(v.get("params") or {}).get("nofill", 0.0),
-                                           tone_exp=(v.get("params") or {}).get("tone"))
+                                           tone_exp=(v.get("params") or {}).get("tone"),
+                                           fill_without_daylight={0: False, 1: True, 2: "omni"}[
+                                               int((v.get("params") or {}).get("noday") or 0)])
         out = variant_cell(cell, v, rig)
         if "ambient" in (v.get("params") or {}):         # its own ambient cube (Lab_<tag>.dds) at this scale
             import make_skyrim_interior as MSI

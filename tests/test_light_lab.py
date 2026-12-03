@@ -139,6 +139,31 @@ class LightLabTests(unittest.TestCase):
         for s in ('"DAYLIGHT_COOL_MIRED"', '"DAYLIGHT_POWER"', '"HEARTH_POWER"', "lmScale * roleLm"):
             self.assertIn(s, cs)
 
+    def test_fill_without_daylight_leaves_the_window_to_its_light(self):
+        # 2026-12-02 (window lights in small rooms): the fill is solved without Skyrim's window lights, which stay
+        from fo4sf import lightmodel as LM
+        W, D, H = 15.0, 6.0, 4.0
+        pts, tris = box(W, D, H)
+        refs = [{"type": "Static", "pos": [x * 70, y * 70, 0.0]} for x in (1, 4, 7, 10, 13) for y in (1, 5)]
+        refs.append({"type": "Light", "base_editor_id": "WRWindowFill", "pos": [0.3 * 70, 3 * 70, 2.5 * 70],
+                     "light": {"radius": 4 * 70, "fade": 1.5, "color": [205, 218, 217]}})
+        refs.append({"type": "Light", "base_editor_id": "WRCandle", "pos": [12 * 70, 3 * 70, 1 * 70],
+                     "light": {"radius": 4 * 70, "fade": 1.0, "color": [254, 234, 152], "flicker": True}})
+        amb = {"ambient": [40, 36, 32]}
+        near = lambda Ls, x: sum(L["lumens"] for L in Ls if math.hypot(L["pos"][0] / 70 - x, L["pos"][1] / 70 - 3) < 4)
+        old = LM.starfield_rig(refs, amb, pts, tris, fill=True, tone_exp=LM.TONE_EXP)["lights"]
+        new = LM.starfield_rig(refs, amb, pts, tris, fill=True, tone_exp=LM.TONE_EXP, fill_without_daylight=True)["lights"]
+        self.assertLess(near(new, 0.3), 0.5 * near(old, 0.3))               # the window's fill light mostly gone
+        self.assertAlmostEqual(near(new, 12), near(old, 12), delta=0.25 * near(old, 12))   # the candle's end alike
+        self.assertEqual(LM.starfield_rig(refs, amb, pts, tris, fill=False, fill_without_daylight=True)["lights"],
+                         LM.starfield_rig(refs, amb, pts, tris, fill=False)["lights"])      # the full rig: unchanged
+        no_omni = LM.starfield_rig(refs, amb, pts, tris, fill=True, tone_exp=LM.TONE_EXP,
+                                   fill_without_daylight="omni")["lights"]
+        self.assertLess(near(no_omni, 12), 0.5 * near(old, 12))             # the candle's fill left to the candle too
+        v = LL.parse_variants("fill:0.7:tone=1.39:noday=1")[0]
+        self.assertEqual(v["params"]["noday"], 1.0)
+        self.assertNotIn("noday", " ".join(LL.variant_lighting({}, v)))      # a rig setting, not a lighting.json one
+
     def test_shadow_light_floor_left_to_its_shadow_spot(self):
         # 2026-12-01 (owner on Skyrim's pillar shadows: "Do that now"): no fill light near a shadow-casting light
         from fo4sf import lightmodel as LM

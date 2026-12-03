@@ -692,6 +692,13 @@ class InteriorLookTests(unittest.TestCase):
         fill = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=0.7 / 8,
                                           rig_fill=True)
         self.assertEqual({L["kind"] for L in fill["sf_rig"]["lights"]}, {"fill"})
+        # 2026-12-03 (window lights in small rooms): the Bannered Mare's fill, solved without its window lights
+        bm = MSI.FILL_LIGHT_CELLS["WhiterunBanneredMare"]
+        self.assertEqual((bm["gain"], bm["tone"], bm["fill_without_daylight"]), (0.7, 1.39, True))
+        self.assertNotIn("fill_without_daylight", MSI.FILL_LIGHT_CELLS["WhiterunDragonsreach"])
+        no_day = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=0.7 / 8,
+                                            rig_fill=True, rig_fill_without_daylight=True)
+        self.assertEqual({L["kind"] for L in no_day["sf_rig"]["lights"]}, {"fill"})
         import tempfile, types
         with tempfile.TemporaryDirectory() as work:                    # stale rig settings dropped, fill ones set
             os.makedirs(os.path.join(work, "convert"))

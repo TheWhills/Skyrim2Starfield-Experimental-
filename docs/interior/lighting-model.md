@@ -1504,3 +1504,38 @@ no mask changes no row by more than 0.45):
   windows, dark corners) and reads greyer in the timber despite a similar warmth number.
 - Next, in this order: the window lights' reach / level in small rooms (both conversions), then the contrast (the
   fill under the flames), then Lux's dust beams and shadow planes (135 references not converted).
+
+## Window lights out of the fill (2026-12-03, owner: "Yes" to tuning the window lights in small rooms; verified, light lab)
+
+Cause (verified from the lab's rig): the fill omnis (`lightmodel.starfield_rig` fill=True) are solved to **all** of
+Skyrim's light at each floor / wall / ceiling point, while the converted Skyrim lights stay beside them, so where a
+converted light already gives its share the fill gives it again. In the Lux Bannered Mare the fill's brightest omni
+(3500 of 19750 lm) hung 1.7 m from a window light, 7520 lm of the fill within 2.5 m of the 9 window lights. The window
+lights alone come within 0.5 stop of Skyrim there.
+
+Change: `starfield_rig(fill_without_daylight=True)` solves the fill to Skyrim's light without its window lights
+(light_role "daylight"; they stay converted). Lab variant `noday=1` (`noday=2`: without every omni light). Lux Bannered
+Mare: fill within 2.5 m of a window 7520 -> 3353 lm. Stops at the four spots (shots\windows\, wincmp*.py; a retake of
+the old fill reproduced the earlier in-game shots to 0.01 stop):
+
+| Against | Variant | Entrance | Room | Back | Upstairs | Mean abs | p90 / p10 |
+|---|---|---|---|---|---|---|---|
+| Skyrim + Lux | fill 0.7 (as before) | +1.93 | -0.09 | +1.26 | +0.59 | 0.97 | 6.8 |
+| | **fill 0.7, no window lights** | +1.50 | -0.08 | +0.58 | +0.57 | **0.68** | 6.5 |
+| | fill 1.0, no window lights | +1.82 | +0.34 | +0.60 | +0.99 | 0.94 | 5.8 |
+| | fill 0.7, no omni lights | +0.19 | -1.92 | +0.57 | -0.68 | 0.84 | 8.9 |
+| | fill 1.0, no omni lights | +0.34 | -1.58 | +0.59 | -0.22 | 0.68 | 8.4 |
+| Skyrim, vanilla | converted lights alone (in game until now) | +0.69 | -1.60 | +0.39 | -0.21 | 0.72 | 3.9 |
+| | fill 0.7 (as before) | +1.34 | -0.16 | +0.96 | +0.32 | 0.70 | 4.1 |
+| | **fill 0.7, no window lights** | +1.07 | -0.15 | +0.40 | +0.30 | **0.48** | 4.2 |
+
+- **Verified:** the window wall (back) drops 0.4 - 0.7 stop to within 0.6 of Skyrim in both, the room and upstairs
+  do not move: the fill no longer lights the windows twice.
+- **Verified:** the kitchen (entrance) stays 1.1 - 1.5 stops bright. Leaving every omni out of the fill fixes it
+  (+0.2 / +0.3) but drops the main room 1.6 - 1.9 stops, because the converted Lux key spots under-deliver there
+  (lights alone -6): the kitchen's remaining overshoot is the fill doubling the hearth / flames. The next lever is the
+  converted lights doing their own share in the room (Lux's key spots), then every omni can leave the fill.
+- **In the build:** `make_skyrim_interior.FILL_LIGHT_CELLS` gives WhiterunBanneredMare this fill (gain 0.7, ambient
+  15, tone 1.39, exponent 1, day / hearth 1, `fill_without_daylight`); it had the converted lights alone (mean 0.72 ->
+  0.48 on vanilla Skyrim). Dragonsreach keeps its fill unchanged until its own lab is run without its window lights.
+  Not yet seen in the installed Whiterun build (needs `whiterun_interiors.ps1` with Starfield closed).

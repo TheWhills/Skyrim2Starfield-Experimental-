@@ -692,13 +692,19 @@ def rig_colour(rgb_linear) -> list:
 
 
 def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0, fill: bool = False,
-                  shadow_clear_m: float = 0.0, tone_exp: float = None) -> dict:
+                  shadow_clear_m: float = 0.0, tone_exp: float = None, fill_without_daylight=False) -> dict:
     """{"lights": [{"kind", "template", "pos" (units), "rot" (radians), "lumens", "radius_m", "fov", "color"}],
     "targets": n, "fit": relative rms error} for a room: see the block comment above. refs: the cell's references
     (positions in units; lights with their Skyrim "light"); points_m / tris: its collision (collision_geometry).
     shadow_clear_m (fill only; 2026-12-01, owner on Skyrim's pillar shadows: "Do that now"): no fill light within this
     many metres (across) of a Skyrim shadow-casting light over the same floor, so the non-shadow fills do not light
-    in the shadows its Starfield shadow spot casts (the floor there stays a target: the fills further off still reach)."""
+    in the shadows its Starfield shadow spot casts (the floor there stays a target: the fills further off still reach).
+    fill_without_daylight (fill only; 2026-12-02, owner: "Yes" to tuning the window lights in small rooms): the fills
+    are solved to Skyrim's light without its window lights (light_role "daylight"), which stay converted beside them:
+    the Bannered Mare against Skyrim with Lux had the fill's brightest omni 1.7 m from a window light and the two
+    spots facing windows 1.2 - 1.7 stops over, while the window lights alone came within 0.5 stop there.
+    fill_without_daylight "omni": the fills are solved without any of Skyrim's omni lights (only the ambient, the
+    directional light and the spotlights): every converted omni brings its own light."""
     import numpy as np
     from . import gearfit
     pts = np.asarray(points_m, float)
@@ -743,9 +749,16 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
     # tone_exp (2026-12-02, the Skyrim twin: Skyrim's screen is its light, Starfield's screen ~ light^0.72): the light
     # a target needs is Skyrim's total display light ^ tone_exp (TONE_EXP 1.39 measured; None: SKYRIM_GAMMA, as before)
     te = SKYRIM_GAMMA if tone_exp is None else tone_exp
+    target_lights = sky
+    if fill and fill_without_daylight:
+        omni = fill_without_daylight == "omni"
+        target_lights = [(r["light"], r["pos"]) for r in refs if r.get("type") == "Light"
+                         and isinstance(r.get("light"), dict) and not r.get("disabled")
+                         and not r["light"].get("off_by_default")
+                         and (r["light"].get("spot") if omni else light_role(r) != "daylight")]
 
     def wanted(p_m, n):
-        tot = skyrim_light_at(lighting or {}, sky, [v * UNITS_PER_M for v in p_m], tuple(n))["total"]
+        tot = skyrim_light_at(lighting or {}, target_lights, [v * UNITS_PER_M for v in p_m], tuple(n))["total"]
         return [(max(0.0, v) ** te if v <= 1.0 else v) * k for v in tot]
 
     q = RIG_GRID_M / 4

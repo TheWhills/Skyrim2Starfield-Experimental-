@@ -153,9 +153,18 @@ RIG_LIGHTING = {"LIGHT_RIG": "starfield", "ENV_AMBIENT": "0", "CELL_AMBIENT": "t
 # (the lab, fill 0.7 / exponent 4 / day 3 / hearth 4 with flag 64: +1.5 .. +3.3 stops on Skyrim). The lab's best with
 # flag 64: fill 0.7, Skyrim's window (exponent 1), daylight and hearth x1, the fill solve's tone exponent 1.39 (the twin):
 # -0.04 .. +0.60 stops on Skyrim at the four spots (lighting-model.md "Dragonsreach with flag 64")
+# 2026-12-03 (owner: "Yes" to tuning the window lights in small rooms): the Bannered Mare gets the same fill, solved
+# without Skyrim's window lights (lightmodel.starfield_rig fill_without_daylight), which stay converted beside it. The
+# light lab against vanilla Skyrim at its four spots: the converted lights alone (in game until now) +0.69 / -1.60 /
+# +0.39 / -0.21 stops, mean 0.72; this fill +1.07 / -0.15 / +0.40 / +0.30, mean 0.48 (the fill with the window lights:
+# +1.34 / -0.16 / +0.96 / +0.32). The same against Skyrim with Lux: mean 0.97 -> 0.68 (lighting-model.md "Window lights
+# out of the fill"). Dragonsreach keeps its fill as it was (not measured without its window lights yet).
 FILL_LIGHT_CELLS = {"WhiterunDragonsreach": {"gain": 0.7, "ambient": 15.0, "tone": 1.39,
                                             "lighting": {"DAYLIGHT_POWER": "1", "DAYLIGHT_COOL_MIRED": "40",
-                                                         "HEARTH_POWER": "1"}}}
+                                                         "HEARTH_POWER": "1"}},
+                    "WhiterunBanneredMare": {"gain": 0.7, "ambient": 15.0, "tone": 1.39, "fill_without_daylight": True,
+                                             "lighting": {"DAYLIGHT_POWER": "1", "DAYLIGHT_COOL_MIRED": "40",
+                                                          "HEARTH_POWER": "1"}}}
 FILL_LIGHTING = {"LIGHT_RIG": "add", "LIGHT_RADIUS_EXPONENT": "1"}
 PREVIOUS_LIGHTING = {"LIGHT_POWER": {"4", "1.5", "2.5"}, "LIGHT_FLICKER": {"template"}, "LIGHT_MIRED_SHIFT": {"95"},
                      "LIGHT_RADIUS_EXPONENT": {"2"}}
@@ -427,6 +436,8 @@ def cmd_batch(a):
                                           rig_shadow_clear_m=FILL_LIGHT_CELLS.get(e["cell"], {}).get("shadow_clear_m",
                                                                                                     0.0),
                                           rig_tone_exp=FILL_LIGHT_CELLS.get(e["cell"], {}).get("tone"),
+                                          rig_fill_without_daylight=FILL_LIGHT_CELLS.get(e["cell"], {}).get(
+                                              "fill_without_daylight", False),
                                           rig_light_scale=(FILL_LIGHT_CELLS[e["cell"]]["gain"] / lightmodel.RIG_GAIN
                                                            if e["cell"] in FILL_LIGHT_CELLS
                                                            else 1.0 if adapt_blob is not None else None))
