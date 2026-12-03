@@ -421,7 +421,8 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
 
 
-GRAPH_MODES = ("rename", "wrap", "wrap-copy")
+GRAPH_MODES = ("rename", "wrap", "wrap-copy", "wrap-anim", "wrap-ref")
+GRAPH_TEST_TAG = "WalkForward"      # wrap-anim's one animation node: the chicken walks in place when it plays
 
 
 def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "rename"):
@@ -430,7 +431,11 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
       (froze in game, 2026-12-01: no race of Bethesda's has a root of its own);
     mode wrap: the vanilla root kept, the subgraph slot (chain[1], the race's SGNM) given S2S_<Name>_Wrapping.agx, a
       clone of Template.wrapper wrapping the vanilla subgraph (the FloaterA / MiniBot pattern);
-    mode wrap-copy: the same wrapper, wrapping our renamed copies of chain[1:] (where a custom graph would go).
+    mode wrap-copy: the same wrapper, wrapping our renamed copies of chain[1:] (froze in game, 2026-12-03);
+    mode wrap-anim: the wrapper wraps the vanilla subgraph but outputs one animation node of its own (GRAPH_TEST_TAG):
+      does content inside our wrapper play;
+    mode wrap-ref: the same, its output a plain graph ref to our renamed copies of chain[1:]: does a graph of a new
+      name play when the wrapped graph is vanilla.
     swap: (tag a, tag b) exchanged in the copies, the visible sign that they play."""
     from fo4sf import graph_fork
     t = CP.TEMPLATES[p.template]
@@ -443,21 +448,31 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
         if not t.wrapper:
             raise ValueError(f"{p.name}: template {t.key} names no vanilla wrapper to clone")
         slot, wrap = t.graph_chain[1], prefix + "Wrapping"
+        copies = mode in ("wrap-copy", "wrap-ref")
         out, mapping, counts = graph_fork.fork({n: sf_read(graph_fork.key_of(n)) for n in t.graph_chain[1:]},
-                                               prefix) if mode == "wrap-copy" else ({}, {}, {})
+                                               prefix) if copies else ({}, {}, {})
         swapped = {}
         if swap and out:
             for n in list(out):
                 out[n], swapped[n] = graph_fork.swap_tags(out[n], *swap)
             if not any(swapped.values()):
                 raise ValueError(f"{p.name}: no animation node tagged {swap[0]} / {swap[1]} in {list(out)}")
-        wrapped = mapping.get(slot, slot)
-        out[wrap] = graph_fork.wrapper(sf_read(graph_fork.key_of(t.wrapper)), wrap, wrapped)
+        wrapped = mapping.get(slot, slot) if mode == "wrap-copy" else slot
+        output = ""
+        if mode == "wrap-anim":
+            output = graph_fork.set_prop(graph_fork.node_of(sf_read(graph_fork.key_of(slot)), "NT_ANIMATION_NODE"),
+                                         "TagName", GRAPH_TEST_TAG)
+        elif mode == "wrap-ref":
+            output = graph_fork.set_prop(graph_fork.node_of(sf_read(graph_fork.key_of(slot)), "NT_GRAPH_REF"),
+                                         "Graph Ref", mapping[slot])
+        out[wrap] = graph_fork.wrapper(sf_read(graph_fork.key_of(t.wrapper)), wrap, wrapped, output)
         for n, data in out.items():
             put(graph_fork.GRAPH_DIR + n.lower() + ".agx", data)
         put(graph_fork.tolink_key(wrap), (wrapped + ".agx\n").encode())     # as critter_wrapping_floatera_tolink.txt
         rep["graph_paths"] = graph_fork.record_paths({slot: wrap})
         rep["graphs"] = {"mode": mode, "wrapper": wrap, "wraps": wrapped, "template": t.wrapper, "copies": mapping,
+                         "output": {"wrap-anim": f"animation node {GRAPH_TEST_TAG}",
+                                    "wrap-ref": f"graph ref {mapping.get(slot)}"}.get(mode, "the wrapped graph"),
                          "references_rewritten": counts,
                          "tags_swapped": {k: v for k, v in swapped.items() if v} if swap and mapping else None}
         return

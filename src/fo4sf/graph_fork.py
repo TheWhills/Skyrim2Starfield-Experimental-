@@ -14,6 +14,7 @@ rest of the file stays byte-for-byte the vanilla one. A blend tree's own name ("
 is a <value> too and is renamed with the file; it names nothing outside it (supported).
 """
 import re
+import uuid
 from typing import Dict, Tuple
 
 GRAPH_DIR = "meshes/animtextdata/tables/graphs/"           # archive keys (lower case)
@@ -94,7 +95,44 @@ def fork(graphs: Dict[str, bytes], prefix: str) -> Tuple[Dict[str, bytes], Dict[
     return out, mapping, counts
 
 
-def wrapper(template: bytes, new_stem: str, wrapped: str) -> bytes:
+def top_nodes(text: str):
+    """[(start, end)] character spans of a graph's top-level <node> blocks (nodes of embedded graphs skipped).
+    Links inside nodes write <node>N</node> on one line; a block starts and ends with <node> / </node> alone."""
+    out, depth, pos, start = [], 0, 0, None
+    for line in text.splitlines(keepends=True):
+        s = line.rstrip("\r\n")
+        if s.strip() == "<graph>":
+            depth += 1
+        elif s.strip() == "</graph>":
+            depth -= 1
+        elif depth == 0 and s == "<node>":
+            start = pos
+        elif depth == 0 and s == "</node>" and start is not None:
+            out.append((start, pos + len(line)))
+            start = None
+        pos += len(line)
+    return out
+
+
+def node_of(data: bytes, node_type: str) -> str:
+    """The first top-level node of node_type in a graph, as text; raises ValueError without one."""
+    text = data.decode("utf-8")
+    for s, e in top_nodes(text):
+        if f"<node_type>{node_type}</node_type>" in text[s:e]:
+            return text[s:e]
+    raise ValueError(f"no top-level {node_type}")
+
+
+def set_prop(node: str, prop: str, value: str) -> str:
+    """node with its property row `prop` set to value; raises ValueError when the row is missing."""
+    rx = re.compile(r"(<value>" + re.escape(prop) + r"</value> </prop>\s*<prop> <type>\d+</type> <value>)([^<]*)(</value>)")
+    node, n = rx.subn(lambda m: m.group(1) + value + m.group(3), node, count=1)
+    if n != 1:
+        raise ValueError(f"no property {prop}")
+    return node
+
+
+def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "") -> bytes:
     """A wrapping graph of ours from a vanilla one (Critter_Wrapping_FloaterA): <Name> set to new_stem, the graph ref
     marked "Wrapped Graph" True pointed at `wrapped` (a stem), the blend tree named new_stem.
 
@@ -102,8 +140,31 @@ def wrapper(template: bytes, new_stem: str, wrapped: str) -> bytes:
     as race subgraphs (SGNM) that wrap a vanilla one: FloaterARace (Critter_Root + Critter_Wrapping_FloaterA wrapping
     Critter_Strafing), SwimmerARace, SFBGS022_MiniBotARace (Creature_Root + Creature_Strafing_MinibotG_Wrapping).
     Our renamed root (gate 1, first form) left the chicken in its rest pose; a vanilla graph edited under its own name
-    still played. Raises ValueError when the template has no wrapped graph ref."""
+    still played. Raises ValueError when the template has no wrapped graph ref.
+
+    output: a node (text) of ours put before the template's last node (its merge, the graph's output) and linked into
+    the merge where the wrapped graph ref was, so the wrapper plays it instead; the wrapped ref stays, unlinked (the
+    root still finds its slot by it). Used for gate 1's inline / reference tests (docs/spikes/dragon-flight.md)."""
     text = template.decode("utf-8")
+    if output:
+        spans = top_nodes(text)
+        ref = next((i + 1 for i, (s, e) in enumerate(spans)
+                    if "NT_GRAPH_REF" in text[s:e] and "<value>Wrapped Graph</value>" in text[s:e]
+                    and re.search(r"Wrapped Graph</value> </prop>\s*<prop> <type>\d+</type> <value>True", text[s:e])),
+                   None)
+        ms, me = spans[-1]
+        if ref is None or "NT_MERGE_NODE" not in text[ms:me]:
+            raise ValueError("the template is not a wrapped graph ref merged in a last merge node")
+        new_index = len(spans)                     # 1-based index of the inserted node: right before the merge
+        merge, n = re.subn(r"(<link>\s*<node>)" + str(ref) + r"(</node>)",
+                           lambda m: m.group(1) + str(new_index) + m.group(2), text[ms:me], count=1)
+        if n != 1:
+            raise ValueError(f"the merge does not link node {ref}")
+        guid = str(uuid.uuid5(uuid.NAMESPACE_URL, "s2s/" + new_stem + "/output"))
+        node = re.sub(r"<guid>[^<]*</guid>", f"<guid>{guid}</guid>", output, count=1)
+        if not node.endswith("\n"):
+            node += "\r\n"
+        text = text[:ms] + node + merge + text[me:]
     rx = re.compile(r"(<value>Graph Ref</value> </prop>\s*<prop> <type>\d+</type> <value>)([^<]*)(</value> </prop>\s*"
                     r"</row>\s*<row>\s*<prop> <type>\d+</type> <value>Wrapped Graph</value> </prop>\s*"
                     r"<prop> <type>\d+</type> <value>True</value>)")

@@ -137,6 +137,18 @@ class names, plain names). Output read from the owner's install; labels per docs
   wrapping vanilla Critter_NonStrafing; chicken B (new profile chickenb) = the same wrapper around our renamed
   NonStrafing chain with walk / run swapped. If B plays our chain, the dragon's translated graph goes in the same
   place: a wrapper on Creature_Root (or Critter_Root) that references it.
+* **Result (owner, 2026-12-03):** chicken A **moves** (our own wrapper S2S_Chicken_Wrapping loads and plays the wrapped
+  vanilla graph; still the trilobite's sounds). Chicken B (wrapper around our renamed chain) frozen. The CK indexed A
+  and B alike (verified, its output): clip tables keyed by the wrapper's hash (folder << 32 | wrapper), headed by the
+  wrapped graph; for B it followed our copy and listed its 6 clip generators. So the index is not it; at run time a
+  wrapper around a new-named graph does not play (either the root matches its swap slot by the wrapped graph's name,
+  or a graph is only loaded when a record or the root's list names it: unresolved).
+* **Next split (built):** chicken B = A's wrapper with one animation node of ours (TagName WalkForward, cloned from
+  Critter_NonStrafing's top-level animation node) as the merge's first input in place of the wrapped ref (the ref
+  stays, unlinked); chicken C (new profile chickenc, slot 3) = the same with a plain graph ref (Wrapped Graph False)
+  to our renamed copy of the NonStrafing chain (walk / run swapped). B walking in place = content inside our wrapper
+  plays (the dragon's graph can be inlined there); C with swapped legs = new-named graphs load when referenced from a
+  wrapper of a vanilla graph (the dragon's graph can stay its own files).
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).

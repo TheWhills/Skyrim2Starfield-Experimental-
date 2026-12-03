@@ -1,6 +1,7 @@
 """fo4sf.graph_fork on a synthetic three-graph chain shaped like CritterRace's (root with a swap-graph list, a graph
 ref, an animation node), and creature_race.set_graphs on the race's NAM6 / SGNM."""
 import os
+import re
 import sys
 import unittest
 
@@ -63,6 +64,33 @@ class GraphForkTests(unittest.TestCase):
         self.assertIn("<value>True</value>", out)
         with self.assertRaisesRegex(ValueError, "0 wrapped"):
             G.wrapper(GRAPHS["Critter_NonStrafing"], "X", "Y")                               # a plain graph ref
+
+    def test_wrapper_output(self):
+        """The FloaterA shape: wrapped ref (1), two assigns (2, 3), merge (4) of 1-3; our node goes in as 4, the merge
+        becomes 5 and links 4 where it linked 1."""
+        def node(kind, body):
+            return f"<node>\r\n\t<node_type>{kind}</node_type>\r\n\t<guid>g-{kind}</guid>\r\n{body}</node>\r\n"
+        link = "\t\t<link>\r\n\t\t\t<node>{}</node> <output>0</output> <hidden>False</hidden>\r\n\t\t</link>\r\n"
+        ref = ROW.format("Graph Ref", "Critter_Strafing") + ("\t\t<row>\r\n\t\t\t<prop> <type>2</type> <value>Wrapped "
+                                                              "Graph</value> </prop>\r\n\t\t\t<prop> <type>3</type> "
+                                                              "<value>True</value> </prop>\r\n\t\t</row>\r\n")
+        tpl = ("<root>\r\n" + NAME.format("Critter_Wrapping_FloaterA") + node("NT_GRAPH_REF", ref)
+               + node("NT_ASSIGN_VARIABLE", "") + node("NT_ASSIGN_VARIABLE", "")
+               + node("NT_MERGE_NODE", link.format(1) + link.format(2) + link.format(3)) + "</root>\r\n").encode()
+        ours = node("NT_ANIMATION_NODE", ROW.format("TagName", "UpperBody_BoneWeights"))
+        out = G.wrapper(tpl, "S2S_ChickenB_Wrapping", "Critter_NonStrafing",
+                        G.set_prop(ours, "TagName", "WalkForward")).decode()
+        spans = G.top_nodes(out)
+        self.assertEqual([out[s:e].split("<node_type>")[1].split("<")[0] for s, e in spans],
+                         ["NT_GRAPH_REF", "NT_ASSIGN_VARIABLE", "NT_ASSIGN_VARIABLE", "NT_ANIMATION_NODE",
+                          "NT_MERGE_NODE"])
+        merge = out[spans[4][0]:spans[4][1]]
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", merge), ["4", "2", "3"])
+        self.assertIn("<value>WalkForward</value>", out[spans[3][0]:spans[3][1]])
+        self.assertNotIn("g-NT_ANIMATION_NODE", out)                                     # a guid of its own
+        self.assertIn("<value>Critter_NonStrafing</value>", out[spans[0][0]:spans[0][1]])  # the slot still wrapped
+        with self.assertRaisesRegex(ValueError, "no property"):
+            G.set_prop(ours, "Graph Ref", "X")
 
     def test_tolink(self):
         _o, mapping, _c = G.fork(GRAPHS, "S2S_Chicken_")
