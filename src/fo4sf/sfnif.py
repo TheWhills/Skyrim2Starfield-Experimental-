@@ -537,3 +537,56 @@ def build_door_nif(node_name: bytes, static_shapes: List[StaticShape], moving_sh
         finish(i)
     f.footer = struct.pack("<II", 1, 0)
     return f
+
+
+def _node_transform_at(blk: bytes) -> int:
+    """Byte offset of an NiNode's / BSGeometry's transform (translation 3f, rotation 9f, scale f): after the name, the
+    extra data refs, the controller and the flags."""
+    _, nextra = struct.unpack_from("<iI", blk, 0)
+    return 8 + 4 * nextra + 8
+
+
+def turned_copy(data: bytes, deg_ccw: float) -> bytes:
+    """The model turned `deg_ccw` degrees about z (counter-clockwise seen from above, v' = R v): every direct child of
+    the root (BSGeometry shapes, child NiNodes with their collision bodies) gets R in front of its own transform; the
+    root itself is left alone, since the game sets a placed model's root to the reference's own transform (2026-11-30,
+    beds made to run along x like Starfield's: docs/npc/furniture.md "Beds along x"). A model whose root carries the
+    collision itself cannot be turned this way (ValueError)."""
+    import math
+    n = nifmod.parse(data)
+    if not n.blocks or n.type_of(0) not in ("NiNode", "BSFadeNode"):
+        raise ValueError("block 0 is not a node")
+    root = n.blocks[0]
+    if struct.unpack_from("<i", root, _node_transform_at(root) + 52)[0] != -1:
+        raise ValueError("the root node carries the collision: not turnable by its children")
+    c, s = math.cos(math.radians(deg_ccw)), math.sin(math.radians(deg_ccw))
+    rz = (c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0)
+
+    def turn(t, r):
+        t2 = tuple(sum(rz[3 * a + k] * t[k] for k in range(3)) for a in range(3))
+        r2 = tuple(sum(rz[3 * a + k] * r[3 * k + b] for k in range(3)) for a in range(3) for b in range(3))
+        return t2, r2
+    for i in nifmod.node_children(n, 0):
+        typ = n.type_of(i)
+        if typ == "BSGeometry":
+            g = parse_bsgeometry(n.blocks[i])
+            g.translation, g.rotation = turn(g.translation, g.rotation)
+            n.blocks[i] = build_bsgeometry(g)
+        elif typ.endswith("Node"):
+            b = n.blocks[i]
+            p = _node_transform_at(b)
+            t, r = turn(struct.unpack_from("<3f", b, p), struct.unpack_from("<9f", b, p + 12))
+            n.blocks[i] = b[:p] + struct.pack("<3f9f", *t, *r) + b[p + 48:]
+        else:
+            raise ValueError(f"root child {i} is a {typ}: not turned")
+    return nifmod.serialize(n)
+
+
+def turned_bounds(bounds, deg_ccw: float):
+    """[[min], [max]] of a box turned `deg_ccw` about z (its eight corners turned, then boxed again)."""
+    import math
+    c, s = math.cos(math.radians(deg_ccw)), math.sin(math.radians(deg_ccw))
+    (x0, y0, z0), (x1, y1, z1) = bounds
+    pts = [(c * x - s * y, s * x + c * y) for x in (x0, x1) for y in (y0, y1)]
+    return [[round(min(p[0] for p in pts), 4), round(min(p[1] for p in pts), 4), z0],
+            [round(max(p[0] for p in pts), 4), round(max(p[1] for p in pts), 4), z1]]

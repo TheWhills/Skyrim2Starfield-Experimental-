@@ -1126,15 +1126,24 @@ SKIN_LAYER = "Dermaesthetic"     # the layer holding a face's human skin texture
 
 
 def without_layer(subs, name):
-    """NPC subrecords with texture layer `name` (TNAM and its QNAM / VNAM / NNAM / INTV) dropped."""
+    """NPC subrecords with texture layer `name` dropped: the MNAM that opens it, its TNAM and its QNAM / VNAM / NNAM /
+    INTV; EDCT (the layer count) set to the layers left. 2026-11-30 (owner: Irileth, a converted Dunmer with Dunmer
+    tone 42, shows human skin in game): only TNAM and its parts went, so the record said EDCT 1 with an orphan MNAM and
+    no layer, and Mutagen, re-saving the NPC for Whiterun, wrote it back as an empty layer. Verified on Starfield.esm's
+    NPCs (6,500+): EDCT always equals the TNAM count, one MNAM per layer, EDCT 0 when there is none."""
     out, skip = [], False
-    for s, d in subs:
-        if s == b"TNAM":
+    for i, (s, d) in enumerate(subs):
+        if s == b"MNAM" and i + 1 < len(subs) and subs[i + 1][0] == b"TNAM":
+            skip = fo4land_zstring(subs[i + 1][1]) == name
+        elif s == b"TNAM":
             skip = fo4land_zstring(d) == name
         elif s not in LAYER_PARTS:
             skip = False
         if not skip:
             out.append((s, d))
+    if len(out) != len(subs) and any(s == b"EDCT" for s, _d in out):
+        left = sum(1 for s, _d in out if s == b"TNAM")
+        out = [(s, bytes([left]) if s == b"EDCT" else d) for s, d in out]
     return out
 
 

@@ -63,6 +63,7 @@ Starfield must be closed while a script writes into the mods folders.
 | Interior batches (checklist step 11, Oct 23) | `C:\Modding\work\s2s\interiors`, `C:\Modding\work\s2s\checklist` |
 | Riverwood <-> inn door build | `C:\Modding\work\s2s\riverwood_doors` |
 | Whiterun's interiors (2026-11-29, `tools\owner\whiterun_interiors.ps1`; plugin SkyrimWhiterun.esm, manifest `$sf\Data\SkyrimWhiterun.deploy.json`) | `C:\Modding\work\s2s\whiterun_interiors` |
+| Whiterun's people (2026-11-30, `tools\owner\whiterun_npcs.ps1`: town_npcs.md, item_convert / face_fit logs) | `C:\Modding\work\s2s\whiterun_npcs` |
 | Exterior navmesh (export, survey, compare.html) | `C:\Modding\work\s2s\riverwood_doors\navmesh` |
 | Voice lines (skyrim_voice.py --out: lines.json + .wem / .ffxanim) | `C:\Modding\work\voice` |
 | Voice files as installed (face_fit copies them) | `$face\Sound\Voice\S2SFaceTest.esm\S2S_<voice type>_<NPC>` |
@@ -469,6 +470,21 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    Undo: `powershell -ExecutionPolicy Bypass -File tools\owner\cities.ps1 -Uninstall` (puts Tamriel's gate back).
    After a reinstall of the exterior (alt_textures.ps1, snow_bake.ps1 ...) Tamriel's gate static shows again under the
    door: `python -I scripts\deploy_skyrim_city.py hide --starfield $sf` hides it again.
+7d. B + C (2026-11-30): **Whiterun's people with their schedules, and Riverwood's beds** (docs/npc/schedules.md
+   "Whiterun's people", docs/npc/furniture.md "Beds along x"). Claude already fitted the new outfit items and the
+   faces while the game was open (cached); what is left needs Starfield closed (the game locks S2SClothes.esm /
+   S2SFaceTest.esm). One command, about 20 - 40 min (fits already made are reused, nothing is refitted):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1
+   ```
+   It lists who lives in Whiterun (C:\Modding\work\s2s\whiterun_npcs\town_npcs.md), writes the outfits not
+   converted yet (only those: converted ones are reused, an outfit several NPCs wear is one outfit), runs face_fit with
+   Riverwood's NPCs first and Whiterun's 63 after, then rebuilds Riverwood and Whiterun (with the city's navmesh).
+   In game (MO2 refresh): Riverwood at night - do Alvor / Sigrid and Gerdur / Hod sleep in their double beds, and does
+   everyone lie along the bed (head on the pillow)? If the head ends at the foot, add `-FurnTurn "bed=90"` to the
+   Riverwood command. Whiterun by day: Ysolda / Nazeem / Carlotta in the market, Hulda at the Bannered Mare, Adrianne
+   and Ulfberth at Warmaiden's, the Companions in Jorrvaskr; at night in their own beds. Send the names of anyone
+   standing still, walking into walls, or missing.
 8. Done 2026-11-23 (verified: the new tag played): SAM one-tag test (docs/armor/animation-port.md, "SAM"). Needs SAM (Nexus 18674) and Address Library for
    SFSE Plugins enabled in MO2, the game started with sfse_loader.exe:
    ```powershell

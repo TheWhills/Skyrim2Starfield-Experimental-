@@ -1,0 +1,104 @@
+"""town_npcs.py: who lives in a town and what each still needs (2026-11-30, owner: Whiterun's NPCs with their
+schedules; outfits converted before are reused, only the missing ones converted)."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "npc"))
+import town_npcs as T  # noqa: E402
+
+
+def row(edid, **kw):
+    r = {"edid": edid, "leveled": False, "disabled": False, "enable_parent": False, "unique": True, "child": False,
+         "race": "NordRace", "outfit": None, "items": [], "outfit_converted": None, "cell": "WhiterunX",
+         "face_fitted": False}
+    r.update(kw)
+    r["status"] = T.classify(r)
+    return r
+
+
+class ClassifyTests(unittest.TestCase):
+    def test_status(self):
+        self.assertEqual(row("Ysolda")["status"], "place")
+        self.assertEqual(row("Lars", child=True, race="NordRaceChild")["status"], "child")
+        self.assertEqual(row("GuardWhiterun", leveled=True, unique=False)["status"], "leveled")
+        self.assertEqual(row("HousecarlWhiterun", disabled=True)["status"], "quest")       # Lydia: with her quest
+        self.assertEqual(row("GuardGate", enable_parent=True)["status"], "quest")
+        self.assertEqual(row("EncCow", unique=False)["status"], "not unique")
+        self.assertTrue(T.is_child_race("ImperialRaceChild"))
+        self.assertFalse(T.is_child_race("ElderRace"))
+
+
+class OutfitTests(unittest.TestCase):
+    def test_status_against_ids(self):
+        have = {"s2s_clothesfarmclothes04", "s2s_clothesfarmboots04", "s2s_farmclothesoutfit04"}
+        items, done = T.outfit_status({"edid": "FarmClothesOutfit04",
+                                       "items": ["ClothesFarmClothes04", "ClothesFarmBoots04"]}, have)
+        self.assertTrue(done)
+        self.assertTrue(all(i["converted"] for i in items))
+        items, done = T.outfit_status({"edid": "MonkOutfit", "items": ["ClothesMonkRobes", "ClothesFarmBoots04"]},
+                                      have)
+        self.assertFalse(done)
+        self.assertEqual([i["converted"] for i in items], [False, True])
+        self.assertEqual(T.outfit_status(None, have), ([], None))
+        items, done = T.outfit_status({"edid": "X", "items": ["A"]}, None)            # no ids file: unknown
+        self.assertIsNone(done)
+        self.assertIsNone(items[0]["converted"])
+
+    def test_converted_ids(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(T.converted_ids(d))
+            with open(os.path.join(d, T.IDS), "w", encoding="utf-8") as fh:
+                json.dump({"ids": {"S2S_ClothesMonkRobes": "000801"}}, fh)
+            self.assertEqual(T.converted_ids(d), {"s2s_clothesmonkrobes"})
+
+
+class PlanTests(unittest.TestCase):
+    def test_only_what_is_missing(self):
+        rows = [
+            row("Ysolda", outfit={"edid": "FarmClothesOutfit04"}, outfit_converted=True,
+                items=[{"edid": "ClothesFarmClothes04", "converted": True}]),
+            row("Danica", outfit={"edid": "MonkOutfit"}, outfit_converted=False,
+                items=[{"edid": "ClothesMonkRobesHooded", "converted": False},
+                       {"edid": "ClothesMonkBoots", "converted": False}]),
+            row("Heimskr", outfit={"edid": "MonkOutfit"}, outfit_converted=False,          # the same outfit: once
+                items=[{"edid": "ClothesMonkRobesHooded", "converted": False},
+                       {"edid": "ClothesMonkBoots", "converted": False}]),
+            row("Hulda", outfit={"edid": "FarmClothesOutfit02"}, outfit_converted=False,   # items done, OTFT not
+                items=[{"edid": "ClothesFarmClothes02", "converted": True}]),
+            row("Lars", child=True, race="NordRaceChild", outfit={"edid": "ChildOutfit03"}, outfit_converted=False,
+                items=[{"edid": "ClothesChild03", "converted": False}]),
+            row("GuardGate", enable_parent=True, outfit={"edid": "GuardOutfit"}, outfit_converted=False,
+                items=[{"edid": "ArmorGuardCuirassWhiterun", "converted": False}]),
+        ]
+        p = T.plan(rows, ["Ralof", "Ysolda", "Dorthe"])
+        self.assertEqual(p["item_convert_npcs"], ["Danica", "Heimskr", "Hulda"])          # not Ysolda, not the guard
+        self.assertEqual(p["item_convert_child_npcs"], {"NordRaceChild": ["Lars"]})
+        self.assertEqual(p["new_items"], ["ClothesChild03", "ClothesMonkBoots", "ClothesMonkRobesHooded"])
+        self.assertEqual(p["reused_items"], ["ClothesFarmClothes02"])
+        # face_fit: the NPCs it has first, in its order (its record ids stay), then the new ones
+        self.assertEqual(p["face_fit_npcs"], ["Ralof", "Ysolda", "Dorthe", "Danica", "Heimskr", "Hulda", "Lars"])
+        self.assertEqual(p["actors"], ["Ysolda", "Danica", "Heimskr", "Hulda", "Lars"])
+        md = T.report_md(rows, p, ["a note"])
+        self.assertIn("| Danica | place |", md)
+        self.assertIn("-Actors (5)", md)
+
+
+class BuildScriptTests(unittest.TestCase):
+    def test_whiterun_build_places_npcs_and_the_city_navmesh(self):
+        with open(os.path.join(ROOT, "tools", "owner", "whiterun_interiors.ps1"), encoding="utf-8") as fh:
+            ps = fh.read()
+        self.assertNotIn("-NoActors -NoSpin", ps)                    # the build no longer leaves the people out
+        self.assertIn('$extra.NavWorld = "WhiterunWorld"', ps)
+        with open(os.path.join(ROOT, "tools", "owner", "riverwood_doors.ps1"), encoding="utf-8") as fh:
+            rw = fh.read()
+        self.assertIn('[string]$NavWorld = "Tamriel"', rw)
+        self.assertEqual(rw.count("--world-edid $NavWorld"), 2)        # export and compare
+
+
+if __name__ == "__main__":
+    unittest.main()

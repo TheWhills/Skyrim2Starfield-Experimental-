@@ -631,6 +631,17 @@ var pendingTeleports = new List<(PlacedObject obj, JsonElement teleport)>();
 static bool tele0(JsonElement r) => r.TryGetProperty("teleport", out var t) && t.ValueKind == JsonValueKind.Object;
 P3Float Pos(JsonElement p) => new(p[0].GetSingle() / UnitsPerMetre, p[1].GetSingle() / UnitsPerMetre, p[2].GetSingle() / UnitsPerMetre);
 P3Float Rot(JsonElement o) => new(o[0].GetSingle(), o[1].GetSingle(), o[2].GetSingle());
+// a furniture reference's rotation: its Skyrim one, plus its base's frame_turn_deg (make_furniture.py, 2026-11-30: a bed
+// whose model was turned to run along x stands turned back by the same angle, so it looks as before; Bethesda's z,
+// clockwise, radians in the record)
+P3Float FurnRot(JsonElement r, JsonElement bases)
+{
+    var rot = Rot(r.GetProperty("rot"));
+    if (bases.TryGetProperty(r.GetProperty("base").GetString()!, out var fb) && fb.TryGetProperty("frame_turn_deg", out var ft)
+        && ft.ValueKind == JsonValueKind.Number)
+        rot = new P3Float(rot.X, rot.Y, rot.Z + (float)(ft.GetDouble() * Math.PI / 180.0));
+    return rot;
+}
 
 // ---- NPCs with their schedules (2026-11-08, owner: "try an NPC with their schedule"; docs/npc/schedules.md) -----------
 // ACTORS = scripts/npc/make_schedule.py's actors.json: per NPC a vanilla Starfield NPC to copy (face_fit's template for
@@ -950,6 +961,51 @@ if (furnRoot is JsonElement fr0)
     foreach (var r in fr0.GetProperty("refs").EnumerateArray()) furnRefs.Add(r.GetProperty("formkey").GetString()!);
 var furnBases = new Dictionary<string, FormKey?>();
 var furnNotes = new SortedSet<string>();
+// ---- furniture ownership (2026-11-30, owner: Irileth sat on Balgruuf's throne) ----------------------------------------
+// make_furniture.py's "owner" per reference (Skyrim's XOWN): an NPC we place -> that NPC's record (its face-test NPC, or
+// the copy PlaceActor makes); a faction -> a faction of ours, S2S_<Skyrim EditorID>, which the NPCs who are in it in
+// Skyrim join (after placement, below). Skyrim's throne belongs to JobJarlFaction (Balgruuf), most beds to a person or
+// a household faction. Unplaced owners (Lydia, quest people): the reference stays unowned.
+var npcRecordFor = new Dictionary<string, FormKey>(StringComparer.OrdinalIgnoreCase);
+if (actorsRoot is JsonElement actorsForOwners)
+    foreach (var a in actorsForOwners.GetProperty("actors").EnumerateArray())
+    {
+        var ask = a.GetProperty("skyrim").GetString()!;
+        npcRecordFor[ask] = a.TryGetProperty("face_npc", out var af) && af.ValueKind == JsonValueKind.Object
+                             && Environment.GetEnvironmentVariable("ACTOR_LOOK") != "generic"
+            ? new FormKey(ModKey.FromNameAndExtension(Path.GetFileName(af.GetProperty("path").GetString()!)),
+                          Convert.ToUInt32(af.GetProperty("form_id").GetString(), 16) & 0xFFFFFF)
+            : IdFor("NPC_:" + ask);
+    }
+var ownerFactions = new Dictionary<string, Faction>(StringComparer.OrdinalIgnoreCase);
+int ownedByNpc = 0, ownedByFaction = 0, ownerNotPlaced = 0;
+Faction FactionFor(string edid)
+{
+    if (!ownerFactions.TryGetValue(edid, out var fc))
+    {
+        fc = new Faction(Id("FACT:" + edid), release) { EditorID = "S2S_" + edid };
+        mod.Factions.Add(fc);
+        ownerFactions[edid] = fc;
+    }
+    return fc;
+}
+void SetOwner(PlacedObject o, JsonElement r)
+{
+    if (!r.TryGetProperty("owner", out var ow) || ow.ValueKind != JsonValueKind.Object) return;
+    var oedid = ow.GetProperty("edid").GetString()!;
+    if (ow.GetProperty("type").GetString() == "NPC_")
+    {
+        if (!npcRecordFor.TryGetValue(oedid, out var nk)) { ownerNotPlaced++; return; }
+        o.Ownership = new Ownership { Owner = new FormLink<IOwnerGetter>(nk) };
+        ownedByNpc++;
+    }
+    else
+    {
+        o.Ownership = new Ownership { Owner = new FormLink<IOwnerGetter>(FactionFor(oedid).FormKey) };
+        if (ow.TryGetProperty("rank", out var rk) && rk.ValueKind == JsonValueKind.Number) o.FactionRank = rk.GetInt32();
+        ownedByFaction++;
+    }
+}
 Furniture.EntryParameterType Sides(JsonElement arr)
 {
     Furniture.EntryParameterType t = 0;
@@ -988,8 +1044,12 @@ FormKey? FurnitureBase(string key)
         var src = "meshes\\" + b.GetProperty("model").GetString()!.TrimStart('\\');
         if (itemBySource.TryGetValue(src, out var it))
         {
-            f.Model = new Model { File = it.model };
-            modelNote = it.model;
+            // model_turned (make_furniture.py, 2026-11-30): a bed's model turned to run along x as Starfield's beds do
+            // (written next to ours in the staging, packed with it); its references are turned back (FurnRot)
+            var mfile = b.TryGetProperty("model_turned", out var mt) && mt.ValueKind == JsonValueKind.String
+                ? mt.GetString()! : it.model;
+            f.Model = new Model { File = mfile };
+            modelNote = mfile;
             // the marker-only templates (NPCInvChairSit_Free, NPCInvBenchSit) carry the record flag Is Marker (0x800000), and
             // the game does not draw markers: owner 2026-11-08, the benches were missing. Bounds as our statics (none) instead
             // of the invisible marker's.
@@ -1442,7 +1502,8 @@ foreach (var cellPath in cellPaths)
             if (fb is not FormKey fbk) continue;
             var src = r.GetProperty("formkey").GetString()!;
             var fo = new PlacedObject(Id($"REFR:{cellName}:{src}"), release)
-                { Base = new FormLinkNullable<IPlaceableObjectGetter>(fbk), Position = Pos(r.GetProperty("pos")), Rotation = Rot(r.GetProperty("rot")) };
+                { Base = new FormLinkNullable<IPlaceableObjectGetter>(fbk), Position = Pos(r.GetProperty("pos")), Rotation = FurnRot(r, frc.GetProperty("bases")) };
+            SetOwner(fo, r);
             var sc = r.GetProperty("scale").GetSingle();
             if (Math.Abs(sc - 1f) > 1e-4) fo.Scale = sc;
             // a reference an NPC package names is persistent, as package targets are (XMarker above)
@@ -1701,8 +1762,9 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
             var fpo = new PlacedObject(Id("EXTFURN:" + fsrc), release)
             {
                 Base = new FormLinkNullable<IPlaceableObjectGetter>(fbok),
-                Position = ExtPos(fr.GetProperty("pos")), Rotation = Rot(fr.GetProperty("rot")),
+                Position = ExtPos(fr.GetProperty("pos")), Rotation = FurnRot(fr, fre.GetProperty("bases")),
             };
+            SetOwner(fpo, fr);
             var fsc = fr.GetProperty("scale").GetSingle();
             if (Math.Abs(fsc - 1f) > 1e-4) fpo.Scale = fsc;
             fpo.MajorRecordFlagsRaw |= 0x400;                                  // persistent
@@ -2095,6 +2157,28 @@ List<ModKey> MastersOf(string file)
 }
 if (naviO != null) FillNavi(new[] { sfEsm, extKey, planetKey }.Where(k => k != null).Select(k => k!.Value).ToList());
 
+// owner factions' members (2026-11-30): each placed NPC joins the furniture-owning factions it is in in Skyrim
+// (make_schedule.py "factions"), at its Skyrim rank
+if (actorsRoot is JsonElement actorsForFactions && ownerFactions.Count > 0)
+{
+    int joined = 0;
+    foreach (var a in actorsForFactions.GetProperty("actors").EnumerateArray())
+    {
+        if (!a.TryGetProperty("factions", out var fl) || !npcRecordFor.TryGetValue(a.GetProperty("skyrim").GetString()!, out var nk))
+            continue;
+        var placedNpc = mod.Npcs.FirstOrDefault(n => n.FormKey == nk);
+        if (placedNpc == null) continue;
+        foreach (var fj in fl.EnumerateArray())
+            if (ownerFactions.TryGetValue(fj.GetProperty("skyrim").GetString()!, out var ofc)
+                && !placedNpc.Factions.Any(x => x.Faction.FormKey == ofc.FormKey))
+            {
+                placedNpc.Factions.Add(new RankPlacement { Faction = new FormLink<IFactionGetter>(ofc.FormKey), Rank = (sbyte)fj.GetProperty("rank").GetInt32() });
+                joined++;
+            }
+    }
+    Console.WriteLine($"furniture owners: {ownedByNpc} references owned by an NPC, {ownedByFaction} by {ownerFactions.Count} factions " +
+                      $"({joined} memberships added), {ownerNotPlaced} owned by NPCs not placed (left unowned)");
+}
 mod.ModHeader.Stats.NextFormID = next;
 var path = Path.Combine(outDir, modKey.FileName);
 var sfData = Environment.GetEnvironmentVariable("STARFIELD_DATA") ?? throw new InvalidOperationException("set STARFIELD_DATA to the Starfield Data folder");

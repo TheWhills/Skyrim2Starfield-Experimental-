@@ -3179,3 +3179,16 @@ texture (drops Skyrim's albedo factor).
   Both are checked after the Whiterun rebuild.
 - Alternatives: keep listing rooms one by one after a lab run each (does not scale to Skyrim's interiors); fill on
   everywhere with the window lights in the fill (measured worse in the Bannered Mare: 0.70 vs 0.48 stop).
+
+## 2026-11-30: beds laid out as Starfield's, double beds on Bed_Double01 (Claude)
+- Decision: make_furniture --bed-layout along_x (default): each bed's converted model is turned a quarter
+  (sfnif.turned_copy: the root's children, shapes and collision bodies) so it runs along x as every vanilla bed does,
+  its references are turned back by the same angle (PluginSpike FurnRot), and its markers keep Skyrim's heading. Beds
+  with two sleeping markers copy Starfield's Bed_Double01 instead of the single cot.
+- Why: the -90 marker turn of 2026-11-15 reached the plugins (verified: -1.5708 rad) and changed nothing in game
+  (sideways before and after); Delphine slept at her bed's own heading; every vanilla bed runs along x with an
+  unturned marker (verified: model_bounds on the cot, Bed_Single01, Bed_Double01). The two Riverwood houses where
+  nobody sleeps are the only ones with a double bed, which was the single cot's record with a second marker.
+- Alternatives: keep turning markers (no effect seen); an invisible marker-only bed beside a static bed (the player
+  could no longer sleep in it); turning the NIF root (the game sets a placed model's root to the reference's
+  transform). --bed-layout marker_turn keeps the old rule for an A/B.

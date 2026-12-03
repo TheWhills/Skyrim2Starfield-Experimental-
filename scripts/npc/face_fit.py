@@ -1567,6 +1567,106 @@ def skyrim_eye_colour(src, real):
     return ecol, {"skyrim": eyes.get("edid") if eyes else None, "from": where, "starfield": ecol, "how": ehow}
 
 
+# Skyrim's own eyes (2026-11-30, owner: "get the eye textures themselves converted, elf eyes in skyrim have different
+# colors i.e. black eyes, big iris's, red eyes"; "vanilla skyrim eyes for now"). Verified on Starfield.esm: an NPC's
+# ECOL names an entry (LNAM) of SimpleGroup_EyeColor (AVMD 0377DC; the character-creation twin 2DAA57), whose VNAM is
+# its iris texture (textures/actors/human/faces/eyes/iris_<name>_color.dds, BC1 sRGB 1024); 12 vanilla entries.
+EYE_GROUPS = (0x0377DC, 0x2DAA57)
+EYE_TEMPLATE = "textures/actors/human/faces/eyes/iris_grey_color.dds"    # its fine detail and rim shading
+EYE_HUMAN_SF = "textures/actors/human/faces/eyes/iris_hazel_color.dds"   # the colour gain: both games' hazel eye white
+EYE_HUMAN_SKY = "actors/character/eyes/eyehazel.dds"
+EYE_DIR = "textures/s2s/eyes"
+
+
+def skyrim_eyes_part(src, real):
+    """The NPC's Skyrim eyes head part (parsed; its own, else its race's default of its sex), or None."""
+    _tints, defaults = real.get("races", {}).get(src.get("race"), ({}, {False: [], True: []}))
+    hdpt = real["hdpt"]
+    own = [p for p in (hdpt.get(f) for f in src.get("head_parts", [])) if p and p.get("type") == 2]
+    if own:
+        return own[0]
+    return next((hdpt[f] for f in defaults.get(src.get("female", False), []) if f in hdpt and hdpt[f].get("type") == 2),
+                None)
+
+
+def eye_label(texture: str) -> str:
+    """The eye colour name (LNAM / ECOL) of a converted Skyrim eye texture: S2S_<file name> for Skyrim's own
+    (Actors/Character/Eyes/), S2S_<folders>_<file name> for a mod's elsewhere - RS Children's
+    Actors/character/ranaline/eyes/eyebrown.dds would otherwise be vanilla EyeBrown's name and file (2026-11-30)."""
+    parts = [x for x in texture.replace("\\", "/").split("/") if x]
+    stem = os.path.splitext(parts[-1])[0] if parts else texture
+    low = [x.lower() for x in parts[:-1]]
+    if low[:3] == ["actors", "character", "eyes"] and len(low) == 3:
+        return "S2S_" + stem
+    middle = [x for x, lx in zip(parts[:-1], low) if lx not in ("actors", "character", "eyes", "textures")]
+    return "S2S_" + "_".join(middle + [stem])
+
+
+def add_skyrim_eyes(a, out, sky, esm, sf_esm, sf_data, real, rows, by_edid, recs, test_subs, late_recs) -> dict:
+    """Each NPC's Skyrim eye texture (its eyes head part's texture set, TX00) converted once
+    (fo4sf.eyeconvert: Skyrim's colours, sclera and iris size in Starfield's iris layout) under out/textures/s2s/eyes,
+    appended to Starfield's eye colour lists as S2S_<texture> (EYE_GROUPS overrides, late_recs), and the NPC's ECOL set
+    to it. A texture that cannot be read or converted leaves that NPC's name-matched vanilla colour. Returns the report;
+    rows get row["eyes"]."""
+    import skin_tone_probe
+    from fo4sf import eyeconvert
+    tc = getattr(a, "texconv", "") or ""
+    txst = {fid: next((fo4land_zstring(d) for sg, d in subs if sg == b"TX00"), None)
+            for _t, _h, subs, fid in skyrimload.records(esm, [b"TXST"])}
+    sfa = skin_tone_probe.TextureArchives(sf_data)
+    rep = {"converted": {}, "failed": {}, "npcs": 0}
+    try:
+        tpl = eyeconvert.decode_raw(sfa.read(EYE_TEMPLATE), tc)
+        gain = eyeconvert.colour_gain(eyeconvert.decode_raw(sky.texture(EYE_HUMAN_SKY), tc),
+                                      eyeconvert.decode_raw(sfa.read(EYE_HUMAN_SF), tc))
+    except (KeyError, ValueError, OSError, TypeError, AttributeError) as e:
+        return {"error": f"no reference eyes: {type(e).__name__}: {e}"}
+    rep["gain"] = [round(float(g), 3) for g in gain]
+    labels = {}
+    for row in rows:
+        if row.get("edid", "").lower() not in by_edid or row["edid"] not in test_subs:
+            continue
+        part = skyrim_eyes_part(by_edid[row["edid"].lower()], real)
+        tex = txst.get(part.get("texture_set")) if part else None
+        if not tex:
+            row["eyes"] = {"skyrim": (part or {}).get("edid"), "note": "no Skyrim eye texture: vanilla colour kept"}
+            continue
+        key = tex.replace("\\", "/").lower()
+        if key not in labels and key not in rep["failed"]:
+            try:
+                rgb, info = eyeconvert.convert(eyeconvert.decode_raw(sky.texture(key), tc), tpl, gain)
+                rel = f"{EYE_DIR}/{eye_label(tex).lower()}_color.dds"
+                info["format"] = eyeconvert.encode(rgb, os.path.join(out, *rel.split("/")), tc)
+                labels[key] = (eye_label(tex), rel)
+                rep["converted"][eye_label(tex)] = dict(info, skyrim=tex, texture=rel)
+            except (KeyError, ValueError, OSError, TypeError, AttributeError, StopIteration) as e:
+                rep["failed"][key] = f"{type(e).__name__}: {e}"
+        if key not in labels:
+            row["eyes"] = {"skyrim": part.get("edid"), "texture": tex, "note": "not converted: vanilla colour kept"}
+            continue
+        label = labels[key][0]
+        i = test_subs[row["edid"]]
+        t, h, subs, fid = recs[i]
+        recs[i] = (t, h, npc_records.with_face_colors(subs, {b"ECOL": sfplugin.zs(label)}), fid)
+        row["eyes"] = {"skyrim": part.get("edid"), "texture": tex, "ecol": label}
+        rep["npcs"] += 1
+    if labels:
+        groups = {r[3] & 0xFFFFFF: r for r in sfplugin.records(sf_esm, [b"AVMD"]) if (r[3] & 0xFFFFFF) in EYE_GROUPS}
+        import child_hair
+        for gid in EYE_GROUPS:
+            g = groups.get(gid)
+            if g is None:
+                rep.setdefault("missing_groups", []).append(f"{gid:06X}")
+                continue
+            subs = g[2]
+            n0 = sum(1 for sg, _d in subs if sg == b"VNAM")
+            for k, (label, rel) in enumerate(sorted(labels.values())):
+                subs = child_hair.with_appended_entry(subs, label, rel, n0 + k)
+            late_recs.append((g[0], g[1], subs, g[3]))
+        rep["entries_added"] = len(labels)
+    return rep
+
+
 def face_colors(subs, src, real, hair_color_name):
     """Eye colour (ECOL, from the Skyrim eyes head part's name), skin tone (STON 0-8, from the skin tone tint) and brow
     colour (BCOL = the hair colour; Skyrim brows take the hair colour) on the test NPC (owner 2026-11-06). NPCs without
@@ -2155,6 +2255,9 @@ def main(argv=None):
                          "Starfield hair colour closest to their Skyrim one (owner 2026-11-05); instead of --hair")
     ap.add_argument("--hair-colors", help="hair_color_probe.py's hair_colors.json ({name: [r, g, b]}), for "
                                           "--hairs-plugin's colour match (else by colour words)")
+    ap.add_argument("--no-skyrim-eyes", action="store_true",
+                    help="keep the vanilla Starfield eye colour matched by name instead of each NPC's Skyrim eye "
+                         "texture converted (2026-11-30)")
     ap.add_argument("--voice-lines", help="skyrim_voice.py's --out folder (lines.json + converted .wem / .ffxanim): the "
                                           "NPCs get their own voice type and their Skyrim greetings (needs "
                                           "--test-plugin); files go under <--out>\\Sound\\Voice")
@@ -2544,6 +2647,8 @@ def main(argv=None):
                                                   parts_swapped=swapped)
                 rgb = (((row.get("dressed") or {}).get("face_colors") or {}).get("skin") or {}).get("skyrim_rgb")
                 subs, rskin, face_colour = race_skin(subs, conv_races[sky_race], row["female"], rgb)
+                if rskin:                    # 2026-11-30: reported for every NPC, not only those with their own head
+                    row["race"]["skin"] = rskin
             if isinstance(row.get("own_head"), dict) and row["own_head"].get("model"):
                 rh = None
                 if race_index is not None and sky_race in conv_races and row["female"] in conv_races[sky_race]["head"]:
@@ -2645,6 +2750,12 @@ def main(argv=None):
             top, children = npc_voice.add_voices(recs, test_subs, report["npcs"], a.voice_lines, len(masters), PLUGIN,
                                                  out, vt["GenericMaleEvenToned"], qt, report)
             recs += top
+        if recs and real is not None and not a.no_skyrim_eyes:
+            report["skyrim_eyes"] = add_skyrim_eyes(a, out, sky, esm, sf_esm, sf_data, real, report["npcs"], by_edid,
+                                                    recs, test_subs, late_recs)
+            se = report["skyrim_eyes"]
+            print(f"Skyrim eyes: {len(se.get('converted', {}))} textures converted, {se.get('npcs', 0)} NPCs on them"
+                  + (f", {len(se['failed'])} failed" if se.get("failed") else "") + (f" ({se['error']})" if se.get("error") else ""))
         recs.extend(late_recs)
         check_new_form_ids(recs, len(masters))
         report["changed_since_last_run"] = npc_changes(report["npcs"], recs, test_subs, out, previous_rows(out))

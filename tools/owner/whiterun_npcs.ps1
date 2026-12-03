@@ -1,0 +1,100 @@
+# Whiterun's people with their Skyrim schedules (2026-11-30, owner: "get whiterun NPCs in game now that we have
+# interiors set up, with their schedules ... if they wear an outfit we've already converted then put them in it
+# without rerunning any outfit conversion, if the NPC wears one we haven't converted then ONLY convert the needed
+# ones"). Starfield must be closed (checked, never stopped). One command, each step only what is missing:
+#   powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1
+#  1. scripts\npc\town_npcs.py: every unique NPC Skyrim places in Whiterun's converted interiors and city, its outfit,
+#     and what S2S Clothes / S2S Face Test already hold (C:\Modding\work\s2s\whiterun_npcs\town_npcs.md).
+#  2. item_convert.py for the outfits not converted yet, and only those: an item converted before is reused as it is
+#     (--reuse-staged: "fitted before, reused"); an outfit several NPCs wear is one outfit (S2S_<outfit>) they all wear.
+#     Children through the children mods (as Riverwood's, docs/OWNER-SETUP.md 7o).
+#  3. face_fit.py: Riverwood's NPCs first, in their order (their record ids stay), then Whiterun's; children with
+#     their child shape (as Dorthe / Frodnar). Each NPC's fit is cached: unchanged ones are not fitted again.
+#  4. The Riverwood build (FO4Port.esm masters S2SFaceTest.esm: rebuilt after every face_fit run; it also takes the
+#     new bed layout), then the Whiterun build with its people (tools\owner\whiterun_interiors.ps1).
+# -NoRiverwood / -NoWhiterun skip a build; -ListOnly stops after step 1.
+param(
+    [string]$SKY = "C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data",
+    [string]$SF = "D:\SteamLibrary\steamapps\common\Starfield",
+    [string]$Work = "C:\Modding\work\s2s\whiterun_npcs",
+    [string]$Interiors = "C:\Modding\work\s2s\whiterun_interiors",
+    [string]$City = "C:\Modding\staging\sky_whiterunworld",
+    # the race build's own folder (2026-11-30): its race_heads.json lists the elves' / Orc's own skin tones (Dunmer
+    # grey-blue ...); the copy in MO2's "S2S Race Test" is from the build before tones (Nov 11), so face_fit read none
+    # and gave Irileth, Jenassa, Athis a human tone. The plugin is the same file in both places (verified, md5)
+    [string]$Races = "C:\Modding\work\races\heads\S2SRaceTest.esm",
+    # NPCs with a head of their own (face_fit --shape-npc, docs/npc/races.md "Own heads for adults": their Skyrim face
+    # fitted, the eye openings at their own Skyrim slant, their own hair): Faendal since 2026-11-19; 2026-11-30 (owner:
+    # "elves for now") Whiterun's elves - Irileth, Athis, Jenassa (Dunmer), Elrindir, Anoriath (Bosmer)
+    [string[]]$ShapeNpcs = @("Faendal", "Irileth", "Athis", "HirelingJenassa", "Elrindir", "Anoriath"),
+    [switch]$ListOnly,
+    [switch]$NoRiverwood,
+    [switch]$NoWhiterun
+)
+$ErrorActionPreference = "Stop"
+$Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Set-Location $Repo
+$env:PYTHONUNBUFFERED = "1"
+function Fail($m) { Write-Host $m -ForegroundColor Red; exit 1 }
+if (-not $ListOnly -and (Get-Process Starfield -ErrorAction SilentlyContinue)) {
+    Fail "Starfield is running: close it, then run again (fits already made are kept)"
+}
+$mods = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods"
+$face = "$mods\S2S Face Test"
+if (-not (Test-Path (Join-Path (Split-Path $Races) "race_heads.json"))) { $Races = "$mods\S2S Race Test\S2SRaceTest.esm" }
+New-Item -ItemType Directory -Force $Work | Out-Null
+
+# the children mods, found as docs/OWNER-SETUP.md 7k does
+$skymods = "$env:LOCALAPPDATA\ModOrganizer\Skyrim Special Edition\mods"; $childmods = "C:\Modding\work\child mods"
+$findmod = { param($file) @(Get-ChildItem $skymods -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName $file) } | ForEach-Object FullName) + @(Get-ChildItem -LiteralPath $childmods -Recurse -Depth 3 -Filter $file -File -ErrorAction SilentlyContinue | ForEach-Object DirectoryName) | Select-Object -First 1 }
+$rsc = & $findmod "RSkyrimChildren.esm"; $rrsc = & $findmod "RealisticRSChildren.esp"
+$rrsc47 = @(Get-ChildItem $skymods, $childmods -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "Realistic" -and $_.Name -match "4\.7|update" } | ForEach-Object FullName) | Select-Object -First 1
+$ks = @(Get-ChildItem -LiteralPath $childmods -Recurse -Depth 4 -Filter "KS*Hairdo*.es?" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch "SMP|Wigs" } | ForEach-Object DirectoryName | Select-Object -Unique)
+$skyargs = @("--skyrim-mods-dir", $skymods); foreach ($m in @($ks) + @($rsc, $rrsc, $rrsc47)) { if ($m) { $skyargs += "--skyrim-mod"; $skyargs += $m } }
+
+Write-Host "1. who lives in Whiterun, and what is missing" -ForegroundColor Cyan
+& python -I scripts\npc\town_npcs.py --skyrim-data $SKY --work $Interiors --exterior $City --clothes "$mods\S2S Clothes" `
+    --faces "$face\faces.json" --out $Work @skyargs | Select-String -Pattern "^(Status|New items|Items already|Adults whose|Children per|-Actors)"
+if ($LASTEXITCODE -ne 0) { Fail "town_npcs" }
+$plan = (Get-Content (Join-Path $Work "town_npcs.json") -Raw | ConvertFrom-Json).plan
+if ($ListOnly) { Write-Host "-> $Work\town_npcs.md"; exit 0 }
+
+Write-Host "2. outfits not converted yet ($($plan.new_items.Count) new items; converted ones reused)" -ForegroundColor Cyan
+$adults = @($plan.item_convert_npcs)
+if ($adults.Count -gt 0) {
+    $ia = @(); foreach ($n in $adults) { $ia += @("--npc", $n) }
+    & python -I scripts\armor\item_convert.py --skyrim-data $SKY --starfield $SF --out "$mods\S2S Clothes" --reuse-staged @ia
+    if ($LASTEXITCODE -ne 0) { Fail "item_convert (adults)" }
+}
+$kids = @(); foreach ($p in $plan.item_convert_child_npcs.PSObject.Properties) { $kids += @($p.Value) }
+if ($kids.Count -gt 0) {
+    # every child race through Skyrim's NordRaceChild addons, as Riverwood's children (their items are the same meshes)
+    $ic = @(); foreach ($n in $kids) { $ic += @("--npc", $n) }
+    & python -I scripts\armor\item_convert.py --skyrim-data $SKY --starfield $SF --out "$mods\S2S Clothes" --reuse-staged @ic --race NordRaceChild @skyargs
+    if ($LASTEXITCODE -ne 0) { Fail "item_convert (children)" }
+}
+
+Write-Host "3. faces, hair, outfits, voices: Riverwood's NPCs first, then Whiterun's ($($plan.face_fit_npcs.Count))" -ForegroundColor Cyan
+$town = (Get-Content (Join-Path $Work "town_npcs.json") -Raw | ConvertFrom-Json).npcs
+$children = @("Frodnar", "Dorthe") + @($town | Where-Object { $_.status -eq "child" } | ForEach-Object edid)
+$fa = @(); foreach ($n in $plan.face_fit_npcs) { $fa += @("--npc", $n) }
+foreach ($n in ($children | Select-Object -Unique)) { $fa += @("--child-shape-npc", $n) }
+foreach ($n in (($ShapeNpcs -join ",").Split(",") | Where-Object { $_.Trim() })) { $fa += @("--shape-npc", $n.Trim()) }
+& python -I scripts\npc\face_fit.py --skyrim-data $SKY --starfield $SF --out $face @fa --test-plugin `
+    --hairs-plugin "$mods\S2S Skyrim Hairs\S2SSkyrimHairs.esm" --items-plugin "$mods\S2S Clothes\S2SClothes.esm" `
+    --outfits-plugin "$mods\S2S Armor Test\S2SArmorTest.esm" --beard-map C:\Modding\work\beards\beard_match.json `
+    --voice-lines C:\Modding\work\voice --races-plugin $Races `
+    --texconv C:\Modding\tools\texconv.exe @skyargs
+if ($LASTEXITCODE -ne 0) { Fail "face_fit" }
+
+if (-not $NoRiverwood) {
+    Write-Host "4a. Riverwood (after face_fit; beds now along x)" -ForegroundColor Cyan
+    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") -Find "^Riverwood" -Navmesh -Furniture -Items
+    if ($LASTEXITCODE -ne 0) { Fail "Riverwood build" }
+}
+if (-not $NoWhiterun) {
+    Write-Host "4b. Whiterun with its people" -ForegroundColor Cyan
+    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "whiterun_interiors.ps1") -Actors (@($plan.actors) -join ",")
+    if ($LASTEXITCODE -ne 0) { Fail "Whiterun build" }
+}
+Write-Host "`nDone. In game (MO2 refresh first): coc SKY_TamrielRiverwoodSpawn for Riverwood's beds; Whiterun through its gate." -ForegroundColor Green

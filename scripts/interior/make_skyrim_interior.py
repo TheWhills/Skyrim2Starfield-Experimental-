@@ -481,7 +481,7 @@ def cmd_batch(a):
                      "linked_doors": sum(1 for r in cell["refs"] if "teleport" in r),
                      "arrival": (e["arrival"] or {}).get("source")})
     if a.exterior_furniture:
-        ext_furn = exterior_furniture(a.skyrim, a.exterior_furniture, a.exterior_radius)
+        ext_furn = exterior_furniture(a.skyrim, a.exterior_furniture, a.exterior_radius, a.exterior_world)
         for r in ext_furn["refs"]:
             if r["type"] == "Furniture" and r.get("model") and exterior.classify(r)[0] == "convert":
                 by_model.setdefault(exterior.source_key(r["model"]), {"model": r["model"], "type": r["type"],
@@ -490,7 +490,7 @@ def cmd_batch(a):
         print(f"outdoor furniture around {a.exterior_furniture}: {len(ext_furn['refs'])} references "
               f"(cells x {ext_furn['cells'][0]}..{ext_furn['cells'][1]}, y {ext_furn['cells'][2]}..{ext_furn['cells'][3]})")
     if getattr(a, "exterior_items", ""):
-        ext_items = exterior_items(a.skyrim, a.exterior_items, a.exterior_radius)
+        ext_items = exterior_items(a.skyrim, a.exterior_items, a.exterior_radius, a.exterior_world)
         item_types = tuple(exterior.CONVERT_TYPES) + ITEM_TYPES
         for r in ext_items["refs"]:
             if exterior.classify(r, item_types)[0] == "convert":
@@ -638,6 +638,9 @@ def parser():
     ap.add_argument("--exterior-items", default="",
                     help="batch: also Skyrim's outdoor food / drink / potions / clutter around this exterior cell "
                          "(EditorID or X,Y): their models converted, exterior_items.json for make_items.py")
+    ap.add_argument("--exterior-world", default="Tamriel",
+                    help="batch --exterior-furniture / --exterior-items: the Skyrim worldspace they are in (2026-11-30: "
+                         "WhiterunWorld for the city's market stalls, forge and lean posts)")
     ap.add_argument("--exterior-radius", type=int, default=2,
                     help="batch --exterior-furniture / --exterior-items: cells each side")
     ap.add_argument("--exterior", action="store_true",

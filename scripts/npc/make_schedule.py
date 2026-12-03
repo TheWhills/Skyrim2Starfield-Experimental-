@@ -31,12 +31,19 @@ FACE_PLUGIN = "S2SFaceTest.esm"           # face_fit.py --test-plugin's output, 
 # Skyrim package templates -> Starfield's (owner's package_survey.py 2026-11-08: Starfield has Sandbox (577 uses),
 # Travel, Sit, Sleep, ...; Skyrim's SandboxWorking = travel, unlock doors, sandbox: Starfield's Sandbox procedure list)
 SKY_TO_SF = {"sandboxworking": "Sandbox", "sandbox": "Sandbox", "sleep": "Sleep", "travel": "Travel", "sit": "Sit",
-             "eat": "Sandbox", "sandboxworkingmultilocation": "Sandbox", "carryanddropitem": "Sandbox"}
+             "eat": "Sandbox", "sandboxworkingmultilocation": "Sandbox", "carryanddropitem": "Sandbox",
+             "sandboxmultilocation": "Sandbox"}
 # 2026-11-15 (owner: Faendal stays inside all day; his actors.json: FaendalWork7x12, SandboxWorkingMultiLocation, and
 # three CarryFirewood runs, CarryAndDropItem, left out for want of a Starfield template): Starfield has no
 # multi-location sandbox or carry procedure, so these become a Sandbox at their FIRST location input (the work spot /
 # the woodpile); later location inputs are skipped (noted).
-FIRST_LOCATION_ONLY = {"sandboxworkingmultilocation", "carryanddropitem"}
+FIRST_LOCATION_ONLY = {"sandboxworkingmultilocation", "carryanddropitem", "sandboxmultilocation"}
+# 2026-11-30 (Whiterun: Kodlak's day, KodlakPutterAroundInQuarters, and Riverwood's HodSleepingGiant19x3 are
+# SandboxMultiLocation, the non-working twin): the same rule, a Sandbox at its first location
+# An NPC left with no package at all (Whiterun 2026-11-30: Balgruuf, Irileth, Proventus - their own packages are the
+# civil war's, their throne-room day comes from quest aliases, not converted yet) gets a sandbox around its own Skyrim
+# spot, as Skyrim's DefaultSandboxEditorLocation512 (512 units), instead of whatever the copied template does.
+FALLBACK_SANDBOX_RADIUS_M = 512 / 70.0
 # Skyrim input -> Starfield input of another name, per Skyrim template (normalized names). 2026-11-17 (owner's build
 # log: every Eat package listed "Eat Location (Location)" as kept vanilla, so FaendalEatStump / LucanRiverwoodEatInn
 # ran at the copied vanilla package's location, not the stump / the inn; FaendalCarryFirewood had no input at all:
@@ -309,6 +316,20 @@ def sit_package(npc_edid, ref, hour, minutes, sf_tpl, n=0, place=None):
             "inputs": inputs}
 
 
+def fallback_sandbox(edid, sf_tpl):
+    """A Starfield Sandbox package around the NPC's own spot (near editor location, FALLBACK_SANDBOX_RADIUS_M), any
+    time, for an NPC none of whose Skyrim packages converted; None without a Location input on the template."""
+    locs = location_indexes(sf_tpl)
+    if not locs:
+        return None
+    inputs = {str(locs[0]): {"kind": "location", "radius_m": round(FALLBACK_SANDBOX_RADIUS_M, 3),
+                             "type": "near_editor_location", "skyrim": "(fallback: none of its packages converted)"}}
+    return {"edid": f"S2S_{edid}FallbackSandbox", "skyrim": None,
+            "schedule": {"month": 0, "day_of_week": -1, "date": 0, "hour": -1, "minute": -1, "duration_min": 0},
+            "skyrim_schedule": None, "speed": 0, "skyrim_template": None, "sf_template": "Sandbox",
+            "sf_template_form": f"{sf_tpl['form']:08X}", "conditions_dropped": 0, "inputs": inputs}
+
+
 def load_sf_templates(path):
     """({template EditorID lower: {form, pack}}, XMarker STAT FormID or None) of Starfield.esm."""
     ix = packages.Index(path)
@@ -476,9 +497,17 @@ def main(argv=None):
                     notes.append(f"{edid}: --sit-at {ref}: Starfield.esm has no Sit template with a reference input")
                 else:
                     pk.insert(n, sp)
+            if not any(pk) and "sandbox" in sf_tpls:
+                fb = fallback_sandbox(edid, sf_tpls["sandbox"])
+                if fb:
+                    pk.append(fb)
+                    notes.append(f"{edid}: none of its packages converted; a sandbox around its own spot instead")
             name = npc.get("full_name") or edid
             ac = {"skyrim": edid, "skyrim_form": f"{fid:08X}", "name": name, "female": npc["female"],
-                  "template_npc": tpl, "template_why": why, **spot, "packages": [p for p in pk if p]}
+                  "template_npc": tpl, "template_why": why, **spot, "packages": [p for p in pk if p],
+                  # 2026-11-30: its Skyrim factions, so furniture a faction owns (the throne: JobJarlFaction; household
+                  # beds) is its own as in Skyrim (PluginSpike adds those that own furniture)
+                  "factions": [{"skyrim": sky.edid(f), "rank": r} for f, r in npc["factions"] if sky.edid(f)]}
             fn = face_npc(faces, edid, a.faces, a.face_plugin) if a.faces else None
             if fn:
                 ac["face_npc"] = fn

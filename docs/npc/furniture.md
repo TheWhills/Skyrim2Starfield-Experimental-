@@ -1149,3 +1149,25 @@ handed the grindstone loops to. sound_swap now keeps every <foley> event of our 
 pool (template_foley; printed), and removes the .wem files of earlier runs before writing (a vanilla event no longer
 ours plays its own sound again).
 
+## Beds along x (2026-11-30)
+Owner: NPCs in Riverwood "still sleep at a horizontal angle as opposed to across the bed", and in the houses with
+children (Alvor's, Gerdur's) the NPCs do not sleep at night.
+- **Verified** (the installed FO4Port.esm / SkyrimWhiterun.esm, SNAM read raw): every bed marker holds -1.5708 rad,
+  i.e. the -90 deg turn of 2026-11-15 is in the records (Mutagen's RotationZ is degrees, stored as radians; the survey's
+  "rot_z_deg" reads the same field). So the turn reached the game and changed nothing: sideways at 0 and at -90.
+- **Verified** (model_bounds.py on the game's models): every vanilla bed runs along its own x - FoundCanvasCot01
+  2.18 x 1.02 m (marker 0), Bed_Single01 2.16 x 1.07 m (marker 180), Bed_Double01 2.31 x 2.10 m with its two sleepers
+  side by side at y +-0.5 (markers 180); the Bed_Marker.nif figure lies along x. No vanilla bed turns its marker a
+  quarter. Skyrim's beds run along y.
+- Delphine slept at getangle z 180 = her bed's own heading (NobleBedSingle01, 180 deg in furniture.json), not bed +
+  marker (supported: one reading; the sleeper's facing seems to come from the reference).
+- **Verified** (furniture.json): the two houses where nobody sleeps are the only ones with a double bed
+  (CommonBedDouble01); every other house has single beds. Our double bed was the single cot's record with a second
+  marker: Starfield's own double bed (Bed_Double01, 27 uses) is its own template with two marker files.
+- Change (make_furniture --bed-layout along_x, default): beds laid out as Starfield's. The model turned a quarter
+  (sfnif.turned_copy: each root child, shapes and collision bodies, turned; `<model>_s2sbed.nif` in the staging), the
+  reference turned back by the same angle (PluginSpike FurnRot: frame_turn_deg added to its z), so the bed stands as
+  before; markers at Skyrim's spots in that frame with Skyrim's heading; single beds the cot's sides, double beds copy
+  Bed_Double01 with one side per sleeper. -FurnTurn "bed=90" still flips the head end; --bed-layout marker_turn is the
+  old rule. Unverified in game. Open: whether Starfield's child race uses beds at all (Dorthe's and Frodnar's are single
+  beds of the same bases the adults use elsewhere).
