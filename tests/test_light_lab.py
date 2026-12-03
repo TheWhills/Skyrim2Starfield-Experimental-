@@ -299,6 +299,30 @@ class LightLabTests(unittest.TestCase):
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
             self.assertIn("nl.Flags |= (Light.Flag)extraFlags", fh.read())
 
+    def test_colour_pads_and_shadow_switch(self):
+        # 2026-12-03 (owner: "Investigate warmth"): the Skyrim twin's light colours on the spread room's floor, one pad
+        # with no light; the room lit as the build lights an interior (env cube from Skyrim's ambient, the gel)
+        import json, tempfile
+        import light_calib as LC
+        pads = LC.SPREAD_COLOUR_PADS
+        cell = LC.spread_cell_json("pad.nif", "lad.nif", pads)
+        lights = {r["formkey"]: r["light"] for r in cell["refs"] if r["type"] == "Light"}
+        self.assertEqual([lights[f"SPREAD:light{i}"]["color"] for i in range(3)],
+                         [[255, 255, 255], [216, 170, 101], [205, 218, 217]])
+        self.assertNotIn("SPREAD:light3", lights)                               # the base pad: no light
+        self.assertEqual(len(lights), 3 + LC.LADDER_N * len(pads))
+        self.assertEqual(lights["SPREAD:ladlight0_0"]["color"], [255, 255, 255])
+        with tempfile.TemporaryDirectory() as work:
+            entry = LC.colour_room(work, cell)
+            self.assertEqual(cell["skyrim_lighting"]["ambient"], LC.TWIN_CELL_LIGHTING["ambient"])
+            self.assertTrue(os.path.exists(os.path.join(work, "convert", *cell["env_map"].split("\\")[1:])))
+        self.assertEqual((entry["LIGHT_COLOUR_GEL_MIRED"], entry["CELL_AMBIENT"], entry["LIGHT_ADAPT"]), ("30", "skyrim", "0"))
+        # shadows=1: Skyrim's shadow lights stay point lights (PluginSpike SHADOW_LIGHTS omni)
+        v = LL.parse_variants("fill:0.7:noday=2:shadows=1,fill:0.7:shadows=0")
+        self.assertEqual(LL.variant_lighting({}, v[0])["SHADOW_LIGHTS"], "omni")
+        self.assertEqual(LL.variant_lighting({}, v[1])["SHADOW_LIGHTS"], "spot")
+        self.assertEqual(v[0]["tag"], "fill0p7n2s1")
+
     def test_fill_target_tone_exponent(self):
         # 2026-12-02 (the Skyrim twin): the fills solved to Skyrim's display light ^ TONE_EXP, not ^ 2.2
         from fo4sf import lightmodel as LM

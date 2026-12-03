@@ -514,3 +514,13 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   loaded, `SkyLightTwin overlay` resolves every reference in the 725 cells (0 unresolved). The Bannered Mare's lights
   are unchanged by it; base 000811 resolves to two MoveableStatic Lux_LanternWhiterunHanging02. Note: with the DLC
   loaded the overlay also lists 72 cells only Update / the DLC edit (winner not Lux.esp).
+
+## 2026-12-03 Warmth of the converted interiors (Claude)
+- **Verified:** converted Whiterun colour textures equal Skyrim's (12 maps: mean luminance, red / blue, saturation).
+- **Verified:** one converted hearth-coloured light on Skyrim's wood floor is as orange in Starfield as in Skyrim (red /
+  blue at the pool's centre 4.33 vs 4.22); white and window lights come out about 0.35 cooler.
+- **Verified:** WhiteRunIntIS's grade (contrast 1.22, saturation 0.95) accounts for part of Skyrim's warmth on the
+  reference shots; the converted rooms' warmth is flat across brightness where Skyrim's rises with it.
+- **Supported hypothesis:** the low hearth lights turned into upward shadow spots take the fire's orange off the floor
+  and walls; the Bannered Mare lab with them as point lights and the fill for the ambient share only: main room warmth
+  2.13 -> 2.89 (Skyrim ungraded 3.22) at the same 0.48 stop error. docs/interior/lighting-model.md "Warmth".

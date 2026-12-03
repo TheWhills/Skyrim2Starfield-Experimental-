@@ -63,7 +63,11 @@ OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_S
               "tone": None,
               # 2026-12-02 (window lights in small rooms): noday=1 solves the fill without Skyrim's window lights
               # (lightmodel.starfield_rig fill_without_daylight); noday=2 without any omni light ("omni")
-              "noday": None}
+              "noday": None,
+              # 2026-12-03 (owner: "Investigate warmth"): shadows=1 keeps Skyrim's shadow lights as point lights
+              # (PluginSpike SHADOW_LIGHTS omni; default spot: a low hearth becomes a spot aimed at the ceiling + a 2.5 m
+              # glow)
+              "shadows": None}
 WINDOW_MODES = {1: "add", 2: "replace"}
 FILL_LIGHTING = {"LIGHT_RIG": "add"}       # fill: the rig's fill lights beside the converted lights
 
@@ -130,6 +134,8 @@ def variant_lighting(base: dict, v: dict) -> dict:
                 out[OLD_PARAMS[k]] = f"{val:g}"
             elif k == "win":
                 out["WINDOW_SPOTS"] = WINDOW_MODES.get(int(val), "off")
+            elif k == "shadows":
+                out["SHADOW_LIGHTS"] = "omni" if val else "spot"
         if v["kind"] == "fill":
             out.update(FILL_LIGHTING)
     return out

@@ -1566,3 +1566,44 @@ of the lab (stops; mean of |stops|):
   furniture, exterior doors and main's merged PluginSpike.
 - Warmth (red / blue of the mid-tones) stays below Skyrim's near fires: the Bannered Mare's room 2.12 vs 3.98,
   Dragonsreach's entrance 1.45 vs 1.85.
+
+## Warmth: where Skyrim's orange goes (2026-12-03, owner: "have we investigated warmth" - "Investigate warmth")
+Warmth = red / blue of linear sRGB (light_lab.image_stats: the mid-tones; "bands": each quartile of a frame's own
+luminance, top 10 % last). Shots: `C:\Modding\work\s2s\whiterun_check`, `light_lab_dr\colour`, `light_lab_bm\shots\shadows`.
+- **Verified: the fill is not it.** Every lab room's converted lights alone and with the fill have the same warmth
+  (the Bannered Mare's main room 2.05 / 2.14; Skyrim 3.98); the fill only dulls the top 10 % (the Drunken Huntsman's
+  room 4.57 -> 2.64).
+- **Verified: part of the gap is Skyrim's grade.** WhiteRunIntIS (036ED2; the Bannered Mare, Dragonsreach, the
+  Drunken Huntsman) is saturation 0.95, brightness 0.95, contrast 1.22 about the eye's average, which spreads warm
+  pixels warmer; Warmaiden's DefaultImageSpaceDungeon (0A2687) is neutral (verified, IMGS CNAM / TNAM). Undoing it on the
+  Skyrim shots (about the frame's mean display luminance: supported, the pivot is the adapted average) moves Skyrim's
+  main-room 3.98 to 3.22 (2.70 - 3.59 for a pivot x2 / x0.5); most other spots land within 0.25 of ours. Copying the
+  grade stays out (2026-11-21 decision: no screen filter).
+- **Verified: the textures are not it.** 12 Whiterun colour maps (wood floors, beams, plaster, stone) converted are
+  byte-faithful: the same mean luminance, red / blue and saturation as Skyrim's DDS.
+- **Verified: one converted light keeps its colour.** The Skyrim twin's pads in Starfield (light_calib --spread --pads
+  colour: the same wood floor, flag 64, the build's light settings and gel), red / blue in rings from the pool's centre
+  out: hearth colour Starfield 4.33 -> 3.23, Skyrim 4.22 -> 2.60; white 1.74 -> 1.69 vs 2.07 -> 2.38; window 1.67 ->
+  1.59 vs 1.96 -> 2.37. The hearth is as orange as Skyrim's; neutral lights come out about 0.35 cooler. (Model: the
+  tone curve would make a warm light warmer in our range, not cooler - ruled out.)
+- **Verified: the shape is what differs.** Skyrim's warmth rises with brightness (the main room ungraded: darkest
+  quarter 1.76 .. top 10 % 5.13: fire-lit pools orange, the ambient dark cool); ours is flat (2.16 .. 2.27, top 3.03).
+  The hearths: every WRFireLightShadow01 in the Bannered Mare, the Drunken Huntsman and Warmaiden's hangs 1.0 - 1.5 m
+  over the floor, so shadow_aim makes it a shadow spot aimed at the ceiling plus a glow of 2.5 m at half its lumens
+  (PluginSpike SHADOW_GLOW_*): the floor and walls round the fire lose the hearth's 7 - 8 m of orange light.
+- **The Bannered Mare lab, three ways** (stops on vanilla Skyrim at kitchen / main room / back / upstairs; warmth
+  main room; main room by band, darkest quarter .. top 10 %):
+
+| variant | stops | mean | warmth | bands |
+|---|---|---|---|---|
+| now (hearth spots up, fill without window lights) | +1.07 / -0.16 / +0.40 / +0.30 | 0.48 | 2.13 | 2.16 2.07 2.17 2.27 3.03 |
+| hearths as point lights (`shadows=1`) | +1.60 / +0.96 / +0.40 / +0.49 | 0.86 | 2.77 | 2.21 2.65 2.83 3.18 2.98 |
+| hearths as point lights, fill = Skyrim's ambient share only (`noday=2:shadows=1`) | +0.87 / +0.23 / +0.32 / -0.50 | 0.48 | 2.89 | 2.12 2.64 3.02 3.39 4.23 |
+| Skyrim (graded / ungraded) | | | 3.98 / 3.22 | 2.24 2.90 4.57 5.09 5.60 / 1.76 2.36 3.74 4.37 5.13 |
+
+- **Supported hypothesis (one room):** the converted lights carrying their own light, the hearths as full point lights,
+  and the fill only for Skyrim's ambient share puts the warmth back where the fire is (the top band 3.0 -> 4.2) at the
+  same brightness error. Costs the hearths' shadows (the up spots); Skyrim's hanging shadow lights would stay spots
+  only if the rule is "low shadow lights stay point lights" (SHADOW_LIGHTS is all-or-nothing today). Not yet tried on
+  other rooms or in the build; Dragonsreach's hearth (WRFireLightNS) is no shadow light and its window side already
+  wants more fill, not less.

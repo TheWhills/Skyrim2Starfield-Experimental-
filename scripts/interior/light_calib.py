@@ -379,7 +379,20 @@ SPREAD_FLAG3_PADS = [
     {"note": "shadow spot FOV 150 down, 3 m up, R 12, 1/16 lm, flags 64", "h": 3.0, "r": 12.0, "spot": _DOWN150,
      "lm": 1 / 16, "flags": 64},
 ]
+# Colour (2026-12-03, owner: "Investigate warmth"): the Skyrim twin's light colours (TWIN_PADS) on the same wood floor in
+# Starfield, each light flag 64 as the build's, under the build's light settings, Skyrim's twin ambient (its env cube and
+# cell ambient through the converter) and the warming gel: is a hearth-coloured light as orange on the floor as in
+# Skyrim (twin_pad1)? Pad 3 has no light: the room's own base.
+SPREAD_COLOUR_PADS = [
+    {"note": "white omni 3 m up, R 12, flags 64", "h": 3.0, "r": 12.0, "lm": 1 / 16, "flags": 64, "color": [255, 255, 255]},
+    {"note": "hearth-coloured omni (216, 170, 101), R 12, flags 64", "h": 3.0, "r": 12.0, "lm": 1 / 16, "flags": 64,
+     "color": [216, 170, 101]},
+    {"note": "window-coloured omni (205, 218, 217), R 12, flags 64", "h": 3.0, "r": 12.0, "lm": 1 / 16, "flags": 64,
+     "color": [205, 218, 217]},
+    {"note": "no light: the room's base alone", "h": 3.0, "r": 12.0, "color": None},
+]
 PAD_SETS = {"shape": (SPREAD_PADS, "spread_pad", "light_spread_result.json"),
+            "colour": (SPREAD_COLOUR_PADS, "colour_pad", "light_spread_colour_result.json"),
             "flags3": (SPREAD_FLAG3_PADS, "flags3_pad", "light_spread_flags3_result.json"),
             "flags": (SPREAD_FLAG_PADS, "flags_pad", "light_spread_flags_result.json"),
             "flags2": (SPREAD_FLAG2_PADS, "flags2_pad", "light_spread_flags2_result.json")}
@@ -397,8 +410,8 @@ def spread_cell_json(pad_rel, ladder_rel, pads=None):
             {"formkey": "SPREAD:stand", "type": "Static", "base_editor_id": "S2SCalibStand", "model": ladder_rel,
              "pos": [0.0, -STAND_M * UNITS_PER_M, 0.0], "rot": [0.0, 0.0, 0.0], "scale": 0.5, "disabled": 0}]
 
-    def light(fk, x, y, h, r, lm, spot=None, ref=None, flags=0):
-        L = {"radius": r * UNITS_PER_M, "color": [255, 255, 255], "fade": 1.0, "flicker": False,
+    def light(fk, x, y, h, r, lm, spot=None, ref=None, flags=0, color=None):
+        L = {"radius": r * UNITS_PER_M, "color": list(color or [255, 255, 255]), "fade": 1.0, "flicker": False,
              "falloff_exponent": 1.0, "calib_lumens": round(lm * SPREAD_GAIN, 1)}
         if flags:
             L["light_flags"] = int(flags)
@@ -416,9 +429,9 @@ def spread_cell_json(pad_rel, ladder_rel, pads=None):
                 refs.append({"formkey": f"SPREAD:pad{i}_{a + 1}{b + 1}", "type": "Static", "base_editor_id": "S2SPad",
                              "model": pad_rel, "pos": [(cx + a * PAD_TILE_M) * UNITS_PER_M, b * PAD_TILE_M * UNITS_PER_M,
                                                        0.0], "rot": [0.0, 0.0, 0.0], "scale": 1.0, "disabled": 0})
-        refs.append(light(f"SPREAD:light{i}", cx + p.get("x_off", 0.0), 0.0, p["h"], p["r"], TEST_LM * p.get("lm", 1.0),
-                          p.get("spot"),
-                          p.get("ref"), p.get("flags", 0)))
+        if not ("color" in p and p["color"] is None):            # a colour pad without a light: the room's base
+            refs.append(light(f"SPREAD:light{i}", cx + p.get("x_off", 0.0), 0.0, p["h"], p["r"],
+                              TEST_LM * p.get("lm", 1.0), p.get("spot"), p.get("ref"), p.get("flags", 0), p.get("color")))
         for k in range(LADDER_N):
             x = cx + (k - (LADDER_N - 1) / 2) * LADDER_STEP_M
             refs.append({"formkey": f"SPREAD:lad{i}_{k}", "type": "Static", "base_editor_id": "S2SLadder",
@@ -585,6 +598,19 @@ def _blobs(rgb, step=4):
     return sorted(out, key=lambda b: -b[4])
 
 
+def colour_room(work, cell):
+    """The colour pads' room as the build lights an interior: Skyrim's twin lighting (TWIN_CELL_LIGHTING) as the
+    cell's ambient and env cube at the fill's ambient scale, the build's light settings (INTERIOR_LIGHTING + the fill's
+    daylight / hearth / exponent; no fill lights here), exact lumens. Returns the lighting.json entry."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import make_skyrim_interior as MSI
+    cell["skyrim_lighting"] = dict(TWIN_CELL_LIGHTING)
+    MSI.write_ambient_cube(work, cell, MSI.FILL["ambient"])
+    entry = {**MSI.INTERIOR_LIGHTING, "LIGHT_RADIUS_EXPONENT": MSI.FILL_LIGHTING["LIGHT_RADIUS_EXPONENT"],
+             **MSI.FILL["lighting"], "LIGHT_MERGE_M": "0.05", "LIGHT_ADAPT": "0"}
+    return entry
+
+
 def cmd_spread_make(a):
     work = a.work
     with open(os.path.join(work, "convert", "manifest.json"), encoding="utf-8") as fh:
@@ -610,6 +636,10 @@ def cmd_spread_make(a):
         with open(lj, encoding="utf-8") as fh:
             cfg = json.load(fh)
     cfg[SPREAD_CELL] = dict(CALIB_LIGHTING)
+    if getattr(a, "pads", "shape") == "colour":
+        cfg[SPREAD_CELL] = colour_room(work, cell)
+        with open(path, "w", encoding="utf-8") as fh:              # with its env cube (write_ambient_cube)
+            json.dump(cell, fh, indent=1)
     with open(lj, "w", encoding="utf-8") as fh:
         json.dump(cfg, fh, indent=1)
     print(f"spread cell FO4Port_{SPREAD_CELL}: {len(pads)} pads -> {path}")
