@@ -122,6 +122,22 @@ class names, plain names). Output read from the owner's install; labels per docs
   (a) frozen + (b) swapped = loose .agx are read, renaming is what breaks; (b) unchanged = the game does not use
   a loose .agx edit at all (graphs from somewhere else); (b) frozen = a TagName swap freezes any graph.
 
+## Gate 1, the cause (2026-12-03)
+* Split test (owner): the chicken on the renamed chain **without** the swap is still frozen; the vanilla trilobite
+  with a loose vanilla-named Critter_NonStrafing_IdleLocomotion.agx (swap) animates. So the swap does not freeze a
+  graph; our renamed root is what fails.
+* **Verified (plugins):** no race in Starfield.esm, ShatteredSpace.esm or SFBGS004 / 047 / 050 points NAM6 at a root of
+  its own: they keep Human_Root, Creature_Root, Critter_Root or ModelA_Root. New graphs come only as race subgraphs
+  (SGNM) that **wrap** a vanilla one: FloaterARace = Critter_Root + Critter_Wrapping_FloaterA (NT_GRAPH_REF
+  Critter_Strafing with "Wrapped Graph" True, two NT_ASSIGN_VARIABLE, NT_MERGE_NODE; 7.5 KB), SwimmerARace =
+  Creature_Root + Creature_Wrapping_SwimmerA, SFBGS022_MiniBotARace = Creature_Root +
+  Creature_Strafing_MinibotG_Wrapping (the wrapped Creature_Strafing plus additive layers).
+* **Supported hypothesis:** roots are fixed; a creature's own behaviour goes in a wrapping subgraph. Test built
+  (graph_fork.wrapper, creature_build --own-graph NAME=wrap / wrap-copy): chicken A = Critter_Root + a FloaterA clone
+  wrapping vanilla Critter_NonStrafing; chicken B (new profile chickenb) = the same wrapper around our renamed
+  NonStrafing chain with walk / run swapped. If B plays our chain, the dragon's translated graph goes in the same
+  place: a wrapper on Creature_Root (or Critter_Root) that references it.
+
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the game loads a new .agx graph name (gate 1), and whether the CK run needs anything more for it.

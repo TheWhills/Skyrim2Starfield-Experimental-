@@ -47,6 +47,7 @@ class Template:
     idle: str = "idle"               # the descriptor whose clip fills descriptors without one (--own-race)
     notes: str = ""
     graph_chain: Tuple[str, ...] = ()  # the race's graphs from NAM6 down, copied by --own-graph (graph_fork)
+    wrapper: str = ""                # a vanilla wrapping graph on the same root, cloned by --own-graph NAME=wrap(-copy)
 
 
 TEMPLATES: Dict[str, Template] = {t.key: t for t in (
@@ -60,7 +61,10 @@ TEMPLATES: Dict[str, Template] = {t.key: t for t in (
              # NAM6 Critter_Root -> swap graph Critter_NonStrafing.agx (also the race's SGNM) -> graph ref
              # Critter_NonStrafing_Pathing -> Critter_NonStrafing_IdleLocomotion (walk / jog / run tags), 2026-11-30
              graph_chain=("Critter_Root", "Critter_NonStrafing", "Critter_NonStrafing_Pathing",
-                          "Critter_NonStrafing_IdleLocomotion")),
+                          "Critter_NonStrafing_IdleLocomotion"),
+             # FloaterARace: NAM6 Critter_Root, SGNM Critter_Wrapping_FloaterA (graph ref Critter_Strafing, Wrapped
+             # Graph True, two variable assignments, merged), 2026-12-03
+             wrapper="Critter_Wrapping_FloaterA"),
     # read from the game files (2026-11-30, Claude's probe on the owner's install), not yet tested in game: shell
     # QuadrupedA_mrRigRoot > Root > COM plus CharacterBumper / AlwaysOnCharacterBumper / CharacterController; rig 73 bones
     # (Root 5, COM 4, spine and legs 4, then 3 to 0); 159 descriptors under Relaxed_ / Ready_ prefixes; RACE WNAM skin

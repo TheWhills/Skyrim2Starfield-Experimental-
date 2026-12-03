@@ -48,6 +48,22 @@ class GraphForkTests(unittest.TestCase):
         self.assertEqual(paths["animtextdata\\tables\\graphs\\critter_nonstrafing.agx"],
                          "AnimTextData\\Tables\\Graphs\\S2S_Chicken_Critter_NonStrafing.agx")
 
+    def test_wrapper(self):
+        tpl = ("<root>\r\n" + NAME.format("Critter_Wrapping_FloaterA")
+               + "<node><node_type>NT_GRAPH_REF</node_type>"
+               + ROW.format("Graph Ref", "Critter_Strafing")
+               + "\t\t<row>\r\n\t\t\t<prop> <type>2</type> <value>Wrapped Graph</value> </prop>\r\n"
+                 "\t\t\t<prop> <type>3</type> <value>True</value> </prop>\r\n\t\t</row>\r\n</node>"
+               + ROW.format("Blend Tree Name", "Wrapping_Floater") + "</root>\r\n").encode()
+        out = G.wrapper(tpl, "S2S_Chicken_Wrapping", "Critter_NonStrafing").decode()
+        self.assertIn("Graphs\\S2S_Chicken_Wrapping.agx</Name>", out)
+        self.assertIn("<value>Critter_NonStrafing</value>", out)
+        self.assertNotIn("Critter_Strafing", out)
+        self.assertIn("<value>S2S_Chicken_Wrapping</value>", out)                          # blend tree name
+        self.assertIn("<value>True</value>", out)
+        with self.assertRaisesRegex(ValueError, "0 wrapped"):
+            G.wrapper(GRAPHS["Critter_NonStrafing"], "X", "Y")                               # a plain graph ref
+
     def test_tolink(self):
         _o, mapping, _c = G.fork(GRAPHS, "S2S_Chicken_")
         data, n = G.renamed_tolink(b"Critter_NonStrafing.agx\nFurniture.agx\n", mapping)

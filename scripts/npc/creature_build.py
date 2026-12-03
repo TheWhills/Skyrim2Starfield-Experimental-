@@ -375,8 +375,9 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                              "events": sorted({(int(round(e["time"] * 30)), e["text"]) for e in events}) or None,
                              "root_motion_m_deg": None if not moving else
                              [round(float(v), 3) for v in rt[-1]] + [round(rootmotion.yaw_degrees(rq[-1]), 1)]})
-    if p.name in (getattr(a, "own_graph", None) or ()):
-        own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None)
+    modes = getattr(a, "own_graph_modes", None) or {}
+    if p.name in modes:
+        own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None, modes[p.name])
     return rep
 
 
@@ -420,16 +421,48 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
 
 
-def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None):
-    """Copy the template's graph chain (Template.graph_chain) as S2S_<Name>_<graph>.agx (graph_fork.fork) and keep
-    rep["graph_paths"] for the race's NAM6 / SGNM. swap: (tag a, tag b) exchanged in every copy, the visible change
-    of the dragon-flight spike's gate 1 (docs/spikes/dragon-flight.md: does the game load a graph of ours)."""
+GRAPH_MODES = ("rename", "wrap", "wrap-copy")
+
+
+def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "rename"):
+    """Graphs of our own for the race (docs/spikes/dragon-flight.md, gate 1), rep["graph_paths"] for its NAM6 / SGNM.
+    mode rename: the template's whole chain (Template.graph_chain) copied as S2S_<Name>_<graph>.agx, root included
+      (froze in game, 2026-12-01: no race of Bethesda's has a root of its own);
+    mode wrap: the vanilla root kept, the subgraph slot (chain[1], the race's SGNM) given S2S_<Name>_Wrapping.agx, a
+      clone of Template.wrapper wrapping the vanilla subgraph (the FloaterA / MiniBot pattern);
+    mode wrap-copy: the same wrapper, wrapping our renamed copies of chain[1:] (where a custom graph would go).
+    swap: (tag a, tag b) exchanged in the copies, the visible sign that they play."""
     from fo4sf import graph_fork
     t = CP.TEMPLATES[p.template]
     if not t.graph_chain:
         raise ValueError(f"{p.name}: template {t.key} has no graph_chain to copy")
+    if mode not in GRAPH_MODES:
+        raise ValueError(f"{p.name}: graph mode {mode!r} is not one of {GRAPH_MODES}")
+    prefix = f"S2S_{p.display.replace(' ', '')}_"
+    if mode != "rename":
+        if not t.wrapper:
+            raise ValueError(f"{p.name}: template {t.key} names no vanilla wrapper to clone")
+        slot, wrap = t.graph_chain[1], prefix + "Wrapping"
+        out, mapping, counts = graph_fork.fork({n: sf_read(graph_fork.key_of(n)) for n in t.graph_chain[1:]},
+                                               prefix) if mode == "wrap-copy" else ({}, {}, {})
+        swapped = {}
+        if swap and out:
+            for n in list(out):
+                out[n], swapped[n] = graph_fork.swap_tags(out[n], *swap)
+            if not any(swapped.values()):
+                raise ValueError(f"{p.name}: no animation node tagged {swap[0]} / {swap[1]} in {list(out)}")
+        wrapped = mapping.get(slot, slot)
+        out[wrap] = graph_fork.wrapper(sf_read(graph_fork.key_of(t.wrapper)), wrap, wrapped)
+        for n, data in out.items():
+            put(graph_fork.GRAPH_DIR + n.lower() + ".agx", data)
+        put(graph_fork.tolink_key(wrap), (wrapped + ".agx\n").encode())     # as critter_wrapping_floatera_tolink.txt
+        rep["graph_paths"] = graph_fork.record_paths({slot: wrap})
+        rep["graphs"] = {"mode": mode, "wrapper": wrap, "wraps": wrapped, "template": t.wrapper, "copies": mapping,
+                         "references_rewritten": counts,
+                         "tags_swapped": {k: v for k, v in swapped.items() if v} if swap and mapping else None}
+        return
     graphs = {n: sf_read(graph_fork.key_of(n)) for n in t.graph_chain}
-    out, mapping, counts = graph_fork.fork(graphs, f"S2S_{p.display.replace(' ', '')}_")
+    out, mapping, counts = graph_fork.fork(graphs, prefix)
     swapped = {}
     if swap:
         for n in list(out):
@@ -448,7 +481,7 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None):
         put(graph_fork.tolink_key(new), data)
         links[new] = data.decode("utf-8").split()
     rep["graph_paths"] = graph_fork.record_paths(mapping)
-    rep["graphs"] = {"copies": mapping, "references_rewritten": counts, "tolink": links,
+    rep["graphs"] = {"mode": mode, "copies": mapping, "references_rewritten": counts, "tolink": links,
                      "tags_swapped": {k: v for k, v in swapped.items() if v} if swap else None}
 
 
@@ -470,9 +503,10 @@ def main(argv=None):
                     help="add back faces: auto = when Skyrim's shader sets SLSF2_Double_Sided")
     ap.add_argument("--no-rig-fields", action="store_true",
                     help="leave CALUMI's empty per-bone mirror / level / weight fields (the old rig, freezes afar)")
-    ap.add_argument("--own-graph", action="append", default=[], metavar="CREATURE",
-                    help="(with --own-race) this creature's race plays our copies of the template's graphs "
-                         "(S2S_<Name>_<graph>.agx) instead of the vanilla ones; repeatable")
+    ap.add_argument("--own-graph", action="append", default=[], metavar="CREATURE[=MODE]",
+                    help="(with --own-race) this creature's race plays graphs of ours; MODE rename (default: the "
+                         "whole chain renamed, root included), wrap (vanilla root, a wrapper of the vanilla subgraph) "
+                         "or wrap-copy (vanilla root, a wrapper of our renamed subgraph chain); repeatable")
     ap.add_argument("--graph-test-swap", default="", metavar="TAG_A,TAG_B",
                     help="with --own-graph: exchange two animation tags in the copies, a visible sign that the "
                          "game plays our graph (gate 1: WalkForward,RunForward)")
@@ -513,7 +547,14 @@ def main(argv=None):
         if CP.TEMPLATES[chosen[0].template].test_npc is None:
             ap.error(f"template {chosen[0].template} has no vanilla NPC to show the creature in its place: "
                      "use --own-race")
-    a.own_graph = [n.lower() for n in a.own_graph]
+    a.own_graph_modes = {}
+    for spec in a.own_graph:
+        n, _eq, mode = spec.partition("=")
+        mode = mode.strip().lower() or "rename"
+        if mode not in GRAPH_MODES:
+            ap.error(f"--own-graph {spec}: mode is one of {GRAPH_MODES}")
+        a.own_graph_modes[n.strip().lower()] = mode
+    a.own_graph = list(a.own_graph_modes)
     if a.own_graph:
         if not a.own_race:
             ap.error("--own-graph needs --own-race (the graphs are named by our race only)")
@@ -524,8 +565,10 @@ def main(argv=None):
         if no_chain:
             ap.error(f"--own-graph {no_chain}: their template has no graph_chain yet")
     a.graph_test_swap = tuple(x.strip() for x in a.graph_test_swap.split(",") if x.strip())
-    if a.graph_test_swap and (len(a.graph_test_swap) != 2 or not a.own_graph):
-        ap.error("--graph-test-swap takes TAG_A,TAG_B and needs --own-graph")
+    if a.graph_test_swap and (len(a.graph_test_swap) != 2
+                              or not any(m != "wrap" for m in a.own_graph_modes.values())):
+        ap.error("--graph-test-swap takes TAG_A,TAG_B and needs --own-graph with mode rename or wrap-copy "
+                 "(a plain wrap copies no graph to change)")
 
     from fo4sf import bsa
     import sf_anim_survey as SAS

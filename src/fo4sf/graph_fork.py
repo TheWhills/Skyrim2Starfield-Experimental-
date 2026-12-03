@@ -94,6 +94,29 @@ def fork(graphs: Dict[str, bytes], prefix: str) -> Tuple[Dict[str, bytes], Dict[
     return out, mapping, counts
 
 
+def wrapper(template: bytes, new_stem: str, wrapped: str) -> bytes:
+    """A wrapping graph of ours from a vanilla one (Critter_Wrapping_FloaterA): <Name> set to new_stem, the graph ref
+    marked "Wrapped Graph" True pointed at `wrapped` (a stem), the blend tree named new_stem.
+
+    Why (verified, 2026-12-03): no Starfield or DLC race points NAM6 at a root graph of its own; new graphs come only
+    as race subgraphs (SGNM) that wrap a vanilla one: FloaterARace (Critter_Root + Critter_Wrapping_FloaterA wrapping
+    Critter_Strafing), SwimmerARace, SFBGS022_MiniBotARace (Creature_Root + Creature_Strafing_MinibotG_Wrapping).
+    Our renamed root (gate 1, first form) left the chicken in its rest pose; a vanilla graph edited under its own name
+    still played. Raises ValueError when the template has no wrapped graph ref."""
+    text = template.decode("utf-8")
+    rx = re.compile(r"(<value>Graph Ref</value> </prop>\s*<prop> <type>\d+</type> <value>)([^<]*)(</value> </prop>\s*"
+                    r"</row>\s*<row>\s*<prop> <type>\d+</type> <value>Wrapped Graph</value> </prop>\s*"
+                    r"<prop> <type>\d+</type> <value>True</value>)")
+    text, n = rx.subn(lambda m: m.group(1) + wrapped + m.group(3), text)
+    if n != 1:
+        raise ValueError(f"the template has {n} wrapped graph refs, not 1")
+    text = re.sub(r"(<Name>)[^<]*(</Name>)", lambda m: m.group(1) + NAME_DIR + new_stem + ".agx" + m.group(2), text,
+                  count=1)
+    text = re.sub(r"(<value>Blend Tree Name</value> </prop>\s*<prop> <type>\d+</type> <value>)[^<]*(</value>)",
+                  lambda m: m.group(1) + new_stem + m.group(2), text)
+    return text.encode("utf-8")
+
+
 TOLINK = "_tolink.txt"
 
 

@@ -1,0 +1,33 @@
+{
+ "name": "chickenb",
+ "display": "ChickenB",
+ "template": "critter",
+ "form_slot": 2,
+ "notes": "a second chicken race for side-by-side graph tests (dragon-flight gate 1, 2026-12-03): the same Skyrim chicken, its own race / folder (Actors\\S2S\\ChickenB) / graphs, so two graph variants can be compared in one game session",
+ "skyrim": {
+  "race": "ChickenRace",
+  "folder": "meshes\\actors\\ambient\\chicken\\",
+  "project": "ChickenProject",
+  "skeleton": "meshes\\actors\\ambient\\chicken\\character assets\\skeleton.hkx",
+  "skeleton_nif": "meshes\\actors\\ambient\\chicken\\character assets\\skeleton.nif",
+  "model": "meshes\\actors\\ambient\\chicken\\character assets\\chicken.nif",
+  "com": "Pelvis"
+ },
+ "ragdoll_kg": 2.0,
+ "clips": [
+  ["idle", "MT_Idle"], ["walkforward", "WalkForward"], ["jogforward", "RunForward"], ["runforward", "RunForward"],
+  ["turninplace_left90", "TurnLCannedL90"], ["turninplace_left180", "TurnLCannedL180"],
+  ["turninplace_left30", "TurnLCannedL90"], ["rundeparture_left180", "TurnCannedFleeL180"], ["warn", "AggroWarning1"],
+  ["idle_flavor01", "Idle_Fulbody1"], ["idle_flavor02", "Idle_Fulbody2"], ["idle_flavor03", "Idle_Fulbody3"],
+  ["idle_flavor04", "Idle_Head1"], ["getup_front", "GETUP"], ["getup_back", "GETUP"]
+ ],
+ "mirrored": [
+  ["turninplace_right30", "turninplace_left30"], ["turninplace_right90", "turninplace_left90"],
+  ["turninplace_right180", "turninplace_left180"], ["rundeparture_right180", "rundeparture_left180"]
+ ],
+ "deaths": [
+  ["death_left01", -1], ["death_right01", 1], ["death_forward01", 1], ["death_backward01", -1],
+  ["death_backward02", 1], ["death_backward03", -1], ["death_moving_forward01", 1], ["death_runningforward01", -1]
+ ],
+ "death_droop": [["Neck0", -25.0], ["Neck1", -20.0], ["Neck2", -15.0]]
+}

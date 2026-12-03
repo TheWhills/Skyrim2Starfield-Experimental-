@@ -352,6 +352,16 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    In MO2 refresh (F5), enable "S2S Graph Override Test", keep "S2S Chicken Test" disabled. In game:
    `player.placeatme 1a000803` (chicken) and `player.placeatme 002C180F` (vanilla trilobite). Say for each: moves
    normally / strolls with running legs / frozen. Afterwards disable "S2S Graph Override Test".
+   Result (2026-12-03): trilobite animates, chicken frozen: the swap is not it; renaming the root is. **Wrapper test
+   (2026-12-03), Bethesda's own pattern** (FloaterARace keeps Critter_Root and adds Critter_Wrapping_FloaterA as its
+   subgraph; no race of theirs has a root of its own). Claude installed into "S2S Creatures": chicken (A) = vanilla
+   Critter_Root + S2S_Chicken_Wrapping.agx wrapping vanilla Critter_NonStrafing; new **chicken B** (S2S_ChickenB,
+   form slot 2) = vanilla root + S2S_ChickenB_Wrapping.agx wrapping our renamed copy of the NonStrafing chain with walk
+   / run swapped. Starfield closed; in MO2 **disable "S2S Graph Override Test"**; run the 7j CK step
+   ("CreationKit (creatures)": new race and new graph names), then the four robocopy lines (7j). In game:
+   `player.placeatme 1a000803` (chicken A) and `player.placeatme 1a00080B` (chicken B). Say for each: moves normally
+   / strolls with running legs / frozen. A moving = our wrapper loads; B with running legs = a custom graph plays
+   through a wrapper (the dragon's way in).
 8u. (2026-11-30) Stances / furniture and creatures together: both Creation Kit caches at once. Checked on your two
    mods (scripts\npc\animinfo_merge.py): the 347 table files both runs wrote are the same vanilla tables (same entries,
    another order or letter case); every table of ours is in one cache only. So no merged run is needed: in MO2 enable
