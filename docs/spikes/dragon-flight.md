@@ -167,6 +167,15 @@ class names, plain names). Output read from the owner's install; labels per docs
   strolls on running legs = our content plays beside the wrapped graph; B / C move like A = the merge takes the
   wrapped graph's pose (our input is there but not shown; next: order or a switch, as MiniBot); frozen = not the
   missing ref.
+* **Result (owner, 2026-12-03, after Claude mirrored the AnimEventInfo / ClipGeneratorData the robocopy had not
+  carried):** **B frozen**, **C moves** (trilobite sounds). The CK (15:51) wrote no AnimEventInfo / ClipGeneratorData
+  for B at all and indexed only Critter_NonStrafing under C (our tolink line for the copy ignored: the CK follows the
+  wrapped ref, not tolink). An animation node at the wrapper's top level breaks the graph (supported: B is the only
+  variant the CK skipped). C's walk / run swap was too subtle to see (Skyrim's chicken gaits look alike).
+* **Fourth reading (built, gate1f):** C's copy with WalkForward, JogForward and RunForward all retagged
+  Idle_Flavor01 (hand-edited in the scratch build, three TagName values, CRLF kept; no CK rerun: the wrapper's set
+  already lists Idle_Flavor01.af). C gliding along while doing its idle flavour = our renamed graph plays through the
+  wrapper; C moving like A = the merge shows only the wrapped graph.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
