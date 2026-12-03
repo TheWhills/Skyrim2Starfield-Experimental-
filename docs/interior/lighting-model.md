@@ -1535,7 +1535,8 @@ the old fill reproduced the earlier in-game shots to 0.01 stop):
   (+0.2 / +0.3) but drops the main room 1.6 - 1.9 stops, because the converted Lux key spots under-deliver there
   (lights alone -6): the kitchen's remaining overshoot is the fill doubling the hearth / flames. The next lever is the
   converted lights doing their own share in the room (Lux's key spots), then every omni can leave the fill.
-- **In the build:** `make_skyrim_interior.FILL_LIGHT_CELLS` gives WhiterunBanneredMare this fill (gain 0.7, ambient
-  15, tone 1.39, exponent 1, day / hearth 1, `fill_without_daylight`); it had the converted lights alone (mean 0.72 ->
-  0.48 on vanilla Skyrim). Dragonsreach keeps its fill unchanged until its own lab is run without its window lights.
+- **In the build:** first `make_skyrim_interior.FILL_LIGHT_CELLS` gave WhiterunBanneredMare this fill (gain 0.7,
+  ambient 15, tone 1.39, exponent 1, day / hearth 1, `fill_without_daylight`). Later the same day (owner: "not
+  handcrafted per cell"; "Yes, make it automatic") it became `make_skyrim_interior.FILL`, the default for every
+  interior (docs/ai/decisions.md 2026-12-03), Dragonsreach included; `--no-fill` takes it out.
   Not yet seen in the installed Whiterun build (needs `whiterun_interiors.ps1` with Starfield closed).

@@ -3162,3 +3162,20 @@ texture (drops Skyrim's albedo factor).
   master; the archive's `Lux - Master plugin.esm` (ESM + ESL, masters Skyrim + Dawnguard) holds 16 records, IDs
   0x800 - 0x810; Lux.esp refers to Resources IDs past those (358 references unresolved across 653 cells; Whiterun: one
   base, 000811, in the Bannered Mare). **Supported hypothesis:** `Lux - Resources.esp` is a separate Lux download.
+
+## 2026-12-03: the fill is the converter's default for every interior, not a list of rooms (Claude)
+- Decision: `make_skyrim_interior.FILL` (gain 0.7, ambient 15, tone 1.39, `fill_without_daylight`, daylight / hearth
+  x1, window lights 40 mired cooler) applies to every interior the batch converts; `FILL_LIGHT_CELLS` is gone. Each
+  room's fill is still solved from that room's own Skyrim lights, windows, ambient and surfaces
+  (lightmodel.starfield_rig), so no value is per room. `FILL_OFF_CELLS` (empty) is for a room the rule gets wrong,
+  with the reason, until the rule is fixed. The light lab now checks the rule across kinds of room (inn, palace,
+  house, cave, ruin) rather than tuning one room.
+- Why: owner, "eventually all of this needs to live in a converter that auto converts skyrims interiors and lighting,
+  not per cell ... not handcrafted per cell", then "Yes, make it automatic". The two lab-tuned rooms (Dragonsreach, the
+  Bannered Mare) had already come out with the same numbers.
+- Reversible: `--no-fill` (each room keeps only its converted Skyrim lights; their fill settings are taken out of
+  lighting.json on the rebuild).
+- Risk: Dragonsreach now gets the window fix, which its lab never measured; rooms other than these two are unmeasured.
+  Both are checked after the Whiterun rebuild.
+- Alternatives: keep listing rooms one by one after a lab run each (does not scale to Skyrim's interiors); fill on
+  everywhere with the window lights in the fill (measured worse in the Bannered Mare: 0.70 vs 0.48 stop).

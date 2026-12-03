@@ -686,20 +686,27 @@ class InteriorLookTests(unittest.TestCase):
         self.assertEqual(MSI.RIG_LIGHTING["ENV_AMBIENT"], "0")
         # 2026-12-01 (owner: "Try Dragonsreach"): Dragonsreach off the rig, onto the light lab's fill lights
         self.assertNotIn("WhiterunDragonsreach", MSI.STARFIELD_RIG_CELLS)
-        # (and later that day, owner: "Yes do that now": its own lab - fill 1.0, the windows' daylight, the hearth)
-        self.assertEqual({k: v for k, v in MSI.FILL_LIGHT_CELLS["WhiterunDragonsreach"].items() if k != "lighting"},
-                         {"gain": 0.7, "ambient": 15.0, "tone": 1.39})   # 2026-12-02: flag 64, the lab's best
+        # 2026-12-03 (owner: "not handcrafted per cell"; "Yes, make it automatic"): one fill for every interior, any name
+        import types
+        self.assertFalse(hasattr(MSI, "FILL_LIGHT_CELLS"))
+        self.assertEqual({k: v for k, v in MSI.FILL.items() if k != "lighting"},
+                         {"gain": 0.7, "ambient": 15.0, "tone": 1.39, "fill_without_daylight": True})
+        no_args = types.SimpleNamespace()
+        for name in ("WhiterunDragonsreach", "WhiterunBanneredMare", "WhiterunBreezehome", "RiverwoodSleepingGiantInn",
+                     "SomeCaveNobodyListed01"):
+            self.assertIs(MSI.fill_for(name, no_args), MSI.FILL)
+        self.assertIsNone(MSI.fill_for("WhiterunBreezehome", types.SimpleNamespace(no_fill=True)))
+        self.assertEqual(MSI.FILL_OFF_CELLS, {})
+        self.assertIn("--no-fill", open(os.path.join(REPO, "scripts", "interior", "make_skyrim_interior.py"),
+                                        encoding="utf-8").read())
         fill = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=0.7 / 8,
                                           rig_fill=True)
         self.assertEqual({L["kind"] for L in fill["sf_rig"]["lights"]}, {"fill"})
-        # 2026-12-03 (window lights in small rooms): the Bannered Mare's fill, solved without its window lights
-        bm = MSI.FILL_LIGHT_CELLS["WhiterunBanneredMare"]
-        self.assertEqual((bm["gain"], bm["tone"], bm["fill_without_daylight"]), (0.7, 1.39, True))
-        self.assertNotIn("fill_without_daylight", MSI.FILL_LIGHT_CELLS["WhiterunDragonsreach"])
+        # 2026-12-03 (window lights in small rooms): the fill solved without the window lights
         no_day = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=0.7 / 8,
                                             rig_fill=True, rig_fill_without_daylight=True)
         self.assertEqual({L["kind"] for L in no_day["sf_rig"]["lights"]}, {"fill"})
-        import tempfile, types
+        import tempfile
         with tempfile.TemporaryDirectory() as work:                    # stale rig settings dropped, fill ones set
             os.makedirs(os.path.join(work, "convert"))
             with open(os.path.join(work, "convert", "lighting.json"), "w", encoding="utf-8") as fh:
@@ -710,6 +717,14 @@ class InteriorLookTests(unittest.TestCase):
         self.assertEqual((e["DAYLIGHT_POWER"], e["DAYLIGHT_COOL_MIRED"], e["HEARTH_POWER"]), ("1", "40", "1"))
         self.assertNotIn("ENV_AMBIENT", e)
         self.assertNotEqual(e.get("CELL_AMBIENT"), "template")
+        with tempfile.TemporaryDirectory() as work:                    # --no-fill on a rebuild: the fill settings go
+            a = types.SimpleNamespace(lighting_template=None, light_merge_m=None)
+            MSI.write_lighting(work, "WhiterunBreezehome", a)
+            e = MSI.write_lighting(work, "WhiterunBreezehome", types.SimpleNamespace(lighting_template=None,
+                                                                                    light_merge_m=None, no_fill=True))
+        for k in ("LIGHT_RIG", "DAYLIGHT_POWER", "DAYLIGHT_COOL_MIRED", "HEARTH_POWER"):
+            self.assertNotIn(k, e)
+        self.assertEqual(e["LIGHT_RADIUS_EXPONENT"], "1")              # the interior default, not a fill setting
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
             ps = fh.read()
         for s in ('FormKey RigLight(string cell, JsonElement s)', 'var rigMode = Setting(src4, "LIGHT_RIG", "skyrim");',

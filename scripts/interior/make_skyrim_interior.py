@@ -159,20 +159,36 @@ RIG_LIGHTING = {"LIGHT_RIG": "starfield", "ENV_AMBIENT": "0", "CELL_AMBIENT": "t
 # +0.39 / -0.21 stops, mean 0.72; this fill +1.07 / -0.15 / +0.40 / +0.30, mean 0.48 (the fill with the window lights:
 # +1.34 / -0.16 / +0.96 / +0.32). The same against Skyrim with Lux: mean 0.97 -> 0.68 (lighting-model.md "Window lights
 # out of the fill"). Dragonsreach keeps its fill as it was (not measured without its window lights yet).
-FILL_LIGHT_CELLS = {"WhiterunDragonsreach": {"gain": 0.7, "ambient": 15.0, "tone": 1.39,
-                                            "lighting": {"DAYLIGHT_POWER": "1", "DAYLIGHT_COOL_MIRED": "40",
-                                                         "HEARTH_POWER": "1"}},
-                    "WhiterunBanneredMare": {"gain": 0.7, "ambient": 15.0, "tone": 1.39, "fill_without_daylight": True,
-                                             "lighting": {"DAYLIGHT_POWER": "1", "DAYLIGHT_COOL_MIRED": "40",
-                                                          "HEARTH_POWER": "1"}}}
+# 2026-12-03 (owner: "eventually all of this needs to live in a converter that auto converts skyrims interiors and
+# lighting, not per cell ... not handcrafted per cell"; "Yes, make it automatic"): the fill is the converter's default for
+# every interior, no list of rooms. The two rooms the lab tuned (Dragonsreach, the Bannered Mare) had come out with the
+# same numbers; each room's fill is solved from its own Skyrim lights, windows and ambient (lightmodel.starfield_rig),
+# so nothing here is per room. The window fix (fill_without_daylight) is on for all, Dragonsreach included (its lab
+# value was measured without it; to be re-measured). --no-fill: the converted lights only, as before 2026-12-01.
+FILL = {"gain": 0.7, "ambient": 15.0, "tone": 1.39, "fill_without_daylight": True,
+        "lighting": {"DAYLIGHT_POWER": "1", "DAYLIGHT_COOL_MIRED": "40", "HEARTH_POWER": "1"}}
+# a room the rule gets wrong goes here only with the reason, and the rule is fixed so it can come out again
+FILL_OFF_CELLS = {}
+
+
+def fill_for(cell: str, a=None):
+    """The fill setting for this room (FILL), or None: --no-fill, or the room is in FILL_OFF_CELLS."""
+    if getattr(a, "no_fill", False) or cell in FILL_OFF_CELLS:
+        return None
+    return FILL
+
+
 FILL_LIGHTING = {"LIGHT_RIG": "add", "LIGHT_RADIUS_EXPONENT": "1"}
 PREVIOUS_LIGHTING = {"LIGHT_POWER": {"4", "1.5", "2.5"}, "LIGHT_FLICKER": {"template"}, "LIGHT_MIRED_SHIFT": {"95"},
                      "LIGHT_RADIUS_EXPONENT": {"2"}}
 
 
-def write_lighting(work, cell, a):
+def write_lighting(work, cell, a, fill="default"):
     """<work>/convert/lighting.json (read by PluginSpike from its output folder): defaults for this cell, under
-    values already in the file (hand edits survive a re-export), under --lighting-template / --light-merge-m."""
+    values already in the file (hand edits survive a re-export), under --lighting-template / --light-merge-m. `fill`:
+    the room's fill setting (fill_for; "default": fill_for(cell, a)), None for no fill (its settings are taken out)."""
+    if fill == "default":
+        fill = fill_for(cell, a)
     path = os.path.join(work, "convert", "lighting.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     cfg = load(path) if os.path.exists(path) else {}
@@ -188,9 +204,13 @@ def write_lighting(work, cell, a):
         for k in RIG_LIGHTING:
             if entry.get(k) == RIG_LIGHTING[k]:
                 entry.pop(k)
-    if cell in FILL_LIGHT_CELLS:
+    if fill:
         entry.update(FILL_LIGHTING)
-        entry.update(FILL_LIGHT_CELLS[cell].get("lighting", {}))   # the room's own (window daylight, hearth)
+        entry.update(fill.get("lighting", {}))                     # the window daylight and the hearth
+    else:                                      # a room without the fill loses its fill settings (kept above)
+        for k, v in list(FILL_LIGHTING.items()) + list(FILL["lighting"].items()):
+            if entry.get(k) == v and INTERIOR_LIGHTING.get(k) != v:
+                entry.pop(k)
     cfg[cell] = entry
     save(path, cfg)
     return entry
@@ -365,7 +385,7 @@ def cmd_export(a):
     save(os.path.join(work, "export.json"), exp)
     save(os.path.join(work, "convert_input.json"), {"schema_version": 2, "cell": exp["cell"], "refs": models})
     save(os.path.join(work, "cell.json"), cell)
-    lighting = write_lighting(work, exp["cell"], a)
+    lighting = write_lighting(work, exp["cell"], a, None)   # no surfaces here, so no fill
     rep = {"cell": exp["cell"], "cell_formkey": exp["cell_formkey"], "refs": len(exp["refs"]),
            "deferred": len(exp["deferred_refs"]), "to_convert": len(sub["refs"]), "models": len(models),
            "lights": sum(1 for r in cell["refs"] if r["type"] == "Light"), "skipped": len(skipped),
@@ -430,16 +450,14 @@ def cmd_batch(a):
                 from fo4sf import bsa
                 archives = bsa.SkyrimArchives(os.path.dirname(os.path.abspath(a.skyrim)))
             geometry = skyriminterior.collision_geometry(e["refs"], archives, geo_cache)
+        fill = fill_for(e["cell"], a) if geometry is not None else None   # the fill is solved on the room's surfaces
         cell = skyriminterior.plugin_cell(e, sub["refs"], batch_nav, geometry=geometry,
-                                          light_rig=e["cell"] in STARFIELD_RIG_CELLS or e["cell"] in FILL_LIGHT_CELLS,
-                                          rig_fill=e["cell"] in FILL_LIGHT_CELLS,
-                                          rig_shadow_clear_m=FILL_LIGHT_CELLS.get(e["cell"], {}).get("shadow_clear_m",
-                                                                                                    0.0),
-                                          rig_tone_exp=FILL_LIGHT_CELLS.get(e["cell"], {}).get("tone"),
-                                          rig_fill_without_daylight=FILL_LIGHT_CELLS.get(e["cell"], {}).get(
-                                              "fill_without_daylight", False),
-                                          rig_light_scale=(FILL_LIGHT_CELLS[e["cell"]]["gain"] / lightmodel.RIG_GAIN
-                                                           if e["cell"] in FILL_LIGHT_CELLS
+                                          light_rig=e["cell"] in STARFIELD_RIG_CELLS or bool(fill),
+                                          rig_fill=bool(fill),
+                                          rig_shadow_clear_m=(fill or {}).get("shadow_clear_m", 0.0),
+                                          rig_tone_exp=(fill or {}).get("tone"),
+                                          rig_fill_without_daylight=(fill or {}).get("fill_without_daylight", False),
+                                          rig_light_scale=(fill["gain"] / lightmodel.RIG_GAIN if fill
                                                            else 1.0 if adapt_blob is not None else None))
         if cell.get("sf_rig"):
             rg = cell["sf_rig"]
@@ -451,13 +469,12 @@ def cmd_batch(a):
                   + ", ".join(f"{n} {m:.2f} m" for n, m in moved[:6]) + (" ..." if len(moved) > 6 else ""))
         if adapt_blob is not None:          # Starfield adapts per view now: no per-room bake (skyrim_mean_light kept)
             cell["light_scale"] = 1.0
-        write_ambient_cube(work, cell, FILL_LIGHT_CELLS[e["cell"]]["ambient"] if e["cell"] in FILL_LIGHT_CELLS
-                           else a.ambient_scale)
+        write_ambient_cube(work, cell, fill["ambient"] if fill else a.ambient_scale)
         save(os.path.join(work, "exports", e["cell"] + ".json"), e)
         path = os.path.join(work, "cells", e["cell"] + ".json")
         save(path, cell)
         cell_files.append(path)
-        write_lighting(work, e["cell"], a)
+        write_lighting(work, e["cell"], a, fill)
         rows.append({"cell": e["cell"], "to_convert": len(sub["refs"]), "skipped": len(skipped),
                      "actors": sum(1 for d in e["deferred_refs"] if d["reason"].startswith("placed actor")),
                      "navmeshes": len(e["navmeshes"]), "unreadable_navmeshes": len(e["unreadable_navmeshes"]),
@@ -575,6 +592,9 @@ def parser():
     ap.add_argument("--keep-light-positions", action="store_true",
                     help="batch: leave lights where Skyrim has them (default: lights closer to a surface than "
                          "lightmodel.CLEAR_M move into open space, from the cells' collision)")
+    ap.add_argument("--no-fill", action="store_true",
+                    help="batch: no fill lights (make_skyrim_interior.FILL): each room keeps only its converted Skyrim "
+                         "lights, as before 2026-12-01")
     ap.add_argument("--ambient-scale", type=float, default=None,
                     help="batch: the environment cube's radiance per linear unit of Skyrim's ambient (default "
                          "fo4sf.lightmodel.ENV_AMBIENT_SCALE; docs/interior/lighting-model.md)")
