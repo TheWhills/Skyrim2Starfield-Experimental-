@@ -1540,3 +1540,29 @@ the old fill reproduced the earlier in-game shots to 0.01 stop):
   handcrafted per cell"; "Yes, make it automatic") it became `make_skyrim_interior.FILL`, the default for every
   interior (docs/ai/decisions.md 2026-12-03), Dragonsreach included; `--no-fill` takes it out.
   Not yet seen in the installed Whiterun build (needs `whiterun_interiors.ps1` with Starfield closed).
+
+## The fill for every interior, checked in the Whiterun build (2026-12-03)
+
+The fill (`make_skyrim_interior.FILL`, decisions.md 2026-12-03) now goes to every interior; the Whiterun build gave
+all 26 rooms one (7 lights in Olava's / Ysolda's houses .. 259 in Dragonsreach). Installed build, the lab spots of
+four rooms (lab_shots.ps1 -Tag build, `C:\Modding\work\s2s\whiterun_check\<room>`), against the vanilla Skyrim shots
+of the lab (stops; mean of |stops|):
+
+| Room | entrance | room | back | upstairs | mean | the lab before (same spots) |
+|---|---|---|---|---|---|---|
+| Bannered Mare | +1.72 | +0.27 | +0.52 | +0.91 | 0.85 | fill without window lights 0.48 |
+| Dragonsreach | -0.94 | -0.08 | -1.30 | +0.14 | 0.61 | fill with window lights 0.32 |
+| Warmaiden's (new) | -0.44 | -0.45 | +0.29 | +0.16 | 0.34 | lights only 0.97, fill 0.23 |
+| Drunken Huntsman (new) | +0.37 | +0.33 | +0.30 | +0.72 | 0.43 | lights only 0.90, fill 0.61 |
+
+- **Verified:** the two rooms that had only their converted lights before come out within 0.3 - 0.4 stop mean of
+  Skyrim with the shared setting, about what their own labs gave.
+- **Verified:** Dragonsreach's window side (entrance, back) is 0.9 - 1.3 stops dark; with the window lights in its
+  fill it was +0.60 / -0.04 in the lab. **Supported hypothesis:** its converted window lights do not carry the big
+  hall's daylight on their own, so leaving them out of the fill over-corrects in large rooms (the next rule to find).
+- **Unresolved:** the installed Bannered Mare is 0.13 / 0.65 / 0.42 / 0.60 stops (back / entrance / room / upstairs)
+  brighter than the lab's shots of the same fill. Not the exposure: light_lab.ps1 and riverwood_doors.ps1 pass the
+  same values (min = max 4, compensation 0.5, brightness 0.75, adapt 0.1). The build differs by NPCs, items,
+  furniture, exterior doors and main's merged PluginSpike.
+- Warmth (red / blue of the mid-tones) stays below Skyrim's near fires: the Bannered Mare's room 2.12 vs 3.98,
+  Dragonsreach's entrance 1.45 vs 1.85.
