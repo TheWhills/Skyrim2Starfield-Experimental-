@@ -432,10 +432,11 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
     mode wrap: the vanilla root kept, the subgraph slot (chain[1], the race's SGNM) given S2S_<Name>_Wrapping.agx, a
       clone of Template.wrapper wrapping the vanilla subgraph (the FloaterA / MiniBot pattern);
     mode wrap-copy: the same wrapper, wrapping our renamed copies of chain[1:] (froze in game, 2026-12-03);
-    mode wrap-anim: the wrapper wraps the vanilla subgraph but outputs one animation node of its own (GRAPH_TEST_TAG):
-      does content inside our wrapper play;
-    mode wrap-ref: the same, its output a plain graph ref to our renamed copies of chain[1:]: does a graph of a new
-      name play when the wrapped graph is vanilla.
+    mode wrap-anim: the wrapper wraps the vanilla subgraph and merges one animation node of its own (GRAPH_TEST_TAG)
+      as its first input, the wrapped graph after it (graph_fork.wrapper): does content inside our wrapper play;
+    mode wrap-ref: the same with a plain graph ref to our renamed copies of chain[1:] as the first input, the copy
+      listed in the wrapper's tolink too (the CK indexes only listed graphs): does a graph of a new name play when
+      the wrapped graph is vanilla. (First form of both, the wrapped ref left out of the merge: froze, 2026-12-03.)
     swap: (tag a, tag b) exchanged in the copies, the visible sign that they play."""
     from fo4sf import graph_fork
     t = CP.TEMPLATES[p.template]
@@ -468,7 +469,8 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
         out[wrap] = graph_fork.wrapper(sf_read(graph_fork.key_of(t.wrapper)), wrap, wrapped, output)
         for n, data in out.items():
             put(graph_fork.GRAPH_DIR + n.lower() + ".agx", data)
-        put(graph_fork.tolink_key(wrap), (wrapped + ".agx\n").encode())     # as critter_wrapping_floatera_tolink.txt
+        linked = [wrapped] + ([mapping[slot]] if mode == "wrap-ref" else [])
+        put(graph_fork.tolink_key(wrap), "".join(n + ".agx\n" for n in linked).encode())  # as floatera's tolink
         rep["graph_paths"] = graph_fork.record_paths({slot: wrap})
         rep["graphs"] = {"mode": mode, "wrapper": wrap, "wraps": wrapped, "template": t.wrapper, "copies": mapping,
                          "output": {"wrap-anim": f"animation node {GRAPH_TEST_TAG}",

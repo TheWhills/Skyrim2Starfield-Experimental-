@@ -67,16 +67,20 @@ class GraphForkTests(unittest.TestCase):
 
     def test_wrapper_output(self):
         """The FloaterA shape: wrapped ref (1), two assigns (2, 3), merge (4) of 1-3; our node goes in as 4, the merge
-        becomes 5 and links 4 where it linked 1."""
+        becomes 5, links 4 where it linked 1 and gets the wrapped ref back as a fourth input (vanilla wrappers keep it
+        on the output path)."""
         def node(kind, body):
             return f"<node>\r\n\t<node_type>{kind}</node_type>\r\n\t<guid>g-{kind}</guid>\r\n{body}</node>\r\n"
-        link = "\t\t<link>\r\n\t\t\t<node>{}</node> <output>0</output> <hidden>False</hidden>\r\n\t\t</link>\r\n"
+        link = ("\t<input> <name>Input{0}</name> <id>{0}</id> <idx>{1}</idx>\r\n\r\n\t\t<link>\r\n\t\t\t<node>{0}"
+                "</node> <output>0</output> <hidden>False</hidden>\r\n\t\t</link>\r\n </input>\r\n")
+        outp = "\t<output> <name>Out</name> <id>4</id> <idx>0</idx>\r\n </output>\r\n"
         ref = ROW.format("Graph Ref", "Critter_Strafing") + ("\t\t<row>\r\n\t\t\t<prop> <type>2</type> <value>Wrapped "
                                                               "Graph</value> </prop>\r\n\t\t\t<prop> <type>3</type> "
                                                               "<value>True</value> </prop>\r\n\t\t</row>\r\n")
         tpl = ("<root>\r\n" + NAME.format("Critter_Wrapping_FloaterA") + node("NT_GRAPH_REF", ref)
                + node("NT_ASSIGN_VARIABLE", "") + node("NT_ASSIGN_VARIABLE", "")
-               + node("NT_MERGE_NODE", link.format(1) + link.format(2) + link.format(3)) + "</root>\r\n").encode()
+               + node("NT_MERGE_NODE", link.format(1, 0) + link.format(2, 1) + link.format(3, 2) + outp)
+               + "</root>\r\n").encode()
         ours = node("NT_ANIMATION_NODE", ROW.format("TagName", "UpperBody_BoneWeights"))
         out = G.wrapper(tpl, "S2S_ChickenB_Wrapping", "Critter_NonStrafing",
                         G.set_prop(ours, "TagName", "WalkForward")).decode()
@@ -85,7 +89,9 @@ class GraphForkTests(unittest.TestCase):
                          ["NT_GRAPH_REF", "NT_ASSIGN_VARIABLE", "NT_ASSIGN_VARIABLE", "NT_ANIMATION_NODE",
                           "NT_MERGE_NODE"])
         merge = out[spans[4][0]:spans[4][1]]
-        self.assertEqual(re.findall(r"<node>(\d+)</node>", merge), ["4", "2", "3"])
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", merge), ["4", "2", "3", "1"])
+        self.assertIn("<input> <name>input4</name> <id>5</id> <idx>3</idx>", merge)       # ids 1-4 taken (Out is 4)
+        self.assertLess(merge.index("input4"), merge.index("<output> <name>"))
         self.assertIn("<value>WalkForward</value>", out[spans[3][0]:spans[3][1]])
         self.assertNotIn("g-NT_ANIMATION_NODE", out)                                     # a guid of its own
         self.assertIn("<value>Critter_NonStrafing</value>", out[spans[0][0]:spans[0][1]])  # the slot still wrapped

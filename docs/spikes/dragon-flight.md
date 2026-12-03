@@ -149,6 +149,24 @@ class names, plain names). Output read from the owner's install; labels per docs
   to our renamed copy of the NonStrafing chain (walk / run swapped). B walking in place = content inside our wrapper
   plays (the dragon's graph can be inlined there); C with swapped legs = new-named graphs load when referenced from a
   wrapper of a vanilla graph (the dragon's graph can stay its own files).
+* **Result (owner, 2026-12-03):** A moves as before; **B and C frozen**. What the CK made of them (verified, its
+  output at 15:21): B's and C's clip tables are A's with their own folder, headed by Critter_NonStrafing only. The CK
+  followed C's tolink (Critter_NonStrafing), not its plain ref: our copy got no tables at all. B's AnimEventInfo /
+  ClipGeneratorData (3012489496) were still the morning's, naming the old copy: **the CK does not rewrite an existing
+  AnimEventInfo / ClipGeneratorData file** (C's, new, was written). So C's copy was never indexed, and B ran with stale
+  tables: neither result says anything about inline content or new names yet.
+* **What every vanilla wrapper has that B and C lacked (verified, SFBGS050 - Main.ba2):** the wrapped ref stays on the
+  path to the output. MiniBot's Creature_Strafing_MinibotG_Wrapping: wrapped ref (1) -> embedded state machine
+  (TagName AdditivePose) -> merge (1, 2) -> switch ReadyRelaxSneakSwitch (merge, 1) -> final merge (switch, embedded
+  blend tree AdditiveWheelControl / Spin): content of its own **inside** the wrapper, wrapped graph still played.
+  FloaterA's: merge (1, assign, assign). B and C left the ref unlinked.
+* **Third split (built, gate1e):** B and C as before but the merge gets the wrapped ref back as a fourth input (our
+  node Input1, then the two assigns, then the wrapped ref); C's tolink lists our copy as well, so the CK indexes it.
+  The stale and partial CK files (AnimEventInfo / ClipGeneratorData 3012489496 and 780210286) moved to
+  C:\Modding\work\s2s\animinfo_stale\2026-12-03_gate1d, so the CK writes them anew. Readings: B walks in place / C
+  strolls on running legs = our content plays beside the wrapped graph; B / C move like A = the merge takes the
+  wrapped graph's pose (our input is there but not shown; next: order or a switch, as MiniBot); frozen = not the
+  missing ref.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).

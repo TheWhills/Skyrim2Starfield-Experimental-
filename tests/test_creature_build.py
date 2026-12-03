@@ -1,6 +1,7 @@
 """scripts/npc/creature_build.py helpers on synthetic data: finding the chicken's clips, the clip plan against the
 critter's descriptors, a model's material, and the bind-vs-rig check."""
 import os
+import re
 import sys
 import unittest
 
@@ -279,6 +280,54 @@ class MainTests(unittest.TestCase):
         sk = retarget.Rig(["NPC Root [Root]", "Canine_COM", "Spine", "Leg", "Camera"], [-1, 0, 1, 1, 0],
                           [(0, 0, 0)] * 5, [(0, 0, 0, 1)] * 5)
         self.assertEqual(B.guess_com(sk), "Canine_COM")
+
+    def test_own_graphs_wrap_ref(self):
+        """--own-graph chickenc=wrap-ref on a synthetic critter chain: the wrapper merges a plain ref to our renamed
+        copy first and the wrapped vanilla graph after it; its tolink lists both, so the CK indexes the copy."""
+        from fo4sf import graph_fork as G
+        name = "<Name>Data\\Meshes\\AnimTextData\\Tables\\Graphs\\{}.agx</Name>\r\n"
+        row = ("\t\t<row>\r\n\t\t\t<prop> <type>2</type> <value>{}</value> </prop>\r\n\t\t\t<prop> <type>{}</type> "
+               "<value>{}</value> </prop>\r\n\t\t</row>\r\n")
+
+        def node(kind, body, links=()):
+            ins = "".join(f"\t<input> <name>Input{i}</name> <id>{i}</id> <idx>{i - 1}</idx>\r\n\r\n\t\t<link>\r\n"
+                          f"\t\t\t<node>{n}</node> <output>0</output> <hidden>False</hidden>\r\n\t\t</link>\r\n"
+                          " </input>\r\n" for i, n in enumerate(links, 1))
+            out = f"\t<output> <name>Out</name> <id>{len(links) + 1}</id> <idx>0</idx>\r\n </output>\r\n" if links else ""
+            return f"<node>\r\n\t<node_type>{kind}</node_type>\r\n\t<guid>g-{kind}</guid>\r\n{ins}{out}{body}</node>\r\n"
+
+        def graph(stem, *nodes):
+            return ("<root>\r\n" + name.format(stem) + "".join(nodes) + "</root>\r\n").encode()
+
+        def ref(target, wrapped="False"):
+            return node("NT_GRAPH_REF", row.format("Graph Ref", 2, target) + row.format("Wrapped Graph", 3, wrapped))
+
+        files = {
+            "Critter_Root": graph("Critter_Root", node("NT_SWAP_GRAPH", row.format("", 2, "Critter_NonStrafing.agx"))),
+            "Critter_NonStrafing": graph("Critter_NonStrafing", ref("Critter_NonStrafing_Pathing"),
+                                         node("NT_ANIMATION_NODE", row.format("TagName", 2, "Idle"))),
+            "Critter_NonStrafing_Pathing": graph("Critter_NonStrafing_Pathing",
+                                                 ref("Critter_NonStrafing_IdleLocomotion")),
+            "Critter_NonStrafing_IdleLocomotion": graph(
+                "Critter_NonStrafing_IdleLocomotion", node("NT_ANIMATION_NODE", row.format("TagName", 2, "WalkForward")),
+                node("NT_ANIMATION_NODE", row.format("TagName", 2, "RunForward"))),
+            "Critter_Wrapping_FloaterA": graph(
+                "Critter_Wrapping_FloaterA", ref("Critter_Strafing", "True"), node("NT_ASSIGN_VARIABLE", ""),
+                node("NT_ASSIGN_VARIABLE", ""), node("NT_MERGE_NODE", "", (1, 2, 3))),
+        }
+        by_key = {G.key_of(k): v for k, v in files.items()}
+        written, rep = {}, {}
+        prof = CP.load(os.path.join(B.PROFILES, "chickenc.json"))
+        B.own_graphs(prof, by_key.__getitem__, written.__setitem__, rep, ("WalkForward", "RunForward"), "wrap-ref")
+        self.assertEqual(written[G.tolink_key("S2S_ChickenC_Wrapping")],
+                         b"Critter_NonStrafing.agx\nS2S_ChickenC_Critter_NonStrafing.agx\n")
+        w = written[G.key_of("S2S_ChickenC_Wrapping")].decode()
+        spans = G.top_nodes(w)
+        merge = w[spans[-1][0]:spans[-1][1]]
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", merge), ["4", "2", "3", "1"])
+        self.assertIn("<value>S2S_ChickenC_Critter_NonStrafing</value>", w[spans[3][0]:spans[3][1]])
+        self.assertIn("<value>Critter_NonStrafing</value>", w[spans[0][0]:spans[0][1]])     # wrapped: vanilla
+        self.assertEqual(rep["graphs"]["tags_swapped"], {"S2S_ChickenC_Critter_NonStrafing_IdleLocomotion": 2})
 
 
 if __name__ == "__main__":

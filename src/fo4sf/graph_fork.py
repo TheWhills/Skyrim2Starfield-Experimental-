@@ -143,8 +143,10 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "") -> b
     still played. Raises ValueError when the template has no wrapped graph ref.
 
     output: a node (text) of ours put before the template's last node (its merge, the graph's output) and linked into
-    the merge where the wrapped graph ref was, so the wrapper plays it instead; the wrapped ref stays, unlinked (the
-    root still finds its slot by it). Used for gate 1's inline / reference tests (docs/spikes/dragon-flight.md)."""
+    the merge where the wrapped graph ref was (Input1), the wrapped ref moved to a new last merge input. Every vanilla
+    wrapper keeps its wrapped ref on the path to the output (MiniBot's: merge -> switch -> wrapped ref, its own
+    additive state machine and blend tree beside it; verified, SFBGS050 - Main.ba2); our first form left it unlinked and
+    both test chickens froze (2026-12-03). Used for gate 1's inline / reference tests (docs/spikes/dragon-flight.md)."""
     text = template.decode("utf-8")
     if output:
         spans = top_nodes(text)
@@ -160,6 +162,14 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "") -> b
                            lambda m: m.group(1) + str(new_index) + m.group(2), text[ms:me], count=1)
         if n != 1:
             raise ValueError(f"the merge does not link node {ref}")
+        ids = [int(x) for x in re.findall(r"<(?:input|output)> <name>[^<]*</name> <id>(\d+)</id>", merge)]
+        count = len(re.findall(r"<input> <name>", merge))
+        last = merge.rindex("</input>") + len("</input>")
+        nl = "\r\n" if "\r\n" in merge else "\n"
+        extra = (f"{nl}\t<input> <name>input{count + 1}</name> <id>{max(ids) + 1}</id> <idx>{count}</idx>{nl}{nl}"
+                 f"\t\t<link>{nl}\t\t\t<node>{ref}</node> <output>0</output> <hidden>False</hidden>{nl}"
+                 f"\t\t</link>{nl} </input>")
+        merge = merge[:last] + extra + merge[last:]
         guid = str(uuid.uuid5(uuid.NAMESPACE_URL, "s2s/" + new_stem + "/output"))
         node = re.sub(r"<guid>[^<]*</guid>", f"<guid>{guid}</guid>", output, count=1)
         if not node.endswith("\n"):
