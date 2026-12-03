@@ -59,6 +59,7 @@ Starfield must be closed while a script writes into the mods folders.
 | Walled cities (2026-11-25): staged city / its terrain / registration + gates plugin | `C:\Modding\staging\sky_whiterunworld`, `..\sky_whiterunworld_terrain`, `..\sky_worlds_register` |
 | City objects work folder (export / convert, resumable) | `C:\Modding\work\city_whiterunworld` |
 | Installed cities (manifest; undo: `cities.ps1 -Uninstall`) | `$sf\Data\SkyrimCities.deploy.json` |
+| Lux in Skyrim (2026-12-02, the lighting reference; 121 files in `$sky`, two lines in Skyrim's plugins.txt). Undo: `python -I scripts\game\skyrim_mod.py uninstall --manifest C:\Modding\work\s2s\skyrim_mods\lux.json` (Skyrim closed) | `C:\Modding\work\s2s\skyrim_mods\lux.json` |
 | Interior batches (checklist step 11, Oct 23) | `C:\Modding\work\s2s\interiors`, `C:\Modding\work\s2s\checklist` |
 | Riverwood <-> inn door build | `C:\Modding\work\s2s\riverwood_doors` |
 | Whiterun's interiors (2026-11-29, `tools\owner\whiterun_interiors.ps1`; plugin SkyrimWhiterun.esm, manifest `$sf\Data\SkyrimWhiterun.deploy.json`) | `C:\Modding\work\s2s\whiterun_interiors` |

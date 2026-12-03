@@ -508,3 +508,9 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   only; the Drunken Huntsman, Warmaiden's, Dragonsreach and Jorrvaskr resolve fully.
 - **Supported hypothesis:** the real `Lux - Resources.esp` is a separate Lux download that holds these records (and
   Lux's meshes: the archive has plugins only). **Unresolved:** what base 000811 is.
+- **Verified** (later the same day): it is Lux Via's "Optional Lux Resource pack" (Nexus SSE 63588, 2.2; also inside
+  Lux Via's main archive): `Lux - Resources.esp` (22 375 bytes, masters Skyrim.esm, flags 0x201) plus
+  `Lux - Resources.bsa` and `Lux - Resources - Textures.bsa`. With it and Update / Dawnguard / HearthFires / Dragonborn
+  loaded, `SkyLightTwin overlay` resolves every reference in the 725 cells (0 unresolved). The Bannered Mare's lights
+  are unchanged by it; base 000811 resolves to two MoveableStatic Lux_LanternWhiterunHanging02. Note: with the DLC
+  loaded the overlay also lists 72 cells only Update / the DLC edit (winner not Lux.esp).

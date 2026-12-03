@@ -1475,5 +1475,32 @@ masked out of every shot (top right, 22 % x 53 %: it was on screen for the Lux s
   so part of the dark is ours: Starfield's fixed exposure (no eye adaptation, light_scale 1 in the lab), the two key
   spots (aim along +X: supported hypothesis, 348 of Lux's 666 spots point down that way; lumens x the cone's share) and
   Lux's shadow planes left out.
-- **Unresolved:** how bright Skyrim-with-Lux really is at these spots. Next: Lux installed in Skyrim (needs the real
-  `Lux - Resources.esp`, research-log 2026-12-02) and the same four shots, then tune against those.
+- **Unresolved (then):** how bright Skyrim-with-Lux really is at these spots. Answered below.
+
+### Against Skyrim with Lux (2026-12-02, owner: "Should we compare Skyrim with lux and our lux next?")
+
+Lux installed in Skyrim (Lux 7.0's required "Lux - Main Files" + Lux Via 2.2's optional resource pack, no ENB light:
+`Lux - Resources.esp` and its two BSAs; nothing optional), reversibly with `scripts/game/skyrim_mod.py` (manifest
+C:\Modding\work\s2s\skyrim_mods\lux.json; OWNER-SETUP "What is where"). Skyrim shot at the same four spots from the
+main menu (`lab_shots.ps1 -Game Skyrim`, shots\skyrim_lux\), and ours retaken without the Claude panel
+(shots\lux_clean\; the Lux lab build unchanged: the real Resources file leaves the Bannered Mare's lights as they
+were). Median luminance in stops against **Skyrim with Lux** (luxcmp3.py, the same crop and panel mask for every set;
+no mask changes no row by more than 0.45):
+
+| | Entrance | Room | Back | Upstairs | Mean abs | p90 / p10 (stops) | Warmth (R / B) |
+|---|---|---|---|---|---|---|---|
+| Skyrim + Lux | 0 | 0 | 0 | 0 | 0 | 4.5 | 2.05 |
+| Skyrim, vanilla | +2.03 | +2.55 | +1.18 | +2.95 | 2.18 | 5.1 | 2.39 |
+| ours vanilla + fill (Whiterun now) | +3.04 | +2.42 | +2.00 | +3.22 | 2.67 | 4.2 | 1.80 |
+| ours Lux, lights only | -0.87 | -5.59 | +0.49 | -4.79 | 2.94 | 8.6 | 7.79 |
+| ours Lux + fill | +1.70 | -0.12 | +1.23 | +0.39 | 0.86 | 6.8 | 2.33 |
+
+- **Verified:** Lux makes Skyrim's Bannered Mare 2.2 stops darker (1.2 - 3.0 by spot), as the light model said
+  (-2.1, supported hypothesis above). Its wood stays brown and warm; its dust beams show as light shafts.
+- **Verified:** with the fill rig our Lux conversion lands on Skyrim-with-Lux in the open room and upstairs (-0.12 /
+  +0.39); the two spots facing the inn's windows are 1.2 - 1.7 stops too bright and grey-white, the same window
+  overshoot as the vanilla conversion ("Second room" above). Lights alone stay far too dark (-5 stops in the room).
+- **Verified:** our Lux + fill has more contrast than Skyrim's (6.8 against 4.5 stops p90 / p10: bright flames and
+  windows, dark corners) and reads greyer in the timber despite a similar warmth number.
+- Next, in this order: the window lights' reach / level in small rooms (both conversions), then the contrast (the
+  fill under the flames), then Lux's dust beams and shadow planes (135 references not converted).
