@@ -704,7 +704,10 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
     the Bannered Mare against Skyrim with Lux had the fill's brightest omni 1.7 m from a window light and the two
     spots facing windows 1.2 - 1.7 stops over, while the window lights alone came within 0.5 stop there.
     fill_without_daylight "omni": the fills are solved without any of Skyrim's omni lights (only the ambient, the
-    directional light and the spotlights): every converted omni brings its own light."""
+    directional light and the spotlights): every converted omni brings its own light.
+    fill_without_daylight "low" (2026-12-03, owner: "Yes test it"): without the window lights and without the low shadow
+    lights (shadow_aim "up": a hearth), which PluginSpike SHADOW_LIGHTS hang keeps as point lights that bring their own
+    light; every other light stays in the target ("omni" left Warmaiden's 1 - 2 stops dark)."""
     import numpy as np
     from . import gearfit
     pts = np.asarray(points_m, float)
@@ -752,10 +755,16 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
     target_lights = sky
     if fill and fill_without_daylight:
         omni = fill_without_daylight == "omni"
+        low = fill_without_daylight == "low"
+
+        def low_shadow(r):                       # a low shadow light (a hearth), kept a point light (SHADOW_LIGHTS hang)
+            a = shadow_aim(r["pos"], r["light"], points_m, tris)
+            return bool(a) and a["aim"] == "up"
         target_lights = [(r["light"], r["pos"]) for r in refs if r.get("type") == "Light"
                          and isinstance(r.get("light"), dict) and not r.get("disabled")
                          and not r["light"].get("off_by_default")
-                         and (r["light"].get("spot") if omni else light_role(r) != "daylight")]
+                         and (r["light"].get("spot") if omni
+                              else light_role(r) != "daylight" and not (low and low_shadow(r)))]
 
     def wanted(p_m, n):
         tot = skyrim_light_at(lighting or {}, target_lights, [v * UNITS_PER_M for v in p_m], tuple(n))["total"]

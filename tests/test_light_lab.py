@@ -160,6 +160,17 @@ class LightLabTests(unittest.TestCase):
         no_omni = LM.starfield_rig(refs, amb, pts, tris, fill=True, tone_exp=LM.TONE_EXP,
                                    fill_without_daylight="omni")["lights"]
         self.assertLess(near(no_omni, 12), 0.5 * near(old, 12))             # the candle's fill left to the candle too
+        # "low" (2026-12-03): a low shadow light (a hearth, kept a point light by SHADOW_LIGHTS hang) leaves the target
+        # too; the candle stays in it
+        hearth = {"type": "Light", "base_editor_id": "WRFireLightShadow01", "pos": [6.5 * 70, 3 * 70, 1.0 * 70],
+                  "light": {"radius": 4 * 70, "fade": 1.5, "color": [216, 170, 101], "flags": LM.SKYRIM_OMNI_SHADOW}}
+        day = LM.starfield_rig(refs + [hearth], amb, pts, tris, fill=True, tone_exp=LM.TONE_EXP,
+                               fill_without_daylight=True)["lights"]
+        low = LM.starfield_rig(refs + [hearth], amb, pts, tris, fill=True, tone_exp=LM.TONE_EXP,
+                               fill_without_daylight="low")["lights"]
+        self.assertLess(near(low, 6.5), 0.5 * near(day, 6.5))              # the hearth's fill left to the hearth
+        self.assertAlmostEqual(near(low, 12), near(day, 12), delta=0.25 * near(day, 12))   # the candle's kept
+        self.assertEqual(LL.parse_variants("fill:0.7:noday=3")[0]["params"]["noday"], 3.0)
         v = LL.parse_variants("fill:0.7:tone=1.39:noday=1")[0]
         self.assertEqual(v["params"]["noday"], 1.0)
         self.assertNotIn("noday", " ".join(LL.variant_lighting({}, v)))      # a rig setting, not a lighting.json one
@@ -322,6 +333,12 @@ class LightLabTests(unittest.TestCase):
         self.assertEqual(LL.variant_lighting({}, v[0])["SHADOW_LIGHTS"], "omni")
         self.assertEqual(LL.variant_lighting({}, v[1])["SHADOW_LIGHTS"], "spot")
         self.assertEqual(v[0]["tag"], "fill0p7n2s1")
+        # shadows=2 (2026-12-03): only hanging shadow lights become spots (SHADOW_LIGHTS hang, PluginSpike)
+        v2 = LL.parse_variants("fill:0.7:noday=2:shadows=2")
+        self.assertEqual(LL.variant_lighting({}, v2[0])["SHADOW_LIGHTS"], "hang")
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as f:
+            cs = f.read()
+        self.assertIn('(shadowMode == "spot" || ss.GetString() == "down")', cs)
 
     def test_fill_target_tone_exponent(self):
         # 2026-12-02 (the Skyrim twin): the fills solved to Skyrim's display light ^ TONE_EXP, not ^ 2.2

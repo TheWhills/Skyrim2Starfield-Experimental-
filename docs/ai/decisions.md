@@ -3192,3 +3192,11 @@ texture (drops Skyrim's albedo factor).
 - Alternatives: keep turning markers (no effect seen); an invisible marker-only bed beside a static bed (the player
   could no longer sleep in it); turning the NIF root (the game sets a placed model's root to the reference's
   transform). --bed-layout marker_turn keeps the old rule for an A/B.
+
+## 2026-12-03: low hearths stay point lights; the fill leaves them out
+- Decision: make_skyrim_interior.FILL sets SHADOW_LIGHTS hang (only hanging Skyrim shadow lights become Starfield shadow
+  spots) and fill_without_daylight "low" (the fill is solved without the window lights and those low point lights).
+- Why: as up-aimed spots the hearths took the fire's orange off the floor (owner: "Investigate warmth"); on three lab
+  rooms (owner: "Yes test it") this keeps each room's brightness error and gives the Bannered Mare its warmth back.
+- Alternatives: all shadow lights as point lights (loses the chandeliers' down shadows); the fill for Skyrim's ambient
+  share only (Warmaiden's 1 - 2 stops dark); keeping the up spots (flat warmth).

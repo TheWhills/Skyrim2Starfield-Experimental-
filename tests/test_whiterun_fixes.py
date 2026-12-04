@@ -690,7 +690,8 @@ class InteriorLookTests(unittest.TestCase):
         import types
         self.assertFalse(hasattr(MSI, "FILL_LIGHT_CELLS"))
         self.assertEqual({k: v for k, v in MSI.FILL.items() if k != "lighting"},
-                         {"gain": 0.7, "ambient": 15.0, "tone": 1.39, "fill_without_daylight": True})
+                         {"gain": 0.7, "ambient": 15.0, "tone": 1.39, "fill_without_daylight": "low"})
+        self.assertEqual(MSI.FILL["lighting"]["SHADOW_LIGHTS"], "hang")      # 2026-12-03: low hearths stay point lights
         no_args = types.SimpleNamespace()
         for name in ("WhiterunDragonsreach", "WhiterunBanneredMare", "WhiterunBreezehome", "RiverwoodSleepingGiantInn",
                      "SomeCaveNobodyListed01"):
@@ -714,7 +715,8 @@ class InteriorLookTests(unittest.TestCase):
             a = types.SimpleNamespace(lighting_template=None, light_merge_m=None)
             e = MSI.write_lighting(work, "WhiterunDragonsreach", a)
         self.assertEqual((e["LIGHT_RIG"], e["LIGHT_RADIUS_EXPONENT"]), ("add", "1"))
-        self.assertEqual((e["DAYLIGHT_POWER"], e["DAYLIGHT_COOL_MIRED"], e["HEARTH_POWER"]), ("1", "40", "1"))
+        self.assertEqual((e["DAYLIGHT_POWER"], e["DAYLIGHT_COOL_MIRED"], e["HEARTH_POWER"], e["SHADOW_LIGHTS"]),
+                         ("1", "40", "1", "hang"))
         self.assertNotIn("ENV_AMBIENT", e)
         self.assertNotEqual(e.get("CELL_AMBIENT"), "template")
         with tempfile.TemporaryDirectory() as work:                    # --no-fill on a rebuild: the fill settings go
@@ -722,7 +724,7 @@ class InteriorLookTests(unittest.TestCase):
             MSI.write_lighting(work, "WhiterunBreezehome", a)
             e = MSI.write_lighting(work, "WhiterunBreezehome", types.SimpleNamespace(lighting_template=None,
                                                                                     light_merge_m=None, no_fill=True))
-        for k in ("LIGHT_RIG", "DAYLIGHT_POWER", "DAYLIGHT_COOL_MIRED", "HEARTH_POWER"):
+        for k in ("LIGHT_RIG", "DAYLIGHT_POWER", "DAYLIGHT_COOL_MIRED", "HEARTH_POWER", "SHADOW_LIGHTS"):
             self.assertNotIn(k, e)
         self.assertEqual(e["LIGHT_RADIUS_EXPONENT"], "1")              # the interior default, not a fill setting
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:

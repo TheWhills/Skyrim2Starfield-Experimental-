@@ -1341,8 +1341,12 @@ foreach (var cellPath in cellPaths)
             // 2026-11-30: a Skyrim shadow light as a Starfield shadow spotlight (SHADOW_LIGHTS spot, the default; "omni"
             // keeps the point light), aimed down (rotation 0, 270, 0 degrees) or up (0, 90, 0): a spotlight shines along
             // its local +X (supported hypothesis, fo4sf.lightmodel.shadow_aim)
-            var spot = skyLight && Setting(src4, "SHADOW_LIGHTS", "spot") == "spot" && lj.TryGetProperty("shadow_spot", out var ss)
-                       && ss.ValueKind == JsonValueKind.String ? ss.GetString()! : "";
+            // 2026-12-03 (owner: "Yes test it", lighting-model.md "Warmth"): SHADOW_LIGHTS "hang" makes only the hanging
+            // shadow lights spots (aimed down); a low one (a hearth, aimed up under "spot") stays a point light, so its
+            // fire's orange reaches the floor round it as in Skyrim, and gets no glow
+            var shadowMode = Setting(src4, "SHADOW_LIGHTS", "spot");
+            var spot = skyLight && (shadowMode == "spot" || shadowMode == "hang") && lj.TryGetProperty("shadow_spot", out var ss)
+                       && ss.ValueKind == JsonValueKind.String && (shadowMode == "spot" || ss.GetString() == "down") ? ss.GetString()! : "";
             // 2026-12-01 (owner: "Run the study"): the light study cell's lights (light_calib.py --study): "study_spot"
             // {type, fov, rot_deg} and per-placement overrides "ref" {fade, fov, end_cap, radius} (vanilla: the Lodge's
             // 494 of 498 placed lights carry them)

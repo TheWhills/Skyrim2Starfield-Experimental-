@@ -62,13 +62,15 @@ OLD_PARAMS = {"power": "LIGHT_POWER", "ambient": None, "radius": "LIGHT_RADIUS_S
               # 2026-12-02 (the Skyrim twin): the fill solve's tone exponent (lightmodel.TONE_EXP 1.39; default 2.2)
               "tone": None,
               # 2026-12-02 (window lights in small rooms): noday=1 solves the fill without Skyrim's window lights
-              # (lightmodel.starfield_rig fill_without_daylight); noday=2 without any omni light ("omni")
+              # (lightmodel.starfield_rig fill_without_daylight); noday=2 without any omni light ("omni"); noday=3 without
+              # the window lights and the low shadow lights ("low", 2026-12-03)
               "noday": None,
               # 2026-12-03 (owner: "Investigate warmth"): shadows=1 keeps Skyrim's shadow lights as point lights
               # (PluginSpike SHADOW_LIGHTS omni; default spot: a low hearth becomes a spot aimed at the ceiling + a 2.5 m
-              # glow)
+              # glow); shadows=2 only the low ones (SHADOW_LIGHTS hang)
               "shadows": None}
 WINDOW_MODES = {1: "add", 2: "replace"}
+SHADOW_MODES = {1: "omni", 2: "hang"}      # shadows=2: only hanging shadow lights become spots, low ones stay point lights
 FILL_LIGHTING = {"LIGHT_RIG": "add"}       # fill: the rig's fill lights beside the converted lights
 
 
@@ -135,7 +137,7 @@ def variant_lighting(base: dict, v: dict) -> dict:
             elif k == "win":
                 out["WINDOW_SPOTS"] = WINDOW_MODES.get(int(val), "off")
             elif k == "shadows":
-                out["SHADOW_LIGHTS"] = "omni" if val else "spot"
+                out["SHADOW_LIGHTS"] = SHADOW_MODES.get(int(val), "spot")
         if v["kind"] == "fill":
             out.update(FILL_LIGHTING)
     return out
@@ -269,7 +271,7 @@ def cmd_make(a):
                                            light_scale=v["gain"] / lightmodel.RIG_GAIN, fill=v["kind"] == "fill",
                                            shadow_clear_m=(v.get("params") or {}).get("nofill", 0.0),
                                            tone_exp=(v.get("params") or {}).get("tone"),
-                                           fill_without_daylight={0: False, 1: True, 2: "omni"}[
+                                           fill_without_daylight={0: False, 1: True, 2: "omni", 3: "low"}[
                                                int((v.get("params") or {}).get("noday") or 0)])
         out = variant_cell(cell, v, rig)
         if "ambient" in (v.get("params") or {}):         # its own ambient cube (Lab_<tag>.dds) at this scale

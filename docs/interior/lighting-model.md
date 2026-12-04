@@ -1607,3 +1607,31 @@ luminance, top 10 % last). Shots: `C:\Modding\work\s2s\whiterun_check`, `light_l
   only if the rule is "low shadow lights stay point lights" (SHADOW_LIGHTS is all-or-nothing today). Not yet tried on
   other rooms or in the build; Dragonsreach's hearth (WRFireLightNS) is no shadow light and its window side already
   wants more fill, not less.
+
+### The low-hearth rule on three lab rooms (2026-12-03, owner: "Yes test it"; verified, light lab)
+PluginSpike `SHADOW_LIGHTS hang` (lab `shadows=2`): only the hanging shadow lights become spots (aimed down); a low one
+stays a point light with no glow. The fill target: `fill_without_daylight "low"` (lab `noday=3`) leaves out the window
+lights and those low shadow lights, every other Skyrim light stays in it. Shots: `light_lab_wm\shots\warmth`,
+`light_lab_dr\shots\warmth`, `light_lab_bm\shots\shadows` (tag `low`). Stops on vanilla Skyrim at the four spots:
+
+| room | variant | stops | mean | warmth (main spot) | fill lumens |
+|---|---|---|---|---|---|
+| Bannered Mare | now (`noday=1`) | +1.07 / -0.16 / +0.40 / +0.30 | 0.48 | 2.13 | 53,356 |
+| | ambient share only (`noday=2:shadows=1`) | +0.87 / +0.23 / +0.32 / -0.50 | 0.48 | 2.89 | 12,247 |
+| | **low rule** (`noday=3:shadows=2`) | +0.90 / +0.38 / +0.40 / -0.23 | **0.48** | **2.87** | 22,479 |
+| Warmaiden's | now | +0.29 / -0.44 / -0.45 / +0.16 | 0.34 | 2.31 (back) | 27,676 |
+| | ambient share only, chandelier still a spot (`noday=2:shadows=2`) | -2.10 / -0.46 / -1.99 / -1.27 | 1.46 | 2.18 | 6,034 |
+| | ambient share only, all point lights (`noday=2:shadows=1`) | -0.81 / -0.43 / -1.29 / -1.12 | 0.91 | 2.38 | 6,034 |
+| | **low rule** | +0.29 / -0.44 / -0.44 / +0.15 | **0.33** | 2.31 | 21,547 |
+| Dragonsreach | now | -1.15 / -0.58 / +0.28 / +0.34 | 0.59 | | |
+| | ambient share only (`noday=2`) | -1.18 / -0.61 / -0.13 / -0.28 | 0.55 | | |
+
+(Warmaiden's spots: back / entrance / room / upstairs; Dragonsreach has no low shadow light, so the low rule is "now".)
+- **Verified:** the ambient-share fill does not carry: Warmaiden's converted candles and chandelier do not bring Skyrim's
+  light on their own (1 - 2 stops dark). The low rule keeps each room's error and gives the Bannered Mare the fire's
+  warmth back: its main room by band 2.28 2.70 2.96 3.32 3.86 (now 2.16 .. 3.03, Skyrim 2.24 .. 5.60): it rises with
+  brightness as Skyrim's does.
+- **Unresolved:** Warmaiden's main room stays flat (1.87 .. 1.77, Skyrim 1.61 .. 2.74) under every variant; its warm top
+  band is not its hearth (out of those spots). Neutral lights ~0.35 cooler than Skyrim's (above) remain.
+- In the converter: `make_skyrim_interior.FILL` (fill_without_daylight "low", SHADOW_LIGHTS hang) for every interior;
+  `--no-fill` keeps the old spots. Not yet in the installed Whiterun build.

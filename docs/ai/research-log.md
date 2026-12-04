@@ -524,3 +524,12 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
 - **Supported hypothesis:** the low hearth lights turned into upward shadow spots take the fire's orange off the floor
   and walls; the Bannered Mare lab with them as point lights and the fill for the ambient share only: main room warmth
   2.13 -> 2.89 (Skyrim ungraded 3.22) at the same 0.48 stop error. docs/interior/lighting-model.md "Warmth".
+
+## 2026-12-03 The low-hearth rule on three lab rooms (Claude)
+- **Verified (light lab, vanilla Skyrim shots):** low shadow lights kept as point lights (PluginSpike SHADOW_LIGHTS hang)
+  and left out of the fill target with the window lights (fill_without_daylight "low"): Bannered Mare 0.48 stops mean
+  (as now), main-room warmth 2.13 -> 2.87, warmth now rising with brightness; Warmaiden's 0.34 -> 0.33, warmth
+  unchanged; Dragonsreach unchanged (no low shadow lights).
+- **Verified:** the ambient-share-only fill (noday=2) that matched the Bannered Mare leaves Warmaiden's 1 - 2 stops dark
+  (mean 1.46 / 0.91): the converted candles and chandelier do not carry Skyrim's light alone. Corrects the earlier
+  one-room hypothesis. docs/interior/lighting-model.md "The low-hearth rule on three lab rooms".

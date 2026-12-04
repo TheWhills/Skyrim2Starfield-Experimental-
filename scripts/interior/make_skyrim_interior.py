@@ -165,8 +165,14 @@ RIG_LIGHTING = {"LIGHT_RIG": "starfield", "ENV_AMBIENT": "0", "CELL_AMBIENT": "t
 # same numbers; each room's fill is solved from its own Skyrim lights, windows and ambient (lightmodel.starfield_rig),
 # so nothing here is per room. The window fix (fill_without_daylight) is on for all, Dragonsreach included (its lab
 # value was measured without it; to be re-measured). --no-fill: the converted lights only, as before 2026-12-01.
-FILL = {"gain": 0.7, "ambient": 15.0, "tone": 1.39, "fill_without_daylight": True,
-        "lighting": {"DAYLIGHT_POWER": "1", "DAYLIGHT_COOL_MIRED": "40", "HEARTH_POWER": "1"}}
+# 2026-12-03 (owner: "Investigate warmth", then "Yes test it"): a low shadow light (a hearth) stays a point light
+# (PluginSpike SHADOW_LIGHTS hang; as a spot it was aimed at the ceiling and the fire's orange missed the floor), and the
+# fill is solved without it as well as without the window lights (fill_without_daylight "low"), since it brings its own
+# light. Light lab against vanilla Skyrim, mean stops off at the four spots / room-spot warmth: the Bannered Mare 0.48 /
+# 2.13 -> 0.48 / 2.87 (Skyrim 3.98), Warmaiden's 0.34 -> 0.33 (warmth unchanged), Dragonsreach unchanged (no low shadow
+# lights). Filling only Skyrim's ambient share ("omni") left Warmaiden's 1 - 2 stops dark (lighting-model.md "Warmth").
+FILL = {"gain": 0.7, "ambient": 15.0, "tone": 1.39, "fill_without_daylight": "low",
+        "lighting": {"DAYLIGHT_POWER": "1", "DAYLIGHT_COOL_MIRED": "40", "HEARTH_POWER": "1", "SHADOW_LIGHTS": "hang"}}
 # a room the rule gets wrong goes here only with the reason, and the rule is fixed so it can come out again
 FILL_OFF_CELLS = {}
 
