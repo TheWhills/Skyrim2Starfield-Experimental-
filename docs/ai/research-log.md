@@ -541,3 +541,15 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   warm), Belethor's 0.89 (window side -1.3 / -1.6, as Dragonsreach). Unresolved: the catacombs' floor candle clusters
   render as flat glowing wax without flames. Breezehome not comparable (vanilla is unfurnished until bought; 379 of 465
   refs enable-parented, all converted). docs/interior/lighting-model.md "Six more Whiterun rooms".
+
+## 2026-12-04 How vendors work in Skyrim and Starfield (Claude)
+- **Verified** (Skyrim.esm, Starfield.esm): both games make a vendor from a faction with the vendor flag (DATA 0x4000)
+  whose VENC names a placed, persistent, respawning container (the stock: Skyrim's hidden merchant chest, Starfield's
+  invisible containermarker.nif container), VEND a keyword form list (what it trades) and VENV hours / radius / buy
+  flags. Skyrim's radius is a u32 in units, Starfield's a float (supported: metres).
+- **Verified**: Skyrim opens the menu from OfferServicesTopic (DialogueGeneric, 33 responses; generic one on
+  GetInFaction JobMerchantFaction), whose fragment calls ShowBarterMenu (44 TIF fragments do).
+- **Supported** (script string table): Starfield's vendor scenes give the NPC's answer the attached
+  VendorInfoScript, which calls ShowBarterMenu on the player's dialogue target when the line ends.
+- **Unresolved**: whether a topic-based player choice shows in Starfield's dialogue menu, or only scene player
+  actions do. Details: docs/npc/vendors.md.
