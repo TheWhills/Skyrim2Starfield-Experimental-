@@ -124,7 +124,7 @@ class PaintTests(unittest.TestCase):
         sky_uv = uv[:, ::-1].copy()                  # Skyrim's UVs: the square turned (x <-> y)
         weight = (uv[:, 0] < 0.75).astype(float)     # no paint on the right quarter
         tint = np.full((32, 32, 4), 200, np.uint8)
-        tint[20:24, 8:12, :3] = 60                   # a freckle at Skyrim (u 0.31, v 0.69)
+        tint[20:24, 8:12, :3] = (120, 60, 50)        # a freckle at Skyrim (u 0.31, v 0.69): brown, redder than skin
         layer = CP.paint_layer(uv, t, sky_uv, weight, tint, size)
         self.assertEqual(layer["factor"].shape, (size, size, 3))
         face = np.zeros((size, size, 4), np.uint8)
@@ -132,14 +132,32 @@ class PaintTests(unittest.TestCase):
         out = CP.painted_face(face, layer)
         # Starfield pixel (u 0.69, v 0.31) <- Skyrim (0.31, 0.69): the freckle
         py, px = int(0.31 * size), int(0.69 * size)
-        self.assertLess(int(out[py - 4:py + 4, px - 4:px + 4, 0].min()), 150)
+        self.assertLess(int(out[py - 4:py + 4, px - 4:px + 4, 1].min()), 120)      # green 170 -> darker
         self.assertTrue(abs(int(out[10, 10, 0]) - 210) <= 2)           # plain skin: unchanged colour
         np.testing.assert_array_equal(out[:, -4:], face[:, -4:])       # unpainted quarter as it was
         self.assertEqual(int(out[0, 0, 3]), 255)
         with self.assertRaises(ValueError):
             CP.painted_face(face[:32, :32], layer)
+        tint[20:24, 8:12, :3] = 60                   # the same spot grey (dirt): left out
+        grey = CP.painted_face(face, CP.paint_layer(uv, t, sky_uv, weight, tint, size))
+        self.assertTrue(abs(int(grey[py - 4:py + 4, px - 4:px + 4, 0].min()) - 210) <= 2)
         with self.assertRaises(ValueError):
             CP.paint_layer(uv, t, sky_uv, np.zeros(len(uv)), tint, size)
+
+
+
+class DirtTests(unittest.TestCase):
+    """Realistic RS Children's tints: brown-grey dirt left out of the paint, blush / lips kept (2026-12-04)."""
+
+    def test_not_dirt_gates_on_redness(self):
+        ratio = np.array([[1.0, 1.0, 1.0],        # the skin itself
+                          [0.80, 0.76, 0.75],     # dirt: darker, about as red as the skin (1.05)
+                          [1.10, 0.85, 0.88],     # blush (1.29)
+                          [1.16, 1.0, 1.0]])      # half way (1.16)
+        keep = CP.not_dirt(ratio)[:, 0]
+        np.testing.assert_allclose(keep[:2], [0.0, 0.0])
+        self.assertEqual(keep[2], 1.0)
+        self.assertAlmostEqual(keep[3], 0.5, places=6)
 
 
 if __name__ == "__main__":

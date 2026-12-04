@@ -462,3 +462,13 @@ Frodnar's ChargenPresetMale16 wears Human_Male_Beard_BeardStache. Children now t
 with no facial hair part and no face layer but Dermaesthetic (child_face_templates: 72 of 1,255 baked faces); offline
 pick: boys ChargenPresetFemale04_Swap (STON 0-3), girls ChargenPresetFemale04 / ChargenPresetMale16_Swap /
 ChargenPresetMale03_Swap by tone. Textures only: no record changes, so no town rebuild. In game unverified.
+Correction, same day (the children-faces side session, from this file's 13:37 entry of 2026-11-19): a ChildRace NPC
+does not draw baked face textures at all, so that change cannot reach the screen (kept: harmless, and right should
+that ever change). The face is our painted child tone (textures/s2s/children/tones/<edid>_face_color.dds).
+Cause (verified, the painted textures and the tints): the facetints face_fit reads are Realistic RS Children's
+(0001347E.dds Frodnar, 00013477.dds Dorthe), and those carry a speckled brown-grey dirt layer over most of the face;
+childpaint carried it onto the jaw, chin and forehead (the "beard shadow"; on Dorthe likely the "mole", a dirt speck).
+Its colour against the tint's skin is about as red as the skin (red over green 1.0-1.1), while cheeks, nose, lips and
+lid shading are 1.15-1.35. childpaint v7 (not_dirt, DIRT_RED (1.12, 0.08), softened by DIRT_SOFT 0.012 of the size)
+paints only what is redder than dirt; offline on both: jaw, chin and forehead clean, cheeks fade, nose and lips kept.
+The speckle the 2026-11-19 entries call freckles was this dirt. In game unverified.

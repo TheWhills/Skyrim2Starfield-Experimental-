@@ -32,7 +32,14 @@ GRAIN = 0.004        # of the texture size: detail finer than this (pores, grain
                      # the paint; only the features between it and BLUR are softened away (2026-11-19, owner's goal
                      # shot vs ours: ours airbrushed - the blur had taken the skin grain too)
 # 2026-11-19 (owner's goal shot): CHROMA 2.0 -> 1.4: the cheeks and nose read as blush / sunburn; the lips have LIP_TINT.
-VERSION = 6
+# Dirt (2026-12-04, owner on Frodnar: "he has a beard shadow"; Dorthe "a mole"): Realistic RS Children's facetints
+# carry a speckled brown-grey dirt layer over most of the face (verified: 0001347E.dds / 00013477.dds), which the paint
+# carried onto the jaw and chin. Against the tint's skin its colour is about as red as the skin (red over green
+# 1.0-1.1 on Frodnar's), while cheeks, nose, lips and lid shading are 1.15-1.35. Only what is redder than
+# DIRT_RED[0] is painted, fully from DIRT_RED[0] + DIRT_RED[1].
+DIRT_RED = (1.12, 0.08)
+DIRT_SOFT = 0.012    # of the texture size: that cut softened, so the cheeks fade out rather than end in a hard edge
+VERSION = 7
 
 
 def barycentric(p, a, b, c) -> np.ndarray:
@@ -169,6 +176,15 @@ def paint_factor(ratio, strength: float = STRENGTH, chroma: float = CHROMA) -> n
     return np.power(luma, strength) * np.power(ratio / luma, chroma)
 
 
+def not_dirt(ratio, dirt_red=DIRT_RED) -> np.ndarray:
+    """(..., 1) 0-1: how much of the tint to paint at each pixel - 0 where its colour (ratio to its skin) is no redder
+    than dirt (red over green below dirt_red[0]), 1 from dirt_red[0] + dirt_red[1] (cheeks, nose, lips)."""
+    ratio = np.maximum(np.asarray(ratio, float), 1e-4)
+    red = ratio[..., 0] / ratio[..., 1]
+    lo, band = dirt_red
+    return np.clip((red - lo) / max(band, 1e-6), 0.0, 1.0)[..., None]
+
+
 def paint_layer(sf_uv, sf_t, sky_uv_per_vertex, weight, tint_rgba, size: int, lips=None, eyes=None) -> Dict:
     """{"factor": (size, size, 3) linear-light multiplier (1 off the face), "weight": (size, size)}: the Skyrim tint
     read through each Starfield pixel's Skyrim UV, over its own skin colour (median where the weight is full).
@@ -191,8 +207,12 @@ def paint_layer(sf_uv, sf_t, sky_uv_per_vertex, weight, tint_rgba, size: int, li
         raise ValueError("the Skyrim face covers almost none of the Starfield head's texture")
     skin = np.median(tint[full], axis=0)
     chroma = CHROMA + (EYE_CHROMA - CHROMA) * eye_img
-    factor = paint_factor(tint / np.maximum(skin, 1e-4), STRENGTH, chroma)
-    factor = 1.0 + w[..., None] * (factor - 1.0)
+    ratio = tint / np.maximum(skin, 1e-4)
+    factor = paint_factor(ratio, STRENGTH, chroma)
+    keep = not_dirt(ratio)[..., 0]
+    soft = max(1, int(round(DIRT_SOFT * size)))
+    keep = blur(keep, soft) if soft > 1 else keep
+    factor = 1.0 + (w * keep)[..., None] * (factor - 1.0)
     return {"factor": factor, "weight": w, "lips": lip_img[..., 0], "tint_skin": [float(x) for x in skin]}
 
 
