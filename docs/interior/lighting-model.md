@@ -1652,3 +1652,38 @@ for every interior" above (`C:\Modding\work\s2s\whiterun_check2\<room>`), stops 
   whose hearth is also low, comes within 0.05 stop of Skyrim at three spots and warmer at all four (back 2.17 -> 2.49,
   Skyrim 2.75). Dragonsreach and Warmaiden's are unchanged, as in the lab.
 - Still open: Dragonsreach's window side (-0.9 / -1.3), Warmaiden's flat warmth, neutral lights ~0.35 cooler.
+
+### Six more Whiterun rooms in the installed build (2026-12-03, owner: "can you check some of the other interiors like we have for the others")
+The installed build of bd8ebaff, new camera spots from each room's own export (light_lab.camera_spots; Jorrvaskr, the
+Temple, the catacombs and the Underforge have no upper storey), vanilla Skyrim (Lux taken out with skyrim_mod.py for the
+shots and put back, 121 files) against `lab_shots.ps1 -Tag build`; `C:\Modding\work\s2s\whiterun_check3\<cell>`
+(measure.json, grid_more_rooms.jpg). Stops on vanilla Skyrim; warmth (red / blue of the mid-tones) Skyrim / build:
+
+| Room | entrance | room | back | upstairs | mean | warmth entrance | warmth room |
+|---|---|---|---|---|---|---|---|
+| Temple of Kynareth | -0.22 | +0.13 | +0.15 | | **0.17** | 1.69 / 1.65 | 1.57 / 1.47 |
+| Hall of the Dead catacombs | -0.03 | +0.44 | -0.96 | | 0.48 | 2.17 / 2.20 | 2.39 / 2.83 |
+| Underforge | +0.62 | +0.55 | +0.49 | | 0.55 | 1.59 / 1.42 | 1.67 / 1.42 |
+| Jorrvaskr | -0.53 | -0.58 | +0.62 | | 0.58 | 3.64 / 2.23 | 4.22 / 2.63 |
+| Belethor's | -1.27 | -0.26 | -1.56 | -0.47 | 0.89 | 2.56 / 1.47 | 1.97 / 1.68 |
+| Breezehome (not comparable) | -0.01 | +0.28 | -0.44 | +2.55 | (0.82) | | |
+
+- **Verified:** the Temple (big daylit hall, no fire) is within 0.22 stop at every spot, colour included.
+- **Verified:** Jorrvaskr's fire pit lights Skyrim's hall orange (warmth 3.6 - 4.2); ours is 0.5 stop darker and much
+  less warm (2.2 - 2.6). The fire pit is a low hearth, so since bd8ebaff it is a point light without the fill: the
+  warmth gap of "Warmth" above, now in the room where it shows most.
+- **Verified:** Belethor's window side is 1.3 - 1.6 stops dark (entrance, back look at the windows), the room middle
+  -0.26: the same window-side shortfall as Dragonsreach. **Supported hypothesis:** one cause for both, the window
+  lights left out of the fill (fill_without_daylight) not carrying Skyrim's daylight on the walls.
+- **Verified:** the Underforge (a cave, no windows) is 0.5 - 0.6 stops bright everywhere and flatter: Skyrim's light
+  shafts from the ceiling and the dark rock between them become an even grey. **Supported hypothesis:** the fill's
+  ambient (15) is too high for caves; a cave rule from the cell's own data (no windows, rock) is the converter-side fix.
+- **Verified (in game), unresolved cause:** in the catacombs, Skyrim's floor candle clusters
+  (`Clutter\Ruins\RuinsFloorCandleLampSmOn.nif`, `RuinsFloorCandleLampMidOn02.nif`; 15 near the back spot) show as flat
+  white-yellow glowing wax with no flames. Their glow raises the room spot (+0.44) and the warmth (back 2.32 / 3.80).
+- **Verified, not a lighting result:** vanilla Skyrim's Breezehome is unfurnished with a cold hearth until it is bought:
+  379 of its 465 placed references have an enable parent (the purchase and decoration markers), and the converter
+  places them all, so the build is the furnished house with a fire. Its numbers compare different rooms.
+- Shooting note: Skyrim's console got out of step on the second or third `coc` of a session (a long load, then a
+  tutorial box or a book); one fresh Skyrim per room avoided it, and in the catacombs draugr hit the player before
+  `tgm` (CocWaitMs 16000 there).

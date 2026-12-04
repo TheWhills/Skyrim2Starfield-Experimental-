@@ -536,3 +536,8 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
 - **Verified (installed Whiterun build, same spots):** with the rule, mean stops off vanilla Skyrim: Bannered Mare
   0.85 -> 0.48, Drunken Huntsman 0.43 -> 0.18 (warmer at all four spots), Dragonsreach 0.61 -> 0.62, Warmaiden's
   0.34 -> 0.33.
+- **2026-12-03, six more Whiterun rooms (Claude), verified in game:** installed build vs vanilla Skyrim at the same
+  spots, mean stops: Temple 0.17, catacombs 0.48, Underforge 0.55 (bright, flat), Jorrvaskr 0.58 (fire pit far less
+  warm), Belethor's 0.89 (window side -1.3 / -1.6, as Dragonsreach). Unresolved: the catacombs' floor candle clusters
+  render as flat glowing wax without flames. Breezehome not comparable (vanilla is unfurnished until bought; 379 of 465
+  refs enable-parented, all converted). docs/interior/lighting-model.md "Six more Whiterun rooms".
