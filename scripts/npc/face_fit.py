@@ -2149,9 +2149,31 @@ def child_template_looks(rec, sf_hdpt_recs) -> dict:
 
 
 CHILD_CONTROLS = ("VanillaHead", "NoFaceSkin", "Tone0", "Tone1", "Tone2")
+# The only face layer a child's donor face may carry (2026-12-04, owner: "she has a mole and he has a beard shadow"):
+# a template's pre-built face textures carry everything on its face. Dorthe's CF_KlaudiaSwist has Moles_Cheek_L,
+# blush, lipstick, eye shadow and eyeliner layers; Frodnar's ChargenPresetMale16 wears Human_Male_Beard_BeardStache,
+# whose shadow is in the baked face (seen in game).
+CHILD_FACE_LAYERS = ("Dermaesthetic",)
 
 
-def child_baked_face(row, n, npcs, real, npc_recs, human, baked, sf_data, out, read=None, fid=None):
+def child_face_templates(npc_recs, baked, hdpt_recs) -> Dict[int, Dict]:
+    """baked (FormID -> its pre-built face textures) cut to the faces a child can have: no facial hair head part and no
+    face layer besides CHILD_FACE_LAYERS (moles, make-up, blemishes, scars, tattoos are baked in)."""
+    beards = {r[3] for r in hdpt_recs if hdpt_type(r) == npc_records.FACIAL_HAIR}
+    out = {}
+    for r in npc_recs:
+        if r[3] not in baked:
+            continue
+        subs = r[2]
+        if any(s == b"PNAM" and len(d) == 4 and struct.unpack("<I", bytes(d))[0] in beards for s, d in subs):
+            continue
+        if any(name not in CHILD_FACE_LAYERS for name, _tex, _i in face_layers(subs)):
+            continue
+        out[r[3]] = baked[r[3]]
+    return out
+
+
+def child_baked_face(row, n, npcs, real, npc_recs, human, baked, sf_data, out, read=None, fid=None, hdpt_recs=None):
     """Pre-built face textures for a child's test NPC, made exactly as an adult test NPC's (2026-11-19, owner: "why
     isnt it following how our npcs faces are done"): the European HumanRace template with a baked face nearest the
     NPC's Skyrim skin tone (pick_template, adult STON from target_skin), its textures copied under the child's FormID
@@ -2161,7 +2183,9 @@ def child_baked_face(row, n, npcs, real, npc_recs, human, baked, sf_data, out, r
     tone texture's median - a tan-orange face over pale hands in game. Returns the report entry."""
     female = row["female"]
     adult = target_skin(n, npcs, real)[0] if real is not None else None
-    tpl = pick_template(npc_recs, human, female, None, skin=(adult, FACE_ETHNICITY), baked=baked)
+    clean = child_face_templates(npc_recs, baked, hdpt_recs) if hdpt_recs is not None else None
+    tpl = pick_template(npc_recs, human, female, None, skin=(adult, FACE_ETHNICITY), baked=clean) if clean else None
+    tpl = tpl or pick_template(npc_recs, human, female, None, skin=(adult, FACE_ETHNICITY), baked=baked)
     if tpl is None:
         return "none: no template with a baked face"
     colour, how = (None, None)
@@ -2970,7 +2994,7 @@ def main(argv=None):
                             tone_arcs = skin_tone_probe.TextureArchives(sf_data)
                         row["test_npc"]["baked_face"] = child_baked_face(
                             row, by_edid[row["edid"].lower()], npcs, real, npc_recs, human, baked, sf_data, out,
-                            tone_arcs.read)
+                            tone_arcs.read, hdpt_recs=sf_hdpt_recs)
                     except (KeyError, ValueError, OSError) as e:
                         row["test_npc"]["baked_face"] = f"none: {type(e).__name__}: {e}"
                 continue

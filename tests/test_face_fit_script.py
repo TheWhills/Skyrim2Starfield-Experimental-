@@ -838,3 +838,20 @@ class SkyrimWeightTests(unittest.TestCase):
         same, put = S.with_weight([(b"EDID", b"X\0")], (0, 0.41, 0))
         self.assertFalse(put)
         self.assertEqual(same, [(b"EDID", b"X\0")])
+
+
+class ChildFaceTemplateTests(unittest.TestCase):
+    """Children take pre-built faces only from adults with nothing on the face but skin (no beard, mole, make-up)."""
+
+    def test_beards_and_face_layers_are_left_out(self):
+        z = lambda s: s.encode() + b"\0"                                                # noqa: E731
+        beard = (b"HDPT", None, [(b"EDID", z("Beard")), (b"PNAM", struct.pack("<I", 4))], 0x100)
+        brow = (b"HDPT", None, [(b"EDID", z("Brow")), (b"PNAM", struct.pack("<I", 6))], 0x101)
+        skin = [(b"TNAM", z("Dermaesthetic")), (b"QNAM", z("European_Female_md2_Sk1")), (b"INTV", struct.pack("<I", 64))]
+        npcs = [(b"NPC_", None, [(b"EDID", z("Plain")), (b"PNAM", struct.pack("<I", 0x101))] + skin, 1),
+                (b"NPC_", None, [(b"EDID", z("Bearded")), (b"PNAM", struct.pack("<I", 0x100))] + skin, 2),
+                (b"NPC_", None, [(b"EDID", z("Mole"))] + skin +
+                 [(b"TNAM", z("ComplexionMask1")), (b"QNAM", z("Moles_Cheek_L")), (b"INTV", struct.pack("<I", 64))], 3),
+                (b"NPC_", None, [(b"EDID", z("NoBakedFace"))] + skin, 4)]
+        baked = {1: {"color": ("a", "1")}, 2: {"color": ("a", "2")}, 3: {"color": ("a", "3")}}
+        self.assertEqual(S.child_face_templates(npcs, baked, [beard, brow]), {1: baked[1]})

@@ -455,3 +455,10 @@ on, bare skin matching their hands - each child item one merged addon on a Child
 built on Starfield's child outfit records, carrying Starfield's whole body uncut on the child hands' own material
 (female_child_01_body.mat). Slots 37 (shoes) verified with it; 6 / 29 / 35 / 5 (hands, other items) still unverified.
 
+2026-12-04 owner (Riverwood, in game): Dorthe "has a mole" and Frodnar "a beard shadow". Cause (verified,
+faces.json + Starfield.esm): child_baked_face copies an adult template's pre-built face textures, and those carry
+everything on that face. Dorthe's CF_KlaudiaSwist has Moles_Cheek_L, blush, lipstick, eye shadow and eyeliner layers;
+Frodnar's ChargenPresetMale16 wears Human_Male_Beard_BeardStache. Children now take the face only from a template
+with no facial hair part and no face layer but Dermaesthetic (child_face_templates: 72 of 1,255 baked faces); offline
+pick: boys ChargenPresetFemale04_Swap (STON 0-3), girls ChargenPresetFemale04 / ChargenPresetMale16_Swap /
+ChargenPresetMale03_Swap by tone. Textures only: no record changes, so no town rebuild. In game unverified.
