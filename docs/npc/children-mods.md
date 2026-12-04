@@ -490,4 +490,6 @@ old painted Frodnar: "one of these very clearly is missing what we did". What th
   painted face (Nelkir and Frothar, STON 0) keeps the bare donor's colour; faces.json test_npc.baked_face.colour
   says which.
 - **Unresolved:** why the same race data behaves unlike the Nov 19 ChildRace runs ("a ChildRace NPC does not draw
-  baked face textures"). It may be the race's FormID, or something that changed since. Not seen in game yet.
+  baked face textures"). It may be the race's FormID, or something that changed since.
+- **Verified in game (owner, 2026-12-04 13:00, after face_fit and both town builds):** "there we go, they look right":
+  the children show their own painted faces again.
