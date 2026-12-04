@@ -2244,6 +2244,8 @@ if (vendorsRoot is JsonElement vr1)
         // as Starfield's dialogue quests (DialogueFCAkilaCity: flags 0x10011, Start Game Enabled among them; priority 15)
         Data = new QuestData { Flags = (Quest.Flag)0x10011, Priority = 15 },
     };
+    // Mutagen leaves some of a new record's lists null (2026-12-04: Quest.Aliases): each one made before use
+    vq.Aliases ??= new();
     var emotion = new FormKey(sfEsm, 0x0C8670);   // the vanilla vendor answers' emotion keyword
     uint aliasId = 0;
     foreach (var v in vr1.GetProperty("vendors").EnumerateArray())
@@ -2297,6 +2299,7 @@ if (vendorsRoot is JsonElement vr1)
             EditorID = $"S2S_Vendor_{npc}_TL01", Flags = (Scene.Flag)0x2814,
             Quest = new FormLinkNullable<IQuestGetter>(vq.FormKey), LastActionIndex = 2,
         };
+        sc.Actions ??= new();
         sc.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
         sc.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
         sc.Actors.Add(new SceneActor { ID = aid, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = (SceneActor.BehaviorFlag)266 });
@@ -2306,7 +2309,7 @@ if (vendorsRoot is JsonElement vr1)
             Topic = new FormLinkNullable<IDialogTopicGetter>(playerTopic.FormKey), LoopingMax = 10, LoopingMin = 1, Name = "",
             AliasID = -2, Index = 1, Flags = 0, StartPhase = 0, EndPhase = 0, HNAM = new HeadTracking(),
         };
-        playerAct.HNAM.Aliases.Add((int)aid);
+        (playerAct.HNAM.Aliases ??= new()).Add((int)aid);
         sc.Actions.Add(playerAct);
         sc.Actions.Add(new DialogueSceneAction
         {
