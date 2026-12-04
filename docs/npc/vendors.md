@@ -198,3 +198,7 @@ the voice archive: 0007F6BC "Take a look." and the general-goods 000806A4 / 000A
   - **To check in game:** Lucan offers trade at 10:00 and not at 21:00 (wait an hour or two in game, or
     `set gamehour to 21`).
 - The quest is S2S_Vendors_<plugin>, one per plugin, so Riverwood's and Whiterun's never share an EditorID.
+- **Verified in game (2026-12-04, owner's screenshots):** Adrianne at her outdoor forge offers the trade line, answers
+  in her voice ("The finest weapons and armor.") and opens Warmaiden's stock (ingots, ore, leather, charcoal) at
+  Skyrim's prices with 1114 vendor credits. Not yet seen: a closed shop (the hours) and an outdoor chest (Carlotta,
+  Alvor).

@@ -43,3 +43,17 @@ FormID of the plugin's own (no record) for each further one.
   - Talking to Adrianne, the question shows next to "What have you got for trade?".
   - Choosing it plays her four lines in order, voiced, with lip sync.
   - Unresolved: whether the dialogue then returns to her choices or ends.
+
+### Result in game (2026-12-04, owner's screenshots): **verified**
+- Talking to Adrianne at her forge outside, the dialogue opens with her Skyrim greeting ("I don't claim to be the best
+  blacksmith in Whiterun ...").
+- Both questions show, "What have you got for trade?" and "What can you tell me about Whiterun?".
+- Choosing the second plays her four lines in Skyrim's order, voiced, her mouth moving with each: "Hmph. Plenty.",
+  Dragonsreach, "prosperous enough", Jorrvaskr.
+- The dialogue then returns to her two questions: a scene of ours ends back in the NPC's choices.
+- So several scenes for one NPC from two quests of ours (S2S_Vendors_ / S2S_Talk_) show side by side, and a
+  multi-response answer with one sound ID per line plays in order.
+- Her trade line still works next to it: "The finest weapons and armor.", then the barter menu with Warmaiden's Skyrim
+  stock at Skyrim's prices (Charcoal 2, Corundum Ingot 40, Iron Ingot 7, Iron Ore 2, Leather 10, Leather Strips 3,
+  Steel Ingot 20) and 1114 vendor credits. That is the stock container in the Warmaiden's interior, reached from her
+  outdoor forge.
