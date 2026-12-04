@@ -1327,6 +1327,39 @@ ours none of them. DNAM default water: Neon 236, NewAtlantis 41, ours -200 m. `l
 ZNAM / WAMB / XEMP / XWEM into our world (then the cell index is rewritten). Supported hypothesis: the missing
 environment map is the coating.
 
+## What Skyrim puts in distant LOD (survey, 2026-12-04)
+Owner: object LOD should hold exactly what Skyrim's does (trees too); the snow-baked variants (snow_bake.ps1) show
+black from afar, because `lod` was never re-run after snow_bake and the LOD still points at the old models.
+`scripts/terrain/skyrim_lod_survey.py --skyrim-data <Skyrim SE Data> --staging <staged exterior> --out <json>`
+(read-only, ~5 s) reads the five official masters, Tamriel's 262,712 references and the shipped LOD files.
+* **Trees (verified):** Skyrim's tree LOD (`meshes\terrain\tamriel\trees\tamriel.4.<x>.<y>.btt`, 329 files, all
+  level 4) lists every tree reference by FormID: u32 type count; per type u32 type index, u32 count, 32 bytes per
+  instance (f32 x y z, rotation, scale, u32 reference FormID, 8 zero bytes); every file parses to its last byte.
+  40,839 references (88 not in Tamriel's current records), of **34 tree bases, all their placements**: the pines
+  TreePineForest01..05, TreePineForestSnow01..05, TreePineForestSnowL01..05 and their Dead versions, and TreeAspen01,
+  02, 03, 05, 06. Left out: the other 97 placed TREE bases (77,932 references): thickets, shrubs, ferns, flora, the
+  Reach trees (TreeReachTree01/02, TreeReachCliffTree01), TreeAspen04, driftwood. Skyrim draws them as billboards
+  (`tamriel.lst`: 8 atlas entries of width, height, UV rectangle); no TREE base carries the 0x8000 flag, so the list
+  comes from the .btt, not from the records.
+* **Statics (supported: the .bto are merged meshes without reference ids, so this is the record-side rule):**
+  STAT header flag 0x8000 ("Has Distant LOD", xEdit TES5) on 1,076 bases, 1,073 of them with MNAM (4 x 260-byte LOD
+  model paths, levels 0..3; level 3 empty in the samples), every path present in the archives. In Tamriel 685 flagged
+  bases, 13,486 references: Mountain* (cliffs, trims, slabs, peaks, ridges, with Skyrim's own _HeavySN / _LightSN snow
+  versions, each with its own LOD model), Glacier*, icebergs / ice floes, Imperial / Nordic / Dwemer exteriors,
+  Whiterun walls. REFR flag 0x8000 ("Visible When Distant") on 9,289 static references: 8,885 of them on flagged
+  bases, 404 not (mostly MountainTrim*_HeavySN / _LightSN). REFR 0x10000 "Is Full LOD": 782 statics, nearly all the
+  Skyrim cloud shapes (SkyrimCloudShape*, SkyrimCloudDistant*). No MSTT / ACTI / FURN / FLOR base is flagged.
+* **Not in Skyrim's LOD** (vanilla): ordinary rocks, boulders and rock piles (RockL01/02, RockPileL01 ...),
+  RockCliff01..07, snow drifts, roads, rubble.
+* **Ours against Skyrim's (staged objects.json, our size rule 8 m and up, plants left out):** 12,194 references in both;
+  23,156 only in ours (RockL02 1,434, RockCliff03 735, RockPileL01 703, SnowDriftM01 469, RockL02Snow 460, IceFloes01,
+  roads ...); 42,145 only in Skyrim's: the 40.7 k trees and 1,399 statics below our size cut (ImpExtWallDivider01 173,
+  ImpExtBldgMid01 150, ImpExtIceBldgMid01 108, Nordic temple platforms, Dwemer platforms, Whiterun stables ...).
+* Use for the LOD rework (not done): include exactly Skyrim's set (flagged statics + Visible When Distant references +
+  the .btt tree references), draw each static through its own MNAM LOD model (low-poly, Skyrim's snow variants already
+  have theirs) instead of the full converted model, and give trees a cheap stand-in. Unresolved: whether dropping the
+  rocks / RockCliffs Skyrim leaves out makes our view emptier (Skyrim's terrain LOD texture paints them in).
+
 ## Animated objects: the mill water wheel (2026-11-18)
 Owner, in game: Riverwood's mill water wheel stands still (it should spin) and its axle renders plain white. Skyrim's
 wheel (SKY_Lumbermill01WaterWheel01 / 02 in our plugin: architecture\farmhouse\lumbermill01waterwheel01.nif, 02.nif;
