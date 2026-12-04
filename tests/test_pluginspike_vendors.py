@@ -78,6 +78,17 @@ class VendorStockCsTest(unittest.TestCase):
         i = self.cs.index("void StockContainer(Container c, string chestKey)")
         self.assertIn("c.Items = new ExtendedList<ContainerEntry>();", self.cs[i:i + 800])
 
+    def test_items_take_skyrims_price_and_weight(self):
+        # 2026-12-04 (owner: "Yes, Skyrim prices"): placed and stock items alike, Skyrim's gold 1:1 as credits
+        i = self.cs.index("(FormKey key, P3Float offset)? ItemBase(string key)")
+        body = self.cs[i:i + 4000]
+        self.assertIn('b.TryGetProperty("skyrim_value"', body)
+        self.assertIn('b.TryGetProperty("skyrim_weight"', body)
+        self.assertIn("misc.Value = Math.Max(0, mv);", body)
+        self.assertIn("misc.Weight = mw;", body)
+        self.assertIn("ing.Value = (uint)Math.Max(0, iv);", body)
+        self.assertIn("ing.Weight = iw;", body)
+
 
 class VendorConfigTest(unittest.TestCase):
     def test_lucan_config(self):

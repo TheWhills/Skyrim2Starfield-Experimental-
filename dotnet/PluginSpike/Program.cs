@@ -1262,6 +1262,10 @@ var itemNotes = new SortedSet<string>();
         Second = new P3Float(bb[1][0].GetSingle(), bb[1][1].GetSingle(), bb[1][2].GetSingle()),
     };
     var model = new Model { File = b.GetProperty("model").GetString()! };
+    // Skyrim's price and weight (2026-12-04, owner: "Yes, Skyrim prices"; docs/npc/vendors.md "Prices"): Skyrim's gold
+    // counts 1:1 as credits; an items.json from before make_items.py wrote them keeps the donor's.
+    int? skValue = b.TryGetProperty("skyrim_value", out var svj) ? svj.GetInt32() : null;
+    float? skWeight = b.TryGetProperty("skyrim_weight", out var swj) ? swj.GetSingle() : null;
     FormKey made;
     string tplEdid;
     // record (make_items.py): ALCH for food / drink / potions, MISC for clutter (2026-11-21, owner: "lets do clutter next")
@@ -1279,6 +1283,8 @@ var itemNotes = new SortedSet<string>();
         misc.FeaturedItemMessage.SetToNull();        // no donor pickup message
         misc.Model = model;
         misc.ObjectBounds = bounds;
+        if (skValue is int mv) misc.Value = Math.Max(0, mv);
+        if (skWeight is float mw) misc.Weight = mw;
         mod.MiscItems.Add(misc);
         made = misc.FormKey;
         tplEdid = mtpl.EditorID ?? tk.ToString();
@@ -1297,13 +1303,16 @@ var itemNotes = new SortedSet<string>();
         ing.Description = "";
         ing.Model = model;
         ing.ObjectBounds = bounds;
+        if (skValue is int iv) ing.Value = (uint)Math.Max(0, iv);
+        if (skWeight is float iw) ing.Weight = iw;
         mod.Ingestibles.Add(ing);
         made = ing.FormKey;
         tplEdid = tpl.EditorID ?? tk.ToString();
     }
     var o = b.GetProperty("origin_offset_m");
     if (itemBases.Count < 120)
-        itemNotes.Add($"S2S_Item_{bedid} {made}: copy of {tplEdid} ({b.GetProperty("kind").GetString()}), \"{name}\"");
+        itemNotes.Add($"S2S_Item_{bedid} {made}: copy of {tplEdid} ({b.GetProperty("kind").GetString()}), \"{name}\"" +
+                      (skValue is int nv ? $", {nv} credits, {skWeight:0.##} kg" : ""));
     return itemBases[key] = (made, new P3Float(o[0].GetSingle(), o[1].GetSingle(), o[2].GetSingle()));
 }
 

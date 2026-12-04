@@ -146,9 +146,9 @@ the voice archive: 0007F6BC "Take a look." and the general-goods 000806A4 / 000A
   Not made: the six spell tomes and the horse hide, skinned NIFs (BSTriShape + NiSkinPartition, hinged covers / a
   ragdoll) that the converter fails on ("no triangle geometry", as 21 models of the towns): a converter fix of its own.
   Weapons, armour, jewellery, arrows, torches wait for equipping.
-- Prices: the items are copies of Starfield donors, so they keep the donor's value and weight (as the placed items,
-  items.md step 5), not Skyrim's (recorded as skyrim_value / skyrim_weight in items.json). **Unresolved** whether to
-  carry Skyrim's prices over.
+- Prices: the items are copies of Starfield donors, which first kept the donor's value and weight. Decided by the owner
+  (2026-12-04, "Yes, Skyrim prices"): every item copy, placed or stock, takes Skyrim's value and weight (items.json
+  skyrim_value / skyrim_weight; PluginSpike ItemBase), Skyrim's gold 1:1 as credits, as the vendor's 750 already is.
 - **Verified in game (2026-12-04, owner's screenshot):** Lucan's barter menu shows his Skyrim goods (Charcoal, Clothes
   Iron, soul gems, hides, Iron Ore, Kettle ... with their Skyrim models) and 750 vendor credits, Skyrim's
   VendorGoldMisc. The prices are the donors' and make no sense: Cow Hide 0 (donor Artifact_ETA; Skyrim 10), Deer Hide
