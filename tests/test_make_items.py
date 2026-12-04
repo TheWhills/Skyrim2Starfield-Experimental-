@@ -170,6 +170,40 @@ class ClutterTests(unittest.TestCase):
         self.assertEqual([r["formkey"] for r in out["refs"]], ["000200:Skyrim.esm"])
         self.assertIn("credits", out["skipped"][0]["why"])                           # gold left static for now
 
+    def test_book_kind_and_data(self):
+        # vendors' stock (2026-12-04): books and soul gems are clutter-like; BOOK DATA: flags, type, teaches, value, weight
+        self.assertEqual(M.skyrim_kind("BOOK", "SpellTomeFury", "clutter\\books\\tome.nif", 0), "misc")
+        self.assertEqual(M.skyrim_kind("SLGM", "SoulGemPetty", "clutter\\soulgem.nif", 0), "misc")
+        info = M.skyrim_base([(b"EDID", z("SpellTomeFury")), (b"DATA", struct.pack("<BBHIif", 4, 0, 0, 0x4DEE, 44, 1.0))])
+        self.assertEqual((info["value"], info["weight"]), (44, 1.0))
+
+    def test_build_vendor_stock(self):
+        # stock.json's items (not placed anywhere) are made as the placed ones; gold and left-out kinds are not
+        with tempfile.TemporaryDirectory() as tmp:
+            conv = os.path.join(tmp, "convert")
+            os.makedirs(os.path.join(conv, "meshes", "s2s"))
+            with open(os.path.join(conv, "meshes", "s2s", "tome.nif"), "wb") as fh:
+                fh.write(nifmod.serialize(sfnif.build_static_nif(b"T", [shape(b"A")], collision_blob=b"BOX")))
+            sky = {0x30: ("BOOK", 0, [(b"EDID", z("SpellTomeFury")), (b"MODL", z("Clutter\\Tome.nif")),
+                                      (b"DATA", struct.pack("<BBHIif", 4, 0, 0, 0, 44, 1.0))])}
+            stock = {"chests": {"078C0B:Skyrim.esm": {"base": "078C0C:Skyrim.esm", "edid": "Chest", "entries": []}},
+                     "lists": {},
+                     "leaves": {"000030:Skyrim.esm": {"type": "BOOK", "edid": "SpellTomeFury",
+                                                      "model": "Clutter\\Tome.nif", "stock": True},
+                                "00000F:Skyrim.esm": {"type": "MISC", "edid": "Gold001", "model": "c.nif", "stock": True},
+                                "000031:Skyrim.esm": {"type": "WEAP", "edid": "IronSword", "model": "w.nif",
+                                                      "stock": False}}}
+            donors = M.starfield_donors([self.misc(0x40, "Clutter_Book", "book.nif")])
+            out, nifs = M.build([], FakeIndex(sky), {"meshes\\clutter\\tome.nif": "s2s\\tome.nif"}, donors, {}, conv,
+                                lambda d: (b"DYN", 0x41, 7, 11), lambda m: [[-0.1, -0.1, 0], [0.1, 0.1, 0.02]],
+                                stock=stock)
+        self.assertEqual(list(out["bases"]), ["000030:Skyrim.esm"])
+        self.assertEqual((out["bases"]["000030:Skyrim.esm"]["record"], out["bases"]["000030:Skyrim.esm"]["skyrim_value"]),
+                         ("MISC", 44))
+        self.assertEqual(out["refs"], [])
+        self.assertIs(out["stock"], stock)                                           # passed on for PluginSpike
+        self.assertEqual(len(nifs), 1)
+
 
 class StackTests(unittest.TestCase):
     """2026-11-21 (owner, in game: "the food is spawning slightly under the plates")."""

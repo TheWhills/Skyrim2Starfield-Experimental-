@@ -51,6 +51,34 @@ class VendorsCsTest(unittest.TestCase):
         self.assertIn("Flags = 0x22", b)                                  # the last answer: Random End, as vanilla
 
 
+class VendorStockCsTest(unittest.TestCase):
+    """2026-12-04 (owner: "Yes, stock next"): items.json "stock" -> Starfield leveled lists in the vendor's container."""
+
+    def setUp(self):
+        with open(os.path.join(ROOT, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            self.cs = fh.read()
+
+    def test_lists_rebuilt(self):
+        i = self.cs.index("FormKey? StockList(string key, JsonElement lj)")
+        body = self.cs[i:i + 1800]
+        self.assertIn('Id("LVLI:" + key)', body)
+        self.assertIn('& 0x7', body)                                      # Skyrim's 0x8 (special loot) dropped
+        self.assertIn('if (entries.Count == 0) return null;', body)       # an emptied list is left out
+        self.assertIn('stockLists[key] = null;', body)                    # a list inside itself does not loop
+
+    def test_gold_is_credits_and_items_are_ours(self):
+        i = self.cs.index("FormKey? StockRef(string key)")
+        body = self.cs[i:i + 1200]
+        self.assertIn('StartsWith("Gold0"', body)
+        self.assertIn("new FormKey(sfEsm, 0x00000F)", self.cs)            # Starfield's Credits
+        self.assertIn("ItemBase(key)", body)
+
+    def test_container_takes_the_chest(self):
+        self.assertIn('StockContainer(c, v.GetProperty("chest").GetString()!);', self.cs)
+        i = self.cs.index("void StockContainer(Container c, string chestKey)")
+        self.assertIn("c.Items = new ExtendedList<ContainerEntry>();", self.cs[i:i + 800])
+
+
 class VendorConfigTest(unittest.TestCase):
     def test_lucan_config(self):
         with open(os.path.join(ROOT, "tools", "owner", "vendor_test_lucan.json"), encoding="utf-8") as fh:
@@ -74,6 +102,7 @@ class VendorConfigTest(unittest.TestCase):
         self.assertIn("Env:VENDORS", ps)                                 # cleared after the build
         self.assertIn("$env:VENDOR_VOICE", ps)
         self.assertIn("Env:VENDOR_VOICE", ps)
+        self.assertIn('if ($Vendors -and $Items) { $args1 += @("--stock-from"', ps)
 
 
 if __name__ == "__main__":

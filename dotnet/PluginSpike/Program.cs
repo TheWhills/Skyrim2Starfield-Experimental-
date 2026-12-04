@@ -1069,6 +1069,7 @@ FormKey VendorContainer(JsonElement v)
     var c = (Container)tpl.Duplicate(Id("CONT:vendor:" + npc));
     c.EditorID = "S2S_VendorChest_" + npc;
     c.VirtualMachineAdapter = null;
+    StockContainer(c, v.GetProperty("chest").GetString()!);   // Skyrim's stock, when items.json has it
     mod.Containers.Add(c);
     Console.WriteLine($"vendors: {npc}'s stock container {c.FormKey}, a copy of {tpl.EditorID} ({c.Items?.Count ?? 0} entries)");
     return c.FormKey;
@@ -1304,6 +1305,68 @@ var itemNotes = new SortedSet<string>();
     if (itemBases.Count < 120)
         itemNotes.Add($"S2S_Item_{bedid} {made}: copy of {tplEdid} ({b.GetProperty("kind").GetString()}), \"{name}\"");
     return itemBases[key] = (made, new P3Float(o[0].GetSingle(), o[1].GetSingle(), o[2].GetSingle()));
+}
+
+// ---- vendors' stock (2026-12-04, owner: "Yes, stock next"; docs/npc/vendors.md "Stock") ---------------------------------
+// items.json "stock" (make_items.py, from vendor_stock.py): a merchant chest's CNTO and the Skyrim leveled lists under
+// it, rebuilt as Starfield LVLI (S2S_<EditorID>; chance none in percent and flags 0x1 / 0x2 / 0x4, which mean the same in
+// both games; each entry's level and count) whose entries are our items (ItemBase), the lists under them, or Starfield's
+// Credits (00000F) for Skyrim's gold. An entry whose item was not made (weapons, armour, ammunition: a step of their
+// own) is left out, and a list left empty with it. The vendor's container gets the chest's entries in place of its
+// template's list.
+var stockLists = new Dictionary<string, FormKey?>();
+var stockLeftOut = new SortedDictionary<string, SortedSet<string>>();
+var credits = new FormKey(sfEsm, 0x00000F);
+FormKey? StockRef(string key)
+{
+    var st = itemsRoot!.Value.GetProperty("stock");
+    if (st.GetProperty("lists").TryGetProperty(key, out var lj)) return StockList(key, lj);
+    if (!st.GetProperty("leaves").TryGetProperty(key, out var leaf)) return null;
+    var edid = leaf.GetProperty("edid").GetString()!;
+    if (edid.StartsWith("Gold0", StringComparison.OrdinalIgnoreCase)) return credits;
+    if (itemsRoot.Value.GetProperty("bases").TryGetProperty(key, out _) && ItemBase(key) is { } ib) return ib.key;
+    var t = leaf.GetProperty("type").GetString()!;
+    if (!stockLeftOut.TryGetValue(t, out var set)) stockLeftOut[t] = set = new SortedSet<string>();
+    set.Add(edid);
+    return null;
+}
+FormKey? StockList(string key, JsonElement lj)
+{
+    if (stockLists.TryGetValue(key, out var have)) return have;
+    stockLists[key] = null;                                     // a list inside itself: that entry left out
+    var entries = new List<LeveledItemEntry>();
+    foreach (var e in lj.GetProperty("entries").EnumerateArray())
+        if (StockRef(e.GetProperty("ref").GetString()!) is FormKey fk)
+            entries.Add(new LeveledItemEntry
+            {
+                Level = (short)e.GetProperty("level").GetInt32(), Count = (short)e.GetProperty("count").GetInt32(),
+                Reference = new FormLink<IItemGetter>(fk),
+            });
+    if (entries.Count == 0) return null;
+    var l = new LeveledItem(Id("LVLI:" + key), release)
+    {
+        EditorID = "S2S_" + lj.GetProperty("edid").GetString(),
+        ChanceNone = lj.GetProperty("chance_none").GetInt32(),
+        Flags = (LeveledItem.Flag)(lj.GetProperty("flags").GetInt32() & 0x7),
+        Entries = new ExtendedList<LeveledItemEntry>(),
+    };
+    l.Entries.AddRange(entries);
+    mod.LeveledItems.Add(l);
+    return stockLists[key] = l.FormKey;
+}
+void StockContainer(Container c, string chestKey)
+{
+    if (itemsRoot is not JsonElement ir || !ir.TryGetProperty("stock", out var st)
+        || !st.GetProperty("chests").TryGetProperty(chestKey, out var cj)) return;
+    c.Items = new ExtendedList<ContainerEntry>();
+    int lists0 = mod.LeveledItems.Count, items0 = itemBases.Count;
+    foreach (var e in cj.GetProperty("entries").EnumerateArray())
+        if (StockRef(e.GetProperty("ref").GetString()!) is FormKey fk)
+            c.Items.Add(new ContainerEntry { Item = new ContainerItem { Item = new FormLink<IItemGetter>(fk), Count = e.GetProperty("count").GetInt32() } });
+    Console.WriteLine($"vendors: {c.EditorID} stocked as Skyrim's {cj.GetProperty("edid").GetString()}: {c.Items.Count} of " +
+                      $"{cj.GetProperty("entries").GetArrayLength()} entries, {mod.LeveledItems.Count - lists0} lists, " +
+                      $"{itemBases.Count - items0} more items; left out: " +
+                      (stockLeftOut.Count == 0 ? "nothing" : string.Join(", ", stockLeftOut.Select(kv => $"{kv.Key} {kv.Value.Count}"))));
 }
 
 // 2026-11-21 (docs/interior/lighting-model.md): Skyrim adapts its exposure to what the camera sees; a fixed exposure

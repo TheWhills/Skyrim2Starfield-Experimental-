@@ -127,3 +127,25 @@ the voice archive: 0007F6BC "Take a look." and the general-goods 000806A4 / 000A
 - **Verified in game (2026-12-04, owner: "He speaks"):** Lucan speaks his answer. So a plugin of ours gets its
   "<plugin> - Voices_en.ba2" loaded like the DLCs', and the voice folder is the INFO's plugin (fo4port.esm) even with a
   voice type from another plugin (S2SFaceTest.esm).
+
+## Stock: the Skyrim merchant chest (2026-12-04, owner: "Yes, stock next")
+- `scripts/interior/vendor_stock.py` walks each vendor's merchant chest (the reference's base CONT, its CNTO) and every
+  leveled list under it (LVLI: LVLD chance none, LVLF flags, LVLO level / item / count) to the items. Lucan's
+  MerchantRiverwoodTraderChest: 26 entries, 133 lists, 538 items: ALCH 34, MISC 43 (pelts, gems, ingots, clutter,
+  Gold001), BOOK 6 (spell tomes), SLGM 10, and left out WEAP 30, ARMO 410 (mostly enchanted variants), AMMO 4, LIGH 1.
+- The interior batch (`--stock-from <vendors json>`, riverwood_doors.ps1 with -Vendors and -Items) adds the items'
+  models to the conversion and writes stock.json; make_items.py makes the items as the placed ones (a donor copy, our
+  model with the donor's physics body; books and soul gems as clutter, MISC) and copies the stock into items.json.
+- PluginSpike rebuilds the lists as Starfield LVLI (S2S_<EditorID>): Starfield's LVLI flags 0x1 / 0x2 / 0x4 are
+  Skyrim's (Mutagen: CalculateFromAllLevels..., CalculateForEachItemInCount, UseAll; Skyrim's 0x8 dropped), chance
+  none in percent in both (vanilla LL_Loot_Legendary_* 75 / 95). Skyrim's gold becomes Starfield's Credits (00000F;
+  Starfield's vendor stock lists hold credits the same way, LL_Vendor_Credits_GeneralAndOutfitter: Credits x5000).
+  Entries whose item was not made are left out, lists left empty with them. The vendor container's items are the
+  chest's entries.
+- First build (2026-12-04): 85 of 93 items made; the container holds 12 of the chest's 26 entries through 22 lists.
+  Not made: the six spell tomes and the horse hide, skinned NIFs (BSTriShape + NiSkinPartition, hinged covers / a
+  ragdoll) that the converter fails on ("no triangle geometry", as 21 models of the towns): a converter fix of its own.
+  Weapons, armour, jewellery, arrows, torches wait for equipping.
+- Prices: the items are copies of Starfield donors, so they keep the donor's value and weight (as the placed items,
+  items.md step 5), not Skyrim's (recorded as skyrim_value / skyrim_weight in items.json). **Unresolved** whether to
+  carry Skyrim's prices over.

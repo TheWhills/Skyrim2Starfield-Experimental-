@@ -54,6 +54,29 @@ def exterior_furniture(esm, around, radius, world="Tamriel"):
 ITEM_TYPES = ("Ingestible", "Ingredient", "MiscItem")       # make_items.py's (food, drink, potions, ingredients, clutter)
 
 
+def vendor_stock_models(esm, vendors_json, by_model):
+    """Vendors' stock (2026-12-04, vendor_stock.py): each vendor's merchant chest walked to its items; the models of
+    the items converted (STOCK_TYPES, not Skyrim's gold: Starfield's credits) join by_model. Returns the stock."""
+    import vendor_stock
+    from fo4sf import packages
+    with open(vendors_json, encoding="utf-8") as fh:
+        chests = [v["chest"] for v in json.load(fh)["vendors"]]
+    ix = packages.Index(esm)
+    try:
+        stock = vendor_stock.collect(ix, chests)
+    finally:
+        ix.close()
+    added = 0
+    for k, leaf in sorted(stock["leaves"].items()):
+        if leaf["stock"] and not re.match(r"gold0", leaf["edid"], re.I):
+            key = exterior.source_key(leaf["model"])
+            if key not in by_model:
+                by_model[key] = {"model": leaf["model"], "type": vendor_stock.STOCK_TYPES[leaf["type"]], "formkey": k}
+                added += 1
+    print(f"vendors' stock: {vendor_stock.summary(stock)}; {added} more models to convert")
+    return stock
+
+
 def exterior_items(esm, around, radius, world="Tamriel"):
     """(2026-11-21, owner: "lets add items to riverwood exterior too") Skyrim's food, drink, potions, ingredients and
     clutter placed outdoors around `around` (as exterior_furniture): {"around", "cells", "world", "refs"}. Initially
@@ -504,6 +527,9 @@ def cmd_batch(a):
                                                                       "formkey": r["formkey"]})
         save(os.path.join(work, "exterior_items.json"), ext_items)
         print(f"outdoor items around {a.exterior_items}: {len(ext_items['refs'])} references")
+    if getattr(a, "stock_from", ""):
+        stock = vendor_stock_models(a.skyrim, a.stock_from, by_model)
+        save(os.path.join(work, "stock.json"), stock)
     models = [by_model[k] for k in sorted(by_model)]
     save(os.path.join(work, "convert_input.json"), {"schema_version": 2, "cell": "batch", "refs": models})
     with open(os.path.join(work, "cells.txt"), "w", encoding="utf-8") as f:
@@ -644,6 +670,9 @@ def parser():
     ap.add_argument("--exterior-items", default="",
                     help="batch: also Skyrim's outdoor food / drink / potions / clutter around this exterior cell "
                          "(EditorID or X,Y): their models converted, exterior_items.json for make_items.py")
+    ap.add_argument("--stock-from", default="",
+                    help="batch: a vendors JSON (PluginSpike's VENDORS): their merchant chests' items (vendor_stock.py) "
+                         "get their models converted; stock.json for make_items.py")
     ap.add_argument("--exterior-world", default="Tamriel",
                     help="batch --exterior-furniture / --exterior-items: the Skyrim worldspace they are in (2026-11-30: "
                          "WhiterunWorld for the city's market stalls, forge and lean posts)")

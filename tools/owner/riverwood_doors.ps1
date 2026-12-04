@@ -236,6 +236,9 @@ if ($Furniture -and -not $NoOutdoorFurniture) { $args1 += @("--exterior-furnitur
 # outdoor items (2026-11-21, owner: "lets add items to riverwood exterior too"): food, drink, potions and clutter around
 # -NavAround become real items outside too (their models converted with the interiors)
 if ($Items -and -not $NoOutdoorItems) { $args1 += @("--exterior-items", $NavAround, "--exterior-radius", $NavRadius, "--exterior-world", $NavWorld) }
+# vendors' stock (2026-12-04, owner: "Yes, stock next"): with -Vendors and -Items the merchant chests' items get their
+# models converted here and become items in step 2e (vendor_stock.py; docs/npc/vendors.md "Stock")
+if ($Vendors -and $Items) { $args1 += @("--stock-from", (Resolve-Path $Vendors).Path) }
 Run python -I scripts\interior\make_skyrim_interior.py @args1
 if ($LASTEXITCODE -ne 0) { Fail "batch" }
 
