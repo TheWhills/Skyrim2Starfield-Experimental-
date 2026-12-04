@@ -89,7 +89,24 @@ TEMPLATES = {
     # Idle / Exit, prop AnimObjectHammerTable). On the table-wiping NPC spot of its own (FurnitureClassWork,
     # AnimFurnWipeTable; furniture\wipetable: Enter / EnterInstant / Exit / QuickExit, Idle, 3 flavors)
     "smith_table": ("003B2A66", "NPCWipeTable"),                   # Skyrim's armor workbench (Workbench set)
+    # Skyrim's action markers (2026-12-04, owner: kneel / pray / wall-lean spots got the chair; MARKER_KEYWORD_KINDS):
+    # Starfield's own invisible markers with the same action (Starfield.esm, verified: Markers\InvisibleGeneric01.nif)
+    "kneel": ("00019270", "NPCKneeling"),                          # AnimFurnKneeling
+    "pray": ("000361AF", "NPCKneelingPraying"),                    # AnimFurnKneeling_Praying
+    "sit_ground": ("0026A0B8", "NPCSitOnGround"),                  # AnimFurnSitOnGround
+    "sit_ledge": ("0002C601", "NPCSitLedge"),                      # AnimFurnSitLedge
+    "wall_lean": ("00252327", "NPCWallLeanBack"),                  # AnimFurnWallLeanBack
+    "hammer_wall": ("0000A4B0", "NPCRepair_ToolStanding_Hammer"),  # AnimFurnRepair_Tool_HammerStanding
 }
+# Skyrim's action markers: their NIF marker is a plain Sit at the origin and Skyrim picks the animation by keyword
+# (Skyrim.esm, verified: KneelingMarker isKneeling, PrayCrouchedMarker isIdlePrayCrouched, SitCrossLeggedMarker(NoSandbox)
+# isSitCrossLegged, SitLedgeMarker isSitLedge, SoldierWallIdle isIdleSoldierWall, HammerWallMarker isHammerWall). Before
+# 2026-12-04 they all became chairs. Keyword (lower case) -> kind.
+MARKER_KEYWORD_KINDS = [("iskneeling", "kneel"), ("isidlepraycrouched", "pray"), ("issitcrosslegged", "sit_ground"),
+                        ("issitledge", "sit_ledge"), ("isidlesoldierwall", "wall_lean"), ("ishammerwall", "hammer_wall")]
+# the wall hammering spots belong to people with a work day (Whiterun: Jon Battle-Born, Acolyte Jenssen, Sigurd), and the
+# hammer template is Ignored By Sandbox (FNAM bit 1; furniture_record_probe): cleared on our copy (PluginSpike)
+SANDBOX_KINDS = {"hammer_wall"}
 # Skyrim's invisible sit markers (InvisibleChairMarker*, SitCrossLeggedMarker, SitLedgeMarker, KneelingMarker ... on
 # stumps, bed edges, ledges, the floor: FURN with the record flag Is Marker) have no model of their own. With TEMPLATES'
 # drawn chair they showed the template's (2026-12-04, owner: "all these starfield chairs" on a Riverwood stump, a bed,
@@ -99,6 +116,7 @@ MARKER_TEMPLATES = {"chair": ("0005B0A6", "NPCInvChairSit_Free"),
                     "bench": ("000858F1", "NPCInvBenchSit")}
 SPECIAL = {"bartender", "lean_counter", "lean_table", "hammer", "sweep", "arms_crossed", "browse", "arms_front", "stand",
            "scrape", "forge", "grindstone", "smith_table",
+           "kneel", "pray", "sit_ground", "sit_ledge", "wall_lean", "hammer_wall",
            # crafting stations (2026-11-09, owner: E on our alchemy lab put the player inside it facing away, no menu;
            # Starfield's own chem bench, same record but its own marker, worked): Skyrim's crafting NIFs all hold one
            # marker at the origin, heading 0, entry Behind (owner's furniture survey: cooking pot, alchemy lab and
@@ -157,6 +175,9 @@ def kind_of(rec, crafting=True):
         return "lean_table"
     if "ishammertable" in kw:
         return "hammer"
+    for key, k in MARKER_KEYWORD_KINDS:
+        if key in kw:
+            return k
     craft = crafting_kind(rec)
     if craft is not None or (rec.get("bench_type") or 0) > 0:
         return craft if crafting else None      # --no-crafting: crafting stations stay statics
@@ -605,6 +626,8 @@ def build(ix, cells, archives, marker_z="floor", targets=(), shift=None, craftin
                       "model": rec.get("model") if real_model else None, "markers": markers(rec, kind, marker_z)}
         if (kind in SPECIAL and kind not in CRAFT_KINDS) or anim_set_for(bases[key]) in SKYRIM_SPOT_SETS:
             bases[key]["skyrim_markers"] = skyrim_markers(rec, kind, marker_z)
+        if kind in SANDBOX_KINDS:
+            bases[key]["sandbox_usable"] = True
         if (shift or {}).get(kind):
             bases[key]["shift_m"] = shift[kind]
         bed_turn = (turn or {}).get("bed")

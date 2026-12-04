@@ -185,6 +185,20 @@ class MakeFurnitureTests(unittest.TestCase):
             self.assertEqual(M.kind_of({"type": "FURN", "edid": e, "keywords": [], "entry_points": sit}), "chair", e)
         self.assertEqual(M.kind_of({"type": "FURN", "edid": "CraftingBlacksmithSharpeningWheel", "keywords": []}),
                          "grindstone")                         # a crafting station, not caught by the work rule
+        # 2026-12-04: Skyrim's action markers (a plain Sit marker, the action in a keyword) are no chairs
+        for e, kws, kind in (("KneelingMarker", ["isKneeling", "FurnitureSpecial"], "kneel"),
+                             ("PrayCrouchedMarker", ["FurnitureSpecial", "isIdlePrayCrouched"], "pray"),
+                             ("SitCrossLeggedMarkerNoSandbox", ["FurnitureForce3rdPerson", "isSitCrossLegged"], "sit_ground"),
+                             ("SitLedgeMarker", ["FurnitureSpecial", "isSitLedge"], "sit_ledge"),
+                             ("SoldierWallIdle", ["FurnitureSpecial", "isIdleSoldierWall"], "wall_lean"),
+                             ("HammerWallMarker", ["FurnitureForce3rdPerson", "isHammerWall"], "hammer_wall")):
+            self.assertEqual(M.kind_of({"type": "FURN", "edid": e, "keywords": kws, "entry_points": sit}), kind, e)
+            self.assertIn(kind, M.SPECIAL)                     # the template's own marker, its own invisible model
+            self.assertEqual(M.markers({"nif_markers": [{"offset": [0, 0, 0], "heading_deg": 0.0, "entry": ["Behind"]}]},
+                                       kind, "floor"), [])
+        self.assertEqual(M.TEMPLATES["kneel"], ("00019270", "NPCKneeling"))
+        self.assertEqual(M.TEMPLATES["wall_lean"], ("00252327", "NPCWallLeanBack"))
+        self.assertEqual(M.SANDBOX_KINDS, {"hammer_wall"})
 
     def test_crafting_kinds(self):
         pot = {"type": "FURN", "edid": "CraftingCookingPotSm", "bench_type": 1,

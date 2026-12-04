@@ -1182,8 +1182,22 @@ children (Alvor's, Gerdur's) the NPCs do not sleep at night.
 - Change: make_furniture.MARKER_TEMPLATES. A marker chair / bench copies Starfield's own invisible sit marker
   (NPCInvChairSit_Free 0005B0A6 / NPCInvBenchSit 000858F1: record flags 10802010, Markers\InvisibleGeneric01.nif, the
   same AnimFurnChair / AnimFurnBench keywords as the drawn ones; SfInspect, verified). Real chairs are unchanged.
-- **Open:** the kneeling, praying, cross-legged, ledge, wall-lean and wall-hammering markers all count as "chair" (their
-  NIF markers are Sit), so NPCs sit there rather than kneel, pray or lean. They need kinds of their own (Starfield
-  templates or our Skyrim clips).
+- Skyrim's action markers (same day, owner: "Yes, do that"). Each has a plain Sit marker at the origin, and Skyrim picks
+  the action by keyword (Skyrim.esm, verified): isKneeling, isIdlePrayCrouched, isSitCrossLegged, isSitLedge,
+  isIdleSoldierWall, isHammerWall. Change (make_furniture.MARKER_KEYWORD_KINDS): each copies Starfield's own invisible
+  marker for the same action, with that template's marker:
+
+  | Skyrim keyword | Starfield template | Whiterun |
+  |---|---|---|
+  | isKneeling | NPCKneeling 00019270 | Jorrvaskr x2 |
+  | isIdlePrayCrouched | NPCKneelingPraying 000361AF | Underforge x4 |
+  | isSitCrossLegged | NPCSitOnGround 0026A0B8 | Jorrvaskr x1, outdoors x2 |
+  | isSitLedge | NPCSitLedge 0002C601 | outdoors x1 (Ulfberth's) |
+  | isIdleSoldierWall | NPCWallLeanBack 00252327 | Jarl's quarters x4, outdoors x1 |
+  | isHammerWall | NPCRepair_ToolStanding_Hammer 0000A4B0 | outdoors x4 (Jon Battle-Born, Jenssen, Sigurd) |
+
+  The hammer template is Ignored By Sandbox, so the wall-hammering copy clears that (SANDBOX_KINDS). Unverified in
+  game: whether Starfield's markers stand where Skyrim's actors did (stand-off from the wall or ledge), and whether
+  Skyrim's priests kneel facing the shrine.
 - The rug in the Riverwood road in the same screenshots was FF01962A, a runtime reference made by the console's
   `player.placeatme 1a000803`. That was S2S_Chicken's ID in an older load order (creatures.md), so it is not part of the build.
