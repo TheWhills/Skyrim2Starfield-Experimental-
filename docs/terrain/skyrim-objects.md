@@ -1360,6 +1360,25 @@ black from afar, because `lod` was never re-run after snow_bake and the LOD stil
   have theirs) instead of the full converted model, and give trees a cheap stand-in. Unresolved: whether dropping the
   rocks / RockCliffs Skyrim leaves out makes our view emptier (Skyrim's terrain LOD texture paints them in).
 
+**Object LOD rework (2026-12-04, scripts/terrain/object_lod_skyrim.py; owner: tools/owner/object_lod.ps1).** In place on
+the staged exterior, replacing the object LOD files of `make_skyrim_objects.py lod` (same manifest and layout):
+* Selection = the survey's rule: 13,184 statics with Skyrim LOD models, 404 Visible When Distant references (own model;
+  a snow_bake variant falls back to its plain model), 40,751 tree references (own converted model, `--tree-levels`,
+  default 1,2), our own additions without a Skyrim source (sea / river meshes) in every level; 163,820 references
+  leave object LOD.
+* Model per level: a weak-reference entry names a base FormID and its model's hashes, so a reference can only draw a
+  different model through a different base. Each converted Skyrim LOD mesh (665 for Tamriel; skyrimconvert as any
+  mesh, ~2.5 s each, kept in --out and reused) gets a LOD-only STAT (`SKY_LOD_<stem>`, a copy of a static of ours
+  with its own EDID / MODL; objects.json source `lod:<mesh>`, `lod_only`; never placed). Levels 1 / 2 / 4 / 8 use
+  MNAM 0 / 0 / 1 / 2 (an empty one uses the level before). objectlod.plan_items takes a model per reference and level.
+* Converted (2026-12-04, `--no-apply`, staging untouched): all 665 of 665 LOD meshes into C:\Modding\work\sky_lod
+  (50 MB, 1,627 files; Skyrim's LOD textures under textures\skyrim\lod plus the mountain textures). Not yet applied
+  to the staging or installed.
+* Expected (supported, not seen in game): Skyrim's snow statics draw their own LOD meshes (plain textures), not the
+  two-layer snow material, so no black objects from afar; far less memory than full models. Unverified: whether the
+  engine reads the model through the base FormID or the hashes (both point at the LOD mesh here), how 40 k full
+  tree models in levels 1 / 2 cost (Skyrim draws billboards), and whether the view looks emptier without the rocks.
+
 ## Animated objects: the mill water wheel (2026-11-18)
 Owner, in game: Riverwood's mill water wheel stands still (it should spin) and its axle renders plain white. Skyrim's
 wheel (SKY_Lumbermill01WaterWheel01 / 02 in our plugin: architecture\farmhouse\lumbermill01waterwheel01.nif, 02.nif;

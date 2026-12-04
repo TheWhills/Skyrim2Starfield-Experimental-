@@ -186,6 +186,31 @@ def plan(objects: dict, base_fids: Dict[int, int], plugin_index: int = 1, conven
     return (x0, y0, side), levels
 
 
+def plan_items(items, convention: str = "zyx+", stats: dict = None):
+    """As plan(), but each item names its own model per level: items = [(pos, rot, scale, {level: (raw base FormID,
+    (stem crc, folder crc))})]; a level missing from the dict leaves the item out of it. Lets a reference draw a
+    different (LOD) model than its own base's in object LOD (Skyrim's MNAM LOD models)."""
+    placed = [(cell_of(pos), instance_bytes(pos, rot, scale, convention), per) for pos, rot, scale, per in items
+              if per]
+    if not placed:
+        return None, {}
+    x0, y0, side = settings(c for c, *_ in placed)
+    levels = {}
+    for level in LEVELS:
+        blocks: Dict[Tuple[int, int], Dict[int, Tuple[Tuple[int, int], List[bytes]]]] = {}
+        n = 0
+        for cell, inst, per in placed:
+            if level not in per:
+                continue
+            fid, h = per[level]
+            n += 1
+            blocks.setdefault(block_of(cell, (x0, y0), level), {}).setdefault(fid, (h, []))[1].append(inst)
+        levels[level] = {b: dict(sorted(e.items())) for b, e in blocks.items()}
+        if stats is not None:
+            stats[level] = n
+    return (x0, y0, side), levels
+
+
 def write(data_dir: str, world_names: List[str], lodset, levels, manifest: str) -> int:
     """Write the LOD files under every name in world_names; record them in `manifest` (removed on the next run)."""
     import json

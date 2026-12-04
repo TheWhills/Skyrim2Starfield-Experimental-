@@ -314,6 +314,13 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
+8s. (2026-12-04) Distant objects as in Skyrim (object LOD: Skyrim's own LOD models, its trees; fixes the black snowy
+   objects far away). Starfield closed:
+   powershell -ExecutionPolicy Bypass -File tools\owner\object_lod.ps1
+   (Skyrim's flagged statics drawn through Skyrim's LOD meshes, converted once into C:\Modding\work\sky_lod; Visible
+   When Distant references; the 40,751 trees of Skyrim's tree LOD in the two nearest levels, -TreeLevels "1,2,4,8" for
+   all, "" for none; ordinary rocks, drifts and roads leave LOD as in Skyrim. Rerun after snow_bake.ps1 /
+   alt_textures.ps1. Backups: *.before_object_lod in the staging.)
 8r. (2026-11-25) Snow on rocks, baked into the objects (verified in game on the RockL02 boulders). Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_bake.ps1
    (all 4,880 snowy variants; Claude staged it on 2026-11-25; rerunning is safe: existing variants are kept,
