@@ -204,6 +204,24 @@ def part_displacement(part_pts, M, head_pts, head_disp):
     return d_head @ np.linalg.inv(M[:3, :3]).T
 
 
+def without_ears(head_pts, head_disp, ear_weight, core: float = 0.1) -> np.ndarray:
+    """head_disp with the ears' own move taken out: per vertex, blended by its ear weight (0-1) towards the move of
+    the nearest vertex off the ears (ear weight < core). For hair baked onto an own head (2026-12-01, owner on
+    Elrindir: "his hair is bumping around his elf ears"): the hair next to an ear took the ear's 3-5.6 cm move up and
+    back as its nearest head vertex and bulged around it; Skyrim's elf hairstyles are made around elf ears, so the
+    hair follows the skull and the ears come through it."""
+    pts = np.asarray(head_pts, float)
+    d = np.asarray(head_disp, float)
+    w = np.clip(np.asarray(ear_weight, float), 0.0, 1.0)
+    off = w < core
+    if off.all() or not off.any():
+        return d.copy()
+    on = ~off
+    skull = d.copy()
+    skull[on] = d[off][nearest(pts[off], pts[on])]
+    return d + w[:, None] * (skull - d)
+
+
 def similarity(src, dst):
     """(s, R, t) with dst ~ s R src + t (least squares, Umeyama; no reflection)."""
     src, dst = np.asarray(src, float), np.asarray(dst, float)

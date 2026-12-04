@@ -300,3 +300,24 @@ stalls. Asked: are Whiterun's animations converted (stall leans, post leans, the
   throne JobJarlFaction. Cell-level ownership (whole houses) left out. Unverified in game: whether Starfield's
   sandbox / sleep honour it as Skyrim's do (supported: same engine line).
 - Voices: skyrim_voice.py for all 78 NPCs (Riverwood's lines reused), then face_fit.
+
+### Whiterun, owner's second look (2026-11-30, evening)
+Owner: Saffir and Amren, Adrianne and Idolaf stand at one spot all day; no stall keeper seen at the market; no
+Jenassa. Found from actors.json, the build log and the installed SkyrimWhiterun.esm (verified):
+- **Intro scenes all day.** Each one's first package was a Skyrim scene-position Travel (WhiterunSaffirScenePosition,
+  WhiterunAdrianneEstablishingScene ...) gated by DialogueWhiterun's script variables (EstablishScene_var,
+  pAmrenScene_var == 0) and, for Saffir / Amren, GameHour 8-20. skyrimdialog read a quest script variable as 0 (the
+  start) and GameHour as the start's hour, so the verdict was "keep" and they ran any time without conditions. Now,
+  in the settled moment only: GetVMQuestVariable is the script's to answer ("script") and the clock globals
+  (GameYear..GameDaysPassed) are time ("ambient"). Left out as a result: those four, Braith's and Lars' fight, Uthgerd's
+  scene, Heimskr's jailed-after-siege. Riverwood's schedules unchanged (rerun offline, same packages).
+- **Stall keepers and Jenassa walked to Neon.** Skyrim's Sit names its furniture as a specific reference (Search
+  Criteria: Carlotta 02BE20, Anoriath 02BE21, Fralia 02BE2A, Jenassa's chair 0C7A9C); Starfield's Sit Target got
+  nothing, so the copied vanilla package (FC_Neon_AyumiKomikoDefaultPackage) kept CF06_Chair01Ref, a chair in Neon,
+  and the A/B fallback added that package again. make_schedule now sets Sit Target / UseIdleMarker's Marker from it
+  (FURNITURE_TARGET) when it is FURN / IDLM furniture in a converted cell or the converted exterior; a Sit with no
+  reference of its own (Ahlam's SitNearTree: by type) is left out. PluginSpike resolves the target in any cell of the
+  build (PlacedFurnitureKey from furniture.json), leaves out a package whose furniture is not placed (Sigurd's chopping
+  block 0CDD7A is not in furniture.json), and adds no vanilla A/B fallback for Sit / UseIdleMarker. Offline: 10 of 11
+  Whiterun Sit / idle-marker targets placed (the three stalls, Carlotta's sweep marker, the temple beds, Jenassa's
+  chair, Jon's, Olava's). Unverified in game.
