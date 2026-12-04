@@ -321,3 +321,29 @@ Jenassa. Found from actors.json, the build log and the installed SkyrimWhiterun.
   block 0CDD7A is not in furniture.json), and adds no vanilla A/B fallback for Sit / UseIdleMarker. Offline: 10 of 11
   Whiterun Sit / idle-marker targets placed (the three stalls, Carlotta's sweep marker, the temple beds, Jenassa's
   chair, Jon's, Olava's). Unverified in game.
+
+## Sven and Severio sleep all day (2026-12-04)
+Owner: "do you have any insight into why Servio Pelagio and Sven sleep all day", then "why isnt it just converting
+which cell to be in from skyrim".
+- **Cause 1, verified in the code: the plugin builder used the NPC's own cell.** make_schedule already gave each
+  near_reference / in_cell target its Skyrim cell (Sven's inn package: RiverwoodSleepingGiantInn). PluginSpike ignored
+  it:
+  - The stand-in XMarker for an editor marker went into the NPC's own cell, at the target's coordinates. Sven's
+    "around the inn, 10:00 for 16 h" pointed at a spot in his house, where the sandbox let him sleep.
+  - in_cell pointed at the NPC's own cell. Severio's evening, WhiterunBelethorsGeneralGoods in Skyrim (sic), was his
+    house.
+  - Packages with a target in another interior cell: Whiterun 45 across 33 NPCs (the Bannered Mare, the temple, the
+    Drunken Huntsman); Riverwood 6 across 6 NPCs (Sven, Alvor's tavern evening, Hod, Dorthe, Lucan, Camilla).
+- **Cause 2, verified in the code: a package whose place is outside the batch was left out.** Severio's
+  PelagiaFarmWork8x12 (8-20 near PelagiaFarmWorkArea, outside the walls) went. From 23:00 to 20:00 his only package
+  was DefaultSleepPackageAnyTime.
+- **Fix:**
+  - PluginSpike CellMarker puts the stand-in XMarker into the target's Skyrim cell: added now if that cell is built,
+    held until it is if not. One marker per Skyrim reference, the same FormID key as before. A persistent reference of
+    ours already there is used as is.
+  - in_cell points at `IdFor("CELL:FO4Port_" + cell)`. An outdoor NPC's targets in a built interior go there too,
+    instead of near its editor location.
+  - make_schedule keeps a package whose place is outside the batch. It sandboxes near the NPC's editor location
+    (home), Skyrim's radius capped at STAND_IN_RADIUS_M 8 m, with `stand_in` saying why. schedule_readiness lists it as
+    "near home for now". Once the place is converted, the package gets it back automatically.
+- Unverified in game: Sven at the inn by day, Severio at home by day and at Belethor's in the evening.

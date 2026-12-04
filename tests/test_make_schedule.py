@@ -208,17 +208,24 @@ class ExteriorTests(unittest.TestCase):
             with open(os.path.join(work, "actors.json")) as fh:
                 r = json.load(fh)
             pk = r["actors"][0]["packages"]
-            self.assertEqual([p["skyrim"] for p in pk], ["AlvorWorkForge"])
+            self.assertEqual([p["skyrim"] for p in pk], ["AlvorWorkForge", "AlvorVisitWhiterun"])
             loc = pk[0]["inputs"]["2"]
             self.assertEqual((loc["type"], loc["source"], loc["pos"], loc["cell"]),
                              ("near_exterior_reference", "000701:Skyrim.esm", [2000.0, 3000.0, 100.0], "exterior"))
-            self.assertTrue(any("AlvorVisitWhiterun: left out" in n for n in r["notes"]))
+            # 2026-12-04 (owner: Severio Pelagia slept all day): a place outside the batch is no longer left out (its
+            # hours had only "sleep any time" left): near the NPC's editor location, the radius capped to a house's
+            far_loc = pk[1]["inputs"]["2"]
+            self.assertEqual((far_loc["type"], far_loc["radius_m"]), ("near_editor_location", 7.314))   # 512 units, under the cap
+            self.assertIn("outside the batch", far_loc["stand_in"])
+            self.assertTrue(any("AlvorVisitWhiterun: its location" in n and "editor location instead" in n
+                                for n in r["notes"]))
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(M.main(args), 0)
             with open(os.path.join(work, "actors.json")) as fh:
-                # nothing converts without --exterior: since 2026-11-30 a sandbox around its own spot instead
-                self.assertEqual([p["edid"] for p in json.load(fh)["actors"][0]["packages"]],
-                                 ["S2S_AlvorFallbackSandbox"])
+                # without --exterior both are stand-ins near home, each in its own hours
+                self.assertEqual([(p["edid"], p["inputs"]["2"]["type"]) for p in json.load(fh)["actors"][0]["packages"]],
+                                 [("S2S_AlvorWorkForge", "near_editor_location"),
+                                  ("S2S_AlvorVisitWhiterun", "near_editor_location")])
 
             # 2026-11-15: an NPC Skyrim places outdoors (in a converted exterior cell) stands there; without
             # --exterior it is left out with a note
@@ -444,6 +451,24 @@ class SitAtTests(unittest.TestCase):
         self.assertIn('var cellName = "FO4Port_" + src4;', cs)
         self.assertLess(cs.index("actorTargets.TryGetValue(srcRef"), cs.index("if (exterior && !placedBySource.ContainsKey(srcRef))"))
         self.assertLess(cs.index("actorTargets.TryGetValue(srcX"), cs.index("if (!extMarkerFor.TryGetValue(srcX"))
+
+    def test_plugin_spike_targets_in_another_cell(self):
+        """2026-12-04 (owner: Sven and Severio slept all day; "why isnt it just converting which cell to be in from
+        skyrim"): a near_reference's stand-in marker goes into the target's Skyrim cell (held until that cell is
+        built), once per Skyrim reference; in_cell points at Skyrim's cell, not the NPC's own."""
+        with open(os.path.join(ROOT, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            cs = fh.read()
+        i = cs.index("FormKey CellMarker(string skyCell, string srcRef, JsonElement v)")
+        body = cs[i:i + 1200]
+        self.assertIn("if (markerFor.TryGetValue(srcRef, out var known)) return known;", body)     # one per reference
+        self.assertIn('Id($"REFR:FO4Port_{skyCell}:{srcRef}:marker")', body)                      # the same key as before
+        self.assertIn("if (builtCells.TryGetValue(skyCell, out var built)) built.Persistent.Add(m);", body)
+        self.assertIn("pendingMarkers[skyCell] = list", body)
+        self.assertIn("? cpo.FormKey : CellMarker(refCell, srcRef, v);", cs)
+        self.assertIn('var inKey = IdFor("CELL:FO4Port_" + inCell);', cs)
+        self.assertNotIn("new LocationCell { Link = new FormLink<ICellGetter>(cell.FormKey) }", cs)  # never the NPC's own
+        j = cs.index('var cell = new Cell(Id("CELL:" + cellName), release)')
+        self.assertIn("if (pendingMarkers.Remove(src4, out var heldMarkers))", cs[j:j + 400])
 
 
 if __name__ == "__main__":

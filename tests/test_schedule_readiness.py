@@ -92,7 +92,7 @@ class ReadinessTests(unittest.TestCase):
             by = {x["edid"]: x for x in r["npcs"]}
             self.assertEqual(sorted(by), ["Hod", "Orgnar", "Sven"])              # Elsewhere is not in the batch
             self.assertEqual((by["Orgnar"]["status"], by["Hod"]["status"], by["Sven"]["status"]),
-                             ("partial", "blocked", "ready"))
+                             ("partial", "partial", "ready"))           # 2026-12-04: Hod's mill near home for now
             self.assertEqual(by["Orgnar"]["furniture"], {"bartender": 1})
             self.assertEqual([p["reasons"] for p in by["Orgnar"]["packages"] if not p["converted"]],
                              [["not in settled Riverwood (quest-only or intro)"]])
@@ -102,18 +102,20 @@ class ReadinessTests(unittest.TestCase):
             self.assertEqual(q["conditions"], [{"text": "GetIsID(Hod) == 1", "at_start": False, "kind": "start"}])
             kept, = [p for p in by["Sven"]["packages"] if p.get("kept_conditions")]
             self.assertEqual((kept["edid"], kept["converted"]), ("SvenOwnSandbox", True))
-            self.assertEqual(by["Hod"]["packages"][0]["reasons"], ["location outside the converted cells"])
+            # 2026-12-04 (owner: Severio slept all day): a place outside the batch is kept as a stand-in near home
+            mill = by["Hod"]["packages"][0]
+            self.assertEqual((mill["converted"], mill["reasons"]),
+                             (True, ["stand-in near home (location outside the converted cells)"]))
             self.assertEqual((by["Orgnar"]["face_test_npc"], by["Sven"]["face_test_npc"]), (True, False))
-            self.assertEqual(r["actors_ready_or_partial"], ["Sven", "Orgnar"])
+            self.assertEqual(r["actors_ready_or_partial"], ["Sven", "Hod", "Orgnar"])
             self.assertEqual(r["left_out_by_reason"], {"not in settled Riverwood (quest-only or intro)": 1,
-                                                       "location outside the converted cells": 1,
                                                        "a script's state (needs the script)": 1})
             with open(os.path.join(out, "readiness.md")) as fh:
                 md = fh.read()
-            self.assertIn("-Actors Sven,Orgnar", md)
-            self.assertIn("| Hod (Hod) | blocked | 0/2 |", md)
+            self.assertIn("-Actors Sven,Hod,Orgnar", md)
+            self.assertIn("| Hod (Hod) | partial | 1/2 |", md)
             self.assertIn("    - `GetVMScriptVariable(000601, '::state_var') == 2`: script", md)
-            self.assertIn("  - HodMill: left out (location outside the converted cells)", md)
+            self.assertIn("near home for now (its place: near a reference in", md)
             self.assertIn("    - `GetIsID(Hod) == 1`: start, in settled Riverwood false", md)
             self.assertIn("SvenOwnSandbox: SandboxWorking -> Sandbox", md)
             self.assertIn("(its conditions hold in settled Riverwood)", md)

@@ -39,6 +39,8 @@ def reason_of(note):
         return "conditions to write for Starfield (time / weather / distance)"
     if "does not run in settled riverwood" in n:
         return "not in settled Riverwood (quest-only or intro)"
+    if "near the npc's editor location instead" in n:
+        return "stand-in near home (location outside the converted cells)"
     if "outside the batch" in n:
         return "location outside the converted cells"
     if "has no starfield template" in n:
@@ -155,6 +157,8 @@ def assess(sky, sf_tpls, fid, cell_names, faces_edids, ext_cells=None, world=Non
             pr.update(template=f"{got['skyrim_template']} -> {got['sf_template']}",
                       hour=(got["schedule"] or {}).get("hour"), duration_min=(got["schedule"] or {}).get("duration_min"))
             for v in got["inputs"].values():
+                if isinstance(v, dict) and v.get("stand_in"):
+                    pr["stand_in"] = v["stand_in"]          # its place is outside the batch: near home for now
                 if isinstance(v, dict) and v.get("type") in ("near_reference", "near_exterior_reference"):
                     ref = packages_ref_form(v.get("source"))
                     base = ref_base(sky, ref) if ref is not None else None
@@ -208,7 +212,8 @@ def report_md(rows, counts, actors):
                     "near") else ""
                 lines.append(f"  - {p['edid']}: {p.get('template')}, {'any time' if h is None or h < 0 else f'{h}:00'}"
                              f" for {p.get('duration_min')} min{near}"
-                             + (" (its conditions hold in settled Riverwood)" if p.get("kept_conditions") else ""))
+                             + (" (its conditions hold in settled Riverwood)" if p.get("kept_conditions") else "")
+                             + (f", near home for now (its place: {p['stand_in']})" if p.get("stand_in") else ""))
             else:
                 lines.append(f"  - {p['edid']}: left out ({'; '.join(p['reasons'])})"
                              + (f", template {p['skyrim_template']}" if p.get("skyrim_template") else "")

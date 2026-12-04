@@ -54,6 +54,11 @@ FALLBACK_SANDBOX_RADIUS_M = 512 / 70.0
 FURNITURE_TARGET = ("sit", "useidlemarker")
 INPUT_ALIAS = {"eat": {"eatlocation": "location"}, "carryanddropitem": {"carrystart": "location"}}
 CARRY_RADIUS_M = 2.0
+# 2026-12-04 (owner: Severio Pelagia slept all day): a package whose place is outside the batch (his farm work, 8-20 at
+# Pelagia Farm outside Whiterun's walls) used to be left out, and in its hours the NPC had only "sleep any time" left.
+# It is kept, near the NPC's editor location (home) instead, at most STAND_IN_RADIUS_M around it (an assumption: a
+# house's size), until that place is converted; its own place comes back by itself then.
+STAND_IN_RADIUS_M = 8.0
 # inputs set on the Starfield side whatever Skyrim had (by normalized Starfield input name): Starfield has no Eat
 # template; its NPCs eat while sandboxing (Allow Eating / Allow Sitting)
 FORCE = {"eat": {"alloweating": True, "allowsitting": True}}
@@ -246,7 +251,11 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
                                    pos=pos, rot=rot, base=(info.get("base") or {}).get("edid"), cell="exterior")
                         inputs[str(target)] = loc
                         continue
-                    drop = f"its location {name} is near a reference in {where or 'the exterior'}, outside the batch"
+                    loc.update(type="near_editor_location", radius_m=min(loc["radius_m"], STAND_IN_RADIUS_M) or STAND_IN_RADIUS_M,
+                               stand_in=f"near a reference in {where or 'the exterior'}, outside the batch")
+                    notes.append(f"{p['edid']}: its location {name} is near a reference in {where or 'the exterior'}, "
+                                 "outside the batch: near the NPC's editor location instead")
+                    inputs[str(target)] = loc
                     continue
                 loc.update(type="near_reference", source=skyrimrefs.formkey(v["value"], "Skyrim.esm"), pos=pos, rot=rot,
                            base=(info.get("base") or {}).get("edid"),
@@ -254,7 +263,11 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             elif v["type"] == 1 and v["value"]:
                 e = sky.edid(v["value"])
                 if e not in cell_names:
-                    drop = f"its location {name} is the cell {e}, outside the batch"
+                    loc.update(type="near_editor_location", radius_m=min(loc["radius_m"], STAND_IN_RADIUS_M) or
+                               STAND_IN_RADIUS_M, stand_in=f"the cell {e}, outside the batch")
+                    notes.append(f"{p['edid']}: its location {name} is the cell {e}, outside the batch: "
+                                 "near the NPC's editor location instead")
+                    inputs[str(target)] = loc
                     continue
                 loc.update(type="in_cell", cell=e)
             elif v["type"] in (2, 3, 12):

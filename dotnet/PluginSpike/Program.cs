@@ -748,6 +748,31 @@ IStarfieldModGetter? FacePlugin(string path)
 var extMarkers = new List<(PlacedObject m, JsonElement pos)>();
 var extMarkerFor = new Dictionary<string, FormKey>();
 
+// Package spots in another cell (2026-12-04, owner: "why isnt it just converting which cell to be in from skyrim"; Sven
+// slept all day, Severio's evening was in his own house): make_schedule gives a near_reference / in_cell target the
+// Skyrim cell it is in, and that cell is always in the batch. The stand-in XMarker for an editor marker goes into THAT
+// cell (built now, or held until it is), one per Skyrim reference; in_cell points at that cell (IdFor: our cells' FormKey
+// comes from Skyrim's cell name). Until then both used the NPC's own cell: the inn's spot inside Sven's house.
+var builtCells = new Dictionary<string, Cell>(StringComparer.OrdinalIgnoreCase);              // Skyrim cell EditorID -> our cell
+var pendingMarkers = new Dictionary<string, List<PlacedObject>>(StringComparer.OrdinalIgnoreCase);
+var markerFor = new Dictionary<string, FormKey>();                                            // Skyrim ref -> its stand-in XMarker
+FormKey CellMarker(string skyCell, string srcRef, JsonElement v)
+{
+    if (markerFor.TryGetValue(srcRef, out var known)) return known;
+    var m = new PlacedObject(Id($"REFR:FO4Port_{skyCell}:{srcRef}:marker"), release)
+        { Base = new FormLinkNullable<IPlaceableObjectGetter>(xMarker), Position = Pos(v.GetProperty("pos")), Rotation = Rot(v.GetProperty("rot")) };
+    m.MajorRecordFlagsRaw |= 0x400;                                                           // persistent, as package targets are
+    if (builtCells.TryGetValue(skyCell, out var built)) built.Persistent.Add(m);
+    else
+    {
+        if (!pendingMarkers.TryGetValue(skyCell, out var list)) pendingMarkers[skyCell] = list = new List<PlacedObject>();
+        list.Add(m);
+    }
+    markerFor[srcRef] = m.FormKey;
+    sourceMap[srcRef] = m.FormKey.ToString();
+    return m.FormKey;
+}
+
 // Packages Skyrim shares between NPCs (2026-11-12, owner's Riverwood build: AlvorSigridDortheEat20x1 is Alvor's, Sigrid's
 // and Dorthe's; the second copy stopped the build on a duplicate EditorID): built once and linked from each NPC, as in
 // Skyrim. When the same package comes out different for another NPC (its converted inputs, or its cell for "in cell"),
@@ -860,6 +885,18 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                                 notes.Add($"{edid}: near the NPC {srcRef} ({actorRefKey}): follows them, as in Skyrim");
                                 break;
                             }
+                            var ownSky = exterior ? null : cellName.StartsWith("FO4Port_") ? cellName["FO4Port_".Length..] : cellName;
+                            var refCell = v.TryGetProperty("cell", out var rcj) && rcj.ValueKind == JsonValueKind.String ? rcj.GetString() : null;
+                            if (refCell != null && !string.Equals(refCell, ownSky, StringComparison.OrdinalIgnoreCase)
+                                && (!exterior || builtCells.ContainsKey(refCell)))
+                            {
+                                // in another cell (the inn, the temple): its persistent reference there, else a stand-in in that cell
+                                var crossKey = placedAll.TryGetValue(srcRef, out var cpo) && (cpo.MajorRecordFlagsRaw & 0x400) != 0
+                                    ? cpo.FormKey : CellMarker(refCell, srcRef, v);
+                                target = new LocationTarget { Link = new FormLink<IPlacedGetter>(crossKey) };
+                                notes.Add($"{edid}: near {srcRef} in Skyrim's cell {refCell} ({crossKey})");
+                                break;
+                            }
                             if (exterior && !placedBySource.ContainsKey(srcRef))
                             {
                                 notes.Add($"{edid}: {srcRef} not placed by this build (outdoor NPC): near its editor location");
@@ -867,15 +904,8 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                                 break;
                             }
                             if (!placedBySource.TryGetValue(srcRef, out var refKey))
-                            {
                                 // not placed by us (an editor marker): a Starfield XMarker at its spot, persistent as package targets are
-                                var m = new PlacedObject(Id($"REFR:{cellName}:{srcRef}:marker"), release)
-                                    { Base = new FormLinkNullable<IPlaceableObjectGetter>(xMarker), Position = Pos(v.GetProperty("pos")), Rotation = Rot(v.GetProperty("rot")) };
-                                m.MajorRecordFlagsRaw |= 0x400;
-                                cell.Persistent.Add(m);
-                                placedBySource[srcRef] = refKey = m.FormKey;
-                                sourceMap[srcRef] = m.FormKey.ToString();
-                            }
+                                placedBySource[srcRef] = refKey = CellMarker(ownSky ?? cellName, srcRef, v);
                             target = new LocationTarget { Link = new FormLink<IPlacedGetter>(refKey) };
                             break;
                         case "near_exterior_reference":
@@ -899,9 +929,22 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                             target = new LocationTarget { Link = new FormLink<IPlacedGetter>(mk) };
                             break;
                         }
-                        case "in_cell" when exterior:
-                            target = new LocationFallback { Type = LocationTargetRadius.LocationType.NearEditorLocation }; break;
-                        case "in_cell": target = new LocationCell { Link = new FormLink<ICellGetter>(cell.FormKey) }; break;
+                        case "in_cell":
+                        {
+                            // Skyrim's cell, which make_schedule keeps only when it is in the batch (Severio's evening:
+                            // WhiterunBelethorsGeneralGoods, as Skyrim has it); outdoors, a cell this build made
+                            var inCell = v.GetProperty("cell").GetString()!;
+                            if (exterior && !builtCells.ContainsKey(inCell))
+                            {
+                                target = new LocationFallback { Type = LocationTargetRadius.LocationType.NearEditorLocation };
+                                notes.Add($"{edid}: in {inCell}, not built: near its editor location");
+                                break;
+                            }
+                            var inKey = IdFor("CELL:FO4Port_" + inCell);
+                            target = new LocationCell { Link = new FormLink<ICellGetter>(inKey) };
+                            notes.Add($"{edid}: in Skyrim's cell {inCell} ({inKey})");
+                            break;
+                        }
                         case "near_package_start": target = new LocationFallback { Type = LocationTargetRadius.LocationType.NearPackageStart }; break;
                         case "near_editor_location": target = new LocationFallback { Type = LocationTargetRadius.LocationType.NearEditorLocation }; break;
                         case "near_self": target = new LocationFallback { Type = LocationTargetRadius.LocationType.NearSelf }; break;
@@ -1431,6 +1474,12 @@ foreach (var cellPath in cellPaths)
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"cell {cellName}: lights x{cellLightScale:0.###} (Skyrim's eye adaptation; room mean light {(root.TryGetProperty("skyrim_mean_light", out var sml) ? sml.GetSingle() : 0f):0.###})"));
     var cell = new Cell(Id("CELL:" + cellName), release) { EditorID = cellName, Flags = Cell.Flag.IsInteriorCell };
+    builtCells[src4] = cell;
+    if (pendingMarkers.Remove(src4, out var heldMarkers))
+    {
+        foreach (var hm in heldMarkers) cell.Persistent.Add(hm);
+        Console.WriteLine($"cell {cellName}: {heldMarkers.Count} package spots of NPCs in other cells");
+    }
     var ltHex = Setting(src4, "LIGHTING_TEMPLATE", "06BCF8");   // KreetBase01LGTtemplate (underground); ShipInteriorLT 006658 is brighter
     cell.LightingTemplate.SetTo(new FormKey(sfEsm, Convert.ToUInt32(ltHex, 16)));
     // exposure + reflections like the vanilla underground interior DR017UndergroundInterior (25CAA7): without these the cell
@@ -2185,6 +2234,8 @@ foreach (var (obj, t) in pendingTeleports)
 if (extDir == null && furnRoot is JsonElement freW
     && freW.GetProperty("refs").EnumerateArray().Any(x => x.GetProperty("cell").GetString() == "exterior"))
     Console.WriteLine("WARNING: outdoor furniture not placed (no EXTERIOR_DIR with EXTERIOR_DOORS / EXTERIOR_NAVMESH)");
+foreach (var (pc, pl) in pendingMarkers)
+    Console.WriteLine($"WARNING: {pl.Count} package spots in {pc}, a cell this build did not make: those packages point at nothing");
 if (extMarkers.Count > 0)
     Console.WriteLine($"WARNING: {extMarkers.Count} outdoor package spots not placed (no EXTERIOR_DIR with EXTERIOR_DOORS / EXTERIOR_NAVMESH): those packages point at nothing");
 if (teleOut + teleOutLost > 0)
