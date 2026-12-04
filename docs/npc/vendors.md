@@ -60,3 +60,33 @@ Both games use the same three pieces. **Verified** for both unless marked:
   whether a plain topic-based player choice (Skyrim's way) shows in Starfield's dialogue menu, or whether it has to be
   a scene with a player dialogue action, as Starfield's own vendors use. That is the first thing to test in game.
 - Gold: Skyrim's vendor gold (VendorGoldInn, VendorGoldApothecary leveled lists of Gold001) -> Starfield credits.
+
+## How Starfield's vendor scene is built (verified, Starfield.esm, 2026-12-04)
+Read with Mutagen 0.55.0-alpha.67 (Starfield.esm overlay) for AkilaCity_Aggie_TL01_Vendor (SCEN 003CB231, quest
+DialogueFCAkilaCity 0022342E, quest DATA flags 0x10011, priority 15):
+- Scene flags 0x2814; two phases; actors: alias 40 (Aggie, a reference alias naming her unique actor) and -2 (the
+  player), both flags NoCommandState, behaviour flags 266. One condition: GetIsAliasRef 40 == 1 on the subject.
+  Nothing else in Starfield.esm points at the scene (who_refs, all records): **supported hypothesis** that the dialogue
+  menu offers any such scene whose condition passes for the person spoken to (the 0x2000 / 0x800 flag bits, unresolved
+  which).
+- Action 1 (phase 0): alias -2, topic 003CB226, one INFO, the player's line ("I'd like to see what you've got.").
+- Action 2 (phase 1): alias 40, topic 003CB225, five random INFOs (flag 2), each with the attached VendorInfoScript
+  (VMAD version 6, object format 2, flags Local, no properties) and emotion keyword 000C8670.
+- Both topics: category Scene, subtype CustomScene, priority 50, no branch.
+- Starfield's "top-level" DLBR topics (SQ_Hotelier_Branch and the others) are NPC lines the game or scripts say, an
+  info group INFO (flags 0x300, the conditions) and its random lines: not player choices.
+
+## The one-vendor test (2026-12-04, owner: "Test one vendor first")
+PluginSpike `VENDORS` (riverwood_doors.ps1 `-Vendors tools\owner\vendor_test_lucan.json`) builds Lucan Valerius
+(Riverwood Trader) as the scene above:
+- faction S2S_ServicesRiverwoodRiverwoodTrader (his Skyrim vendor faction 0005A665; he joins it as any faction of
+  ours): vendor flag, VENC = our container, hours 0-24 for the test (Skyrim's: 7-20), no VEND list with "buys / sells
+  everything not in the list";
+- the container: a copy of Vendor_PD_GeneralGoodsContainer01 (0015D3C3: invisible marker, respawns, Starfield's
+  general-goods leveled list) at Skyrim's RiverwoodTraderMerchantContainer (00078C0B), persistent, in place of the
+  static chest we placed there before;
+- quest S2S_Vendors (flags 0x10011, priority 15): alias 0 = Lucan's placed reference (forced reference; the vanilla
+  ones name a unique actor), scene S2S_Vendor_LucanValerius_TL01 with the player's "What have you got for trade?" and
+  Lucan's "Take a look." (silent: no voice file yet), VendorInfoScript on his line.
+What to check in game: talk to Lucan; the line shows among the choices; choosing it opens the barter menu with
+Starfield's general goods. If the line does not show: the scene start is the open question above.

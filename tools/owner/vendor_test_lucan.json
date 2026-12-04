@@ -1,0 +1,14 @@
+{
+  "_note": "One-vendor trade test (2026-12-04, owner: 'Test one vendor first'; docs/npc/vendors.md). riverwood_doors.ps1 -Vendors <this file>. Lucan's Skyrim vendor faction and merchant chest; open all day for the test (Skyrim's: 7-20); the stock is a vanilla Starfield general-goods vendor's leveled list until containers / vendor lists are converted.",
+  "vendors": [
+    {
+      "npc": "LucanValerius",
+      "faction": "ServicesRiverwoodRiverwoodTrader",
+      "chest": "078C0B:Skyrim.esm",
+      "hours": [0, 24],
+      "container_template": "15D3C3",
+      "player_line": "What have you got for trade?",
+      "response_lines": ["Take a look."]
+    }
+  ]
+}

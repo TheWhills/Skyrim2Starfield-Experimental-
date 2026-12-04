@@ -757,6 +757,7 @@ var builtPackages = new Dictionary<string, (FormKey key, string sig)>();
 // exterior (2026-11-15, owner: only Embry, Delphine and Orgnar in game, "not the rest of Riverwood"): an NPC Skyrim
 // places outdoors goes into the world's persistent cell at ExtPos (posOf); its package targets resolve against every
 // reference this build placed (indoors or out); one with no placed reference keeps the package near its editor location.
+var placedActorRef = new Dictionary<string, FormKey>(StringComparer.OrdinalIgnoreCase);   // Skyrim NPC -> our ACHR (vendors' aliases)
 void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, FormKey> placedBySource,
                 Func<JsonElement, P3Float>? posOf = null, bool exterior = false)
 {
@@ -971,6 +972,7 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
         { Base = new FormLinkNullable<INpcGetter>(npc.FormKey), Position = (posOf ?? new Func<JsonElement, P3Float>(Pos))(ac.GetProperty("pos")), Rotation = Rot(ac.GetProperty("rot")) };
     achr.MajorRecordFlagsRaw |= 0x400;
     cell.Persistent.Add(achr);
+    placedActorRef[sk] = achr.FormKey;
     sourceMap[ac.GetProperty("source").GetString()!] = achr.FormKey.ToString();
     sourceMap["NPC_:" + sk] = npc.FormKey.ToString();
     Console.WriteLine($"actor {sk}: NPC {npc.FormKey} ({lookNote}), {npc.Packages.Count} packages, placed {achr.FormKey} in {cellName}");
@@ -1035,6 +1037,36 @@ void SetOwner(PlacedObject o, JsonElement r)
         if (ow.TryGetProperty("rank", out var rk) && rk.ValueKind == JsonValueKind.Number) o.FactionRank = rk.GetInt32();
         ownedByFaction++;
     }
+}
+// ---- vendors (2026-12-04, owner: "Test one vendor first"; docs/npc/vendors.md) -----------------------------------------
+// VENDORS: a JSON {"vendors": [{npc, faction, chest, hours, container_template, player_line, response_lines}]} (npc and
+// faction: Skyrim EditorIDs; chest: the Skyrim merchant chest reference as the cell exports name it). Each vendor gets
+// what Starfield's own vendors have (read from Starfield.esm, AkilaCity_Aggie_TL01_Vendor and its faction):
+// - the vendor faction: our S2S_<Skyrim faction> (the NPC joins it as any faction of ours, below), vendor flag, VENC the
+//   stock container, open hours as given, trading everything (no VEND list, "buys / sells everything not in the list");
+// - the stock container: a copy of a vanilla vendor's (its invisible marker model, its leveled list), persistent, in
+//   place of the Skyrim chest's static;
+// - a scene in the quest S2S_Vendors, as Starfield's vendor scenes are: flags 0x2814, condition GetIsAliasRef the vendor,
+//   action 1 the player's line (alias -2), action 2 the NPC's answer, whose INFOs carry the vanilla VendorInfoScript (on
+//   the line's end it opens the barter menu with the dialogue target; no Papyrus of ours).
+var vendorsPath = Environment.GetEnvironmentVariable("VENDORS");
+JsonElement? vendorsRoot = vendorsPath == null ? null : JsonDocument.Parse(File.ReadAllText(vendorsPath)).RootElement.Clone();
+var vendorChests = new Dictionary<string, JsonElement>();   // Skyrim chest reference -> its vendor
+var vendorChestRefs = new Dictionary<string, FormKey>();    // Skyrim chest reference -> our container reference
+if (vendorsRoot is JsonElement vr0)
+    foreach (var v in vr0.GetProperty("vendors").EnumerateArray()) vendorChests[v.GetProperty("chest").GetString()!] = v.Clone();
+FormKey VendorContainer(JsonElement v)
+{
+    var npc = v.GetProperty("npc").GetString()!;
+    var tk = new FormKey(sfEsm, Convert.ToUInt32(v.GetProperty("container_template").GetString(), 16) & 0xFFFFFF);
+    if (!SfCache().TryResolve<IContainerGetter>(tk, out var tpl))
+        throw new InvalidOperationException($"VENDORS: container_template {tk} is not a CONT in Starfield.esm");
+    var c = (Container)tpl.Duplicate(Id("CONT:vendor:" + npc));
+    c.EditorID = "S2S_VendorChest_" + npc;
+    c.VirtualMachineAdapter = null;
+    mod.Containers.Add(c);
+    Console.WriteLine($"vendors: {npc}'s stock container {c.FormKey}, a copy of {tpl.EditorID} ({c.Items?.Count ?? 0} entries)");
+    return c.FormKey;
 }
 Furniture.EntryParameterType Sides(JsonElement arr)
 {
@@ -1447,6 +1479,16 @@ foreach (var cellPath in cellPaths)
             }
             lights++;
         }
+        else if (vendorChests.TryGetValue(src, out var vch))
+        {
+            // a vendor's stock chest (VENDORS): our invisible stock container where Skyrim hid its chest, persistent
+            obj = new PlacedObject(Id($"REFR:{cellName}:{src}"), release)
+            {
+                Base = new FormLinkNullable<IPlaceableObjectGetter>(VendorContainer(vch)),
+                Position = Pos(r.GetProperty("pos")), Rotation = Rot(r.GetProperty("rot")),
+            };
+            vendorChestRefs[src] = obj.FormKey;
+        }
         else if (furnRefs.Contains(src)) continue;                  // placed below as furniture
         else if (itemRefs.TryGetValue(src, out var itr) && ItemBase(itr.GetProperty("base").GetString()!) is { } ib)
         {
@@ -1520,7 +1562,9 @@ foreach (var cellPath in cellPaths)
         // load doors are persistent, as in Skyrim: in the cell's persistent group AND with the record's Persistent flag
         // (0x400). Mutagen sets the group only; the flag-less doors of the owner's Oct 2026 run teleported once, then lost
         // their prompt until a reload and sent the return trip to the wrong end (scripts/interior/door_survey.py).
-        if (tele0(r)) { obj.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(obj); } else cell.Temporary.Add(obj);
+        if (tele0(r)) { obj.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(obj); }
+        else if (vendorChestRefs.ContainsKey(src)) { obj.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(obj); }   // a vendor's VENC
+        else cell.Temporary.Add(obj);
         placedBySource[src] = obj.FormKey;
         placedAll[src] = obj;
         sourceMap[src] = obj.FormKey.ToString();
@@ -2191,6 +2235,95 @@ List<ModKey> MastersOf(string file)
 }
 if (naviO != null) FillNavi(new[] { sfEsm, extKey, planetKey }.Where(k => k != null).Select(k => k!.Value).ToList());
 
+// vendors (VENDORS, above): each vendor's faction, alias and trade scene, once its chest and the NPC are placed
+if (vendorsRoot is JsonElement vr1)
+{
+    var vq = new Quest(Id("QUST:S2S_Vendors"), release)
+    {
+        EditorID = "S2S_Vendors",
+        // as Starfield's dialogue quests (DialogueFCAkilaCity: flags 0x10011, Start Game Enabled among them; priority 15)
+        Data = new QuestData { Flags = (Quest.Flag)0x10011, Priority = 15 },
+    };
+    var emotion = new FormKey(sfEsm, 0x0C8670);   // the vanilla vendor answers' emotion keyword
+    uint aliasId = 0;
+    foreach (var v in vr1.GetProperty("vendors").EnumerateArray())
+    {
+        var npc = v.GetProperty("npc").GetString()!;
+        var chest = v.GetProperty("chest").GetString()!;
+        if (!vendorChestRefs.TryGetValue(chest, out var chestRef) || !placedActorRef.TryGetValue(npc, out var actorRef))
+        {
+            Console.WriteLine($"vendors: {npc} left out (chest {chest} placed: {vendorChestRefs.ContainsKey(chest)}, NPC placed: {placedActorRef.ContainsKey(npc)})");
+            continue;
+        }
+        var fac = FactionFor(v.GetProperty("faction").GetString()!);
+        fac.Flags |= Faction.FactionFlag.Vendor;
+        fac.MerchantContainer.SetTo(chestRef);
+        var hrs = v.GetProperty("hours");
+        fac.VendorValues = new VendorValues
+        {
+            StartHour = (ushort)hrs[0].GetInt32(), EndHour = (ushort)hrs[1].GetInt32(),
+            BuySellEverythingNotInList = true, BuysNonStolenItems = true,
+        };
+        var aid = aliasId++;
+        // the vendor by its placed reference (persistent); the vanilla ones name a unique actor
+        vq.Aliases.Add(new QuestReferenceAlias { ID = aid, Name = npc, ForcedReference = new FormLinkNullable<IPlacedGetter>(actorRef) });
+        DialogTopic SceneTopic(string what) => new(Id($"DIAL:vendor:{npc}:{what}"), release)
+        {
+            EditorID = $"S2S_Vendor_{npc}_{what}", Quest = new FormLink<IQuestGetter>(vq.FormKey), Priority = 50,
+            Category = DialogTopic.CategoryEnum.Scene, Subtype = DialogTopic.SubtypeEnum.CustomScene,
+            SubtypeName = DialogTopic.SubtypeNameEnum.CustomScene,
+        };
+        var playerTopic = SceneTopic("Player");
+        var pinfo = new DialogResponses(Id($"INFO:vendor:{npc}:player"), release) { Flags = new DialogResponseFlags() };
+        pinfo.Responses.Add(new DialogResponse { ResponseText = v.GetProperty("player_line").GetString()! });
+        playerTopic.Responses.Add(pinfo);
+        var npcTopic = SceneTopic("Trade");
+        int li = 0;
+        foreach (var line in v.GetProperty("response_lines").EnumerateArray())
+        {
+            var ninfo = new DialogResponses(Id($"INFO:vendor:{npc}:{li++}"), release)
+            {
+                Flags = new DialogResponseFlags { Flags = 2 },   // random, as the vanilla answers
+                VirtualMachineAdapter = new DialogResponsesAdapter { Version = 6, ObjectFormat = 2 },
+            };
+            ninfo.VirtualMachineAdapter.Scripts.Add(new ScriptEntry { Name = "VendorInfoScript", Flags = ScriptEntry.Flag.Local });
+            ninfo.Responses.Add(new DialogResponse { ResponseText = line.GetString()!, Emotion = new FormLink<IKeywordGetter>(emotion) });
+            npcTopic.Responses.Add(ninfo);
+        }
+        vq.DialogTopics.Add(playerTopic);
+        vq.DialogTopics.Add(npcTopic);
+        var sc = new Scene(Id($"SCEN:vendor:{npc}"), release)
+        {
+            EditorID = $"S2S_Vendor_{npc}_TL01", Flags = (Scene.Flag)0x2814,
+            Quest = new FormLinkNullable<IQuestGetter>(vq.FormKey), LastActionIndex = 2,
+        };
+        sc.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
+        sc.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
+        sc.Actors.Add(new SceneActor { ID = aid, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = (SceneActor.BehaviorFlag)266 });
+        sc.Actors.Add(new SceneActor { ID = 0xFFFFFFFE, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = (SceneActor.BehaviorFlag)266 });
+        var playerAct = new DialogueSceneAction
+        {
+            Topic = new FormLinkNullable<IDialogTopicGetter>(playerTopic.FormKey), LoopingMax = 10, LoopingMin = 1, Name = "",
+            AliasID = -2, Index = 1, Flags = 0, StartPhase = 0, EndPhase = 0, HNAM = new HeadTracking(),
+        };
+        playerAct.HNAM.Aliases.Add((int)aid);
+        sc.Actions.Add(playerAct);
+        sc.Actions.Add(new DialogueSceneAction
+        {
+            Topic = new FormLinkNullable<IDialogTopicGetter>(npcTopic.FormKey), LoopingMax = 10, LoopingMin = 1, Name = "",
+            AliasID = (int)aid, Index = 2, Flags = 0, StartPhase = 1, EndPhase = 1, HNAM = new HeadTracking(),
+        });
+        sc.Conditions.Add(new ConditionFloat
+        {
+            CompareOperator = CompareOperator.EqualTo, ComparisonValue = 1,
+            Data = new GetIsAliasRefConditionData { FirstParameter = (int)aid, RunOnType = Condition.RunOnType.Subject },
+        });
+        vq.Scenes.Add(sc);
+        Console.WriteLine($"vendors: {npc} trades from {chestRef} (faction {fac.EditorID} {fac.FormKey}, hours {hrs[0]}-{hrs[1]}); " +
+                          $"scene {sc.EditorID} {sc.FormKey}: \"{v.GetProperty("player_line").GetString()}\"");
+    }
+    if (vq.Scenes.Count > 0) mod.Quests.Add(vq);
+}
 // owner factions' members (2026-11-30): each placed NPC joins the furniture-owning factions it is in in Skyrim
 // (make_schedule.py "factions"), at its Skyrim rank
 if (actorsRoot is JsonElement actorsForFactions && ownerFactions.Count > 0)
