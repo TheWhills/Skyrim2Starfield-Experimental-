@@ -314,8 +314,14 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
-8s. (2026-12-04) Distant objects as in Skyrim (object LOD: Skyrim's own LOD models, its trees; fixes the black snowy
-   objects far away). Starfield closed:
+8t. (2026-12-04) TEST: snow on distant objects (object LOD draws the snow version wherever an object has snow up
+   close; everything else in the LOD stays exactly as installed). Starfield closed:
+   powershell -ExecutionPolicy Bypass -File tools\owner\lod_snow_test.ps1
+   Undo (back to the LOD you had before the test, byte for byte):
+   powershell -ExecutionPolicy Bypass -File tools\owner\lod_snow_test.ps1 -Restore
+   Look from far away at snowy mountains and rocks; send whether they show snow, look plain, or go black.
+8s. (2026-12-04) NOT YET: distant objects exactly as Skyrim's LOD (Skyrim's own LOD models, its trees). It drops the
+   rocks, cliffs, drifts and roads the current LOD shows (owner: the current LOD looks good), so it waits. Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\object_lod.ps1
    (Skyrim's flagged statics drawn through Skyrim's LOD meshes, converted once into C:\Modding\work\sky_lod; Visible
    When Distant references; the 40,751 trees of Skyrim's tree LOD in the two nearest levels, -TreeLevels "1,2,4,8" for

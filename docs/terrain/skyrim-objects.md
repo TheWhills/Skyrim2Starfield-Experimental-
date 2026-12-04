@@ -1374,6 +1374,19 @@ the staged exterior, replacing the object LOD files of `make_skyrim_objects.py l
 * Converted (2026-12-04, `--no-apply`, staging untouched): all 665 of 665 LOD meshes into C:\Modding\work\sky_lod
   (50 MB, 1,627 files; Skyrim's LOD textures under textures\skyrim\lod plus the mountain textures). Not yet applied
   to the staging or installed.
+* Held back (owner, 2026-12-04: the current LOD "looks pretty good in game"): applying it would drop the rocks,
+  RockCliffs, drifts and roads that the size-rule LOD shows today. Trees to be tested on their own.
+
+**Snow in object LOD test (2026-12-04, scripts/terrain/object_lod_snow_test.py; owner: tools/owner/lod_snow_test.ps1).**
+Correction to the reading above: the installed object LOD dates from 2026-10-18, before snow_bake (2026-11-25), so its
+entries name the plain bases; object LOD cannot have drawn the snow material. Supported hypothesis: the black objects
+are the snow models themselves at mid distance (loaded cells), not object LOD. Also measured: Skyrim's snow statics
+share their LOD meshes with the plain ones (MountainCliff02 and MountainCliff02_HeavySN both MountainCliff02_LOD_0H /
+_1 / _2); Skyrim's distant snow is in its LOD textures, not in per-variant LOD meshes.
+The test keeps today's LOD set and moves only the instances standing where a snow_bake reference stands (float32
+position + scale) to that reference's snow base. Offline: all 6,474 LOD files re-encode byte for byte from their
+parsed entries; 20,559 snow placements; 41,960 of 163,004 LOD instances (both world names, all levels) move, in
+3,184 files. Backup in <staging>\lod_backup_before_snow; `restore` puts the files back. Not yet run in game.
 * Expected (supported, not seen in game): Skyrim's snow statics draw their own LOD meshes (plain textures), not the
   two-layer snow material, so no black objects from afar; far less memory than full models. Unverified: whether the
   engine reads the model through the base FormID or the hashes (both point at the LOD mesh here), how 40 k full
