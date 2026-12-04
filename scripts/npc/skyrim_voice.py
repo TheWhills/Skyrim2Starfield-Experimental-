@@ -193,6 +193,19 @@ def to_lips(wav_path: str, stem: str, text: str, male: bool, starfield: str):
     return str(max(found, key=lambda p: p.stat().st_size)) if found else None
 
 
+def info_filter(infos, npc_edid):
+    """--info values for one NPC: None (no --info: the scope's lines), else the INFO FormIDs (low 24 bits) given plainly
+    or as <this NPC>:HEX (2026-12-04, vendors.py)."""
+    if not infos:
+        return None
+    out = set()
+    for x in infos:
+        who, _sep, hexid = x.rpartition(":")
+        if not who or who.lower() == npc_edid.lower():
+            out.add(int(hexid, 16) & 0xFFFFFF)
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True)
@@ -200,7 +213,8 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="a folder outside the repository")
     ap.add_argument("--scope", choices=("greetings", "own", "all"), default="greetings")
     ap.add_argument("--info", action="append", default=[],
-                    help="only these Skyrim INFOs (hex FormID, repeatable), e.g. a vendor's merchant answers")
+                    help="only these Skyrim INFOs (hex FormID, repeatable), e.g. a vendor's merchant answers; "
+                         "NPC:HEX for one NPC's only (vendors.py: each vendor's own answers in one run)")
     ap.add_argument("--limit", type=int, default=0, help="at most this many lines per NPC (0: all)")
     ap.add_argument("--language", default="english")
     ap.add_argument("--keep-player-lines", action="store_true",
@@ -242,7 +256,7 @@ def main(argv=None):
         male = not n["female"]
         skipped = {}
         rows = lines_for(n, tops, texts, voice, a.scope, a.keep_player_lines, skipped, world,
-                         {int(x, 16) & 0xFFFFFF for x in a.info} if a.info else None)
+                         info_filter(a.info, n["edid"]))
         if a.limit:
             rows = rows[:a.limit]
         folder = os.path.join(out, "lines", voice or "novoice")

@@ -12,11 +12,22 @@ conversion, make_items.py makes them items, PluginSpike rebuilds the lists. Weap
 are left out (they need equipping: a step of their own) and counted.
 """
 import struct
-from typing import Dict, Iterable
+from typing import Dict, Iterable, List
 
 # Skyrim record type -> the cell export's reference type the model conversion knows (make_items.ITEM_TYPES)
 STOCK_TYPES = {"ALCH": "Ingestible", "INGR": "Ingredient", "MISC": "MiscItem", "BOOK": "MiscItem", "SLGM": "MiscItem"}
 LVLO = struct.Struct("<HHIHH")          # Skyrim LVLO: level, unused, item, count, unused (12 bytes)
+
+
+def vendor_chests(vendors) -> List[str]:
+    """The merchant chests of a vendors JSON's "vendors" (2026-12-04): each vendor's shops' chests (vendors.py
+    "factions"), or its own "chest" (the one-vendor test's file); each chest once, in order."""
+    out = []
+    for v in vendors:
+        for c in ([f["chest"] for f in v["factions"]] if "factions" in v else [v["chest"]]):
+            if c not in out:
+                out.append(c)
+    return out
 
 
 def key_of(fid: int) -> str:

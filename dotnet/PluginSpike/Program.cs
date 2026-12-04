@@ -758,6 +758,7 @@ var builtPackages = new Dictionary<string, (FormKey key, string sig)>();
 // places outdoors goes into the world's persistent cell at ExtPos (posOf); its package targets resolve against every
 // reference this build placed (indoors or out); one with no placed reference keeps the package near its editor location.
 var placedActorRef = new Dictionary<string, FormKey>(StringComparer.OrdinalIgnoreCase);   // Skyrim NPC -> our ACHR (vendors' aliases)
+var placedActorAt = new Dictionary<string, (Cell cell, P3Float pos)>(StringComparer.OrdinalIgnoreCase);   // and where (vendors' outdoor chests)
 void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, FormKey> placedBySource,
                 Func<JsonElement, P3Float>? posOf = null, bool exterior = false)
 {
@@ -973,6 +974,7 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
     achr.MajorRecordFlagsRaw |= 0x400;
     cell.Persistent.Add(achr);
     placedActorRef[sk] = achr.FormKey;
+    placedActorAt[sk] = (cell, achr.Position);
     sourceMap[ac.GetProperty("source").GetString()!] = achr.FormKey.ToString();
     sourceMap["NPC_:" + sk] = npc.FormKey.ToString();
     Console.WriteLine($"actor {sk}: NPC {npc.FormKey} ({lookNote}), {npc.Packages.Count} packages, placed {achr.FormKey} in {cellName}");
@@ -1056,22 +1058,38 @@ void SetOwner(PlacedObject o, JsonElement r)
 // response's TRDA. deploy_starfield.py packs sound\ into "<plugin> - Voices_en.ba2", uncompressed, as the DLCs' are.
 var vendorsPath = Environment.GetEnvironmentVariable("VENDORS");
 JsonElement? vendorsRoot = vendorsPath == null ? null : JsonDocument.Parse(File.ReadAllText(vendorsPath)).RootElement.Clone();
-var vendorChests = new Dictionary<string, JsonElement>();   // Skyrim chest reference -> its vendor
+// All vendors (2026-12-04, owner: "Can we add all of that for all vendors in riverwood and whiterun, we'll need to adjust
+// for open and close hours as well"): scripts/npc/vendors.py writes each vendor with its shops, "factions": [{faction,
+// chest, chest_edid, hours}] (Adrianne trades for two factions with one chest; Lucan and Camilla share one faction and
+// chest), and "hours" (the shops' merged hours: the trade scene's time condition). A vendor without "factions" (the
+// one-vendor test's file) is one shop from its own faction / chest / hours. One container per chest, whoever comes first.
+IEnumerable<(string faction, string chest, string chestEdid, JsonElement hours)> Shops(JsonElement v)
+{
+    if (v.TryGetProperty("factions", out var fl))
+        foreach (var f in fl.EnumerateArray())
+            yield return (f.GetProperty("faction").GetString()!, f.GetProperty("chest").GetString()!,
+                          f.TryGetProperty("chest_edid", out var ce) ? ce.GetString() ?? "" : "", f.GetProperty("hours"));
+    else
+        yield return (v.GetProperty("faction").GetString()!, v.GetProperty("chest").GetString()!, "", v.GetProperty("hours"));
+}
+var vendorChests = new Dictionary<string, JsonElement>();   // Skyrim chest reference -> the first vendor trading from it
 var vendorChestRefs = new Dictionary<string, FormKey>();    // Skyrim chest reference -> our container reference
 if (vendorsRoot is JsonElement vr0)
-    foreach (var v in vr0.GetProperty("vendors").EnumerateArray()) vendorChests[v.GetProperty("chest").GetString()!] = v.Clone();
-FormKey VendorContainer(JsonElement v)
+    foreach (var v in vr0.GetProperty("vendors").EnumerateArray())
+        foreach (var shop in Shops(v)) vendorChests.TryAdd(shop.chest, v.Clone());
+FormKey VendorContainer(string chest, JsonElement v)
 {
     var npc = v.GetProperty("npc").GetString()!;
+    var chestEdid = Shops(v).First(x => x.chest == chest).chestEdid;
     var tk = new FormKey(sfEsm, Convert.ToUInt32(v.GetProperty("container_template").GetString(), 16) & 0xFFFFFF);
     if (!SfCache().TryResolve<IContainerGetter>(tk, out var tpl))
         throw new InvalidOperationException($"VENDORS: container_template {tk} is not a CONT in Starfield.esm");
-    var c = (Container)tpl.Duplicate(Id("CONT:vendor:" + npc));
-    c.EditorID = "S2S_VendorChest_" + npc;
+    var c = (Container)tpl.Duplicate(Id("CONT:vendor:" + chest));
+    c.EditorID = "S2S_VendorChest_" + (chestEdid != "" ? chestEdid : npc);
     c.VirtualMachineAdapter = null;
-    StockContainer(c, v.GetProperty("chest").GetString()!);   // Skyrim's stock, when items.json has it
+    StockContainer(c, chest);   // Skyrim's stock, when items.json has it
     mod.Containers.Add(c);
-    Console.WriteLine($"vendors: {npc}'s stock container {c.FormKey}, a copy of {tpl.EditorID} ({c.Items?.Count ?? 0} entries)");
+    Console.WriteLine($"vendors: {npc}'s stock container {c.EditorID} {c.FormKey}, a copy of {tpl.EditorID} ({c.Items?.Count ?? 0} entries)");
     return c.FormKey;
 }
 Furniture.EntryParameterType Sides(JsonElement arr)
@@ -1561,7 +1579,7 @@ foreach (var cellPath in cellPaths)
             // a vendor's stock chest (VENDORS): our invisible stock container where Skyrim hid its chest, persistent
             obj = new PlacedObject(Id($"REFR:{cellName}:{src}"), release)
             {
-                Base = new FormLinkNullable<IPlaceableObjectGetter>(VendorContainer(vch)),
+                Base = new FormLinkNullable<IPlaceableObjectGetter>(VendorContainer(src, vch)),
                 Position = Pos(r.GetProperty("pos")), Rotation = Rot(r.GetProperty("rot")),
             };
             vendorChestRefs[src] = obj.FormKey;
@@ -2317,7 +2335,8 @@ if (vendorsRoot is JsonElement vr1)
 {
     var vq = new Quest(Id("QUST:S2S_Vendors"), release)
     {
-        EditorID = "S2S_Vendors",
+        // one per plugin (FO4Port.esm's Riverwood, SkyrimWhiterun.esm's ...): the plugin in the EditorID, so two never clash
+        EditorID = "S2S_Vendors_" + Path.GetFileNameWithoutExtension(modKey.FileName.String),
         // as Starfield's dialogue quests (DialogueFCAkilaCity: flags 0x10011, Start Game Enabled among them; priority 15)
         Data = new QuestData { Flags = (Quest.Flag)0x10011, Priority = 15 },
     };
@@ -2338,21 +2357,44 @@ if (vendorsRoot is JsonElement vr1)
     foreach (var v in vr1.GetProperty("vendors").EnumerateArray())
     {
         var npc = v.GetProperty("npc").GetString()!;
-        var chest = v.GetProperty("chest").GetString()!;
-        if (!vendorChestRefs.TryGetValue(chest, out var chestRef) || !placedActorRef.TryGetValue(npc, out var actorRef))
+        if (!placedActorRef.TryGetValue(npc, out var actorRef))
         {
-            Console.WriteLine($"vendors: {npc} left out (chest {chest} placed: {vendorChestRefs.ContainsKey(chest)}, NPC placed: {placedActorRef.ContainsKey(npc)})");
+            Console.WriteLine($"vendors: {npc} left out (not placed in this build)");
             continue;
         }
-        var fac = FactionFor(v.GetProperty("faction").GetString()!);
-        fac.Flags |= Faction.FactionFlag.Vendor;
-        fac.MerchantContainer.SetTo(chestRef);
-        var hrs = v.GetProperty("hours");
-        fac.VendorValues = new VendorValues
+        var shopNotes = new List<string>();
+        foreach (var shop in Shops(v))
         {
-            StartHour = (ushort)hrs[0].GetInt32(), EndHour = (ushort)hrs[1].GetInt32(),
-            BuySellEverythingNotInList = true, BuysNonStolenItems = true,
-        };
+            if (!vendorChestRefs.TryGetValue(shop.chest, out var chestRef))
+            {
+                // a chest outside the converted interiors (Skyrim's outdoor stalls: Carlotta, Anoriath, Fralia in
+                // WhiterunWorld, Eorlund at the Skyforge, Alvor in Tamriel's persistent cell): our invisible stock
+                // container goes with the vendor, persistent, in the cell the vendor is placed in, 10 m under the
+                // vendor's spot (Starfield's vendor containers are persistent references nobody reaches; where they
+                // stand does not matter: supported hypothesis, the in-game check)
+                var (acell, apos) = placedActorAt[npc];
+                var oref = new PlacedObject(Id($"REFR:vendorchest:{shop.chest}"), release)
+                {
+                    Base = new FormLinkNullable<IPlaceableObjectGetter>(VendorContainer(shop.chest, v)),
+                    Position = new P3Float(apos.X, apos.Y, apos.Z - 10f),
+                };
+                oref.MajorRecordFlagsRaw |= 0x400;
+                acell.Persistent.Add(oref);
+                vendorChestRefs[shop.chest] = chestRef = oref.FormKey;
+                shopNotes.Add($"chest {shop.chest} not in a converted cell: placed under {npc}");
+            }
+            var fac = FactionFor(shop.faction);
+            fac.Flags |= Faction.FactionFlag.Vendor;
+            fac.MerchantContainer.SetTo(chestRef);
+            fac.VendorValues = new VendorValues
+            {
+                // Skyrim's hours (Starfield's own vendors are all 0-24); the scene's time condition does the closing
+                StartHour = (ushort)shop.hours[0].GetInt32(), EndHour = (ushort)shop.hours[1].GetInt32(),
+                BuySellEverythingNotInList = true, BuysNonStolenItems = true,
+            };
+            shopNotes.Add($"{fac.EditorID} {fac.FormKey} from {chestRef}, {shop.hours[0]}-{shop.hours[1]}");
+        }
+        var hrs = v.TryGetProperty("hours", out var hj) ? hj : Shops(v).First().hours;
         var aid = aliasId++;
         // the vendor by its placed reference (persistent); the vanilla ones name a unique actor
         vq.Aliases.Add(new QuestReferenceAlias { ID = aid, Name = npc, ForcedReference = new FormLinkNullable<IPlacedGetter>(actorRef) });
@@ -2429,12 +2471,41 @@ if (vendorsRoot is JsonElement vr1)
             CompareOperator = CompareOperator.EqualTo, ComparisonValue = 1,
             Data = new GetIsAliasRefConditionData { FirstParameter = (int)aid, RunOnType = Condition.RunOnType.Subject },
         });
+        sc.Conditions.AddRange(OpenHours(hrs[0].GetInt32(), hrs[1].GetInt32()));
         vq.Scenes.Add(sc);
-        Console.WriteLine($"vendors: {npc} trades from {chestRef} (faction {fac.EditorID} {fac.FormKey}, hours {hrs[0]}-{hrs[1]}); " +
+        Console.WriteLine($"vendors: {npc}: {string.Join("; ", shopNotes)}; open {hrs[0]}-{hrs[1]}; " +
                           $"scene {sc.EditorID} {sc.FormKey}: \"{v.GetProperty("player_line").GetString()}\"; " +
                           $"{npcTopic.Responses.Count} answers, {voiced} voiced (voice type {vtEdid ?? "none"}{(vendorVoice == null ? ", no VENDOR_VOICE" : "")})");
     }
     if (vq.Scenes.Count > 0) mod.Quests.Add(vq);
+}
+// The shop's hours as scene conditions (2026-12-04, owner: "adjust for open and close hours"): Skyrim offers the trade
+// line only while GetOffersServicesNow (the faction's VENV hours and place) holds; Starfield's vendors are all open 0-24
+// (146 vendor factions in Starfield.esm, two at 0-0) and only 5 of its scenes use GetOffersServicesNow, so the hours are
+// spelled out with GetCurrentTime (game hour): start <= hour < end, or past midnight (start > end) hour >= start OR
+// hour < end. 0-24 needs none.
+static List<Condition> OpenHours(int start, int end)
+{
+    var cs = new List<Condition>();
+    if (start == 0 && end >= 24) return cs;
+    ConditionFloat Hour(CompareOperator op, int h) => new()
+    {
+        CompareOperator = op, ComparisonValue = h,
+        Data = new GetCurrentTimeConditionData { RunOnType = Condition.RunOnType.Subject },
+    };
+    if (start <= end)
+    {
+        if (start > 0) cs.Add(Hour(CompareOperator.GreaterThanOrEqualTo, start));
+        if (end < 24) cs.Add(Hour(CompareOperator.LessThan, end));
+    }
+    else
+    {
+        var a = Hour(CompareOperator.GreaterThanOrEqualTo, start);
+        a.Flags |= Condition.Flag.OR;
+        cs.Add(a);
+        cs.Add(Hour(CompareOperator.LessThan, end));
+    }
+    return cs;
 }
 // owner factions' members (2026-11-30): each placed NPC joins the furniture-owning factions it is in in Skyrim
 // (make_schedule.py "factions"), at its Skyrim rank

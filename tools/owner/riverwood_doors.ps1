@@ -53,6 +53,10 @@ param(
     [string]$Vendors = "",
     # with -Vendors: skyrim_voice.py --info's --out folder (the answers' converted Skyrim audio); missing = silent answers
     [string]$VendorVoice = "C:\Modding\work\voice_vendors",
+    # 2026-12-04 (owner: "all vendors in riverwood and whiterun ... open and close hours"): without -Vendors, with -Items
+    # and NPCs, every vendor among the NPCs (scripts\npc\vendors.py -> <Work>\vendors.json, their answers' audio into
+    # -VendorVoice); -NoVendors for none
+    [switch]$NoVendors,
     [switch]$NoOutdoorItems,      # with -Items: leave the outdoor food / drink / clutter around -NavAround as statics
     [switch]$NoOutdoorFurniture,  # with -Furniture: leave the outdoor benches / chairs / forge around -NavAround as they are
     [string]$Faces = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods\S2S Face Test\faces.json",
@@ -236,6 +240,28 @@ if ($Furniture -and -not $NoOutdoorFurniture) { $args1 += @("--exterior-furnitur
 # outdoor items (2026-11-21, owner: "lets add items to riverwood exterior too"): food, drink, potions and clutter around
 # -NavAround become real items outside too (their models converted with the interiors)
 if ($Items -and -not $NoOutdoorItems) { $args1 += @("--exterior-items", $NavAround, "--exterior-radius", $NavRadius, "--exterior-world", $NavWorld) }
+# all vendors (2026-12-04, owner: "Can we add all of that for all vendors in riverwood and whiterun"): every NPC of this
+# build in a Skyrim vendor faction with a chest and hours, with Skyrim's trade answers (scripts\npc\vendors.py; docs\npc\
+# vendors.md "All vendors"); the answers converted as the greetings are (ffmpeg, Wwise, lips; reused when already there)
+if (-not $Vendors -and -not $NoVendors -and -not $NoActors -and $Items -and $Actors.Count -gt 0) {
+    Step "1b. the vendors among the NPCs"
+    $va = @("--skyrim-data", $SKY, "--out", (Join-Path $Work "vendors.json"))
+    foreach ($n in ($Actors -join ",").Split(",")) { if ($n.Trim()) { $va += @("--npc", $n.Trim()) } }
+    $ffmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+    if (-not $ffmpeg) {
+        $ffmpeg = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+    }
+    $wwise = "C:\Audiokinetic\Wwise_2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe"
+    if ($ffmpeg -and (Test-Path $wwise)) {
+        $va += @("--voice-out", $VendorVoice, "--ffmpeg", $ffmpeg, "--starfield", $SF, "--wwise", $wwise, "--lips")
+    } else {
+        Write-Host "vendors: no ffmpeg / Wwise found: the answers stay silent unless -VendorVoice has them" -ForegroundColor Yellow
+    }
+    Run python -I scripts\npc\vendors.py @va
+    if ($LASTEXITCODE -ne 0) { Fail "vendors" }
+    $Vendors = Join-Path $Work "vendors.json"
+}
 # vendors' stock (2026-12-04, owner: "Yes, stock next"): with -Vendors and -Items the merchant chests' items get their
 # models converted here and become items in step 2e (vendor_stock.py; docs/npc/vendors.md "Stock")
 if ($Vendors -and $Items) { $args1 += @("--stock-from", (Resolve-Path $Vendors).Path) }

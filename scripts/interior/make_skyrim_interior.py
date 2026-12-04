@@ -60,7 +60,7 @@ def vendor_stock_models(esm, vendors_json, by_model):
     import vendor_stock
     from fo4sf import packages
     with open(vendors_json, encoding="utf-8") as fh:
-        chests = [v["chest"] for v in json.load(fh)["vendors"]]
+        chests = vendor_stock.vendor_chests(json.load(fh)["vendors"])
     ix = packages.Index(esm)
     try:
         stock = vendor_stock.collect(ix, chests)

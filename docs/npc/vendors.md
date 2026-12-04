@@ -154,3 +154,47 @@ the voice archive: 0007F6BC "Take a look." and the general-goods 000806A4 / 000A
   VendorGoldMisc. The prices are the donors' and make no sense: Cow Hide 0 (donor Artifact_ETA; Skyrim 10), Deer Hide
   655 (AncientBranch01; Skyrim 10), Clothes Iron 655 (HopeTech_TrophyPlate01A; Skyrim 7), Grand Soul Gem 140
   (Deskfan01; Skyrim 200).
+
+## All vendors (2026-12-04, owner: "Can we add all of that for all vendors in riverwood and whiterun, we'll need to adjust for open and close hours as well")
+- **Who:** `scripts/npc/vendors.py` reads Skyrim.esm for the build's NPCs. A vendor is in a vendor faction (FACT DATA
+  0x4000) at rank >= 0 whose faction has a chest (VENC) and hours (VENV start != end). Left out: the followers'
+  CurrentFollowerFaction (no chest) and WhiterunBanneredMareFaction (0-0, though it names Belethor's chest).
+  riverwood_doors.ps1 runs it on its own (with -Items and NPCs, no -Vendors; -NoVendors for none) into
+  `<work>\vendors.json`, and whiterun_interiors.ps1 passes through.
+- **Answers:** Skyrim's OfferServicesTopic lines whose conditions pass for the NPC (skyrimdialog.verdict).
+  - Each line needs JobMerchantFaction and a job faction, e.g. innkeeper, blacksmith, apothecary, fletcher, misc or
+    spells.
+  - DialogueGeneric's quest conditions count too: GetIsVoiceType DefaultNPCVoiceTypes. Its function 700 == 0 is not
+    modelled and is left out.
+  - GetOffersServicesNow (function 255: the shop's hours and place) is left out, because the hours become the
+    scene's.
+  - Of the passing lines, only the ones with a voice file for the NPC's voice type are kept.
+  - An NPC with none gets no trade line, as in Skyrim.
+  - Lucan's four come out the same as the hand-picked test.
+- **Voice:** one skyrim_voice.py run for all vendors, `--info NPC:HEX`, so each converts only its own answers. Same
+  chain as before (ffmpeg, Wwise, lips), into -VendorVoice; lines already converted are reused.
+- **Found (2026-12-04, verified from Skyrim.esm):**
+  - Riverwood: Orgnar (inn, 0-23), Alvor (smith, 0-24), Lucan and Camilla (the Trader, 7-20; one faction and chest).
+  - Whiterun: Carlotta and Anoriath (stalls), Fralia (jewels), Belethor (general goods), Ulfberth and Adrianne
+    (Warmaiden's), Arcadia and Ahlam (Arcadia's Cauldron), Hulda and Saadia (the Bannered Mare), Elrindir (the
+    Drunken Huntsman), Farengar (spells) and Eorlund (the Skyforge, 0-23). Most shops are 8-20; the inns and
+    Farengar are 0-24.
+  - Adrianne trades for two factions with one chest: Warmaiden's 8-20 and the forge outside 6-20; her scene is open
+    6-20.
+  - Ysolda is in Belethor's faction but no OfferServicesTopic line passes for her (no job faction). **Unresolved:**
+    whether she trades in Skyrim through a line of her own.
+- **One container per chest:** shared by the NPCs and factions that name it (`CONT:vendor:<chest>`,
+  S2S_VendorChest_<Skyrim chest EditorID>).
+  - Chests outside the converted interiors are placed persistent in the vendor's own cell, 10 m under the vendor's
+    spot: Carlotta's, Anoriath's and Fralia's in WhiterunWorld, Eorlund's, and Alvor's in Tamriel's persistent cell.
+  - Starfield's vendor containers are persistent references nobody reaches. **Supported hypothesis** that where they
+    stand does not matter; checked in game with Carlotta / Alvor.
+- **Hours:**
+  - Skyrim: the trade line shows only while GetOffersServicesNow holds.
+  - Starfield (verified from Starfield.esm, 2026-12-04): all 146 vendor factions are 0-24 (two 0-0), and only 5 scenes
+    use GetOffersServicesNow (e.g. DialogueRedMile_Sati_TL_Vendor).
+  - So each vendor's trade scene gets GetCurrentTime conditions: hour >= open AND hour < close, or an OR past midnight;
+    0-24 gets none. The factions keep Skyrim's hours in VENV too.
+  - **To check in game:** Lucan offers trade at 10:00 and not at 21:00 (wait an hour or two in game, or
+    `set gamehour to 21`).
+- The quest is S2S_Vendors_<plugin>, one per plugin, so Riverwood's and Whiterun's never share an EditorID.

@@ -17,14 +17,14 @@ class VendorsCsTest(unittest.TestCase):
 
     def test_chest_becomes_persistent_container(self):
         i = self.cs.index("else if (vendorChests.TryGetValue(src, out var vch))")
-        self.assertIn("VendorContainer(vch)", self.cs[i:i + 600])
+        self.assertIn("VendorContainer(src, vch)", self.cs[i:i + 600])
         self.assertIn("else if (vendorChestRefs.ContainsKey(src)) { obj.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(obj); }", self.cs)
-        j = self.cs.index("FormKey VendorContainer(JsonElement v)")
+        j = self.cs.index("FormKey VendorContainer(string chest, JsonElement v)")
         self.assertIn("TryResolve<IContainerGetter>", self.cs[j:j + 800])
 
     def test_faction_is_vendor_with_the_chest(self):
         b = self.block
-        self.assertIn("FactionFor(v.GetProperty(\"faction\")", b)        # S2S_<Skyrim faction>: the NPC joins it
+        self.assertIn("FactionFor(shop.faction)", b)        # S2S_<Skyrim faction>: the NPC joins it
         self.assertIn("Faction.FactionFlag.Vendor", b)
         self.assertIn("MerchantContainer.SetTo(chestRef)", b)
         self.assertIn("BuySellEverythingNotInList = true", b)
@@ -74,7 +74,7 @@ class VendorStockCsTest(unittest.TestCase):
         self.assertIn("ItemBase(key)", body)
 
     def test_container_takes_the_chest(self):
-        self.assertIn('StockContainer(c, v.GetProperty("chest").GetString()!);', self.cs)
+        self.assertIn('StockContainer(c, chest);', self.cs)
         i = self.cs.index("void StockContainer(Container c, string chestKey)")
         self.assertIn("c.Items = new ExtendedList<ContainerEntry>();", self.cs[i:i + 800])
 
