@@ -79,6 +79,27 @@ data yet, owner queue step 9):
 - Open: skin pieces of two items in one outfit both sit on the skin template's slot (13), so only one may show;
   leveled outfit entries resolve as gear_fit does (first entry giving armor, all with Use All).
 
+### Helmets, hoods and circlets (2026-12-04; offline only, in game unverified)
+
+Owner: "it might be time to try our hand at helmets". Head gear stays out of the outfit fit (2026-11-08, the iron
+helmet: the neck steps wrapped it like a collar, its eye-shadow shape drew as a band); it is converted the way
+Starfield's hats are worn, by `scripts/armor/helmet_pack.py` (steps in `src/fo4sf/helmetfit.py`), into its own test
+plugin S2SHelmets.esm:
+
+- placed on Starfield's head of each sex by the measured head fit the Skyrim hairs and KS wigs use (verified on the
+  head in game for those), its weights moved to the Starfield bones they map to (C_Head; neck bones for neck guards);
+- pushed out of Starfield's head by `--gap` (3 mm) where the skulls differ (skyrimhair.push_out, one smooth field);
+  `helmet_pack.json` gives per item and sex the points inside the head before and after;
+- shapes with no texture (falling back to the neutral material) are left out: the iron helmet's eye-shadow band;
+- the model and its `_facebones.nif` twin (what the player and named NPCs draw; the wigs were invisible without it);
+  female face bones read as for the verified wigs, the male ones from the vanilla hat's own male file (unverified);
+- one ARMO / ARMA per item copied from a vanilla hat (ArmorTypeApparelHead), male and female models, on the Hat
+  slot; the hair hidden when the Skyrim item hid it (slots 31 / 41), squashed as under Starfield's hats for open
+  helmets (slot 30 only), shown under circlets.
+
+Not yet: helmets in item_convert's outfits (guards), hoods and neck guards against the body (only the head is pushed
+out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.
+
 ### Clothing as items, first run (owner, 2026-11-09; verified in game)
 item_convert on Ysolda: FarmClothesOutfit04 -> ClothesFarmClothes04 (S2S_Skin slot 13 + dress slots 3 / 5) and
 ClothesFarmBoots04 (slot 7), male and female meshes per part, one OTFT. The male and female test NPCs each wear their

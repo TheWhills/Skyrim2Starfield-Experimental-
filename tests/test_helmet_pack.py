@@ -1,0 +1,198 @@
+"""fo4sf.helmetfit and scripts/armor/helmet_pack.py (Skyrim head gear as Starfield head apparel), synthetic data."""
+import os
+import struct
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "armor"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from fo4sf import helmetfit, nif, sfnif, sfplugin, skyrimhair  # noqa: E402
+import helmet_pack as HP  # noqa: E402
+from test_smpcloth import hair_nif_bytes, sf_world  # noqa: E402
+
+
+def sphere(centre, r, n=40, top_only=False):
+    """Points and outward normals on a sphere (a stand-in head)."""
+    pts = []
+    for i in range(n):
+        el = np.pi * (i + 0.5) / n - np.pi / 2
+        if top_only and el < 0:
+            continue
+        for j in range(2 * n):
+            az = np.pi * j / n
+            pts.append((np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)))
+    nrm = np.array(pts)
+    return np.asarray(centre, float) + r * nrm, nrm
+
+
+def shell(points, name=b"Helmet"):
+    pts = np.asarray(points, float)
+    sh = skyrimhair.HairShape(name, pts, np.zeros((0, 3)), np.zeros((0, 3)), [(0.0, 0.0)] * len(pts), [],
+                              [[("C_Head", 1.0)] for _ in pts], -1, -1, -1)
+    return skyrimhair.Hair([sh], [], {}, {})
+
+
+class SlotTests(unittest.TestCase):
+    def test_head_gear(self):
+        self.assertTrue(helmetfit.is_head_gear([30, 31]))
+        self.assertTrue(helmetfit.is_head_gear([42]))
+        self.assertFalse(helmetfit.is_head_gear([32, 30, 31]))     # a robe with its hood: body gear
+        self.assertFalse(helmetfit.is_head_gear([33]))
+
+    def test_hair_and_bits(self):
+        self.assertEqual(helmetfit.hair_mode([30, 31]), "hide")
+        self.assertEqual(helmetfit.hair_mode([31]), "hide")
+        self.assertEqual(helmetfit.hair_mode([30]), "morph")
+        self.assertEqual(helmetfit.hair_mode([42]), "keep")
+        self.assertEqual(helmetfit.head_bits([30, 31, 43]), 0x11)  # Hat + Hide Hair
+        self.assertEqual(helmetfit.head_bits([30]), 0x12)          # Hat + Morph Hair, as the vanilla Akila hat
+        self.assertEqual(helmetfit.head_bits([42]), 0x10)          # Hat only: the hair shows under a circlet
+
+
+class FitTests(unittest.TestCase):
+    def setUp(self):
+        self.head_pts, self.head_nrm = sphere((0, 0, 1.6), 0.1)
+
+    def test_sunk_shell_pushed_out(self):
+        pts, _n = sphere((0, 0, 1.6), 0.097, n=20, top_only=True)     # 3 mm inside the head
+        out, rep = helmetfit.fit(shell(pts), self.head_pts, self.head_nrm, gap=0.003)
+        self.assertGreater(rep["before"]["inside"], 0)
+        self.assertEqual(rep["after"]["inside"], 0)
+        r = np.linalg.norm(out.shapes[0].positions - (0, 0, 1.6), axis=1)
+        self.assertGreater(r.min(), 0.1 + 0.003 - 0.001)              # gap kept (the head is sampled, not smooth)
+        self.assertLess(r.max(), 0.1 + 0.003 + 0.002)                  # and no more than needed
+
+    def test_clear_shell_untouched(self):
+        pts, _n = sphere((0, 0, 1.6), 0.115, n=20, top_only=True)     # 15 mm off the head
+        out, rep = helmetfit.fit(shell(pts), self.head_pts, self.head_nrm, gap=0.003)
+        np.testing.assert_allclose(out.shapes[0].positions, pts)
+        self.assertEqual(rep["push"]["vertices_moved"], 0)
+        self.assertAlmostEqual(rep["after"]["median_mm"], 15.0, delta=0.5)
+
+    def test_untextured_shape_left_out(self):
+        h = skyrimhair.Hair(shell([(0, 0, 1.7)], b"Iron").shapes + shell([(0, 0, 1.7)], b"Shades").shapes,
+                            [], {}, {})
+        kept, mats, backs, dropped = helmetfit.keep_shapes(h, ["materials\\iron.mat", None], [True, False])
+        self.assertEqual([s.name for s in kept.shapes], [b"Iron"])
+        self.assertEqual((mats, backs, dropped), (["materials\\iron.mat"], [True], ["Shades"]))
+
+
+def template_records():
+    arma = (b"ARMA", bytes(24), [(b"EDID", b"Hat_AA\0"), (b"BO64", struct.pack("<Q", 0x12) + b"\x05\x00"),
+                                 (b"MOD2", b"Clothes\\hat_m.nif\0"), (b"FLLD", b"\x01"),
+                                 (b"MOD3", b"Clothes\\hat_f.nif\0"), (b"FLLD", b"\x02")], 0x100)
+    armo = (b"ARMO", bytes(24), [(b"EDID", b"Hat\0"), (b"FULL", b"Hat\0"), (b"BO64", struct.pack("<Q", 0x12)),
+                                 (b"INDX", struct.pack("<H", 0)), (b"MODL", struct.pack("<I", 0x100)),
+                                 (b"KSIZ", struct.pack("<I", 1)), (b"KWDA", struct.pack("<I", 0x77))], 0x200)
+    return armo, arma
+
+
+class RecordTests(unittest.TestCase):
+    def test_records_per_sex_and_hair(self):
+        armo, arma = template_records()
+        aa, ao = HP.helmet_records(armo, arma, 0, "S2S_Helmet_ArmorIronHelmet", "Iron Helmet (Skyrim)",
+                                   "s2s\\helmets\\iron_m.nif", "s2s\\helmets\\iron_f.nif", [30, 31])
+        a = dict(aa[2])
+        self.assertEqual((a[b"MOD2"], a[b"MOD3"]), (b"s2s\\helmets\\iron_m.nif\0", b"s2s\\helmets\\iron_f.nif\0"))
+        self.assertEqual(a[b"BO64"], struct.pack("<Q", 0x11) + b"\x05\x00")     # tail bytes kept
+        o = dict(ao[2])
+        self.assertEqual(o[b"BO64"], struct.pack("<Q", 0x11))
+        self.assertEqual(o[b"MODL"], struct.pack("<I", aa[3]))                  # the ARMO wears the new addon
+        self.assertEqual(o[b"KWDA"], struct.pack("<I", 0x77))                   # head apparel keyword kept
+        self.assertEqual((sfplugin.edid(ao[2]), o[b"FULL"]), ("S2S_Helmet_ArmorIronHelmet", b"Iron Helmet (Skyrim)\0"))
+
+    def test_one_sex_and_missing_female_model(self):
+        armo, arma = template_records()
+        male_only = (arma[0], arma[1], arma[2][:4], arma[3])          # MOD2 and its FLLD only
+        aa, _ao = HP.helmet_records(armo, male_only, 0, "S2S_Helmet_X", "X", "m.nif", "f.nif", [42])
+        self.assertEqual([s for s, _d in aa[2]], [b"EDID", b"BO64", b"MOD2", b"FLLD", b"MOD3"])
+        self.assertEqual(dict(aa[2])[b"MOD3"], b"f.nif\0")
+        aa, _ao = HP.helmet_records(armo, arma, 0, "S2S_Helmet_X", "X", "", "f.nif", [42])
+        self.assertEqual((dict(aa[2])[b"MOD2"], dict(aa[2])[b"MOD3"]), (b"f.nif\0", b"f.nif\0"))   # the other sex's
+        self.assertEqual(struct.unpack_from("<Q", dict(aa[2])[b"BO64"])[0], 0x10)
+
+    def test_sex_model_and_head_items(self):
+        _armo, arma = template_records()
+        self.assertEqual(HP.sex_model(arma, True), "Clothes\\hat_f.nif")
+        self.assertEqual(HP.sex_model(arma, False), "Clothes\\hat_m.nif")
+        inv = {"armo": {1: {"edid": "ArmorIronHelmet", "slots": [30, 31], "addons": [9], "non_playable": False},
+                        2: {"edid": "ArmorIronCuirass", "slots": [32], "addons": [9], "non_playable": False},
+                        3: {"edid": "DummyHelmet", "slots": [30], "addons": [9], "non_playable": True},
+                        4: {"edid": "ClothesCirclet01", "slots": [42], "addons": [9], "non_playable": False,
+                            "full": "Silver Circlet"}}}
+        self.assertEqual(HP.head_items(inv), [("ArmorIronHelmet", [30, 31], None),
+                                              ("ClothesCirclet01", [42], "Silver Circlet")])
+
+
+def read(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+class FakeConv:
+    neutral = "materials\\neutral.mat"
+
+    def __init__(self):
+        self.material_errors = {}
+
+    def _shape_material(self, n, s):
+        return "materials\\s2s\\helmet.mat"
+
+
+class BuildTests(unittest.TestCase):
+    def test_build_one_writes_model_and_face_bone_twin(self):
+        w = sf_world()
+        head = w["C_Head"][:3, 3]
+        hp, hn = sphere(head + (0, 0, 0.03), 0.06)       # a head the synthetic model's top sits inside
+        ctx = types.SimpleNamespace(head_scale=skyrimhair.HEAD_SCALE, head_offset=list(skyrimhair.HEAD_OFFSET),
+                                    head_surface=(hp, hn))
+        face_world = np.eye(4)
+        face_world[:3, 3] = head + (0, 0, 0.1)
+        fb = ("faceBone_C_HeadTop", face_world, {"faceBone_C_HeadTop": face_world}, b"", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            row = HP.build_one(hair_nif_bytes(), FakeConv(), w, ctx, fb, tmp, "s2s/helmets/x_f", 0.003)
+            self.assertTrue(row["ok"], row)
+            self.assertEqual(row["model"], "s2s\\helmets\\x_f.nif")
+            self.assertEqual(row["bones"], ["C_Head"])
+            self.assertIn("after", row["fit"])
+            main, face = (nif.parse(read(os.path.join(tmp, "meshes", "s2s", "helmets", f)))
+                          for f in ("x_f.nif", "x_f_facebones.nif"))
+            self.assertEqual(sfnif.parse_skin(main)["bones"], [b"C_Head"])
+            self.assertEqual(sfnif.parse_skin(face)["bones"], [b"faceBone_C_HeadTop"])
+
+    def test_untextured_model_not_written(self):
+        conv = FakeConv()
+        conv._shape_material = lambda n, s: conv.neutral
+        ctx = types.SimpleNamespace(head_scale=skyrimhair.HEAD_SCALE, head_offset=list(skyrimhair.HEAD_OFFSET),
+                                    head_surface=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            row = HP.build_one(hair_nif_bytes(), conv, sf_world(), ctx, None, tmp, "s2s/helmets/x_m", 0.003)
+            self.assertFalse(row["ok"])
+            self.assertEqual(row["left_out_no_texture"], ["KSSMP_Test"])
+            self.assertFalse(os.path.exists(os.path.join(tmp, "meshes")))
+
+
+class ArgsTests(unittest.TestCase):
+    def test_list(self):
+        inv = {"armo": {1: {"edid": "ArmorIronHelmet", "slots": [30, 31], "addons": [9], "non_playable": False}},
+               "arma": {}}
+        with tempfile.TemporaryDirectory() as tmp:
+            open(os.path.join(tmp, "Skyrim.esm"), "wb").close()
+            with mock.patch.object(HP.skyrimarmor, "read_armor", return_value=inv), \
+                    mock.patch("builtins.print") as pr:
+                self.assertEqual(HP.main(["--skyrim-data", tmp, "--list"]), 0)
+            self.assertIn("ArmorIronHelmet", pr.call_args_list[0][0][0])
+            with mock.patch.object(HP.skyrimarmor, "read_armor", return_value=inv):
+                with self.assertRaises(SystemExit):              # building needs --starfield and the rest
+                    HP.main(["--skyrim-data", tmp, "--armor", "ArmorIronHelmet"])
+
+
+if __name__ == "__main__":
+    unittest.main()

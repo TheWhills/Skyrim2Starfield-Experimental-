@@ -46,6 +46,7 @@ Starfield must be closed while a script writes into the mods folders.
 | Test NPCs: S2SFaceTest.esm, `faces.json` (NPC ids), face textures | `$mods\S2S Face Test` (`$face`) |
 | Race heads test: S2SRaceTest.esm, head morph.dat, `race_heads.json` (NPC ids) | `$mods\S2S Race Test` |
 | Converted hair / beards: S2SSkyrimHairs.esm | `$mods\S2S Skyrim Hairs` (`$hairs`) |
+| Helmets test pack (2026-12-04): S2SHelmets.esm, `helmet_pack.json` | `$mods\S2S Helmets` |
 | Merged looks-menu lists: S2SLooksMenu.esm (written by race_heads / skyrim_hairs; enable it, load it last) | `$mods\S2S Looks Menu` |
 | Voice test (a second S2SFaceTest.esm under Sound\Voice) | `$mods\S2S Voice Swap Test` |
 | More Sliders (face-bone mod) | `$mods\More-Sliders Complete` (`$ms`, `$cs`) |
@@ -546,6 +547,17 @@ A Skyrim armor set instead of an NPC's outfit (the NPC only gives race and sex; 
 
 ```powershell
 python -I scripts\armor\gear_fit.py --skyrim-data $sky --starfield $sf --npc Ralof --armor ArmorIronCuirass --armor ArmorIronGauntlets --armor ArmorIronBoots --name IronArmor --full "Iron Armor (S2S)" --out $armor --add --debug-dir C:\Modding\work\debug_iron
+```
+
+Helmets, hoods and circlets as Starfield head apparel (2026-12-04, test pack; `--list` prints Skyrim's head items
+with their EditorIDs; equip in game like a hat, the FormIDs are printed at the end and in `README.txt`):
+
+```powershell
+python -I scripts\armor\helmet_pack.py --skyrim-data $sky --list
+```
+
+```powershell
+python -I scripts\armor\helmet_pack.py --skyrim-data $sky --starfield $sf --texconv C:\Modding\tools\texconv.exe --out "$mods\S2S Helmets" --armor ArmorIronHelmet
 ```
 
 Test NPCs with their faces, converted hair, Starfield beards and their outfits:
