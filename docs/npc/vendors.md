@@ -90,3 +90,18 @@ PluginSpike `VENDORS` (riverwood_doors.ps1 `-Vendors tools\owner\vendor_test_luc
   Lucan's "Take a look." (silent: no voice file yet), VendorInfoScript on his line.
 What to check in game: talk to Lucan; the line shows among the choices; choosing it opens the barter menu with
 Starfield's general goods. If the line does not show: the scene start is the open question above.
+
+### Result in game (2026-12-04, owner's screenshots): **verified**
+- Talking to Lucan, "What have you got for trade?" shows as a choice under his greeting; choosing it, Lucan's "Take a
+  look." shows as a subtitle (no audio: no voice file) and the barter menu opens: vendor credits 1500, 133 Starfield
+  general goods (weapons, ammo, a spacesuit, aid, resources). So a scene built as Starfield's vendor scenes (flags
+  0x2814, GetIsAliasRef condition, player line then the NPC's line with VendorInfoScript) is offered by the dialogue
+  menu with nothing else pointing at it.
+- Still Starfield's: the stock (the template's leveled list) and the silent answer.
+
+### Lucan's line in Skyrim (Skyrim.esm, Skyrim - Voices_en0.bsa)
+He has no barter line of his own: OfferServicesTopic's shared merchant lines, conditioned on GetInFaction
+JobMerchantFaction (+ JobMiscFaction for the general goods ones), voiced per voice type. His (MaleSlyCynical) are all in
+the voice archive: 0007F6BC "Take a look." and the general-goods 000806A4 / 000A963D / 000A963E
+(dialoguege_offerservicesto_<INFO>_1.fuz). Note: actors.json has him at rank -1 in JobMerchantFaction / JobMiscFaction
+(**unresolved**: whether a quest script raises it in Skyrim; our trade scene does not depend on it).
