@@ -124,3 +124,6 @@ the voice archive: 0007F6BC "Take a look." and the general-goods 000806A4 / 000A
 - **Supported hypothesis**, to check in game: that the game loads "<plugin> - Voices_en.ba2" for a plugin of ours as
   it does for the DLCs, and that the voice folder is the INFO's plugin (FO4Port.esm) though the voice type is
   S2SFaceTest.esm's. If he stays silent: the files loose in Data\Sound\Voice\FO4Port.esm\... tell the two apart.
+- **Verified in game (2026-12-04, owner: "He speaks"):** Lucan speaks his answer. So a plugin of ours gets its
+  "<plugin> - Voices_en.ba2" loaded like the DLCs', and the voice folder is the INFO's plugin (fo4port.esm) even with a
+  voice type from another plugin (S2SFaceTest.esm).
