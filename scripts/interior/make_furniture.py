@@ -90,6 +90,13 @@ TEMPLATES = {
     # AnimFurnWipeTable; furniture\wipetable: Enter / EnterInstant / Exit / QuickExit, Idle, 3 flavors)
     "smith_table": ("003B2A66", "NPCWipeTable"),                   # Skyrim's armor workbench (Workbench set)
 }
+# Skyrim's invisible sit markers (InvisibleChairMarker*, SitCrossLeggedMarker, SitLedgeMarker, KneelingMarker ... on
+# stumps, bed edges, ledges, the floor: FURN with the record flag Is Marker) have no model of their own. With TEMPLATES'
+# drawn chair they showed the template's (2026-12-04, owner: "all these starfield chairs" on a Riverwood stump, a bed,
+# Whiterun's rooms). They copy Starfield's own invisible sit markers, same keywords as the drawn ones (SfInspect,
+# verified: NPCInvChairSit_Free 0005B0A6 / NPCInvBenchSit 000858F1, record flags 10802010, Markers\InvisibleGeneric01.nif)
+MARKER_TEMPLATES = {"chair": ("0005B0A6", "NPCInvChairSit_Free"),
+                    "bench": ("000858F1", "NPCInvBenchSit")}
 SPECIAL = {"bartender", "lean_counter", "lean_table", "hammer", "sweep", "arms_crossed", "browse", "arms_front", "stand",
            "scrape", "forge", "grindstone", "smith_table",
            # crafting stations (2026-11-09, owner: E on our alchemy lab put the player inside it facing away, no menu;
@@ -592,6 +599,8 @@ def build(ix, cells, archives, marker_z="floor", targets=(), shift=None, craftin
             skipped.append(f"{rec['edid']}: {kind} but no marker positions in its NIF (no --skyrim-data?); left as a static")
             continue
         real_model = rec["type"] == "FURN" and not rec["is_marker"]
+        if not real_model and kind in MARKER_TEMPLATES:
+            form, tedid = MARKER_TEMPLATES[kind]          # an invisible marker stays invisible
         bases[key] = {"edid": rec["edid"], "type": rec["type"], "kind": kind, "template": form, "template_edid": tedid,
                       "model": rec.get("model") if real_model else None, "markers": markers(rec, kind, marker_z)}
         if (kind in SPECIAL and kind not in CRAFT_KINDS) or anim_set_for(bases[key]) in SKYRIM_SPOT_SETS:
