@@ -2185,6 +2185,8 @@ def child_baked_face(row, n, npcs, real, npc_recs, human, baked, sf_data, out, r
     adult = target_skin(n, npcs, real)[0] if real is not None else None
     clean = child_face_templates(npc_recs, baked, hdpt_recs) if hdpt_recs is not None else None
     tpl = pick_template(npc_recs, human, female, None, skin=(adult, FACE_ETHNICITY), baked=clean) if clean else None
+    bare = "yes" if tpl else ("no bare-faced template of this sex: any face (may show adult details)" if clean
+                              is not None else "not checked (no head parts given)")
     tpl = tpl or pick_template(npc_recs, human, female, None, skin=(adult, FACE_ETHNICITY), baked=baked)
     if tpl is None:
         return "none: no template with a baked face"
@@ -2194,7 +2196,8 @@ def child_baked_face(row, n, npcs, real, npc_recs, human, baked, sf_data, out, r
     fid = int(row["test_npc"]["form_id"], 16) if fid is None else fid
     files = write_baked_face(baked, tpl[3], fid, sf_data, out, colour=colour)
     return {"template": sfplugin.edid(tpl[2]), "template_skin": list(template_skin(tpl[2])), "adult_ston": adult,
-            "recoloured": how or "no: the template's own tone", "files": [os.path.basename(f) for f in files]}
+            "recoloured": how or "no: the template's own tone", "bare_face": bare,
+            "files": [os.path.basename(f) for f in files]}
 
 
 def derma_names(npc_recs) -> list:
