@@ -40,6 +40,16 @@ class VendorsCsTest(unittest.TestCase):
         self.assertIn("DialogTopic.SubtypeEnum.CustomScene", b)
         self.assertIn("(Quest.Flag)0x10011", b)                           # start game enabled, as the dialogue quests
 
+    def test_answers_carry_the_skyrim_voice(self):
+        """2026-12-04 (owner: "he doesn't actually say 'take a look'"): an answer with skyrim_info gets its converted
+        audio under sound/voice/<our plugin>/<the NPC's voice type>, its id in the response (TRDA)."""
+        b = self.block
+        self.assertIn('Environment.GetEnvironmentVariable("VENDOR_VOICE")', b)
+        self.assertIn('Path.Combine(outDir, "sound", "voice"', b)
+        self.assertIn("resp.WEMFile = soundId", b)
+        self.assertIn("ninfo.FormKey.ID & 0xFFFFFF", b)                   # as npc_voice.py names the greetings' files
+        self.assertIn("Flags = 0x22", b)                                  # the last answer: Random End, as vanilla
+
 
 class VendorConfigTest(unittest.TestCase):
     def test_lucan_config(self):
@@ -52,6 +62,9 @@ class VendorConfigTest(unittest.TestCase):
         for k in ("hours", "container_template", "player_line", "response_lines"):
             self.assertIn(k, v)
         self.assertTrue(v["response_lines"])
+        self.assertEqual(v["skyrim_voice_type"], "MaleSlyCynical")
+        # his OfferServicesTopic answers (Skyrim.esm): the shared merchant line and the general-goods ones
+        self.assertEqual({x["skyrim_info"] for x in v["response_lines"]}, {"0007F6BC", "000806A4", "000A963D", "000A963E"})
 
     def test_build_script_switch(self):
         with open(os.path.join(ROOT, "tools", "owner", "riverwood_doors.ps1"), encoding="utf-8-sig") as fh:
@@ -59,6 +72,8 @@ class VendorConfigTest(unittest.TestCase):
         self.assertIn("[string]$Vendors", ps.split("param(")[1])
         self.assertIn("$env:VENDORS", ps)
         self.assertIn("Env:VENDORS", ps)                                 # cleared after the build
+        self.assertIn("$env:VENDOR_VOICE", ps)
+        self.assertIn("Env:VENDOR_VOICE", ps)
 
 
 if __name__ == "__main__":

@@ -1,14 +1,35 @@
 {
-  "_note": "One-vendor trade test (2026-12-04, owner: 'Test one vendor first'; docs/npc/vendors.md). riverwood_doors.ps1 -Vendors <this file>. Lucan's Skyrim vendor faction and merchant chest; open all day for the test (Skyrim's: 7-20); the stock is a vanilla Starfield general-goods vendor's leveled list until containers / vendor lists are converted.",
+  "_note": "One-vendor trade test (2026-12-04, owner: 'Test one vendor first'; docs/npc/vendors.md). riverwood_doors.ps1 -Vendors <this file>. Lucan's Skyrim vendor faction and merchant chest; open all day for the test (Skyrim's: 7-20); the stock is a vanilla Starfield general-goods vendor's leveled list until containers / vendor lists are converted. Answers (2026-12-04): Skyrim's OfferServicesTopic merchant lines Lucan speaks (the shared one and the general-goods ones), in his voice when riverwood_doors.ps1 -VendorVoice has skyrim_voice.py --info's output (docs/npc/vendors.md).",
   "vendors": [
     {
       "npc": "LucanValerius",
       "faction": "ServicesRiverwoodRiverwoodTrader",
       "chest": "078C0B:Skyrim.esm",
-      "hours": [0, 24],
+      "hours": [
+        0,
+        24
+      ],
       "container_template": "15D3C3",
       "player_line": "What have you got for trade?",
-      "response_lines": ["Take a look."]
+      "response_lines": [
+        {
+          "text": "Take a look.",
+          "skyrim_info": "0007F6BC"
+        },
+        {
+          "text": "Oh, a bit of this and a bit of that.",
+          "skyrim_info": "000806A4"
+        },
+        {
+          "text": "Trinkets, odds and ends, that sort of thing.",
+          "skyrim_info": "000A963D"
+        },
+        {
+          "text": "Some may call this junk. Me, I call them treasures.",
+          "skyrim_info": "000A963E"
+        }
+      ],
+      "skyrim_voice_type": "MaleSlyCynical"
     }
   ]
 }

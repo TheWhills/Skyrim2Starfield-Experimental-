@@ -51,6 +51,8 @@ param(
     # 2026-12-04 (owner: "Test one vendor first"): vendors JSON for PluginSpike's VENDORS, e.g. tools\owner\vendor_test_lucan.json
     # (vendor faction, stock container, trade scene; docs/npc/vendors.md)
     [string]$Vendors = "",
+    # with -Vendors: skyrim_voice.py --info's --out folder (the answers' converted Skyrim audio); missing = silent answers
+    [string]$VendorVoice = "C:\Modding\work\voice_vendors",
     [switch]$NoOutdoorItems,      # with -Items: leave the outdoor food / drink / clutter around -NavAround as statics
     [switch]$NoOutdoorFurniture,  # with -Furniture: leave the outdoor benches / chairs / forge around -NavAround as they are
     [string]$Faces = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods\S2S Face Test\faces.json",
@@ -318,10 +320,11 @@ if ($Actors.Count -gt 0) { $env:ACTORS = Join-Path $Work "actors.json" }
 if ($Furniture) { $env:FURNITURE = Join-Path $Work "furniture.json" }
 if ($Items) { $env:ITEMS = Join-Path $Work "items.json" }
 if ($Vendors) { $env:VENDORS = (Resolve-Path $Vendors).Path }
+if ($Vendors -and $VendorVoice -and (Test-Path $VendorVoice)) { $env:VENDOR_VOICE = (Resolve-Path $VendorVoice).Path }
 $env:PLUGIN_NAME = $Plugin
 Run dotnet run --project dotnet\PluginSpike -- $staging (Join-Path $staging "manifest.json") ("@" + (Join-Path $Work "cells.txt"))
 $rc = $LASTEXITCODE
-Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:VENDORS, Env:SPIN_PARTS, Env:PLUGIN_NAME -ErrorAction SilentlyContinue
+Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:VENDORS, Env:VENDOR_VOICE, Env:SPIN_PARTS, Env:PLUGIN_NAME -ErrorAction SilentlyContinue
 if ($rc -ne 0) { Fail "PluginSpike (paste its output: compile errors name the Mutagen property)" }
 
 if ($Navmesh) {

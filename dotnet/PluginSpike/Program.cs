@@ -1049,6 +1049,11 @@ void SetOwner(PlacedObject o, JsonElement r)
 // - a scene in the quest S2S_Vendors, as Starfield's vendor scenes are: flags 0x2814, condition GetIsAliasRef the vendor,
 //   action 1 the player's line (alias -2), action 2 the NPC's answer, whose INFOs carry the vanilla VendorInfoScript (on
 //   the line's end it opens the barter menu with the dialogue target; no Papyrus of ours).
+// Voice (2026-12-04, owner: "he doesn't actually say 'take a look'"): an answer line {text, skyrim_info} with
+// VENDOR_VOICE (skyrim_voice.py --info's --out folder) gets its converted Skyrim audio: <VENDOR_VOICE>\lines\
+// <skyrim_voice_type>\<skyrim_info>_1.wem (+ .ffxanim) copied to <out>\sound\voice\<our plugin>\<the NPC's
+// Starfield voice type>\<id>.wem, the id (our INFO's FormID without its plugin byte, as npc_voice.py does) in the
+// response's TRDA. deploy_starfield.py packs sound\ into "<plugin> - Voices_en.ba2", uncompressed, as the DLCs' are.
 var vendorsPath = Environment.GetEnvironmentVariable("VENDORS");
 JsonElement? vendorsRoot = vendorsPath == null ? null : JsonDocument.Parse(File.ReadAllText(vendorsPath)).RootElement.Clone();
 var vendorChests = new Dictionary<string, JsonElement>();   // Skyrim chest reference -> its vendor
@@ -2247,6 +2252,16 @@ if (vendorsRoot is JsonElement vr1)
     // Mutagen leaves some of a new record's lists null (2026-12-04: Quest.Aliases): each one made before use
     vq.Aliases ??= new();
     var emotion = new FormKey(sfEsm, 0x0C8670);   // the vanilla vendor answers' emotion keyword
+    var vendorVoice = Environment.GetEnvironmentVariable("VENDOR_VOICE");
+    string? VoiceTypeEdid(FormKey npcKey)
+    {
+        var rec = mod.Npcs.FirstOrDefault(n => n.FormKey == npcKey);
+        if (rec == null || rec.Voice.IsNull) return null;
+        var vk = rec.Voice.FormKey;
+        foreach (var fm in faceMods.Values)
+            if (fm.VoiceTypes.FirstOrDefault(x => x.FormKey == vk) is { } vt) return vt.EditorID;
+        return SfCache().TryResolve<IVoiceTypeGetter>(vk, out var svt) ? svt.EditorID : null;
+    }
     uint aliasId = 0;
     foreach (var v in vr1.GetProperty("vendors").EnumerateArray())
     {
@@ -2281,17 +2296,38 @@ if (vendorsRoot is JsonElement vr1)
         playerTopic.Responses.Add(pinfo);
         var npcTopic = SceneTopic("Trade");
         int li = 0;
+        var vtEdid = npcRecordFor.TryGetValue(npc, out var npcKey) ? VoiceTypeEdid(npcKey) : null;
+        var skyVt = v.TryGetProperty("skyrim_voice_type", out var svj) ? svj.GetString() : null;
+        int voiced = 0;
         foreach (var line in v.GetProperty("response_lines").EnumerateArray())
         {
+            var text = line.ValueKind == JsonValueKind.String ? line.GetString()! : line.GetProperty("text").GetString()!;
+            var skyInfo = line.ValueKind == JsonValueKind.Object && line.TryGetProperty("skyrim_info", out var sij) ? sij.GetString() : null;
             var ninfo = new DialogResponses(Id($"INFO:vendor:{npc}:{li++}"), release)
             {
                 Flags = new DialogResponseFlags { Flags = 2 },   // random, as the vanilla answers
                 VirtualMachineAdapter = new DialogResponsesAdapter { Version = 6, ObjectFormat = 2 },
             };
             ninfo.VirtualMachineAdapter.Scripts.Add(new ScriptEntry { Name = "VendorInfoScript", Flags = ScriptEntry.Flag.Local });
-            ninfo.Responses.Add(new DialogResponse { ResponseText = line.GetString()!, Emotion = new FormLink<IKeywordGetter>(emotion) });
+            var resp = new DialogResponse { ResponseText = text, Emotion = new FormLink<IKeywordGetter>(emotion) };
+            var wav = vendorVoice != null && skyVt != null && skyInfo != null
+                ? Path.Combine(vendorVoice, "lines", skyVt, $"{Convert.ToUInt32(skyInfo, 16):X8}_1.wem") : null;
+            if (wav != null && vtEdid != null && File.Exists(wav))
+            {
+                var soundId = ninfo.FormKey.ID & 0xFFFFFF;
+                var vdir = Path.Combine(outDir, "sound", "voice", modKey.FileName.String.ToLowerInvariant(), vtEdid.ToLowerInvariant());
+                Directory.CreateDirectory(vdir);
+                File.Copy(wav, Path.Combine(vdir, $"{soundId:x8}.wem"), true);
+                var lip = Path.ChangeExtension(wav, ".ffxanim");
+                if (File.Exists(lip)) File.Copy(lip, Path.Combine(vdir, $"{soundId:x8}.ffxanim"), true);
+                resp.WEMFile = soundId;
+                voiced++;
+            }
+            ninfo.Responses.Add(resp);
             npcTopic.Responses.Add(ninfo);
         }
+        // the last random answer: Random End too (flags 0x22), as the vanilla vendor answers
+        if (npcTopic.Responses.Count > 0) npcTopic.Responses[^1].Flags = new DialogResponseFlags { Flags = 0x22 };
         vq.DialogTopics.Add(playerTopic);
         vq.DialogTopics.Add(npcTopic);
         var sc = new Scene(Id($"SCEN:vendor:{npc}"), release)
@@ -2323,7 +2359,8 @@ if (vendorsRoot is JsonElement vr1)
         });
         vq.Scenes.Add(sc);
         Console.WriteLine($"vendors: {npc} trades from {chestRef} (faction {fac.EditorID} {fac.FormKey}, hours {hrs[0]}-{hrs[1]}); " +
-                          $"scene {sc.EditorID} {sc.FormKey}: \"{v.GetProperty("player_line").GetString()}\"");
+                          $"scene {sc.EditorID} {sc.FormKey}: \"{v.GetProperty("player_line").GetString()}\"; " +
+                          $"{npcTopic.Responses.Count} answers, {voiced} voiced (voice type {vtEdid ?? "none"}{(vendorVoice == null ? ", no VENDOR_VOICE" : "")})");
     }
     if (vq.Scenes.Count > 0) mod.Quests.Add(vq);
 }

@@ -105,3 +105,22 @@ JobMerchantFaction (+ JobMiscFaction for the general goods ones), voiced per voi
 the voice archive: 0007F6BC "Take a look." and the general-goods 000806A4 / 000A963D / 000A963E
 (dialoguege_offerservicesto_<INFO>_1.fuz). Note: actors.json has him at rank -1 in JobMerchantFaction / JobMiscFaction
 (**unresolved**: whether a quest script raises it in Skyrim; our trade scene does not depend on it).
+
+## Lucan's answer in his own voice (2026-12-04, owner: "he doesn't actually say 'take a look'")
+- The answers are his four Skyrim merchant lines (random, the last Random End as vanilla: ENAM 0x22): 0007F6BC
+  "Take a look.", 000806A4, 000A963D, 000A963E (tools\owner\vendor_test_lucan.json: text + skyrim_info, and
+  skyrim_voice_type MaleSlyCynical).
+- Audio: `skyrim_voice.py --npc LucanValerius --info 7F6BC --info 806A4 --info A963D --info A963E --out
+  C:\Modding\work\voice_vendors` with --ffmpeg / --wwise / --lips (the greetings' chain; --info is new: only the INFOs
+  named, any topic, past the story checks). Its own --out folder, so the greetings' lines.json is not overwritten.
+- PluginSpike (VENDOR_VOICE = that folder; riverwood_doors.ps1 -VendorVoice, default C:\Modding\work\voice_vendors):
+  each answer's .wem / .ffxanim copied to `sound\voice\fo4port.esm\<the NPC's Starfield voice type>\<id>.wem`, id =
+  the INFO's FormID without its plugin byte, written to the response's TRDA (as npc_voice.py does for greetings).
+  Lucan's voice type is the face plugin's S2S_MaleSlyCynical_LucanValerius.
+- Install: deploy_starfield.py packs staging\sound into "FO4Port - Voices_en.ba2", uncompressed (vanilla's
+  SFBGS050 - Voices_en.ba2: 10,271 .wem, none compressed; its .ffxanim are in SFBGS050 - Main.ba2, also uncompressed;
+  ours sit next to the .wem). Built and installed 2026-12-04: 4 .wem + 4 .ffxanim, TRDA ids 0000128E / 1290 / 1291 /
+  1292 match the file names (read back from Data).
+- **Supported hypothesis**, to check in game: that the game loads "<plugin> - Voices_en.ba2" for a plugin of ours as
+  it does for the DLCs, and that the voice folder is the INFO's plugin (FO4Port.esm) though the voice type is
+  S2SFaceTest.esm's. If he stays silent: the files loose in Data\Sound\Voice\FO4Port.esm\... tell the two apart.

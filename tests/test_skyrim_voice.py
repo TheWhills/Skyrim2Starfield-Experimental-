@@ -215,6 +215,14 @@ class VoiceScriptTests(unittest.TestCase):
             lines = json.load(open(os.path.join(out, "lines.json")))["npcs"][0]["lines"]
             self.assertEqual([l["info"] for l in lines], ["00000A01", "00000A04"])
             self.assertEqual(lines[1]["result"], "no voice file")
+            # --info (2026-12-04, vendors): only the INFOs named, any topic, past the story checks (A05: the player's
+            # race), if the NPC speaks them (A03 is OTHER's: left out)
+            SV.main(["--skyrim-data", data, "--npc", "Ralof", "--out", out,
+                     "--info", "A02", "--info", "a05", "--info", "A03"])
+            lines = json.load(open(os.path.join(out, "lines.json")))["npcs"][0]["lines"]
+            self.assertEqual([(l["info"], l["how"], l["start"]) for l in lines],
+                             [("00000A02", "voice", "asked"), ("00000A05", "voice", "asked")])
+            self.assertEqual(lines[0]["voice_type"], "MaleNord")
 
     def test_pc_tools_are_called_as_unity_did(self):
         with tempfile.TemporaryDirectory() as d:
