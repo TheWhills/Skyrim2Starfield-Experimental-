@@ -533,3 +533,6 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
 - **Verified:** the ambient-share-only fill (noday=2) that matched the Bannered Mare leaves Warmaiden's 1 - 2 stops dark
   (mean 1.46 / 0.91): the converted candles and chandelier do not carry Skyrim's light alone. Corrects the earlier
   one-room hypothesis. docs/interior/lighting-model.md "The low-hearth rule on three lab rooms".
+- **Verified (installed Whiterun build, same spots):** with the rule, mean stops off vanilla Skyrim: Bannered Mare
+  0.85 -> 0.48, Drunken Huntsman 0.43 -> 0.18 (warmer at all four spots), Dragonsreach 0.61 -> 0.62, Warmaiden's
+  0.34 -> 0.33.

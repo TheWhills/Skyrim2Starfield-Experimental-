@@ -1635,3 +1635,20 @@ lights and those low shadow lights, every other Skyrim light stays in it. Shots:
   band is not its hearth (out of those spots). Neutral lights ~0.35 cooler than Skyrim's (above) remain.
 - In the converter: `make_skyrim_interior.FILL` (fill_without_daylight "low", SHADOW_LIGHTS hang) for every interior;
   `--no-fill` keeps the old spots. Not yet in the installed Whiterun build.
+
+### The low-hearth rule in the Whiterun build (2026-12-03, owner: "Yes" to rebuilding; verified, installed build)
+The Whiterun build with b8de2028 (FILL: SHADOW_LIGHTS hang, fill_without_daylight "low"), the same spots as "The fill
+for every interior" above (`C:\Modding\work\s2s\whiterun_check2\<room>`), stops on vanilla Skyrim; warmth main spot:
+
+| Room | entrance | room | back | upstairs | mean (before) | warmth room: Skyrim / before / now |
+|---|---|---|---|---|---|---|
+| Bannered Mare | +0.90 | +0.38 | +0.39 | -0.23 | **0.48** (0.85) | 3.98 / 2.12 / 2.89 |
+| Dragonsreach | -0.94 | -0.08 | -1.30 | +0.15 | 0.62 (0.61) | 2.29 / 1.83 / 1.83 |
+| Warmaiden's | -0.43 | -0.45 | +0.28 | +0.15 | 0.33 (0.34) | 1.77 / 1.84 / 1.85 |
+| Drunken Huntsman | -0.04 | -0.01 | -0.03 | +0.65 | **0.18** (0.43) | 2.15 / 2.09 / 2.35 |
+
+- **Verified:** the Bannered Mare in the build now gives its lab's numbers (0.48; the build's 0.85 before was the
+  unresolved lab-vs-build gap: gone with the hearths as point lights, cause still unresolved). The Drunken Huntsman,
+  whose hearth is also low, comes within 0.05 stop of Skyrim at three spots and warmer at all four (back 2.17 -> 2.49,
+  Skyrim 2.75). Dragonsreach and Warmaiden's are unchanged, as in the lab.
+- Still open: Dragonsreach's window side (-0.9 / -1.3), Warmaiden's flat warmth, neutral lights ~0.35 cooler.
