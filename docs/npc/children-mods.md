@@ -475,3 +475,19 @@ S2SFaceTest.esm) the game read no layers and drew the painted tone. **Now:** chi
 EDCT 0 (child_faces.without_face_layers), so no later save can switch one on. 164a99f0's bare donors stay in place;
 they matter only if a baked face is ever drawn again. cb18f068 (paint without dirt) was reverted in 31fa253f.
 Needs face_fit and then the Riverwood and Whiterun builds (record change). In game unverified.
+
+Correction (2026-12-04, afternoon): dropping the face layers (1f37e36f) was wrong. With no layer, Frodnar
+on our converted child race showed a plain tan face in game, not his painted tone. The owner compared it with the
+old painted Frodnar: "one of these very clearly is missing what we did". What the record does now:
+- **Verified:** S2S_NordChildRace is ChildRace's record byte for byte, apart from EditorID, name and RNAM
+  (armor race = ChildRace). Its tone groups are ChildRace's AVMDs, which S2SFaceTest.esm extends; no later
+  plugin overrides them.
+- **Verified (owner's screenshot today):** Faendal, an own head with one live Dermaesthetic layer (EDCT 1) and his
+  painted face written as his baked face (0ab2a313), shows his paint in game.
+- **Built:** the children now work the same way. They keep only the donor's Dermaesthetic layer, with EDCT 1
+  counted (child_faces.with_skin_layer_only), so a Mutagen re-save changes nothing. Their painted face (the light
+  tone's face texture) replaces the donor's baked colour texture (face_fit.child_painted_bake). A child with no
+  painted face (Nelkir and Frothar, STON 0) keeps the bare donor's colour; faces.json test_npc.baked_face.colour
+  says which.
+- **Unresolved:** why the same race data behaves unlike the Nov 19 ChildRace runs ("a ChildRace NPC does not draw
+  baked face textures"). It may be the race's FormID, or something that changed since. Not seen in game yet.

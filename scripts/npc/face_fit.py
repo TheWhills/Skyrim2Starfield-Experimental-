@@ -1075,9 +1075,11 @@ def write_child_npc(row, n, npcs, real, races, npc_recs, sf_hdpt_recs, child_rac
         ecol, eyes = skyrim_eye_colour(n, real)
         if ecol:
             subs = npc_records.with_face_colors(subs, {b"ECOL": sfplugin.zs(ecol)})
-    # No face layer (2026-12-04): the European donor block (FACE_DONORS) sat under EDCT 0 and was never drawn; the town
-    # builds' re-save counted it and the game drew the adult baked face instead (child_faces.without_face_layers).
-    subs = child_faces.without_face_layers(subs)
+    # One live face skin layer (2026-12-04, child_faces.with_skin_layer_only): with it the game draws the baked face,
+    # which face_fit makes the child's painted face (child_painted_bake); with none, a plain tan face (owner's shots)
+    donor = next((r for r in npc_recs if sfplugin.edid(r[2]) == child_faces.FACE_DONORS[female]), None)
+    subs = (child_faces.with_skin_layer_only(subs, donor[2]) if donor is not None
+            else child_faces.without_face_layers(subs))
     subs = without_templates(sfplugin.edit(subs, {}, drop=STRIP))
     outfit = None
     if items:
@@ -1096,7 +1098,9 @@ def write_child_npc(row, n, npcs, real, races, npc_recs, sf_hdpt_recs, child_rac
                        "outfit": outfit or "the template's",
                        "ston": ston, "eyes": eyes, "face_skin": {"wanted": eth,
                                                    "template": list(child_faces.face_ethnicity(tpl[2])),
-                                                   "donor": "none: no face layers (drawn face = its STON tone)",
+                                                   "donor": (sfplugin.edid(donor[2]) + ": its skin layer only"
+                                                             if donor is not None else
+                                                             f"{child_faces.FACE_DONORS[female]} not found: no layer"),
                                                    "layers": [f"{n_}: {t_} ({i_})" for n_, t_, i_ in face_layers(subs)]},
                        "console": f"player.placeatme xx{fid & 0xFFFFFF:06X}  (xx = S2SFaceTest.esm's load order index)"}
 
@@ -2199,6 +2203,27 @@ def child_baked_face(row, n, npcs, real, npc_recs, human, baked, sf_data, out, r
             "files": [os.path.basename(f) for f in files]}
 
 
+def child_painted_bake(out, edid, fid, plugin=None) -> str:
+    """The child's painted face (its own light tone's face texture, child_hair.light_child_tone) copied over its
+    baked colour texture, as the adults with their own tone (add_painted_tones). 2026-12-04: with its one live skin
+    layer (child_faces.with_skin_layer_only) the game draws the baked face, which was the adult donor's (Dorthe's
+    mole, Frodnar's stubble); the donor's ao / normal / rough stay (child_face_templates: a bare face). Returns
+    what was done, for faces.json."""
+    import child_hair
+    src = os.path.join(out, "textures", *child_hair.TONE_DIR.split("/"), f"{edid.lower()}_face_color.dds")
+    dst = os.path.join(out, "textures", "actors", "character", "facecustomization", plugin or PLUGIN,
+                       f"{fid & 0xFFFFFF:08x}_color.dds")
+    if not os.path.isfile(src):
+        return "the donor's (no painted face for this child)"
+    if not os.path.isfile(dst):
+        return "none: no baked colour texture to replace"
+    with open(src, "rb") as fh:
+        data = fh.read()
+    with open(dst, "wb") as fh:
+        fh.write(data)
+    return f"its painted face ({os.path.basename(src)})"
+
+
 def derma_names(npc_recs) -> list:
     """Every Dermaesthetic face skin texture name Starfield's NPCs use (TNAM Dermaesthetic -> its QNAM)."""
     out = set()
@@ -2999,6 +3024,9 @@ def main(argv=None):
                             tone_arcs.read, hdpt_recs=sf_hdpt_recs)
                     except (KeyError, ValueError, OSError) as e:
                         row["test_npc"]["baked_face"] = f"none: {type(e).__name__}: {e}"
+                    if isinstance(row["test_npc"].get("baked_face"), dict):
+                        row["test_npc"]["baked_face"]["colour"] = child_painted_bake(
+                            out, row["edid"], int(row["test_npc"]["form_id"], 16))
                 continue
             want = a.template_npc[int(row["female"])] if len(a.template_npc) > int(row["female"]) else None
             elder = None

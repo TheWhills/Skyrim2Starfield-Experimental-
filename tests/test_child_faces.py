@@ -90,6 +90,57 @@ class ChildFaceTests(unittest.TestCase):
         self.assertEqual(C.without_face_layers(recounted), got)
         self.assertEqual(C.without_face_layers([(b"EDID", Z("Kid"))]), [(b"EDID", Z("Kid"))])
 
+    def test_skin_layer_only_for_children(self):
+        """2026-12-04 (owner: today's plain tan Frodnar against the old painted one): a child keeps one live skin
+        layer, the donor's Dermaesthetic, counted (EDCT 1), as Faendal's; the donor's other layers are left out, so
+        a re-save that recounts EDCT changes nothing."""
+        layer = lambda n, t: [(b"MNAM", I(1)), (b"TNAM", Z(n)), (b"QNAM", Z(t)), (b"VNAM", Z("x.dds")),  # noqa
+                              (b"NNAM", I(0)), (b"INTV", I(64))]
+        donor = ([(b"EDID", Z("UC_NH_SylvieMunich")), (b"EDCT", b"\x02")] +
+                 layer("Dermaesthetic", "European_Female_md1_Sk1") + layer("ComplexionMask1", "Blemishes_FullFace2") +
+                 [(b"STON", b"\x00")])
+        ours = [(b"EDID", Z("S2SFace_Dorthe")), (b"PNAM", I(7)), (b"EDCT", b"\x00"), (b"STON", b"\x06"),
+                (b"TETC", Z("Teeth_Dirty"))]
+        got = C.with_skin_layer_only(ours, donor)
+        self.assertEqual([s for s, _d in got], [b"EDID", b"PNAM", b"EDCT", b"MNAM", b"TNAM", b"QNAM", b"VNAM",
+                                                b"NNAM", b"INTV", b"STON", b"TETC"])
+        d = dict(got)
+        self.assertEqual(d[b"EDCT"], b"\x01")
+        self.assertEqual(d[b"QNAM"], Z("European_Female_md1_Sk1"))
+        self.assertEqual(d[b"STON"], b"\x06")
+        self.assertEqual(C.with_skin_layer_only(got, donor), got)          # stable: a second pass changes nothing
+        # a template without EDCT gets one before its layer; a donor without layers leaves none, EDCT 0
+        no_edct = C.with_skin_layer_only([s for s in ours if s[0] != b"EDCT"], donor)
+        self.assertEqual(dict(no_edct)[b"EDCT"], b"\x01")
+        self.assertLess([s for s, _ in no_edct].index(b"EDCT"), [s for s, _ in no_edct].index(b"MNAM"))
+        bare = C.with_skin_layer_only(ours, [(b"EDID", Z("Kid")), (b"STON", b"\x00")])
+        self.assertEqual(dict(bare)[b"EDCT"], b"\x00")
+        self.assertNotIn(b"TNAM", dict(bare))
+
+    def test_painted_face_is_the_baked_face(self):
+        """2026-12-04: the child's painted face (its light tone's face texture) replaces the donor's baked colour
+        texture under the child's FormID; ao / normal / rough stay; no painted face -> the donor's, reported."""
+        import face_fit
+        with tempfile.TemporaryDirectory() as out:
+            tones = os.path.join(out, "textures", "s2s", "children", "tones")
+            baked = os.path.join(out, "textures", "actors", "character", "facecustomization", "S2SFaceTest.esm")
+            os.makedirs(tones)
+            os.makedirs(baked)
+            with open(os.path.join(tones, "frodnar_face_color.dds"), "wb") as fh:
+                fh.write(b"painted")
+            for kind in ("color", "normal"):
+                with open(os.path.join(baked, f"00000816_{kind}.dds"), "wb") as fh:
+                    fh.write(b"donor")
+            got = face_fit.child_painted_bake(out, "Frodnar", 0x06000816, "S2SFaceTest.esm")
+            self.assertIn("painted", got)
+            with open(os.path.join(baked, "00000816_color.dds"), "rb") as fh:
+                self.assertEqual(fh.read(), b"painted")
+            with open(os.path.join(baked, "00000816_normal.dds"), "rb") as fh:
+                self.assertEqual(fh.read(), b"donor")
+            self.assertIn("donor", face_fit.child_painted_bake(out, "Nelkir", 0x06000840, "S2SFaceTest.esm"))
+            self.assertTrue(face_fit.child_painted_bake(out, "Frodnar", 0x06000900, "S2SFaceTest.esm")
+                            .startswith("none"))
+
     def test_pick_child_template(self):
         child = 0x2AABCD
         recs = [npc(1, "Kid_Templated", True, child, [(b"TPLT", I(5)), (b"VTCK", I(1))]),
