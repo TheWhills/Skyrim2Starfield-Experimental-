@@ -187,7 +187,7 @@ class MainTests(unittest.TestCase):
                 mock.patch.object(E, "template_model", lambda sf_data: ("mat", 2792)), \
                 mock.patch.object(IC.bsa, "SkyrimArchives", lambda p: object()), \
                 mock.patch("npc_records.skyrim_names", lambda sky: {}), mock.patch("builtins.print"):
-            code = IC.main(["--skyrim-data", sky, "--starfield", sf, "--out", out] + argv)
+            code = IC.main(["--skyrim-data", sky, "--starfield", sf, "--out", out, "--jobs", "1"] + argv)
         self.assertEqual(code, 0)
         recs = sfplugin.records(os.path.join(out, IC.PLUGIN), [b"ARMA", b"MRPH", b"ARMO", b"OTFT", b"NPC_"])
         return {sfplugin.edid(r[2]): r for r in recs}, out
@@ -327,9 +327,105 @@ class ReuseTests(unittest.TestCase):
                 mock.patch.object(IC.bsa, "SkyrimArchives", lambda p: object()), \
                 mock.patch("npc_records.skyrim_names", lambda sky: {}), mock.patch("builtins.print"), \
                 mock.patch("hair_pack.pack", lambda *x, **k: None):
+            if "--jobs" not in argv:
+                argv = ["--jobs", "1"] + list(argv)        # the stubs here live in this process only
             self.assertEqual(IC.main(["--skyrim-data", sky, "--starfield", sf, "--out", out] + argv), 0)
         recs = sfplugin.records(os.path.join(out, IC.PLUGIN), [b"ARMA", b"MRPH", b"ARMO", b"OTFT", b"NPC_"])
         return {sfplugin.edid(r[2]): r for r in recs}, out
+
+
+def parallel_fit(a, edid, sex, fit_args):
+    """A fit stub child processes can import (ParallelTests): rows from _stub_rows.json in --out, a stage report and
+    a staged texture every fit of the item writes (the male and female versions share their textures)."""
+    import time
+    with open(os.path.join(a.out, "_stub_rows.json"), encoding="utf-8") as fh:
+        rows = json.load(fh).get(f"{edid}|{sex}")
+    if rows is None:
+        return {"error": "no worn armor meshes"}
+    print(f"fitting {edid} ({sex})")                    # into the fit's own log
+    from fo4sf import pipeline
+    tex = os.path.join(a.out, "_staging", "textures", "s2s", f"{edid}_color.dds")
+    os.makedirs(os.path.dirname(tex), exist_ok=True)
+    for _ in range(20):
+        pipeline.publish(tex, edid.encode() * 1000)
+    time.sleep(0.05)
+    with open(IC.stage_report(a.out, f"Items\\{edid}_{IC.TAG[sex]}"), "w", encoding="utf-8") as fh:
+        json.dump({"records": {"stage": rows}, "meshes": []}, fh)
+    return {"rows": rows}
+
+
+class ParallelTests(unittest.TestCase):
+    """2026-11-30 (owner: a city's outfits took 1.5 hours, one fit after another): --jobs fits in separate processes;
+    the plugin, ids and cache come out the same as one after another."""
+
+    def run_jobs(self, d, jobs, extra=()):
+        rows_by = {f"Cuirass|{s}": [row("Cuirass", s), row("S2S_Skin", s, skin=True)] for s in IC.SEXES}
+        rows_by.update({f"Boots|{s}": [row("Boots", s, (7,), item="Boots")] for s in IC.SEXES})
+        out = os.path.join(d, "out")
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "_stub_rows.json"), "w", encoding="utf-8") as fh:
+            json.dump(rows_by, fh)
+        with mock.patch.object(IC, "fit_item", parallel_fit):
+            by, out = ReuseTests.run_plain(self, d, ["--npc", "Ralof", "--jobs", str(jobs)] + list(extra))
+        with open(os.path.join(out, IC.PLUGIN), "rb") as fh:
+            plugin = fh.read()
+        with open(os.path.join(out, IC.FIT_CACHE), encoding="utf-8") as fh:
+            cache = json.load(fh)
+        return by, plugin, cache, out
+
+    def test_parallel_same_as_one_after_another(self):
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            by1, plugin1, cache1, _o = self.run_jobs(d1, 1)
+            by2, plugin2, cache2, out2 = self.run_jobs(d2, 2)
+            self.assertEqual(plugin1, plugin2)                       # same records, same ids, same order
+            self.assertEqual(cache1, cache2)
+            self.assertEqual(sorted(os.listdir(os.path.join(out2, "_logs"))),
+                             sorted(f"{e}_{t}.log" for e in ("Cuirass", "Boots") for t in "MF"))
+            with open(os.path.join(out2, "_logs", "Boots_F.log"), encoding="utf-8") as fh:
+                self.assertIn("fitting Boots (female)", fh.read())
+            tex = os.path.join(out2, "_staging", "textures", "s2s", "Cuirass_color.dds")
+            with open(tex, "rb") as fh:
+                self.assertEqual(fh.read(), b"Cuirass" * 1000)      # written whole by both sexes' fits
+            self.assertEqual([f for f in os.listdir(os.path.dirname(tex)) if f.endswith(".tmp")], [])
+            # a second parallel run reuses all four
+            calls = []
+            with mock.patch.object(IC, "fit_parallel", lambda *x, **k: calls.append(x) or {}):
+                self.run_jobs(d2, 2)
+            self.assertEqual(calls, [])
+
+    def test_auto_jobs(self):
+        self.assertEqual(IC.auto_jobs(1), 1)
+        self.assertEqual(IC.auto_jobs(4), 1)
+        self.assertEqual(IC.auto_jobs(12), 3)
+        self.assertEqual(IC.auto_jobs(32), IC.JOBS_MAX)
+
+
+class PublishTests(unittest.TestCase):
+    def test_whole_files_and_retry(self):
+        from fo4sf import pipeline
+        with tempfile.TemporaryDirectory() as d:
+            dst = os.path.join(d, "a.dds")
+            pipeline.publish(dst, b"one")
+            src = os.path.join(d, "src.dds")
+            with open(src, "wb") as fh:
+                fh.write(b"two")
+            os.utime(src, (1_000_000_000, 1_000_000_000))
+            pipeline.publish(dst, src=src)                             # as shutil.copy2: times kept
+            with open(dst, "rb") as fh:
+                self.assertEqual(fh.read(), b"two")
+            self.assertEqual(int(os.path.getmtime(dst)), 1_000_000_000)
+            real, fails = os.replace, [2]
+
+            def flaky(a_, b_):
+                if fails[0]:
+                    fails[0] -= 1
+                    raise PermissionError("in use")
+                real(a_, b_)
+            with mock.patch("os.replace", flaky):
+                pipeline.publish_text(dst, "three\n")
+            with open(dst, "rb") as fh:
+                self.assertEqual(fh.read(), b"three\n")
+            self.assertEqual(sorted(os.listdir(d)), ["a.dds", "src.dds"])
 
 
 class FaceFitLookupTests(unittest.TestCase):

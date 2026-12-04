@@ -3046,3 +3046,13 @@ concentrated", "so bright right on the food", corners dark, exposure pumping; Sk
 (colour x fade x (1 - (d/r)^2)); near a source the inverse square put 8x the light at 0.3 m against 3 m where Skyrim
 has 1.4x. **Alternatives:** sphere area lights (unmeasured, the calibration rows never read); splitting lights; a fixed
 exposure per room (next if the exposure still pumps).
+- 2026-12-04 Claude: Skyrim head gear as its own test pack (owner: "try our hand at helmets"). **Decision:** helmets,
+  hoods and circlets are converted like the vanilla Skyrim hairs / KS wig head-bone copies (fo4sf.helmetfit,
+  scripts/armor/helmet_pack.py, S2SHelmets.esm): measured head fit per sex, push-out of Starfield's head by 3 mm,
+  untextured shapes left out, `_facebones` twin, records copied from a vanilla hat with Hat + Hide Hair (Skyrim slot 31
+  / 41), Hat + Morph Hair (slot 30 only) or Hat alone (circlets). **Why:** the owner asked for helmets worn the way
+  Starfield's hats are (2026-11-08); every part of that path except the records' hair bits is verified in game on the
+  wigs / hairs; a test pack gets the fit judged in game before item_convert's outfits carry helmets. **Alternatives:**
+  the outfit's body fit with --helmets (failed on the iron helmet, 2026-11-08); a rigid helmet scaled up until clear
+  of the head instead of the smooth push (keeps the shape exactly but stands off where the skulls differ most; next
+  if the push dents rims). Unresolved: everything in game, the male face-bone twin, hair bits per item kind.

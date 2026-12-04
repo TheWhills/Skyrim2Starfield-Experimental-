@@ -145,3 +145,56 @@ moving it would change textures.py again and cost one more full reconvert.
   977 files, 152 MB packed (-78 %); Archive2 + copy of the archive: under 3 s. The 1,283 files left out (541 MB) are
   already loaded with Tamriel. Also: the city's ground textures are not converted again (terrain cut from Tamriel's:
   the terrain build took 4.8 s); its 319 models converted in 112 s, a rebuild with --resume in 17 s.
+
+## 2026-11-30 Claude: outfit fits (gear_fit / item_convert), where the time goes
+Owner: "why our Skyrim to Starfield outfit converter takes so long ... whether there's any way to cut back on that
+without losing the shape or quality". Measured with the new `scripts/armor/fit_bench.py` (synthetic, real-size: the
+fit + slider morphs of a dress ~5k vertices and two boots 2.4k each on a ~20k-vertex Starfield body, ~8k Skyrim body,
+both heads, 3 slider keys; the neck steps run). One thread (OMP/OPENBLAS_NUM_THREADS=1), cloud container, same input.
+
+Where the time went before (cProfile, scipy installed, 49 s profiled): seam_tris / part_links 10.8 s (the same few
+meshes re-linked 27 times; a full distance matrix each time), closest_on_mesh 7.7 s, body_weights_near 6.2 s (an arm
+share worked out for all ~20k body vertices, then dropped: limb matching is off), smooth_moves 5.8 s (a Python loop
+per vertex, neighbours rebuilt per call), nearest_surface 5.2 s (full distance matrix), slider morphs 10.3 s.
+Without scipy, one routine was 55 % of the run: _k_nearest's full distance matrix against the body (59 s of 108 s).
+
+Changes (no FIT_VERSION bump: the result is the same):
+- seam_tris, _neighbours cached per mesh by content (read-only results); part_links by a grid of reach-sized cells
+  (vectorised over all vertices) and connected parts by label propagation, not a Python union-find.
+- smooth_moves and final_relax's spread vectorised in the same summation order as the loops; closest_on_mesh's
+  per-point depth dot product as one batched matmul (same bits).
+- body_weights_near / fit: the per-vertex arm share only when limb matching is on; the skin-piece test against
+  Skyrim's body done once per shape, not twice.
+- nearest_surface (skyrimhair; also used by hair): with scipy, the 8 nearest by k-d tree, then the same distance
+  formula and the lowest index among equals (seam copies). morph_deltas: its dict filling without a per-vertex test.
+
+| Run (fit + slider morphs) | Before | After |
+|---|---|---|
+| numpy only | 97.0 s | 72.7 s |
+| scipy installed | 36.9 - 40.3 s | 17.9 - 19.0 s |
+
+Result: numpy-only identical to the bit (positions, weights, morph files); with scipy positions and morph files
+identical, weights within 2.4e-13 (nearest_surface's rounding). tests/test_gearfit.py SpeedEquivalenceTests holds the
+old loops as references. Biggest single lever left on the owner's side: scipy (not in docs/SETUP.md until now; the
+tools now print a note when it is missing): 97.0 s -> 17.9 s together with this commit. Not measured: a real
+item_convert run (BSA reads, texconv, writing are not in the benchmark); the per-fit "fitted in N s" lines of the next
+run are the real before / after. Next candidates: fits of different items / sexes in parallel processes (independent;
+item_convert runs them one after another), closest_on_mesh (now the largest, 6 s, ~110 calls).
+
+### 2026-11-30 Claude: item_convert fits in parallel (--jobs)
+Owner, after the Whiterun adults run (114 item / sex fits, 1.5 h, 53 s per fit on average, one after another on a
+16-core PC): "both" (the speed-up above and fitting several at once). item_convert now works out first which fits can
+be reused, then fits the rest `--jobs` at a time, each in a fresh process (spawn, one fit per process), with the fit's
+console output in `--out/_logs/<item>_<M|F>.log` and "--- <item> (<sex>): fitted in N s  [k/n]" in the window as each
+one finishes; the items are put together afterwards exactly as before. `--jobs auto` (default): a quarter of the
+logical CPUs, at most 4 (the owner's 32 threads: 4); `--jobs 1`: the old one-after-another path.
+Safety: the male and female fits of an item convert the same textures into the shared _staging, so texture and
+material writes are now whole-file (pipeline.publish: own temp file, then rename, retried while Windows holds the
+file); a dying worker (out of memory) stops the run before the plugin is written, finished fits kept.
+Same result: tests/test_item_convert.py ParallelTests (the same plugin bytes, ids and fit cache with --jobs 2 as with
+--jobs 1); numpy's thread count does not change a fit (fit_bench with 4 BLAS threads = 1 thread, to the bit).
+Measured (cloud container, 4 cores, fit_bench with scipy): one fit alone 18.5 - 19.0 s; 4 at once 19.7 s wall, each
+18.4 - 18.7 s, so 4 fits in the time of one. One fit's geometry peaks at 0.33 GB (the real fit adds Skyrim's armour
+records, archive indexes and textures; not measured). Expected on the owner's run (not measured): about 4x on top of
+the per-fit speed-up, so the 1.5 h Whiterun adults run would be roughly 10 - 15 min; the next run's start / end times
+and per-fit lines are the measurement.

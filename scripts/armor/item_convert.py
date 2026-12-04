@@ -302,12 +302,8 @@ def staged_complete(out: str, rows, report_mtime: float) -> bool:
     return True
 
 
-def fit_or_reuse(a, edid: str, sex: str, fit_args, cache: dict, save=None) -> dict:
-    """fit_item, or its earlier result when the same fit is in the cache, its stage report is still there and the
-    staged files were not dropped (--refit: always fit). --reuse-staged: any finished stage report on disk is taken
-    as is (fits made before the cache existed, or by a run that was stopped). Updates cache on a new fit and calls
-    save() after each item / sex, so a stopped run keeps what it finished."""
-    import time
+def reused_fit(a, edid: str, sex: str, fit_args, cache: dict, save=None):
+    """The earlier result of this item / sex fit when it can be reused (fit_or_reuse's rules), else None."""
     name = f"Items\\{edid}_{TAG[sex]}"
     key = fit_key(a, edid, sex, fit_args)
     path = stage_report(a.out, name)
@@ -330,17 +326,101 @@ def fit_or_reuse(a, edid: str, sex: str, fit_args, cache: dict, save=None) -> di
                 return {"rows": rows, "meshes": [m.get("mesh") for m in rep.get("meshes", [])], "reused": True}
         except (OSError, ValueError):
             pass
-    t0 = time.time()
-    f = fit_item(a, edid, sex, fit_args)
-    f["seconds"] = round(time.time() - t0, 1)
-    print(f"--- {edid} ({sex}): fitted in {f['seconds']:.0f} s")
+    return None
+
+
+def record_fit(a, edid: str, sex: str, fit_args, f: dict, cache: dict, save=None) -> dict:
+    """A new fit's result into the cache (or out of it when it failed), saved at once; prints its time."""
+    name = f"Items\\{edid}_{TAG[sex]}"
+    print(f"--- {edid} ({sex}): fitted in {f['seconds']:.0f} s" + (f"  [{f['progress']}]" if f.get("progress") else ""))
     if f.get("rows") is not None:
-        cache[name] = key
+        cache[name] = fit_key(a, edid, sex, fit_args)
     else:
         cache.pop(name, None)
     if save:
         save()
     return f
+
+
+def fit_or_reuse(a, edid: str, sex: str, fit_args, cache: dict, save=None) -> dict:
+    """fit_item, or its earlier result when the same fit is in the cache, its stage report is still there and the
+    staged files were not dropped (--refit: always fit). --reuse-staged: any finished stage report on disk is taken
+    as is (fits made before the cache existed, or by a run that was stopped). Updates cache on a new fit and calls
+    save() after each item / sex, so a stopped run keeps what it finished."""
+    import time
+    got = reused_fit(a, edid, sex, fit_args, cache, save)
+    if got is not None:
+        return got
+    t0 = time.time()
+    f = fit_item(a, edid, sex, fit_args)
+    f["seconds"] = round(time.time() - t0, 1)
+    return record_fit(a, edid, sex, fit_args, f, cache, save)
+
+
+JOBS_MAX = 4          # fits at once by default (--jobs auto): a fit holds Skyrim's armour records, both bodies and the
+#                       archive indexes, and converts textures with texconv; 4 leaves the rest of a 16-core PC free
+
+
+def auto_jobs(cpus=None) -> int:
+    """--jobs auto: a quarter of the logical CPUs, at most JOBS_MAX, at least 1."""
+    cpus = cpus or os.cpu_count() or 1
+    return max(1, min(JOBS_MAX, cpus // 4))
+
+
+def _fit_in_worker(fit, a, edid: str, sex: str, fit_args, log: str) -> dict:
+    """One fit in a worker process, its output to its own log (the console would interleave several fits')."""
+    import contextlib
+    import time
+    import traceback
+    t0 = time.time()
+    with open(log, "w", encoding="utf-8") as fh, contextlib.redirect_stdout(fh), contextlib.redirect_stderr(fh):
+        try:
+            f = fit(a, edid, sex, fit_args)
+        except Exception as e:                                # noqa: BLE001 - reported as this fit's error
+            traceback.print_exc()
+            f = {"error": f"{type(e).__name__}: {e} (log {log})"}
+    f["seconds"] = round(time.time() - t0, 1)
+    return f
+
+
+def fit_parallel(a, todo, fit_args, cache: dict, save, jobs: int) -> dict:
+    """{(edid, sex): fit} of the fits in todo, `jobs` at a time, each in a fresh process (2026-11-30, owner: a
+    city's outfits took 1.5 hours one fit after another on a 16-core PC; the fits do not depend on each other). Each
+    fit is the same gear_fit run as one after another (its output in --out/_logs/<item>.log); finished fits are saved
+    to the cache as they come in, so a stopped run keeps them. A worker dying (out of memory) stops the run before
+    the plugin is written: run again to fit what is left."""
+    import concurrent.futures as cf
+    import multiprocessing as mp
+    import gear_fit
+    logs = os.path.join(a.out, "_logs")
+    os.makedirs(logs, exist_ok=True)
+    # each process's numpy on its share of the CPUs (texconv is left alone); the same results at any thread count
+    for v in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(v, str(max(1, (os.cpu_count() or 1) // jobs)))
+    kw = {"max_tasks_per_child": 1} if sys.version_info >= (3, 11) else {}
+    out, broken = {}, None
+    print(f"fitting {len(todo)} item / sex versions, {jobs} at a time (logs in {logs})")
+    with cf.ProcessPoolExecutor(max_workers=jobs, mp_context=mp.get_context("spawn"), **kw) as pool:
+        futs = {}
+        for edid, sex in todo:
+            log = os.path.join(logs, gear_fit.safe_name(f"{edid}_{TAG[sex]}") + ".log")
+            print(f"--- {edid} ({sex}): gear_fit.py queued (log {os.path.basename(log)})")
+            futs[pool.submit(_fit_in_worker, fit_item, a, edid, sex, fit_args, log)] = (edid, sex)
+        for n, fut in enumerate(cf.as_completed(futs), 1):
+            edid, sex = futs[fut]
+            try:
+                f = fut.result()
+            except cf.process.BrokenProcessPool as e:
+                broken = broken or e
+                continue
+            f["progress"] = f"{n}/{len(futs)}"
+            out[(edid, sex)] = record_fit(a, edid, sex, fit_args, f, cache, save)
+    if broken is not None:
+        left = [f"{e} ({s})" for e, s in todo if (e, s) not in out]
+        sys.exit(f"a fit process died ({broken}); {len(out)} fits finished and saved, not fitted: {', '.join(left)}. "
+                 "Nothing written to the plugin: run the same command again (finished fits are reused), "
+                 "with a lower --jobs if memory ran out")
+    return out
 
 
 def kept_records(path: str, dropped) -> list:
@@ -408,7 +488,14 @@ def main(argv=None):
                     help="take every item / sex whose stage report is already on disk (and finished) as fitted, "
                          "without checking how it was made: fits from before the cache, or from a stopped run")
     ap.add_argument("--dry-run", action="store_true", help="list each item's meshes per sex; write nothing")
+    ap.add_argument("--jobs", default="auto",
+                    help="fits at once, each in its own process (auto: a quarter of the CPUs, at most "
+                         f"{JOBS_MAX}; 1: one after another in this process, as before)")
     a = ap.parse_args(argv)
+    from fo4sf import gearfit as _gf
+    note = _gf.scipy_note()
+    if note:
+        print(note)
     if os.path.abspath(a.out).lower().startswith(os.path.abspath(REPO).lower()):
         sys.exit("--out must be outside the repository")
     sexes = [s.strip() for s in a.sexes.split(",") if s.strip() in SEXES]
@@ -464,9 +551,25 @@ def main(argv=None):
     def save_cache():
         with open(os.path.join(a.out, FIT_CACHE), "w", encoding="utf-8") as fh:
             json.dump(fit_cache, fh, indent=1)
+    jobs = auto_jobs() if str(a.jobs).lower() == "auto" else max(1, int(a.jobs))
+    done = {}
+    if jobs > 1:
+        # which fits can be reused first, then the rest in parallel; the items are then put together as before
+        todo = []
+        for e in edids:
+            ed = inv["armo"][by_edid[e.lower()]]["edid"]
+            for sex in sexes:
+                got = reused_fit(a, ed, sex, fit_args, fit_cache, save_cache)
+                if got is not None:
+                    done[(ed, sex)] = got
+                else:
+                    todo.append((ed, sex))
+        if len(todo) > 1:
+            done.update(fit_parallel(a, todo, fit_args, fit_cache, save_cache, min(jobs, len(todo))))
     for e in edids:
         armo = inv["armo"][by_edid[e.lower()]]
-        fits = {sex: fit_or_reuse(a, armo["edid"], sex, fit_args, fit_cache, save_cache) for sex in sexes}
+        fits = {sex: done.get((armo["edid"], sex)) or fit_or_reuse(a, armo["edid"], sex, fit_args, fit_cache,
+                                                                     save_cache) for sex in sexes}
         rows = {sex: fits[sex].get("rows") or [] for sex in sexes}
         if gear_fit_child(a.race):
             # a child item is one addon on a slot ChildRace names (CHILD_SLOTS): its parts merged per sex

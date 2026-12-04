@@ -79,6 +79,27 @@ data yet, owner queue step 9):
 - Open: skin pieces of two items in one outfit both sit on the skin template's slot (13), so only one may show;
   leveled outfit entries resolve as gear_fit does (first entry giving armor, all with Use All).
 
+### Helmets, hoods and circlets (2026-12-04; offline only, in game unverified)
+
+Owner: "it might be time to try our hand at helmets". Head gear stays out of the outfit fit (2026-11-08, the iron
+helmet: the neck steps wrapped it like a collar, its eye-shadow shape drew as a band); it is converted the way
+Starfield's hats are worn, by `scripts/armor/helmet_pack.py` (steps in `src/fo4sf/helmetfit.py`), into its own test
+plugin S2SHelmets.esm:
+
+- placed on Starfield's head of each sex by the measured head fit the Skyrim hairs and KS wigs use (verified on the
+  head in game for those), its weights moved to the Starfield bones they map to (C_Head; neck bones for neck guards);
+- pushed out of Starfield's head by `--gap` (3 mm) where the skulls differ (skyrimhair.push_out, one smooth field);
+  `helmet_pack.json` gives per item and sex the points inside the head before and after;
+- shapes with no texture (falling back to the neutral material) are left out: the iron helmet's eye-shadow band;
+- the model and its `_facebones.nif` twin (what the player and named NPCs draw; the wigs were invisible without it);
+  female face bones read as for the verified wigs, the male ones from the vanilla hat's own male file (unverified);
+- one ARMO / ARMA per item copied from a vanilla hat (ArmorTypeApparelHead), male and female models, on the Hat
+  slot; the hair hidden when the Skyrim item hid it (slots 31 / 41), squashed as under Starfield's hats for open
+  helmets (slot 30 only), shown under circlets.
+
+Not yet: helmets in item_convert's outfits (guards), hoods and neck guards against the body (only the head is pushed
+out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.
+
 ### Clothing as items, first run (owner, 2026-11-09; verified in game)
 item_convert on Ysolda: FarmClothesOutfit04 -> ClothesFarmClothes04 (S2S_Skin slot 13 + dress slots 3 / 5) and
 ClothesFarmBoots04 (slot 7), male and female meshes per part, one OTFT. The male and female test NPCs each wear their
@@ -121,3 +142,16 @@ uses scipy's k-d tree when installed, numpy otherwise): 15 s, and the fit's outp
 largest: skyrimhair.nearest_surface (5 s, full distance matrix). item_convert's fit key now uses FIT_VERSION numbers
 (gearfit.py, gear_fit.py, item_convert.py) instead of the source, so a change like this does not refit everything; a
 change to what a fit produces must bump one.
+
+Speed (2026-11-30, owner: "why the outfit converter takes so long ... without losing the shape or quality"). Profiled
+on scripts/armor/fit_bench.py (real-size synthetic fit + slider morphs, neck steps included): the time was spread over
+repeated work, not one costly step: the same meshes' seam links rebuilt 27 times per fit, per-vertex Python loops
+(smoothing, arm shares of the whole body that were then dropped), full distance matrices for nearest points. Without
+scipy, 55 % was the nearest-vertex search alone. Fixed without changing the result (docs/ai/optimization.md
+2026-11-30): 97 s -> 73 s numpy-only, 40 s -> 18 s with scipy. Install scipy (`python -m pip install scipy`; the tools
+print a note when it is missing).
+Parallel (2026-11-30, owner: "both"): item_convert fits several item / sex versions at once, each in its own process
+(`--jobs`, default auto: a quarter of the CPUs, at most 4; `--jobs 1` as before). Each fit's own output goes to
+`--out/_logs/<item>_<M|F>.log`; the window shows one "fitted in N s  [k/n]" line per finished fit. Same plugin, ids
+and cache as one after another (tests/test_item_convert.py ParallelTests); 4 fits ran in the time of one on a 4-core
+test machine (docs/ai/optimization.md).
