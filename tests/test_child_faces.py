@@ -74,6 +74,22 @@ class ChildFaceTests(unittest.TestCase):
         self.assertEqual([s for s, _d in C.with_face_block(no_hcol, donor)][2], b"TNAM")    # before STON
         self.assertEqual(C.with_face_block(ours, ours), ours)
 
+    def test_no_face_layers_for_children(self):
+        """2026-12-04: a child carries no face layer and EDCT 0, so a re-save that recounts EDCT (Mutagen in the town
+        builds: Dorthe 0 -> 2) has nothing to switch on, and the game keeps drawing its STON face, not a baked one."""
+        layer = lambda n, t: [(b"TNAM", Z(n)), (b"QNAM", Z(t)), (b"VNAM", Z("textures/x.dds")), (b"NNAM", I(0)),  # noqa
+                              (b"INTV", I(64)), (b"MNAM", I(1))]
+        ours = ([(b"EDID", Z("S2SFace_Dorthe")), (b"PNAM", I(7)), (b"EDCT", b"\x00")] +
+                layer("Dermaesthetic", "European_Female_md1_Sk1") + layer("ComplexionMask1", "Blemishes_FullFace2") +
+                [(b"STON", b"\x06"), (b"TETC", Z("Teeth_Dirty"))])
+        got = C.without_face_layers(ours)
+        self.assertEqual([s for s, _d in got], [b"EDID", b"PNAM", b"EDCT", b"STON", b"TETC"])
+        self.assertEqual(dict(got)[b"EDCT"], b"\x00")
+        self.assertEqual(dict(got)[b"STON"], b"\x06")
+        recounted = [(s, b"\x02" if s == b"EDCT" else d) for s, d in ours]          # as the town build wrote it
+        self.assertEqual(C.without_face_layers(recounted), got)
+        self.assertEqual(C.without_face_layers([(b"EDID", Z("Kid"))]), [(b"EDID", Z("Kid"))])
+
     def test_pick_child_template(self):
         child = 0x2AABCD
         recs = [npc(1, "Kid_Templated", True, child, [(b"TPLT", I(5)), (b"VTCK", I(1))]),

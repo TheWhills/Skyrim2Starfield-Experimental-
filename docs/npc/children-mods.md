@@ -462,3 +462,16 @@ Frodnar's ChargenPresetMale16 wears Human_Male_Beard_BeardStache. Children now t
 with no facial hair part and no face layer but Dermaesthetic (child_face_templates: 72 of 1,255 baked faces); offline
 pick: boys ChargenPresetFemale04_Swap (STON 0-3), girls ChargenPresetFemale04 / ChargenPresetMale16_Swap /
 ChargenPresetMale03_Swap by tone. Textures only: no record changes, so no town rebuild. In game unverified.
+Correction (same day, owner: "we haddd children looking fine"; his old Frodnar shot shows the v6 painted face). The
+paint and the donor textures were not what changed. **Verified:** S2SFaceTest.esm wrote each child's face layer block
+(FACE_DONORS: Dermaesthetic, plus Blemishes_FullFace2 on the girls) under the child template's EDCT 0: Dorthe EDCT 0
+with 2 layers, Frodnar EDCT 0 with 1. The town builds re-save every NPC through Mutagen, which recounts EDCT:
+FO4Port.esm (2026-12-04 09:14) has Dorthe 2 and Frodnar 1, and SkyrimWhiterun.esm has Braith 2 and Nelkir 1.
+**Supported:** with a live Dermaesthetic layer the game draws the NPC's baked face texture rather than STON's face
+(races.md 2026-11-30, the elves). For the children that is child_baked_face's adult template. The owner's screenshots
+match those donors exactly: Dorthe's single left-cheek mole and eyeliner are CF_KlaudiaSwist's, Frodnar's stubble
+and joined brows are ChargenPresetMale16's (BeardStache, Eyebrow_Connected). With EDCT 0 (test NPCs from
+S2SFaceTest.esm) the game read no layers and drew the painted tone. **Now:** children carry no face layer at all, with
+EDCT 0 (child_faces.without_face_layers), so no later save can switch one on. 164a99f0's bare donors stay in place;
+they matter only if a baked face is ever drawn again. cb18f068 (paint without dirt) was reverted in 31fa253f.
+Needs face_fit and then the Riverwood and Whiterun builds (record change). In game unverified.

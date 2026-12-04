@@ -1075,9 +1075,9 @@ def write_child_npc(row, n, npcs, real, races, npc_recs, sf_hdpt_recs, child_rac
         ecol, eyes = skyrim_eye_colour(n, real)
         if ecol:
             subs = npc_records.with_face_colors(subs, {b"ECOL": sfplugin.zs(ecol)})
-    donor = next((r for r in npc_recs if sfplugin.edid(r[2]) == child_faces.FACE_DONORS[female]), None)
-    if donor is not None:              # 2026-11-19: a European face skin layer from a vanilla child that has one
-        subs = child_faces.with_face_block(subs, donor[2])
+    # No face layer (2026-12-04): the European donor block (FACE_DONORS) sat under EDCT 0 and was never drawn; the town
+    # builds' re-save counted it and the game drew the adult baked face instead (child_faces.without_face_layers).
+    subs = child_faces.without_face_layers(subs)
     subs = without_templates(sfplugin.edit(subs, {}, drop=STRIP))
     outfit = None
     if items:
@@ -1096,8 +1096,7 @@ def write_child_npc(row, n, npcs, real, races, npc_recs, sf_hdpt_recs, child_rac
                        "outfit": outfit or "the template's",
                        "ston": ston, "eyes": eyes, "face_skin": {"wanted": eth,
                                                    "template": list(child_faces.face_ethnicity(tpl[2])),
-                                                   "donor": sfplugin.edid(donor[2]) if donor is not None else
-                                                   f"{child_faces.FACE_DONORS[female]} not found",
+                                                   "donor": "none: no face layers (drawn face = its STON tone)",
                                                    "layers": [f"{n_}: {t_} ({i_})" for n_, t_, i_ in face_layers(subs)]},
                        "console": f"player.placeatme xx{fid & 0xFFFFFF:06X}  (xx = S2SFaceTest.esm's load order index)"}
 

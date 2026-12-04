@@ -171,9 +171,21 @@ CHILD_ETHNICITY = "european"   # owner 2026-11-19: every child, whatever its rac
 # 2026-11-19 (owner's survey of every ChildRace NPC): only three vanilla children carry a face skin layer, all with
 # the ADULT Dermaesthetic textures (UC_NA_BobbyKatz European_Male_Md1_Sk1, UC_NH_SylvieMunich European_Female_md1_Sk1
 # + a blemish mask, UC_CY_TayeImani European_Male_yo1_Sk3); the generic children have none (the race's default face).
-# Our children take the face layer block of these (FACE_DONORS) so their face skin is a European one.
+# Our children took the face layer block of these (FACE_DONORS) so their face skin would be a European one; since
+# 2026-12-04 they carry no face layer at all (without_face_layers).
 FACE_DONORS = {False: "UC_NA_BobbyKatz", True: "UC_NH_SylvieMunich"}
 FACE_SIGS = (b"TNAM", b"QNAM", b"INTV", b"MNAM", b"NNAM", b"VNAM")
+
+
+def without_face_layers(subs):
+    """subs with no face layer subrecords (FACE_SIGS) and their count EDCT 0 (2026-12-04, owner: Dorthe "has a mole",
+    Frodnar "a beard shadow"; "we haddd children looking fine"). The donor block (FACE_DONORS, with_face_block) was
+    written under the template's EDCT 0, so the game read no layers and drew the child's own painted tone (STON). The
+    town builds re-save the NPC through Mutagen, which recounts EDCT (FO4Port.esm: Dorthe 2, Frodnar 1; verified); with
+    a live layer the game draws the NPC's baked face instead (races.md 2026-11-30), here an adult template's with its
+    mole, make-up or beard (supported). With no layers there is nothing for a later save to switch on."""
+    out = [(s, d) for s, d in subs if s not in FACE_SIGS]
+    return [(s, bytes(1) if s == b"EDCT" else d) for s, d in out]
 
 
 def face_block(donor_subs):
