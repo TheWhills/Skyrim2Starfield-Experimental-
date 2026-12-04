@@ -45,7 +45,8 @@ class VendorsCsTest(unittest.TestCase):
         audio under sound/voice/<our plugin>/<the NPC's voice type>, its id in the response (TRDA)."""
         b = self.block
         self.assertIn('Environment.GetEnvironmentVariable("VENDOR_VOICE")', b)
-        self.assertIn('Path.Combine(outDir, "sound", "voice"', b)
+        self.assertIn("CopyVoice(vendorVoice, skyVt, skyInfo, 1, vtEdid, soundId)", b)   # 2026-12-04: shared with small talk
+        self.assertIn('Path.Combine(outDir, "sound", "voice"', self.cs)
         self.assertIn("resp.WEMFile = soundId", b)
         self.assertIn("ninfo.FormKey.ID & 0xFFFFFF", b)                   # as npc_voice.py names the greetings' files
         self.assertIn("Flags = 0x22", b)                                  # the last answer: Random End, as vanilla

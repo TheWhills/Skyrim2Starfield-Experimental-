@@ -2330,6 +2330,30 @@ List<ModKey> MastersOf(string file)
 }
 if (naviO != null) FillNavi(new[] { sfEsm, extKey, planetKey }.Where(k => k != null).Select(k => k!.Value).ToList());
 
+// the Starfield voice type of an NPC we made (its face-test record's, or a vanilla one): the voice folder's name
+string? VoiceTypeEdid(FormKey npcKey)
+{
+    var rec = mod.Npcs.FirstOrDefault(n => n.FormKey == npcKey);
+    if (rec == null || rec.Voice.IsNull) return null;
+    var vk = rec.Voice.FormKey;
+    foreach (var fm in faceMods.Values)
+        if (fm.VoiceTypes.FirstOrDefault(x => x.FormKey == vk) is { } vt) return vt.EditorID;
+    return SfCache().TryResolve<IVoiceTypeGetter>(vk, out var svt) ? svt.EditorID : null;
+}
+// a converted Skyrim voice line (skyrim_voice.py: <folder>\lines\<Skyrim voice type>\<INFO>_<n>.wem, + .ffxanim) copied
+// to <out>\sound\voice\<our plugin>\<the NPC's Starfield voice type>\<soundId>.wem; false when it is not there
+bool CopyVoice(string? folder, string? skyVt, string? skyInfo, int number, string? vtEdid, uint soundId)
+{
+    if (folder == null || skyVt == null || skyInfo == null || vtEdid == null) return false;
+    var wem = Path.Combine(folder, "lines", skyVt, $"{Convert.ToUInt32(skyInfo, 16):X8}_{number}.wem");
+    if (!File.Exists(wem)) return false;
+    var vdir = Path.Combine(outDir, "sound", "voice", modKey.FileName.String.ToLowerInvariant(), vtEdid.ToLowerInvariant());
+    Directory.CreateDirectory(vdir);
+    File.Copy(wem, Path.Combine(vdir, $"{soundId:x8}.wem"), true);
+    var lip = Path.ChangeExtension(wem, ".ffxanim");
+    if (File.Exists(lip)) File.Copy(lip, Path.Combine(vdir, $"{soundId:x8}.ffxanim"), true);
+    return true;
+}
 // vendors (VENDORS, above): each vendor's faction, alias and trade scene, once its chest and the NPC are placed
 if (vendorsRoot is JsonElement vr1)
 {
@@ -2344,15 +2368,6 @@ if (vendorsRoot is JsonElement vr1)
     vq.Aliases ??= new();
     var emotion = new FormKey(sfEsm, 0x0C8670);   // the vanilla vendor answers' emotion keyword
     var vendorVoice = Environment.GetEnvironmentVariable("VENDOR_VOICE");
-    string? VoiceTypeEdid(FormKey npcKey)
-    {
-        var rec = mod.Npcs.FirstOrDefault(n => n.FormKey == npcKey);
-        if (rec == null || rec.Voice.IsNull) return null;
-        var vk = rec.Voice.FormKey;
-        foreach (var fm in faceMods.Values)
-            if (fm.VoiceTypes.FirstOrDefault(x => x.FormKey == vk) is { } vt) return vt.EditorID;
-        return SfCache().TryResolve<IVoiceTypeGetter>(vk, out var svt) ? svt.EditorID : null;
-    }
     uint aliasId = 0;
     foreach (var v in vr1.GetProperty("vendors").EnumerateArray())
     {
@@ -2424,16 +2439,9 @@ if (vendorsRoot is JsonElement vr1)
             };
             ninfo.VirtualMachineAdapter.Scripts.Add(new ScriptEntry { Name = "VendorInfoScript", Flags = ScriptEntry.Flag.Local });
             var resp = new DialogResponse { ResponseText = text, Emotion = new FormLink<IKeywordGetter>(emotion) };
-            var wav = vendorVoice != null && skyVt != null && skyInfo != null
-                ? Path.Combine(vendorVoice, "lines", skyVt, $"{Convert.ToUInt32(skyInfo, 16):X8}_1.wem") : null;
-            if (wav != null && vtEdid != null && File.Exists(wav))
+            var soundId = ninfo.FormKey.ID & 0xFFFFFF;
+            if (CopyVoice(vendorVoice, skyVt, skyInfo, 1, vtEdid, soundId))
             {
-                var soundId = ninfo.FormKey.ID & 0xFFFFFF;
-                var vdir = Path.Combine(outDir, "sound", "voice", modKey.FileName.String.ToLowerInvariant(), vtEdid.ToLowerInvariant());
-                Directory.CreateDirectory(vdir);
-                File.Copy(wav, Path.Combine(vdir, $"{soundId:x8}.wem"), true);
-                var lip = Path.ChangeExtension(wav, ".ffxanim");
-                if (File.Exists(lip)) File.Copy(lip, Path.Combine(vdir, $"{soundId:x8}.ffxanim"), true);
                 resp.WEMFile = soundId;
                 voiced++;
             }
@@ -2478,6 +2486,110 @@ if (vendorsRoot is JsonElement vr1)
                           $"{npcTopic.Responses.Count} answers, {voiced} voiced (voice type {vtEdid ?? "none"}{(vendorVoice == null ? ", no VENDOR_VOICE" : "")})");
     }
     if (vq.Scenes.Count > 0) mod.Quests.Add(vq);
+}
+// ---- small talk (2026-12-04, owner: "add the actual dialogue menu to NPCs, nothing tied to quests but generic ones",
+// "Yes, one NPC first"; docs/npc/small-talk.md). TALK = scripts/npc/small_talk.py's JSON: per NPC its plain Skyrim
+// questions (top-level branches of the town dialogue quests, no follow-up choice), each built as the vendors' trade line
+// is (a scene in S2S_Talk_<plugin>: flags 0x2814, GetIsAliasRef the NPC, the player's line, then the NPC's answer) without
+// VendorInfoScript. An answer is one INFO with Skyrim's responses in order (Adrianne: four lines). Each line its own
+// voice file, as Starfield's: in Starfield.esm all 11,564 multi-response INFOs have a distinct TRDA sound ID per
+// response, none equal to the INFO's FormID (verified 2026-12-04); ours: the INFO's for the first line, a FormID of
+// this plugin's (Id "VOICE:...", no record) for each further one. TALK_VOICE: small_talk.py --voice-out's folder.
+var talkPath = Environment.GetEnvironmentVariable("TALK");
+if (talkPath != null)
+{
+    var talkRoot = JsonDocument.Parse(File.ReadAllText(talkPath)).RootElement;
+    var talkVoice = Environment.GetEnvironmentVariable("TALK_VOICE");
+    var tq = new Quest(Id("QUST:S2S_Talk"), release)
+    {
+        EditorID = "S2S_Talk_" + Path.GetFileNameWithoutExtension(modKey.FileName.String),
+        Data = new QuestData { Flags = (Quest.Flag)0x10011, Priority = 15 },   // as the vendors' (DialogueFCAkilaCity)
+    };
+    tq.Aliases ??= new();
+    var talkEmotion = new FormKey(sfEsm, 0x0C8670);
+    uint taid = 0;
+    foreach (var t in talkRoot.GetProperty("talk").EnumerateArray())
+    {
+        var npc = t.GetProperty("npc").GetString()!;
+        if (!placedActorRef.TryGetValue(npc, out var actorRef))
+        {
+            Console.WriteLine($"talk: {npc} left out (not placed in this build)");
+            continue;
+        }
+        var aid = taid++;
+        tq.Aliases.Add(new QuestReferenceAlias { ID = aid, Name = npc, ForcedReference = new FormLinkNullable<IPlacedGetter>(actorRef) });
+        var vtEdid = npcRecordFor.TryGetValue(npc, out var npcKey) ? VoiceTypeEdid(npcKey) : null;
+        var skyVt = t.GetProperty("skyrim_voice_type").GetString();
+        foreach (var x in t.GetProperty("topics").EnumerateArray())
+        {
+            var key = x.GetProperty("skyrim_topic").GetString()!;
+            DialogTopic SceneTopic(string what) => new(Id($"DIAL:talk:{npc}:{key}:{what}"), release)
+            {
+                EditorID = $"S2S_Talk_{npc}_{key}_{what}", Quest = new FormLink<IQuestGetter>(tq.FormKey), Priority = 50,
+                Category = DialogTopic.CategoryEnum.Scene, Subtype = DialogTopic.SubtypeEnum.CustomScene,
+                SubtypeName = DialogTopic.SubtypeNameEnum.CustomScene,
+            };
+            var playerTopic = SceneTopic("Player");
+            var pinfo = new DialogResponses(Id($"INFO:talk:{npc}:{key}:player"), release) { Flags = new DialogResponseFlags() };
+            pinfo.Responses.Add(new DialogResponse { ResponseText = x.GetProperty("player_line").GetString()! });
+            playerTopic.Responses.Add(pinfo);
+            var npcTopic = SceneTopic("Answer");
+            int lines = 0, voiced = 0;
+            foreach (var an in x.GetProperty("answers").EnumerateArray())
+            {
+                var skyInfo = an.GetProperty("skyrim_info").GetString()!;
+                var ninfo = new DialogResponses(Id($"INFO:talk:{npc}:{key}:{skyInfo}"), release)
+                {
+                    Flags = new DialogResponseFlags { Flags = 2 },   // random among the answers, as the vendors'
+                };
+                int li = 0;
+                foreach (var ln in an.GetProperty("lines").EnumerateArray())
+                {
+                    var n = ln.GetProperty("number").GetInt32();
+                    var soundId = li++ == 0 ? ninfo.FormKey.ID & 0xFFFFFF : Id($"VOICE:talk:{npc}:{skyInfo}:{n}").ID & 0xFFFFFF;
+                    var resp = new DialogResponse { ResponseText = ln.GetProperty("text").GetString()!, Emotion = new FormLink<IKeywordGetter>(talkEmotion) };
+                    if (CopyVoice(talkVoice, skyVt, skyInfo, n, vtEdid, soundId)) { resp.WEMFile = soundId; voiced++; }
+                    ninfo.Responses.Add(resp);
+                    lines++;
+                }
+                npcTopic.Responses.Add(ninfo);
+            }
+            if (npcTopic.Responses.Count > 0) npcTopic.Responses[^1].Flags = new DialogResponseFlags { Flags = 0x22 };
+            tq.DialogTopics.Add(playerTopic);
+            tq.DialogTopics.Add(npcTopic);
+            var sc = new Scene(Id($"SCEN:talk:{npc}:{key}"), release)
+            {
+                EditorID = $"S2S_Talk_{npc}_{key}", Flags = (Scene.Flag)0x2814,
+                Quest = new FormLinkNullable<IQuestGetter>(tq.FormKey), LastActionIndex = 2,
+            };
+            sc.Actions ??= new();
+            sc.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
+            sc.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
+            sc.Actors.Add(new SceneActor { ID = aid, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = (SceneActor.BehaviorFlag)266 });
+            sc.Actors.Add(new SceneActor { ID = 0xFFFFFFFE, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = (SceneActor.BehaviorFlag)266 });
+            var playerAct = new DialogueSceneAction
+            {
+                Topic = new FormLinkNullable<IDialogTopicGetter>(playerTopic.FormKey), LoopingMax = 10, LoopingMin = 1, Name = "",
+                AliasID = -2, Index = 1, Flags = 0, StartPhase = 0, EndPhase = 0, HNAM = new HeadTracking(),
+            };
+            (playerAct.HNAM.Aliases ??= new()).Add((int)aid);
+            sc.Actions.Add(playerAct);
+            sc.Actions.Add(new DialogueSceneAction
+            {
+                Topic = new FormLinkNullable<IDialogTopicGetter>(npcTopic.FormKey), LoopingMax = 10, LoopingMin = 1, Name = "",
+                AliasID = (int)aid, Index = 2, Flags = 0, StartPhase = 1, EndPhase = 1, HNAM = new HeadTracking(),
+            });
+            sc.Conditions.Add(new ConditionFloat
+            {
+                CompareOperator = CompareOperator.EqualTo, ComparisonValue = 1,
+                Data = new GetIsAliasRefConditionData { FirstParameter = (int)aid, RunOnType = Condition.RunOnType.Subject },
+            });
+            tq.Scenes.Add(sc);
+            Console.WriteLine($"talk: {npc}: \"{x.GetProperty("player_line").GetString()}\" -> scene {sc.EditorID} {sc.FormKey}, " +
+                              $"{npcTopic.Responses.Count} answers, {lines} lines, {voiced} voiced (voice type {vtEdid ?? "none"}{(talkVoice == null ? ", no TALK_VOICE" : "")})");
+        }
+    }
+    if (tq.Scenes.Count > 0) mod.Quests.Add(tq);
 }
 // The shop's hours as scene conditions (2026-12-04, owner: "adjust for open and close hours"): Skyrim offers the trade
 // line only while GetOffersServicesNow (the faction's VENV hours and place) holds; Starfield's vendors are all open 0-24

@@ -57,6 +57,12 @@ param(
     # and NPCs, every vendor among the NPCs (scripts\npc\vendors.py -> <Work>\vendors.json, their answers' audio into
     # -VendorVoice); -NoVendors for none
     [switch]$NoVendors,
+    # 2026-12-04 (owner: generic dialogue, "Yes, one NPC first"): small talk for these NPCs (scripts\npc\small_talk.py
+    # -> <Work>\talk.json, the answers' audio into -TalkVoice), e.g. -TalkNpc AdrianneAvenicci; -TalkTopic: only these
+    # Skyrim topics (DIAL EditorIDs)
+    [string[]]$TalkNpc = @(),
+    [string[]]$TalkTopic = @(),
+    [string]$TalkVoice = "C:\Modding\work\voice_talk",
     [switch]$NoOutdoorItems,      # with -Items: leave the outdoor food / drink / clutter around -NavAround as statics
     [switch]$NoOutdoorFurniture,  # with -Furniture: leave the outdoor benches / chairs / forge around -NavAround as they are
     [string]$Faces = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods\S2S Face Test\faces.json",
@@ -262,6 +268,28 @@ if (-not $Vendors -and -not $NoVendors -and -not $NoActors -and $Items -and $Act
     if ($LASTEXITCODE -ne 0) { Fail "vendors" }
     $Vendors = Join-Path $Work "vendors.json"
 }
+# small talk (2026-12-04; docs\npc\small-talk.md): the NPCs' plain Skyrim questions and their voiced answers
+$talkJson = ""
+if ($TalkNpc.Count -gt 0) {
+    Step "1c. small talk: $($TalkNpc -join ', ')"
+    $ta = @("--skyrim-data", $SKY, "--out", (Join-Path $Work "talk.json"))
+    foreach ($n in ($TalkNpc -join ",").Split(",")) { if ($n.Trim()) { $ta += @("--npc", $n.Trim()) } }
+    foreach ($n in ($TalkTopic -join ",").Split(",")) { if ($n.Trim()) { $ta += @("--topic", $n.Trim()) } }
+    $ffmpegT = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+    if (-not $ffmpegT) {
+        $ffmpegT = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+    }
+    $wwiseT = "C:\Audiokinetic\Wwise_2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe"
+    if ($ffmpegT -and (Test-Path $wwiseT)) {
+        $ta += @("--voice-out", $TalkVoice, "--ffmpeg", $ffmpegT, "--starfield", $SF, "--wwise", $wwiseT, "--lips")
+    } else {
+        Write-Host "small talk: no ffmpeg / Wwise found: the answers stay silent unless -TalkVoice has them" -ForegroundColor Yellow
+    }
+    Run python -I scripts\npc\small_talk.py @ta
+    if ($LASTEXITCODE -ne 0) { Fail "small talk" }
+    $talkJson = Join-Path $Work "talk.json"
+}
 # vendors' stock (2026-12-04, owner: "Yes, stock next"): with -Vendors and -Items the merchant chests' items get their
 # models converted here and become items in step 2e (vendor_stock.py; docs/npc/vendors.md "Stock")
 if ($Vendors -and $Items) { $args1 += @("--stock-from", (Resolve-Path $Vendors).Path) }
@@ -350,10 +378,12 @@ if ($Furniture) { $env:FURNITURE = Join-Path $Work "furniture.json" }
 if ($Items) { $env:ITEMS = Join-Path $Work "items.json" }
 if ($Vendors) { $env:VENDORS = (Resolve-Path $Vendors).Path }
 if ($Vendors -and $VendorVoice -and (Test-Path $VendorVoice)) { $env:VENDOR_VOICE = (Resolve-Path $VendorVoice).Path }
+if ($talkJson) { $env:TALK = $talkJson }
+if ($talkJson -and $TalkVoice -and (Test-Path $TalkVoice)) { $env:TALK_VOICE = (Resolve-Path $TalkVoice).Path }
 $env:PLUGIN_NAME = $Plugin
 Run dotnet run --project dotnet\PluginSpike -- $staging (Join-Path $staging "manifest.json") ("@" + (Join-Path $Work "cells.txt"))
 $rc = $LASTEXITCODE
-Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:VENDORS, Env:VENDOR_VOICE, Env:SPIN_PARTS, Env:PLUGIN_NAME -ErrorAction SilentlyContinue
+Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:VENDORS, Env:VENDOR_VOICE, Env:TALK, Env:TALK_VOICE, Env:SPIN_PARTS, Env:PLUGIN_NAME -ErrorAction SilentlyContinue
 if ($rc -ne 0) { Fail "PluginSpike (paste its output: compile errors name the Mutagen property)" }
 
 if ($Navmesh) {
