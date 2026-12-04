@@ -143,6 +143,24 @@ class TestSpotCone(unittest.TestCase):
         self.assertIsNone(LM.shadow_aim((0, 0, 600), dict(self.spot(), flags=0x1000), [], []))
         self.assertIsNone(LM.light_role({"light": dict(self.spot(), color=[200, 210, 220]), "base_editor_id": "x"}))
 
+    def test_vanilla_shadow_spotlight_is_a_cone_not_a_room_fill(self):
+        # 2026-12-04, Sven's FarmSpotlight01 (flag 0x400, 45 degrees, 80 m, fade 1 + 2): as a light over the whole room
+        # it became a near-white ambient; with its spot data it is a cone and no fill
+        light = {"radius": 5620.0, "color": [247, 244, 242], "fade": 1.0, "ref_fade_delta": 2.0, "flags": 0x401,
+                 "fov": 45.0}
+        pts = [(x * 100.0, y * 100.0, 0.0) for x in range(-5, 6) for y in range(-5, 6)]
+        self.assertIsNotNone(LM.fill_split(light, (0.0, 0.0, 200.0), pts))      # the bug: without "spot"
+        sp = LO.spot_data(light, [0.0, 0.0, 0.0], 5.0)
+        self.assertEqual(sp["fov"], 50.0)
+        self.assertEqual(sp["rot_deg"], [0.0, 0.0, 0.0])
+        self.assertAlmostEqual(sp["cone_fraction"], LO.cone_fraction(50.0), places=4)
+        self.assertIsNone(LM.fill_split(dict(light, spot=sp), (0.0, 0.0, 200.0), pts))
+        self.assertIsNone(LO.spot_data(dict(light, flags=0x1), [0.0, 0.0, 0.0]))   # a point light stays one
+
+    def test_export_marks_vanilla_shadow_spotlights(self):
+        src = open(os.path.join(ROOT, "src", "fo4sf", "skyriminterior.py"), encoding="utf-8").read()
+        self.assertIn('lightoverlay.spot_data(light, r["rot"]', src)
+
 
 class TestConverterSwitch(unittest.TestCase):
     def test_overlay_load_and_cell_lookup(self):

@@ -104,13 +104,23 @@ def light_data(o: dict, base_lights=None, plugin_name: str = "Skyrim.esm") -> di
         light["radius"] = round(max(MIN_LIGHT_RADIUS, light["radius"] + float(xr)), 2)
     if o.get("xlig_fade") is not None:
         light["ref_fade_delta"] = round(float(o["xlig_fade"]), 4)
-    if int(light.get("flags") or 0) & SKYRIM_SPOT_SHADOW:
-        fov = float(light.get("fov") or 90.0) + float(o.get("xlig_fov") or 0.0)
-        rot = o.get("rot") or [0.0, 0.0, 0.0]
-        light["spot"] = {"fov": round(fov, 2), "dir": spot_direction(rot),
-                         "rot_deg": [round(math.degrees(v) % 360.0, 2) for v in rot],
-                         "cone_fraction": round(cone_fraction(fov), 4)}
+    sp = spot_data(light, o.get("rot"), o.get("xlig_fov"))
+    if sp:
+        light["spot"] = sp
     return light
+
+
+def spot_data(light: dict, rot, fov_delta=None):
+    """None, or {fov, dir, rot_deg, cone_fraction} for a Skyrim shadow spotlight (flags & SKYRIM_SPOT_SHADOW) placed
+    with rotation `rot` (radians) and the reference's XLIG FOV offset: a lighting mod's (light_data) and vanilla's
+    (skyriminterior.Source.export, 2026-12-04: Sven's FarmSpotlight01) alike."""
+    if not int(light.get("flags") or 0) & SKYRIM_SPOT_SHADOW:
+        return None
+    fov = float(light.get("fov") or 90.0) + float(fov_delta or 0.0)
+    rot = rot or [0.0, 0.0, 0.0]
+    return {"fov": round(fov, 2), "dir": spot_direction(rot),
+            "rot_deg": [round(math.degrees(v) % 360.0, 2) for v in rot],
+            "cone_fraction": round(cone_fraction(fov), 4)}
 
 
 def _ref(o: dict, light: dict) -> dict:

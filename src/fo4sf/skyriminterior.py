@@ -455,6 +455,14 @@ class Source:
                 xl = _xlig(data)
                 if xl:
                     light["ref_fade_delta"] = xl["fade_delta"]     # recorded only; the build does not use it yet
+                # 2026-12-04 (owner, Sven and Hilde's house washed out): a shadow spotlight (LIGH flag 0x400) is a cone,
+                # as a lighting mod's already were (lightoverlay.spot_data). Without "spot", Sven's FarmSpotlight01
+                # (45 degrees, 80 m, fade 1 + 2) passed lightmodel.fill_split as a light over the whole room and became
+                # a near-white environment ambient of 1.36 (other houses 0 - 0.013): the room went flat and grey-white.
+                from . import lightoverlay
+                sp = lightoverlay.spot_data(light, r["rot"], xl["fov_delta"] if xl else None)
+                if sp:
+                    light["spot"] = sp
                 entry["light"] = light
             x = _xtel(data)
             if x:
