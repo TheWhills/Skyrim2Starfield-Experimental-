@@ -62,6 +62,8 @@ param(
     # Skyrim topics (DIAL EditorIDs)
     [string[]]$TalkNpc = @(),
     [string[]]$TalkTopic = @(),
+    # 2026-12-04 (owner: "start small talk"): without -TalkNpc every NPC of the build gets its small talk; -NoTalk for none
+    [switch]$NoTalk,
     [string]$TalkVoice = "C:\Modding\work\voice_talk",
     [switch]$NoOutdoorItems,      # with -Items: leave the outdoor food / drink / clutter around -NavAround as statics
     [switch]$NoOutdoorFurniture,  # with -Furniture: leave the outdoor benches / chairs / forge around -NavAround as they are
@@ -270,7 +272,8 @@ if (-not $Vendors -and -not $NoVendors -and -not $NoActors -and $Items -and $Act
 }
 # small talk (2026-12-04; docs\npc\small-talk.md): the NPCs' plain Skyrim questions and their voiced answers
 $talkJson = ""
-if ($TalkNpc.Count -gt 0) {
+if ($TalkNpc.Count -eq 0 -and -not $NoTalk -and -not $NoActors) { $TalkNpc = $Actors }
+if ($TalkNpc.Count -gt 0 -and -not $NoTalk) {
     Step "1c. small talk: $($TalkNpc -join ', ')"
     $ta = @("--skyrim-data", $SKY, "--out", (Join-Path $Work "talk.json"))
     foreach ($n in ($TalkNpc -join ",").Split(",")) { if ($n.Trim()) { $ta += @("--npc", $n.Trim()) } }

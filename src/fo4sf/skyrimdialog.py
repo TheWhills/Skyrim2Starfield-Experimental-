@@ -258,6 +258,17 @@ STORY_ALIAS = {F[n] for n in ("GetIsAliasRef", "GetInCurrentLocAlias", "IsInSame
 OPS = {0: lambda a, b: a == b, 1: lambda a, b: a != b, 2: lambda a, b: a > b, 3: lambda a, b: a >= b,
        4: lambda a, b: a < b, 5: lambda a, b: a <= b}
 QUEST_START_ENABLED = 0x0001
+# Faction ranks (2026-12-04, owner's small-talk rollout: Vignar asked "as the new Jarl", Brill about "the change in
+# government"). Skyrim.esm, verified 2026-12-04:
+#  - every jarl and steward holds the job at rank -1; the sitting ones (Balgruuf, Proventus, Ulfric, Korir, Laila,
+#    Igmund ...) are GovRuling 0, their civil-war replacements (Vignar, Brill, Brunwulf, Kraldar ...) GovRuling -1;
+#  - merchants hold their job at -1 too (Belethor, Lucan, Ulfberth: JobMerchantFaction -1), and their trade lines,
+#    GetInFaction(JobMerchantFaction) == 1, play from the start.
+# So a listed rank counts as a member (as before), except the civil war's: GovRuling / GovExiled at -1 are not, and a
+# jarl or steward job at -1 is held only by the ruling side (GovRuling >= 0). A supported hypothesis: the civil war's
+# setup hands the jobs to the ruling side at run time.
+GOV_RULING, GOV_EXILED = 0x3662A, 0x36629
+CIVIL_WAR_JOBS = {0x50920, 0x50922}       # JobJarlFaction, JobStewardFaction
 
 
 class World:
@@ -381,9 +392,15 @@ def evaluate(c: Dict, speaker: Dict, world: World) -> Tuple[Optional[bool], str]
         if f == F["GetPCInFaction"]:
             who = world.npcs.get(0x7, {"factions": []})
         ranks = dict(who.get("factions", []))
+        member = p1 in ranks
+        if member and ranks[p1] < 0:
+            if p1 in (GOV_RULING, GOV_EXILED):
+                member = False
+            elif p1 in CIVIL_WAR_JOBS:
+                member = ranks.get(GOV_RULING, -1) >= 0
         if f == F["GetFactionRank"]:
             return op(float(ranks.get(p1, -1)), want), "start"
-        return op(1.0 if p1 in ranks else 0.0, want), "start"
+        return op(1.0 if member else 0.0, want), "start"
     if f == F["GetRelationshipRank"]:
         if player or p1 in PLAYER_FORMS:
             return op(0.0, want), "start"           # strangers: acquaintance (0) with everyone at the start

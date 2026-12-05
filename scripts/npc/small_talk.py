@@ -9,7 +9,9 @@ questions for now:
   - in a town's dialogue quest (--quests, default DialogueWhiterun / DialogueRiverwood_Revised), not a story quest
     (C00, MS13, DA01Intro ...: they start quests);
   - the answer leads to no further choice (INFO TCLT): follow-up questions are a step of their own;
-  - the player's line has text (some topics are spoken by the NPC alone).
+  - the player's line has text (some topics are spoken by the NPC alone);
+  - the answer reads no quest script's variable (GetVMQuestVariable: Farengar's "Are you the only wizard in
+    Whiterun?" leads into a delivery job; such state needs the quest's script, as the schedules' "needs its script").
 --topic keeps only the topics named (DIAL EditorID; the one-NPC test).
 
 Each answer is the INFO's responses in their number order (Adrianne's "What can you tell me about Whiterun?": four
@@ -68,6 +70,9 @@ def topics_for(npc, voice_edid, branches, topics, quests_ok, choices, world, tex
                 continue
             if quest not in quests_ok:
                 notes.append(f"{npc['edid']}: {t['edid']} left out: quest {quest:08X} is not a town dialogue quest")
+                continue
+            if any(c["function"] == skyrimdialog.F["GetVMQuestVariable"] for c in info["conditions"]):
+                notes.append(f"{npc['edid']}: {t['edid']} left out: its answer reads a quest script's variable")
                 continue
             if choices.get(info["form_id"]):
                 notes.append(f"{npc['edid']}: {t['edid']} left out: its answer leads to further choices")

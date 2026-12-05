@@ -57,3 +57,31 @@ FormID of the plugin's own (no record) for each further one.
   stock at Skyrim's prices (Charcoal 2, Corundum Ingot 40, Iron Ingot 7, Iron Ore 2, Leather 10, Leather Strips 3,
   Steel Ingot 20) and 1114 vendor credits. That is the stock container in the Warmaiden's interior, reached from her
   outdoor forge.
+
+## Every NPC in both towns (2026-12-04, owner: "start small talk")
+- riverwood_doors.ps1 (and whiterun_interiors.ps1 through it) runs small_talk.py for every NPC of the build by
+  default; -TalkNpc narrows it, -NoTalk turns it off.
+- Dry run before the build (Skyrim.esm, the towns' actors.json): Riverwood 5 topics for 4 NPCs (Orgnar's rumour,
+  Alvor and Gerdur on Riverwood, Gerdur's supplies, Lucan's spells); Whiterun 29 for 17. Every answer is voiced.
+- **The story lines found (verified, Skyrim.esm):** the false positives listed above hung on GetInFaction:
+  - Vignar's two Jarl lines: JobJarlFaction; Brill's "change in government": JobStewardFaction; Balgruuf's "Where are
+    your children?": GovExiled;
+  - each NPC holds that faction at rank -1, and skyrimdialog counted any listed rank as a member.
+- Rank -1 alone does not decide it:
+  - every jarl and steward holds the job at -1, Balgruuf and Proventus included, whose lines play from the start;
+  - merchants hold their job at -1 too (Belethor, Lucan, Ulfberth: JobMerchantFaction -1), and their trade lines need
+    it.
+  - What separates the two sides is GovRuling: 0 for the sitting jarls and stewards (Balgruuf, Proventus, Ulfric,
+    Korir, Laila, Igmund ...), -1 for their civil-war replacements (Vignar, Brill, Brunwulf, Kraldar ...).
+- **Rule (skyrimdialog.evaluate; a supported hypothesis: the civil war's setup hands the jobs over at run time):**
+  - GovRuling / GovExiled at -1: not a member;
+  - JobJarlFaction / JobStewardFaction at -1: a member only with GovRuling >= 0;
+  - every other faction: any listed rank, as before.
+- Effect:
+  - small talk: exactly those four lines drop;
+  - vendors.py's answers for both towns are unchanged, line for line.
+- Also left out: an answer that reads a quest script's variable (GetVMQuestVariable). Farengar's "Are you the only
+  wizard in Whiterun?" leads into a delivery job for Arcadia.
+- Uthgerd's "Sounds like you've got a grudge.", Ysolda's "You mentioned trading caravans?" and Carlotta's question
+  have no condition besides the speaker, so Skyrim offers them at any time too. Ysolda's refers back to her greeting.
+- Build (2026-12-04): Riverwood 5 scenes, Whiterun 29; 101 lines, every one voiced. Not yet seen in game.

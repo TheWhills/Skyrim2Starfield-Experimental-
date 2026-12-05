@@ -346,4 +346,5 @@ which cell to be in from skyrim".
   - make_schedule keeps a package whose place is outside the batch. It sandboxes near the NPC's editor location
     (home), Skyrim's radius capped at STAND_IN_RADIUS_M 8 m, with `stand_in` saying why. schedule_readiness lists it as
     "near home for now". Once the place is converted, the package gets it back automatically.
-- Unverified in game: Sven at the inn by day, Severio at home by day and at Belethor's in the evening.
+- **Verified in game (owner, 2026-12-04):** Sven is at the inn during the day.
+- Not yet seen in game: Severio at home by day and at Belethor's in the evening.

@@ -45,9 +45,12 @@ class TopicsTests(unittest.TestCase):
             topic(0x103, "UlfberthOnly", "Who forges your arms?", TOWN, info(0x203, OTHER, (1, "I do."))),
             topic(0x104, "NoPrompt", "", TOWN, info(0x204, ADRIANNE, (1, "Hm."))),
             topic(0x105, "SubTopic", "Not top level", TOWN, info(0x205, ADRIANNE, (1, "Hidden."))),
+            topic(0x106, "AdrianneGem", "Only smith here?", TOWN,
+                  dict(info(0x206, ADRIANNE, (1, "Speaking of which ...")),
+                       conditions=[cond(D.GET_IS_ID, ADRIANNE), cond(D.F["GetVMQuestVariable"], TOWN, 0.0)])),
         ])
         self.branches = [branch("B0", 0x100), branch("B1", 0x101), branch("B2", 0x102), branch("B3", 0x103),
-                         branch("B4", 0x104), branch("B5", 0x105, flags=0)]
+                         branch("B4", 0x104), branch("B5", 0x105, flags=0), branch("B6", 0x106)]
         self.npc = {"form_id": ADRIANNE, "edid": "AdrianneAvenicci", "voice": 0x50, "factions": [], "female": True}
         self.world = D.World(quests={TOWN: 0x1, STORY: 0x1}, npcs={ADRIANNE: self.npc})
         self.files = {("femalecommander", 0x200, 1): "a", ("femalecommander", 0x200, 2): "b"}
@@ -69,12 +72,34 @@ class TopicsTests(unittest.TestCase):
         self.assertIn("AdrianneSword left out: its answer leads to further choices", joined)
         self.assertIn("AdrianneQuest left out: quest", joined)                       # a story quest
         self.assertIn("NoPrompt left out: no player line", joined)
+        self.assertIn("AdrianneGem left out: its answer reads a quest script's variable", joined)   # Farengar's gem
         self.assertNotIn("UlfberthOnly", joined)                                     # someone else's line: silent
         self.assertNotIn("SubTopic", joined)                                         # not a top-level branch
 
     def test_only_named_topics(self):
         out, _ = self.run_for({"AdrianneSword"})
         self.assertEqual(out, [])
+
+
+class FactionRankTests(unittest.TestCase):
+    """2026-12-04 (owner: "start small talk"): GetInFaction at Skyrim's start, from Skyrim.esm's ranks (verified)."""
+    JARL, STEWARD, MERCHANT = 0x50920, 0x50922, 0x900   # Skyrim.esm's two jobs; a synthetic merchant faction
+
+    def in_faction(self, factions, faction):
+        npc = {"form_id": 0x500, "edid": "X", "voice": None, "factions": factions, "female": False}
+        got, _ = D.evaluate(cond(D.F["GetInFaction"], faction), npc, D.World(npcs={0x500: npc}))
+        return got
+
+    def test_civil_war_jobs_go_to_the_ruling_side(self):
+        self.assertTrue(self.in_faction([(self.JARL, -1), (D.GOV_RULING, 0)], self.JARL))          # Balgruuf
+        self.assertFalse(self.in_faction([(self.JARL, -1), (D.GOV_RULING, -1)], self.JARL))        # Vignar: "new Jarl"
+        self.assertFalse(self.in_faction([(self.STEWARD, -1), (D.GOV_RULING, -1)], self.STEWARD))  # Brill
+        self.assertFalse(self.in_faction([(D.GOV_EXILED, -1), (D.GOV_RULING, 0)], D.GOV_EXILED))   # Balgruuf's children
+        self.assertTrue(self.in_faction([(self.JARL, 0)], self.JARL))                              # Skald
+
+    def test_other_factions_count_at_any_rank(self):
+        self.assertTrue(self.in_faction([(self.MERCHANT, -1)], self.MERCHANT))                     # Belethor trades
+        self.assertFalse(self.in_faction([], self.MERCHANT))
 
 
 class AroundTests(unittest.TestCase):
@@ -98,6 +123,8 @@ class AroundTests(unittest.TestCase):
         with open(os.path.join(ROOT, "tools", "owner", "riverwood_doors.ps1"), encoding="utf-8") as fh:
             ps = fh.read()
         self.assertIn("[string[]]$TalkNpc = @()", ps)
+        # 2026-12-04 (owner: "start small talk"): every NPC of the build by default, -NoTalk for none
+        self.assertIn("if ($TalkNpc.Count -eq 0 -and -not $NoTalk -and -not $NoActors) { $TalkNpc = $Actors }", ps)
         self.assertIn("Run python -I scripts\\npc\\small_talk.py @ta", ps)
         self.assertIn("$env:TALK = $talkJson", ps)
         self.assertIn("Env:TALK, Env:TALK_VOICE", ps)
