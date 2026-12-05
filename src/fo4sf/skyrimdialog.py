@@ -344,7 +344,11 @@ def evaluate(c: Dict, speaker: Dict, world: World) -> Tuple[Optional[bool], str]
     p1 = c.get("param1")
     if f in AMBIENT:
         return None, "ambient"
-    if f in (F["GetPCIsRace"], F["GetPCIsSex"], F["GetPCIsClass"]):
+    if f == F["GetPCIsSex"]:
+        # 2026-12-05 (owner: "Should sigrid have dialogue", then "Yes, body sex"): decided in game instead, as
+        # Starfield's GetIsSex on the player (player_sex_conditions)
+        return None, "player_sex"
+    if f in (F["GetPCIsRace"], F["GetPCIsClass"]):
         return None, "player"
     if p1 in world.settled and f in SETTLED_FUNCTIONS:
         v = {F["GetStage"]: SETTLED_STAGE, F["GetStageDone"]: 1.0, F["GetQuestCompleted"]: 1.0,
@@ -416,15 +420,9 @@ def evaluate(c: Dict, speaker: Dict, world: World) -> Tuple[Optional[bool], str]
     return None, "unknown"
 
 
-def verdict(info: Dict, speaker: Dict, world: World, quest: Optional[int] = None,
-            lenient=frozenset({"ambient"})) -> Tuple[str, List[str]]:
-    """('keep' | 'ambient' | 'drop', reasons) of an INFO said by speaker at the start of a new game: its topic's quest
-    must run from the start, and the quest's dialogue conditions with the INFO's own (AND of OR groups, as the
-    engine reads them: a condition with the OR flag joins the next one) must pass. Undecided groups: 'ambient' when
-    only ambient conditions are undecided (kept: they hold some of the time), else 'drop'."""
-    reasons = []
-    if quest is not None and not world.running(quest):
-        return "drop", [f"quest {quest:08X} not running at the start"]
+def _groups(info: Dict, world: World, quest: Optional[int]) -> List[List[Dict]]:
+    """The quest's dialogue conditions and the INFO's own as the engine reads them: AND of OR groups (a condition
+    with the OR flag joins the next one)."""
     conds = list(world.quest_conditions.get(quest, [])) + list(info.get("conditions", []))
     groups, cur = [], []
     for c in conds:
@@ -434,8 +432,38 @@ def verdict(info: Dict, speaker: Dict, world: World, quest: Optional[int] = None
             cur = []
     if cur:
         groups.append(cur)
+    return groups
+
+
+def player_sex_conditions(info: Dict, speaker: Dict, world: World, quest: Optional[int] = None) -> List[Dict]:
+    """The player-sex conditions a line kept under verdict's 'player_sex' needs in game (2026-12-05, owner: Sigrid's
+    lines to a man or a woman, "Yes, body sex"): every AND group left open only by GetPCIsSex, as Starfield's GetIsSex
+    run on the player (verified in Starfield.esm: MQ302b's Male/FemaleVictim packages, CTDA function 70, run on
+    reference 0x14, param 1 = 0 male / 1 female, the same numbers as Skyrim's GetPCIsSex). [{sex, op, value, or}];
+    'or' joins the next one, as Skyrim's flag. A group that some other condition already passes needs none."""
+    out = []
+    for g in _groups(info, world, quest):
+        vals = [(evaluate(c, speaker, world), c) for c in g]
+        if any(v is True for (v, _k), _c in vals):
+            continue
+        open_ = [c for (v, k), c in vals if v is None and k == "player_sex"]
+        if open_ and len(open_) == sum(1 for (v, _k), _c in vals if v is None):
+            out += [{"sex": int(c.get("param1") or 0), "op": int(c.get("op", 0)), "value": float(c.get("value", 1.0)),
+                     "or": i + 1 < len(open_)} for i, c in enumerate(open_)]
+    return out
+
+
+def verdict(info: Dict, speaker: Dict, world: World, quest: Optional[int] = None,
+            lenient=frozenset({"ambient"})) -> Tuple[str, List[str]]:
+    """('keep' | 'ambient' | 'drop', reasons) of an INFO said by speaker at the start of a new game: its topic's quest
+    must run from the start, and the quest's dialogue conditions with the INFO's own (AND of OR groups, as the
+    engine reads them: a condition with the OR flag joins the next one) must pass. Undecided groups: 'ambient' when
+    only ambient conditions are undecided (kept: they hold some of the time), else 'drop'."""
+    reasons = []
+    if quest is not None and not world.running(quest):
+        return "drop", [f"quest {quest:08X} not running at the start"]
     undecided = set()
-    for g in groups:
+    for g in _groups(info, world, quest):
         vals = [(evaluate(c, speaker, world), c) for c in g]
         if any(v is True for (v, _k), _c in vals):
             continue

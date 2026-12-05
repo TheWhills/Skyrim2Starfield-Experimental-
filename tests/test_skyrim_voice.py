@@ -166,6 +166,37 @@ class StartStateTests(unittest.TestCase):
         self.assertEqual(self.v([cond("GetPCInFaction", 0xDB1)]), "keep")
         self.assertEqual(self.v([cond("GetIsAliasRef", 3)]), "drop")
 
+    def test_player_sex_decided_in_game(self):
+        """2026-12-05 (owner: "Should sigrid have dialogue", "Yes, body sex"): Sigrid's lines to a man or a woman
+        (Skyrim.esm INFO 000453F4: GetDead Alvor == 0, GetPCIsSex 1, GetIsID Sigrid) are kept with the condition."""
+        sigrid = [cond("GetDead", 0x9999, 0.0), cond("GetPCIsSex", 1), cond("GetIsID", 0x2BF9F)]
+        for c in sigrid:
+            c["name"] = SD.NAME_OF[c["function"]]
+        lenient = {"ambient", "player_sex"}
+        info = {"conditions": sigrid}
+        self.assertEqual(SD.verdict(info, self.ralof, self.world, 0x600)[0], "drop")      # small talk / vendors: as before
+        self.assertEqual(SD.verdict(info, self.ralof, self.world, 0x600, lenient)[0], "ambient")
+        self.assertEqual(SD.player_sex_conditions(info, self.ralof, self.world, 0x600),
+                         [{"sex": 1, "op": 0, "value": 1.0, "or": False}])
+        # a group another condition passes needs none; an OR of both sexes is carried whole
+        self.assertEqual(SD.player_sex_conditions({"conditions": [cond("GetPCIsSex", 0, or_=True),
+                                                                  cond("GetIsID", 0x2BF9F)]}, self.ralof, self.world), [])
+        both = {"conditions": [cond("GetPCIsSex", 0, or_=True), cond("GetPCIsSex", 1)]}
+        self.assertEqual([c["or"] for c in SD.player_sex_conditions(both, self.ralof, self.world)], [True, False])
+        # the player's race stays out: no Skyrim races for the player in Starfield
+        self.assertEqual(SD.verdict({"conditions": [cond("GetPCIsRace", 0x13749)]}, self.ralof, self.world, 0x600,
+                                    lenient)[0], "drop")
+        # a line that fails anyway stays out (Sigrid's "I miss him": Alvor dead)
+        self.assertEqual(SD.verdict({"conditions": [cond("GetDead", 0x9999, 1.0), cond("GetPCIsSex", 0)]},
+                                    self.ralof, self.world, 0x600, lenient)[0], "drop")
+        rows = SV.lines_for(self.ralof, [{"edid": "Hellos", "subtype_code": next(iter(SV.GREETING_CODES)),
+                                          "quest": 0x600, "infos": [{"form_id": 0x453F4, "conditions": sigrid,
+                                                                     "responses": [{"number": 1, "text": "Pretty.",
+                                                                                    "text_id": None}]}]}],
+                            {}, "FemaleEvenToned", "greetings", world=self.world)
+        self.assertEqual([(r["text"], r["player_sex"]) for r in rows],
+                         [("Pretty.", [{"sex": 1, "op": 0, "value": 1.0, "or": False}])])
+
 
 class VoiceScriptTests(unittest.TestCase):
     def test_wsources_ffxcproj_and_wav(self):

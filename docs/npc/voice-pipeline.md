@@ -110,3 +110,37 @@ already converted to .wem are reused on a rerun (`--reconvert` to redo them). Ne
 conditions as Starfield conditions (GetCurrentTime, IsRaining, location) so they gate in game; lines in the
 matching Starfield topic types (idle chatter, combat ...) instead of all as greetings; story lines back once
 quests convert (their stages as conditions).
+
+## Lines for a man or a woman (2026-12-05)
+
+Owner: "Should sigrid have dialogue", then "can we identinfy sex in game for those?", "Yes, body sex".
+
+- **Sigrid (verified, Skyrim.esm):**
+  - no player question at the start; her only one is MQ102A's "What do you think about the war?", in Before the
+    Storm;
+  - every one of her 16 greetings was left out, so she said nothing;
+  - nine hang on GetPCIsSex, e.g. "I'm spoken for, you know." to a man, "You're pretty, I'll give ya that. Just stay
+    away from my husband, Alvor." to a woman;
+  - "Ain't used to strangers here in Riverwood." never plays in Skyrim either: GetIsID Sigrid == 1 and != 1 both.
+- **What Starfield has (verified, Starfield.esm):**
+  - GetIsSex (CTDA function 70) run on the reference PlayerRef (0x14), param 1 = 0 male / 1 female. Used in
+    MQ302b_VladimirPkg_Male/FemaleVictim and MQ302b_OtherYouPkg_Male/FemaleVictim.
+  - The bytes: `00000000 0000803F 4600 0000 <sex u32> 00000000 02000000 14000000 FFFFFFFF`.
+  - Its own dialogue goes by pronoun (GetIsPronoun 931 in CNDF DialoguePlayerGenderMale / Female / Other); the
+    owner chose body sex, Skyrim's check.
+- **Now:**
+  - skyrimdialog.evaluate gives GetPCIsSex the kind `player_sex` (race / class stay `player`);
+  - skyrim_voice keeps such lines (lenient ambient + player_sex), with `player_sex` per line from
+    skyrimdialog.player_sex_conditions: the AND groups left open only by the player's sex, OR flags kept;
+  - npc_voice writes each as a CTDA GetIsSex on the player after the GetIsID;
+  - small talk and vendors are unchanged (they do not take player_sex lines).
+- **Rerun of the 78 NPCs:** 326 lines, all with audio. 20 lines carry the check: Sigrid 8, Orgnar 2 ("lad" /
+  "lass"), Hod 2, Ulfberth 2, Ahlam 2, Olfina 2, Camilla 1, Mikael 1.
+- The rerun also applies the civil-war faction rule (small-talk.md, 2026-12-04) to greetings:
+  - out: Irileth's "Exile or no", Proventus's "since the Stormcloaks overran Whiterun", Balgruuf's "After Whiterun is
+    retaken", Brill's and Vignar's lines as steward and Jarl;
+  - in: Proventus's "I serve Jarl Balgruuf as steward", and Brill's and Vignar's C00JorrvaskrFightHellos.
+- **Known, not new:** C00JorrvaskrFightHellos ("Twelve septims on the girl!") play in Skyrim during the Jorrvaskr
+  fight only. Skjor, Torvar and Tilma had them already. They play as plain greetings until the fight converts.
+- Not modelled: Sigrid's GetDead on Alvor's reference is decided at the start (alive), not in game; her lines about him
+  stay if he dies, and "I miss him" stays out.

@@ -22,6 +22,7 @@ from typing import Dict, List, Tuple
 from fo4sf import sfplugin
 
 GET_IS_ID = 72
+GET_IS_SEX, RUN_ON_REFERENCE, PLAYER_REF = 70, 2, 0x14
 # INFO ENAM: u16 flags, u16 reset hours (xEdit's Fallout 4 layout, assumed the same in Starfield: supported, not
 # verified). 2026-11-05 owner: Ralof only ever said his first line ('Hmph.', silent): without Random the game takes the
 # first response whose conditions pass
@@ -37,6 +38,14 @@ def ctda_get_is_id(npc_fid: int) -> bytes:
     """CTDA 'GetIsID <npc> == 1' run on the subject (layout as Starfield's own: type, 3 pad, f32 value, u16 function,
     2 pad, param 1, param 2, run on, reference, param 3 = -1)."""
     return bytes(4) + struct.pack("<fHHIIIIi", 1.0, GET_IS_ID, 0, npc_fid, 0, 0, 0, -1)
+
+
+def ctda_player_sex(sex: int, op: int = 0, value: float = 1.0, or_: bool = False) -> bytes:
+    """CTDA 'GetIsSex <sex>' run on the player (2026-12-05, owner: "Yes, body sex"): the bytes of Starfield's own
+    (MQ302b_VladimirPkg_MaleVictim: 00000000 0000803F 4600 0000 00000000 00000000 02000000 14000000 FFFFFFFF, verified
+    in Starfield.esm); the first byte is the compare operator << 5 | the OR flag, as Skyrim's."""
+    return bytes([(op << 5) | (1 if or_ else 0), 0, 0, 0]) + struct.pack("<fHHIIIIi", value, GET_IS_SEX, 0, sex, 0,
+                                                                         RUN_ON_REFERENCE, PLAYER_REF, -1)
 
 
 def voice_type(template, fid: int, edid: str, female: bool):
@@ -58,11 +67,17 @@ def topic(header: bytes, fid: int, edid: str, quest_fid: int, infos: List[int]):
                               (b"TIFC", struct.pack("<I", len(infos)))], fid)
 
 
-def response(header: bytes, fid: int, text: str, npc_fid: int, flags: int = RANDOM, sound_id: int = 0):
+def response(header: bytes, fid: int, text: str, npc_fid: int, flags: int = RANDOM, sound_id: int = 0,
+             player_sex=()):
+    """player_sex: skyrim_voice's [{sex, op, value, or}] for a line said only to a man or a woman (Sigrid's), after
+    the GetIsID (which _npc_of reads first)."""
     trda = struct.pack("<IIf", NO_EMOTION, sound_id, 0.0)
+    ctdas = [(b"CTDA", ctda_get_is_id(npc_fid))] + [
+        (b"CTDA", ctda_player_sex(c["sex"], c.get("op", 0), c.get("value", 1.0), c.get("or", False)))
+        for c in player_sex]
     return (b"INFO", header, [(b"ENAM", struct.pack("<HH", flags, 0)), (b"TRDA", trda),
                               (b"NAM1", sfplugin.zs(text)), (b"NAM2", b"\0"), (b"NAM3", b"\0"), (b"NAM4", b"\0"),
-                              (b"NAM9", bytes(8)), (b"CTDA", ctda_get_is_id(npc_fid)), (b"NAM0", b"\0"),
+                              (b"NAM9", bytes(8))] + ctdas + [(b"NAM0", b"\0"),
                               (b"INAM", struct.pack("<I", 1))], fid)
 
 
@@ -124,7 +139,8 @@ def add_voices(recs: list, npc_index: Dict[str, int], rows: list, voice_dir: str
             lip = os.path.join(src, stem + ".ffxanim")
             if os.path.isfile(lip):
                 shutil.copyfile(lip, os.path.join(folder, name + ".ffxanim"))
-            infos.append(response(header, ifid, ln["text"], npc_fid, sound_id=int(name, 16)))
+            infos.append(response(header, ifid, ln["text"], npc_fid, sound_id=int(name, 16),
+                                  player_sex=ln.get("player_sex") or ()))
             done.append({"text": ln["text"], "info": f"{ifid:08X}", "file": name, "lips": os.path.isfile(lip)})
         row["voice"] = {"voice_type": vt_edid, "form_id": f"{vfid:08X}", "greetings": done}
     if not infos:

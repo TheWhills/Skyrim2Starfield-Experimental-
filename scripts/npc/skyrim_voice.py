@@ -86,8 +86,9 @@ def lines_for(npc, topics, texts, voice_edid, scope: str, keep_player_lines: boo
     """The NPC's lines: [{topic, subtype, how, info, number, text, conditions, start, why}]. With world
     (skyrimdialog.World, 2026-11-10: Delphine spoke of the dragon mounds, Embry as if romanced): only lines that
     would play at the start of a new Skyrim game (skyrimdialog.verdict: the topic's quest running, the conditions
-    passing; 'ambient' ones, under time / weather / place conditions, kept; with keep_player_lines also those under
-    the player's race / sex / class). Without world: the older rule, lines conditioned on the player left out
+    passing; 'ambient' ones, under time / weather / place conditions, kept; those under the player's sex kept with
+    the condition in player_sex, for the game to decide; with keep_player_lines also those under the player's race /
+    class). Without world: the older rule, lines conditioned on the player left out
     (skyrimdialog.about_player) unless keep_player_lines. Left-out lines are counted in skipped.
     infos (2026-12-04, vendors: Lucan's shared merchant answers): a set of Skyrim INFO FormIDs (low 24 bits); only
     these, in any topic, whatever the scope and the story checks, if the NPC speaks them (own, voice type or anyone)."""
@@ -118,10 +119,15 @@ def lines_for(npc, topics, texts, voice_edid, scope: str, keep_player_lines: boo
             how = skyrimdialog.speaks(info, npc["form_id"], npc.get("voice"))
             if how is None or (scope == "own" and how != "own") or (how == "anyone" and scope != "all"):
                 continue
-            start, why = "keep", []
+            start, why, sex = "keep", [], []
             if world is not None:
-                lenient = {"ambient", "player"} if keep_player_lines else {"ambient"}
+                # the player's sex is decided in game (2026-12-05, owner: Sigrid's lines, "Yes, body sex"): kept, with
+                # its condition (player_sex, npc_voice writes it as GetIsSex on the player); race / class only with
+                # keep_player_lines
+                lenient = {"ambient", "player_sex", "player"} if keep_player_lines else {"ambient", "player_sex"}
                 start, why = skyrimdialog.verdict(info, npc, world, t.get("quest"), lenient)
+                if start != "drop":
+                    sex = skyrimdialog.player_sex_conditions(info, npc, world, t.get("quest"))
                 if start == "drop":
                     if skipped is not None:
                         skipped["not_at_game_start"] = skipped.get("not_at_game_start", 0) + 1
@@ -142,7 +148,8 @@ def lines_for(npc, topics, texts, voice_edid, scope: str, keep_player_lines: boo
                 text = r["text"] if r["text"] is not None else texts.get(r["text_id"] or -1, "")
                 out.append({"topic": t["edid"], "subtype": t["subtype_code"], "how": how,
                             "info": f"{info['form_id'] & 0xFFFFFF:08X}", "number": r["number"], "text": text,
-                            "voice_type": voice_edid, "conditions": conds, "start": start, "why": why[:4]})
+                            "voice_type": voice_edid, "conditions": conds, "start": start, "why": why[:4],
+                            "player_sex": sex})
     return out
 
 
