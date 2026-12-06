@@ -103,6 +103,14 @@ visor clipped the eyes (the eyeballs are their own head parts, not in the head m
 12 mm ball behind its lid opening, cleared by the same gap; the console table prints the closest visor point to the
 eyes before -> after), and the mask (slot 30 only, Morph Hair + Hat) showed the hair (slot 30 now hides it).
 
+Male character (owner, 2026-12-06): the nose came through the Krosis mask and the guard visor, and skin showed at
+the visor's slit edges and the cheek. The head fit matches the cranium, so a face can stand past a plate whose
+corners are all clear. Now (in game unverified) a skin point counts as through when a helmet face lies at most 10 mm
+behind it and nothing of the helmet lies within 4 cm in front of it (seen skin, not the hidden inner parts Skyrim
+helmets keep inside the head); only the plate round such spots moves out, to 2 mm clear, eased over 3 cm, at most
+12 mm a round. The console table adds "skin through N -> M (plate moved X mm)" per sex: N should be small, and
+helmets that looked right should show 0 and no move.
+
 Not yet: helmets in item_convert's outfits (guards), hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.
 

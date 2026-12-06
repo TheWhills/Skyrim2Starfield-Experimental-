@@ -334,7 +334,11 @@ def main(argv=None):
             if isinstance(f, dict):
                 eye = (f" (eyes {f['eyes_before'].get('p1_mm', '-')} -> {f['eyes_after'].get('p1_mm', '-')} mm)"
                        if f.get("eyes_after", {}).get("judged") else "")
-                fits.append(f"{s[0]}: {f['before'].get('inside', 0)} inside -> {f['after'].get('inside', 0)}{eye}")
+                fc = f.get("faces") or {}
+                thr = (f", skin through {fc['before']} -> {fc['after']}"
+                       + (f" (plate moved {fc['moved_most_mm']} mm)" if fc.get("moved_vertices") else "")
+                       if fc else "")
+                fits.append(f"{s[0]}: {f['before'].get('inside', 0)} inside -> {f['after'].get('inside', 0)}{thr}{eye}")
             elif not x.get("ok"):
                 fits.append(f"{s[0]}: not converted ({x.get('reason')})")
         lines.append(f"  {r['skyrim']:<38} ..{r['form_id_in_plugin'][-3:]}          {r['hair']:<6}  "

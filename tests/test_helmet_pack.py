@@ -76,6 +76,80 @@ class FitTests(unittest.TestCase):
         self.assertEqual(rep["push"]["vertices_moved"], 0)
         self.assertAlmostEqual(rep["after"]["median_mm"], 15.0, delta=0.5)
 
+    @staticmethod
+    def cap(radius, c=(0, 0, 1.6), n=8, rings=(10, 40, 70), name=b"Cap"):
+        """A coarse cap of radius `radius` round c: n segments x len(rings) bands of large flat faces, closed on top."""
+        c = np.asarray(c, float)
+        pts = [c + (0, 0, radius)]
+        for el in np.radians(rings):
+            pts += [c + radius * np.array([np.cos(el) * np.cos(a), np.cos(el) * np.sin(a), np.sin(el)])
+                    for a in np.linspace(0, 2 * np.pi, n, endpoint=False)]
+        tris = []
+        for r in range(len(rings) - 1):
+            for j in range(n):
+                a, b = 1 + n * r + j, 1 + n * r + (j + 1) % n
+                tris += [(a, b, b + n), (a, b + n, a + n)]
+        top = 1 + n * (len(rings) - 1)
+        tris += [(0, top + j, top + (j + 1) % n) for j in range(n)]
+        pts = np.array(pts)
+        return skyrimhair.HairShape(name, pts, np.zeros((0, 3)), np.zeros((0, 3)), [(0.0, 0.0)] * len(pts), tris,
+                                    [[("C_Head", 1.0)] for _ in pts], -1, -1, -1), tris
+
+    def test_skin_through_large_faces(self):
+        """Corners 4 mm clear of the head, the head bulging through the middles of the faces (the nose through the
+        guard visor, 2026-12-06): those faces move out until no skin shows through."""
+        sh, tris = self.cap(0.104)
+        out, rep = helmetfit.fit(skyrimhair.Hair([sh], [], {}, {}), self.head_pts, self.head_nrm, gap=0.003)
+        self.assertEqual(rep["before"]["inside"], 0)                     # every corner clear...
+        self.assertGreater(rep["faces"]["before"], 0)                    # ...the faces not
+        self.assertEqual(rep["faces"]["after"], 0)
+        pos, tri = np.asarray(out.shapes[0].positions), np.array(tris)
+        t, _k = helmetfit.ray_hits(self.head_pts, self.head_nrm, 0.05, pos[tri[:, 0]], pos[tri[:, 1]], pos[tri[:, 2]])
+        self.assertGreater(float(t[np.isfinite(t)].min()), helmetfit.FACE_GAP - 0.0005)   # every face over the skin
+
+    def test_hidden_parts_under_a_covering_shell_do_not_count(self):
+        """eeee340's fault (owner: "that ruined all of them"): parts Skyrim keeps inside the head under a shell that
+        covers the skin are not skin coming through."""
+        shell_, _t = self.cap(0.106, n=24, rings=(10, 20, 30, 40, 50, 60, 70, 80), name=b"Shell")
+        liner, _t = self.cap(0.095, n=24, rings=(10, 20, 30, 40, 50, 60, 70, 80), name=b"Liner")
+        need, rep = helmetfit.face_through(skyrimhair.Hair([shell_, liner], [], {}, {}), self.head_pts, self.head_nrm)
+        self.assertEqual(rep["skin_through"], 0)
+        self.assertGreater(rep["covered_with_parts_under"], 0)
+        self.assertFalse(need.any())
+
+    def test_clear_helmet_not_moved(self):
+        sh, _t = self.cap(0.108, n=24, rings=(10, 20, 30, 40, 50, 60, 70, 80))
+        out, rep = helmetfit.fit(skyrimhair.Hair([sh], [], {}, {}), self.head_pts, self.head_nrm, gap=0.003)
+        self.assertEqual(rep["faces"]["moved_vertices"], 0)
+        np.testing.assert_allclose(out.shapes[0].positions, sh.positions)
+
+    def test_grid_rays_match_all_faces(self):
+        rng = np.random.default_rng(3)
+        v0 = rng.uniform(-0.05, 0.05, (300, 3))
+        v1, v2 = v0 + rng.uniform(-0.03, 0.03, (300, 3)), v0 + rng.uniform(-0.03, 0.03, (300, 3))
+        o = rng.uniform(-0.05, 0.05, (500, 3))
+        d = rng.normal(size=(500, 3))
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        for length in (0.018, 0.04):
+            a = helmetfit.ray_hits(o, d, length, v0, v1, v2)
+            b = helmetfit.ray_hits_grid(o, d, length, v0, v1, v2)
+            self.assertGreater(int(np.isfinite(a[0]).sum()), 20)
+            np.testing.assert_array_equal(a[0], b[0])
+            np.testing.assert_array_equal(a[1], b[1])
+
+    def test_ray_through_a_shared_edge_hits(self):
+        # rays aimed exactly at the edge two faces share (a faceted shell over a head grid does this): without slack
+        # round-off put 572 of these 2450 just outside both faces, and bare skin was reported under a clear shell
+        rng = np.random.default_rng(5)
+        for _ in range(50):
+            a, c, b, e = rng.uniform(-0.1, 0.1, (4, 3))
+            v0, v1, v2 = np.array([a, a]), np.array([b, c]), np.array([c, e])
+            d = np.cross(b - a, c - a)
+            d /= np.linalg.norm(d)
+            p = a + np.linspace(0.02, 0.98, 49)[:, None] * (c - a)
+            t, _ = helmetfit.ray_hits(p + 0.01 * d, np.tile(-d, (len(p), 1)), 0.02, v0, v1, v2)
+            self.assertTrue(np.isfinite(t).all())
+
     def test_untextured_shape_left_out(self):
         h = skyrimhair.Hair(shell([(0, 0, 1.7)], b"Iron").shapes + shell([(0, 0, 1.7)], b"Shades").shapes,
                             [], {}, {})

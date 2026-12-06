@@ -124,11 +124,181 @@ def _points(hair: skyrimhair.Hair) -> np.ndarray:
     return np.concatenate(pts) if pts else np.zeros((0, 3))
 
 
+# 2026-12-06 (owner, in game): skin through the guard visor's eye slits (female), the nose through the guard visor and
+# Krosis' mask (male), although every helmet vertex was clear of the head: the face plates are large flat faces and the
+# face bulges through their middles (the head fit matches the skull, not the face, so Starfield's male nose stands
+# closer to the plate than Skyrim's). face_through finds skin that is visibly through: nothing of the helmet in front
+# of it, a helmet face just behind it. A first try (eeee340, reverted) counted any face under the skin and pushed whole
+# helmets out after the parts Skyrim keeps hidden inside the head; under a covering shell those never count here.
+FACE_DEPTH = 0.010         # m: a face up to this far behind the skin counts as one the skin came through
+FACE_COVER = 0.04          # m: a helmet face this far in front of the skin covers it (the skin is not seen)
+FACE_GAP = 0.002           # m: the clearance a plate is moved out to over skin that came through it
+FACE_BLEND = 0.03          # m: the move eases off over this distance (only the plate round the spot moves)
+FACE_MAX = 0.012           # m: the most any one round moves a face (a larger need is reported, not followed)
+FACE_ROUNDS = 4            # rounds at most (each corner moves along its own head normal)
+FACE_NEAR = 0.03           # m: faces with a corner this close to the head, head points this close to them, are tested
+FACE_MARGIN = 0.0005       # m: added to each round's need so the rounds end clear of the gap, not on it
+
+
+def _flat(hair: skyrimhair.Hair):
+    """(points (V, 3), triangles (T, 3) indexing them) of all the helmet's shapes."""
+    pts, tris, base = [], [], 0
+    for sh in hair.shapes:
+        p = np.asarray(sh.positions, float).reshape(-1, 3)
+        t = np.asarray(sh.triangles, int).reshape(-1, 3)
+        pts.append(p)
+        tris.append(t + base)
+        base += len(p)
+    return (np.concatenate(pts) if pts else np.zeros((0, 3)),
+            np.concatenate(tris) if tris else np.zeros((0, 3), int))
+
+
+EDGE_EPS = 1e-6           # barycentric slack: a ray through a shared edge must not slip between both faces
+
+
+def ray_hits(origins: np.ndarray, dirs: np.ndarray, length: float, v0: np.ndarray, v1: np.ndarray, v2: np.ndarray,
+             chunk: int = 64) -> Tuple[np.ndarray, np.ndarray]:
+    """(t of the nearest hit, its triangle index; inf / -1 for none) of each ray o + t d, 0 < t <= length, against the
+    triangles (v0, v1, v2) (Moller-Trumbore, both sides)."""
+    o, d = np.asarray(origins, float), np.asarray(dirs, float)
+    e1, e2 = v1 - v0, v2 - v0
+    best_t, best_i = np.full(len(o), np.inf), np.full(len(o), -1)
+    if not len(v0):
+        return best_t, best_i
+    for c in range(0, len(o), chunk):
+        oc, dc = o[c:c + chunk, None, :], d[c:c + chunk, None, :]
+        pv = np.cross(dc, e2[None])
+        det = (e1[None] * pv).sum(-1)
+        ok = np.abs(det) > 1e-12
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        tv = oc - v0[None]
+        u = (tv * pv).sum(-1) * inv
+        qv = np.cross(tv, e1[None])
+        v = (dc * qv).sum(-1) * inv
+        t = (e2[None] * qv).sum(-1) * inv
+        hit = ok & (u >= -EDGE_EPS) & (v >= -EDGE_EPS) & (u + v <= 1 + EDGE_EPS) & (t > 1e-7) & (t <= length)
+        t = np.where(hit, t, np.inf)
+        j = np.argmin(t, axis=1)
+        best_t[c:c + chunk] = t[np.arange(len(j)), j]
+        best_i[c:c + chunk] = np.where(np.isfinite(best_t[c:c + chunk]), j, -1)
+    return best_t, best_i
+
+
+RAY_CELL = 0.02            # m: ray_hits_grid's cell (more than half the longest ray: rays meet only nearby faces)
+
+
+def ray_hits_grid(origins: np.ndarray, dirs: np.ndarray, length: float, v0: np.ndarray, v1: np.ndarray,
+                  v2: np.ndarray, cell: float = RAY_CELL) -> Tuple[np.ndarray, np.ndarray]:
+    """ray_hits for short rays (length <= 2 cell), each tested only against the faces whose bounding box touches the
+    27 cells round its midpoint's cell. The same answer (a face the segment meets lies in those cells); 2026-12-06:
+    18.1 s -> 0.40 s for 12.8k 4 cm rays against an 8k-face shell, identical hits (docs/ai/optimization.md)."""
+    o, d = np.asarray(origins, float), np.asarray(dirs, float)
+    best_t, best_i = np.full(len(o), np.inf), np.full(len(o), -1)
+    if not len(o) or not len(v0):
+        return best_t, best_i
+    if length > 2 * cell:
+        return ray_hits(o, d, length, v0, v1, v2)
+    lo = np.floor(np.minimum(np.minimum(v0, v1), v2) / cell).astype(np.int64)
+    hi = np.floor(np.maximum(np.maximum(v0, v1), v2) / cell).astype(np.int64)
+    cells: Dict[tuple, list] = {}
+    for f in range(len(v0)):
+        for x in range(lo[f, 0], hi[f, 0] + 1):
+            for y in range(lo[f, 1], hi[f, 1] + 1):
+                for z in range(lo[f, 2], hi[f, 2] + 1):
+                    cells.setdefault((x, y, z), []).append(f)
+    mid = np.floor((o + d * (length / 2)) / cell).astype(np.int64)
+    keys, inv = np.unique(mid, axis=0, return_inverse=True)
+    inv = inv.reshape(-1)
+    for g, key in enumerate(keys):
+        rays = np.nonzero(inv == g)[0]
+        faces = [f for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
+                 for f in cells.get((int(key[0]) + dx, int(key[1]) + dy, int(key[2]) + dz), ())]
+        if not faces:
+            continue
+        faces = np.unique(np.array(faces))
+        t, k = ray_hits(o[rays], d[rays], length, v0[faces], v1[faces], v2[faces])
+        best_t[rays] = t
+        best_i[rays] = np.where(k >= 0, faces[np.maximum(k, 0)], -1)
+    return best_t, best_i
+
+
+def face_through(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarray,
+                 gap: float = FACE_GAP) -> Tuple[np.ndarray, Dict]:
+    """(need per helmet vertex in m, report): head points that are visibly through the helmet: a ray inward from
+    `gap` above the skin meets a helmet face no deeper than FACE_DEPTH under the skin, and a ray outward from there
+    meets none within FACE_COVER (nothing covers that skin). The face met inward needs to move out by the inward ray's
+    length (capped at FACE_MAX). Skin under a covering shell never counts, whatever lies under it."""
+    pts, tris = _flat(hair)
+    need = np.zeros(len(pts))
+    hp, hn = np.asarray(head_pts, float), np.asarray(head_nrm, float)
+    none = {"skin_through": 0}
+    if not len(pts) or not len(tris) or not len(hp):
+        return need, none
+    _dep, d_helm, _i = skyrimhair.nearest_surface(pts, hp, hn)
+    tri = tris[(d_helm < FACE_NEAR)[tris].any(1)]
+    if not len(tri):
+        return need, none
+    edge = max(float(np.linalg.norm(pts[tri[:, a]] - pts[tri[:, b]], axis=1).max()) for a, b in ((0, 1), (1, 2), (2, 0)))
+    _dep2, d_head, _j = skyrimhair.nearest_surface(hp, pts, np.zeros_like(pts))
+    q = np.nonzero(d_head < FACE_NEAR + edge)[0]
+    if not len(q):
+        return need, none
+    v0, v1, v2 = pts[tri[:, 0]], pts[tri[:, 1]], pts[tri[:, 2]]
+    origin = hp[q] + gap * hn[q]
+    t_in, k_in = ray_hits_grid(origin, -hn[q], gap + FACE_DEPTH, v0, v1, v2)
+    hit = np.nonzero(np.isfinite(t_in))[0]
+    if not len(hit):
+        return need, none
+    t_out, _k = ray_hits_grid(origin[hit] + 1e-5 * hn[q][hit], hn[q][hit], FACE_COVER, v0, v1, v2)
+    bare = hit[~np.isfinite(t_out)]
+    capped = 0
+    for i in bare:
+        c = tri[k_in[i]]
+        amount = t_in[i]
+        if amount > FACE_MAX:
+            amount, capped = FACE_MAX, capped + 1
+        need[c] = np.maximum(need[c], amount)
+    rep = {"skin_through": int(len(bare)), "covered_with_parts_under": int(len(hit) - len(bare))}
+    if len(bare):
+        rep["deepest_mm"] = round(1000 * float((t_in[bare] - gap).max()), 1)
+    if capped:
+        rep["capped"] = capped
+    return need, rep
+
+
+def _push_need(hair: skyrimhair.Hair, need: np.ndarray, head_pts: np.ndarray, head_nrm: np.ndarray,
+               blend: float) -> skyrimhair.Hair:
+    """The helmet with each vertex moved out along its nearest head normal by `need`, eased off to nothing over `blend`
+    around the moved ones (skyrimhair.push_out's smooth field: one move for the whole shell)."""
+    pts, _t = _flat(hair)
+    src = need > 0
+    amount = need.copy()
+    if src.any() and blend > 0:
+        q, qn = pts[src], need[src]
+        qq = (q * q).sum(1)
+        for c in range(0, len(pts), 256):
+            p = pts[c:c + 256]
+            d = np.sqrt(np.maximum((p * p).sum(1)[:, None] + qq[None, :] - 2.0 * p @ q.T, 0.0))
+            ease = 1.0 - skyrimhair._smooth(d / blend)
+            amount[c:c + 256] = np.maximum(amount[c:c + 256], (ease * qn[None, :]).max(axis=1))
+    _dep, _dist, idx = skyrimhair.nearest_surface(pts, head_pts, head_nrm)
+    move = amount[:, None] * np.asarray(head_nrm, float)[idx]
+    shapes, start = [], 0
+    for sh in hair.shapes:
+        n = len(sh.positions)
+        shapes.append(skyrimhair.HairShape(sh.name, np.asarray(sh.positions, float) + move[start:start + n],
+                                           sh.normals, sh.tangents, sh.uvs, sh.triangles, sh.weights, sh.shader_ref,
+                                           sh.alpha_ref, sh.block))
+        start += n
+    return skyrimhair.Hair(shapes, hair.bones, hair.host_of_root, hair.report)
+
+
 def fit(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarray, gap: float = GAP,
-        blend: float = skyrimhair.PUSH_BLEND, eyes=None) -> Tuple[skyrimhair.Hair, Dict]:
-    """The placed helmet pushed out of Starfield's head to `gap` (skyrimhair.push_out), with the clearance before and
-    after. head_pts / head_nrm: Starfield's head of the wearer's sex in the helmet's space (vertices, outward
-    normals). eyes: (points, normals) of eye_guard, cleared like the head (a visor in front of the eyes)."""
+        blend: float = skyrimhair.PUSH_BLEND, eyes=None, faces: bool = True) -> Tuple[skyrimhair.Hair, Dict]:
+    """The placed helmet pushed out of Starfield's head to `gap` (skyrimhair.push_out), then each plate the skin
+    still shows through moved out locally (face_through, unless faces is False), with the clearance before and after.
+    head_pts / head_nrm: Starfield's head of the wearer's sex in the helmet's space (vertices, outward normals). eyes:
+    (points, normals) of eye_guard, cleared like the head (a visor in front of the eyes)."""
     pts, nrm = np.asarray(head_pts, float), np.asarray(head_nrm, float)
     rep = {"gap_mm": round(1000 * gap, 1)}
     if eyes is not None and len(eyes[0]):
@@ -136,6 +306,22 @@ def fit(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarray, gap: 
         pts, nrm = np.concatenate([pts, eyes[0]]), np.concatenate([nrm, eyes[1]])
     rep["before"] = clearance(_points(hair), pts, nrm)
     out, rep["push"] = skyrimhair.push_out(hair, pts, nrm, gap=gap, blend=blend)
+    if faces:
+        start = _points(out)
+        rounds = []
+        for _ in range(FACE_ROUNDS):
+            need, r = face_through(out, pts, nrm)
+            rounds.append(r)
+            if not need.any():
+                break
+            out = _push_need(out, np.where(need > 0, need + FACE_MARGIN, 0.0), pts, nrm, FACE_BLEND)
+        else:
+            rounds.append(face_through(out, pts, nrm)[1])
+        moved = np.linalg.norm(_points(out) - start, axis=1) if len(start) else np.zeros(0)
+        rep["faces"] = {"rounds": rounds, "before": rounds[0].get("skin_through", 0),
+                        "after": rounds[-1].get("skin_through", 0),
+                        "moved_vertices": int((moved > 1e-4).sum()),
+                        "moved_most_mm": round(1000 * float(moved.max()), 1) if len(moved) else 0.0}
     rep["after"] = clearance(_points(out), pts, nrm)
     if eyes is not None and len(eyes[0]):
         rep["eyes_after"] = clearance(_points(out), eyes[0], eyes[1], neck_cut=False)

@@ -3069,3 +3069,15 @@ exposure per room (next if the exposure still pumps).
   counted helmet faces up to 15 mm under the skin as coming through; Skyrim helmets keep parts hidden inside the head
   by design, and the smooth push dragged the whole shell out after them. Back to the eye-guard build (60ca305), whose
   only fault was a little skin at the guard visor's slit corners (unresolved; a narrower check is the next try).
+- 2026-12-06 Claude: helmets, second try at skin through a face plate, narrower (owner, male character: the nose
+  through the Krosis mask and the guard visor, skin at the visor's slit edges and the cheek). **Decision:**
+  helmetfit.face_through counts only skin that would be *seen*: a helmet face at most 10 mm behind the skin point
+  (it came through that plate) and no helmet face within 4 cm in front of it (nothing covers it). Only the plate round
+  each such spot moves (eased over 3 cm, at most 12 mm per round, 4 rounds), each corner along its own head normal,
+  to 2 mm clear; the console table prints "skin through N -> M (plate moved X mm)". **Why:** the head fit matches
+  the cranium only, so a male face can stand past a mask whose vertices are all clear (large flat plate triangles);
+  the reverted try (eeee340) also counted Skyrim's hidden inner parts, which a covering shell keeps out of sight; the
+  new rule leaves those alone (test: a clear shell over a liner sunk in the head moves nothing). Ray tests count a
+  hit on a shared edge (barycentric slack 1e-6): without it, rays through the faceted shell's edges slipped between
+  both faces and read as bare skin. **Alternatives:** a per-sex face fit (scale the mask to the face, not the cranium;
+  next if plates still have to move far); a wider gap round the eyes only. Unresolved: in game.
