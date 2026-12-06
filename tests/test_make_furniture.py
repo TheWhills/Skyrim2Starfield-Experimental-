@@ -404,7 +404,8 @@ class OwnerTests(unittest.TestCase):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(root, "tools", "owner", "riverwood_doors.ps1"), encoding="utf-8") as fh:
             ps = fh.read()
-        self.assertEqual(ps.count('"--exterior-world", $NavWorld'), 2)
+        # outdoor furniture, items and (2026-12-06) containers each pass the world
+        self.assertEqual(ps.count('"--exterior-world", $NavWorld'), 3)
         with open(os.path.join(root, "tools", "owner", "whiterun_interiors.ps1"), encoding="utf-8") as fh:
             wr = fh.read()
         self.assertNotIn("-NoOutdoorFurniture", wr.split("param(")[1])     # Whiterun's stalls and forge are furniture

@@ -485,6 +485,19 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    Riverwood command. Whiterun by day: Ysolda / Nazeem / Carlotta in the market, Hulda at the Bannered Mare, Adrianne
    and Ulfberth at Warmaiden's, the Companions in Jorrvaskr; at night in their own beds. Send the names of anyone
    standing still, walking into walls, or missing.
+7e. C (2026-12-06): **containers you can open** (docs/interior/containers.md). Claude rebuilt and installed
+   Riverwood (FO4Port.esm) and Whiterun (SkyrimWhiterun.esm) with Starfield closed, from branch claude/containers
+   (it includes the interior names). Nothing to run; MO2 refresh (F5). In game, Riverwood: the Sleeping Giant Inn's
+   barrels, chests and end tables, Alvor's / Gerdur's wardrobes and dressers, the barrels and sacks outside. Whiterun:
+   Breezehome's chests, the Bannered Mare's barrels, Jorrvaskr's wardrobes, the market's barrels and sacks, the
+   strongboxes (locked, Novice: digipick). Send: does each show an Open / Search prompt with its Skyrim name (Barrel,
+   Chest, End Table ...); does the transfer menu open; are there items (food, potions, ingredients, clutter, credits)
+   and can you take one and store one, and is it still there after leaving and coming back; does an owned one
+   (Vilkas's, Skjor's or Aela's chests in Jorrvaskr's living quarters, the Riverwood Trader's chests) mark the item stolen; do you hear an open / close sound (barrels / chests: a crate
+   sound, sacks: a rummage; borrowed, may sound wrong); is anything outdoors missing or doubled (the old static
+   should be gone). Known: lids do not open (static models); wardrobes of clothes open nearly empty (clothing is not
+   converted yet); most house containers are not owned (Skyrim owns the house cell, not the container). A later
+   rebuild keeps containers by default; `-NoContainers` brings back the statics.
 8. Done 2026-11-23 (verified: the new tag played): SAM one-tag test (docs/armor/animation-port.md, "SAM"). Needs SAM (Nexus 18674) and Address Library for
    SFSE Plugins enabled in MO2, the game started with sfse_loader.exe:
    ```powershell
