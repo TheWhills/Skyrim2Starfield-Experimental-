@@ -335,8 +335,11 @@ def main(argv=None):
                 eye = (f" (eyes {f['eyes_before'].get('p1_mm', '-')} -> {f['eyes_after'].get('p1_mm', '-')} mm)"
                        if f.get("eyes_after", {}).get("judged") else "")
                 fc = f.get("faces") or {}
-                thr = (f", skin through {fc['before']} -> {fc['after']}"
+                r0 = (fc.get("rounds") or [{}])[0]
+                where = ", ".join(f"{k} {v}" for k, v in sorted((r0.get("where") or {}).items(), key=lambda kv: -kv[1]))
+                thr = (f", skin through {fc['before']} -> {fc['after']}" + (f" [{where}]" if where else "")
                        + (f" (plate moved {fc['moved_most_mm']} mm)" if fc.get("moved_vertices") else "")
+                       + (f", lining under skin {r0['lining_under_skin']}" if r0.get("lining_under_skin") else "")
                        if fc else "")
                 fits.append(f"{s[0]}: {f['before'].get('inside', 0)} inside -> {f['after'].get('inside', 0)}{thr}{eye}")
             elif not x.get("ok"):

@@ -77,8 +77,9 @@ class FitTests(unittest.TestCase):
         self.assertAlmostEqual(rep["after"]["median_mm"], 15.0, delta=0.5)
 
     @staticmethod
-    def cap(radius, c=(0, 0, 1.6), n=8, rings=(10, 40, 70), name=b"Cap"):
-        """A coarse cap of radius `radius` round c: n segments x len(rings) bands of large flat faces, closed on top."""
+    def cap(radius, c=(0, 0, 1.6), n=8, rings=(10, 40, 70), name=b"Cap", facing=0):
+        """A coarse cap of radius `radius` round c: n segments x len(rings) bands of large flat faces, closed on top.
+        facing: +1 normals away from c (an outer plate), -1 towards it (a lining), 0 none."""
         c = np.asarray(c, float)
         pts = [c + (0, 0, radius)]
         for el in np.radians(rings):
@@ -92,7 +93,8 @@ class FitTests(unittest.TestCase):
         top = 1 + n * (len(rings) - 1)
         tris += [(0, top + j, top + (j + 1) % n) for j in range(n)]
         pts = np.array(pts)
-        return skyrimhair.HairShape(name, pts, np.zeros((0, 3)), np.zeros((0, 3)), [(0.0, 0.0)] * len(pts), tris,
+        nrm = (facing * (pts - c) / radius) if facing else np.zeros((0, 3))
+        return skyrimhair.HairShape(name, pts, nrm, np.zeros((0, 3)), [(0.0, 0.0)] * len(pts), tris,
                                     [[("C_Head", 1.0)] for _ in pts], -1, -1, -1), tris
 
     def test_skin_through_large_faces(self):
@@ -106,6 +108,35 @@ class FitTests(unittest.TestCase):
         pos, tri = np.asarray(out.shapes[0].positions), np.array(tris)
         t, _k = helmetfit.ray_hits(self.head_pts, self.head_nrm, 0.05, pos[tri[:, 0]], pos[tri[:, 1]], pos[tri[:, 2]])
         self.assertGreater(float(t[np.isfinite(t)].min()), helmetfit.FACE_GAP - 0.0005)   # every face over the skin
+
+    def test_outer_plate_through_is_moved(self):
+        sh, _t = self.cap(0.104, facing=1)
+        out, rep = helmetfit.fit(skyrimhair.Hair([sh], [], {}, {}), self.head_pts, self.head_nrm, gap=0.003)
+        self.assertGreater(rep["faces"]["before"], 0)
+        self.assertEqual(rep["faces"]["after"], 0)
+
+    def test_lining_under_the_skin_does_not_count(self):
+        """The iron helmet (owner's run 2026-12-06: 169 points "through" on a helmet that looked right, plates moved
+        27 mm): faces drawn facing the head are a lining, seen from inside only; skin in front of them is not through."""
+        sh, _t = self.cap(0.104, facing=-1)
+        out, rep = helmetfit.fit(skyrimhair.Hair([sh], [], {}, {}), self.head_pts, self.head_nrm, gap=0.003)
+        self.assertEqual(rep["faces"]["before"], 0)
+        self.assertGreater(rep["faces"]["rounds"][0]["lining_under_skin"], 0)
+        self.assertEqual(rep["faces"]["moved_vertices"], 0)
+
+    def test_total_move_capped(self):
+        start = np.zeros((3, 3))
+        h = skyrimhair.Hair([skyrimhair.HairShape(b"P", np.array([[0, 0, 0.005], [0, 0, 0.03], [0.02, 0, 0]]),
+                                                  np.zeros((0, 3)), np.zeros((0, 3)), [(0.0, 0.0)] * 3, [(0, 1, 2)],
+                                                  [[("C_Head", 1.0)]] * 3, -1, -1, -1)], [], {}, {})
+        out = np.asarray(helmetfit._cap_move(h, start, 0.012).shapes[0].positions)
+        np.testing.assert_allclose(out, [[0, 0, 0.005], [0, 0, 0.012], [0.012, 0, 0]])
+
+    def test_where_the_skin_is(self):
+        p = np.array([[0, 0.1, 1.65], [0, 0.1, 1.6], [0, 0.1, 1.55], [0.1, 0, 1.6], [0, -0.1, 1.6], [0, 0, 1.7]])
+        n = np.array([[0, 1, 0], [0, 1, 0], [0, 1, 0], [1, 0, 0], [0, -1, 0], [0, 0, 1.0]])
+        self.assertEqual(helmetfit._where(p, n, 1.6), {"forehead": 1, "eyes": 1, "nose/cheeks/mouth": 1, "sides": 1,
+                                                        "back": 1, "top": 1})
 
     def test_hidden_parts_under_a_covering_shell_do_not_count(self):
         """eeee340's fault (owner: "that ruined all of them"): parts Skyrim keeps inside the head under a shell that

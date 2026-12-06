@@ -3081,3 +3081,13 @@ exposure per room (next if the exposure still pumps).
   hit on a shared edge (barycentric slack 1e-6): without it, rays through the faceted shell's edges slipped between
   both faces and read as bare skin. **Alternatives:** a per-sex face fit (scale the mask to the face, not the cranium;
   next if plates still have to move far); a wider gap round the eyes only. Unresolved: in game.
+- 2026-12-06 Claude: **correction** to the entry above, from the owner's first run of it (iron helmet only): "skin
+  through 169 -> 0 (plate moved 26.7 mm)" male, 30 -> 2 (35.8 mm) female, on a helmet that looked right in game, so
+  the rule still counts something that is not seen. Supported hypothesis (not yet checked on the mesh): the iron
+  helmet's lining, drawn facing the head, sits under the forehead skin at the face opening; skin in front of a
+  face seen only from inside the helmet is not "through". **Decision:** only faces whose stored normals face away from
+  the head count (the rest reported as lining_under_skin); the face rounds together move any vertex at most 12 mm
+  (four 12 mm rounds had added up); the table prints where the counted skin is (forehead / eyes /
+  nose-cheeks-mouth / sides / top / back, by the head normal and the eyes' height). The next run's numbers check the
+  hypothesis: iron should read 0 with its lining count instead. **Alternatives:** counting only bare spots surrounded
+  by covered skin (would also drop the guard's slit edges, the case being fixed).

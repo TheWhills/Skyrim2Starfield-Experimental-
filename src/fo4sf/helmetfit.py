@@ -134,10 +134,22 @@ FACE_DEPTH = 0.010         # m: a face up to this far behind the skin counts as 
 FACE_COVER = 0.04          # m: a helmet face this far in front of the skin covers it (the skin is not seen)
 FACE_GAP = 0.002           # m: the clearance a plate is moved out to over skin that came through it
 FACE_BLEND = 0.03          # m: the move eases off over this distance (only the plate round the spot moves)
-FACE_MAX = 0.012           # m: the most any one round moves a face (a larger need is reported, not followed)
+FACE_MAX = 0.012           # m: the most any face moves, all rounds together (a larger need is reported, not followed)
 FACE_ROUNDS = 4            # rounds at most (each corner moves along its own head normal)
 FACE_NEAR = 0.03           # m: faces with a corner this close to the head, head points this close to them, are tested
 FACE_MARGIN = 0.0005       # m: added to each round's need so the rounds end clear of the gap, not on it
+
+
+def _facing(hair: skyrimhair.Hair) -> np.ndarray:
+    """(T, 3) per triangle of _flat the sum of its corners' stored normals: the side its material is drawn to face
+    (zero where a shape has no normals: facing unknown)."""
+    out = []
+    for sh in hair.shapes:
+        t = np.asarray(sh.triangles, int).reshape(-1, 3)
+        n = np.asarray(sh.normals, float) if sh.normals is not None else np.zeros((0, 3))
+        n = n.reshape(-1, 3) if n.size else n
+        out.append(n[t].sum(1) if len(n) == len(sh.positions) and len(t) else np.zeros((len(t), 3)))
+    return np.concatenate(out) if out else np.zeros((0, 3))
 
 
 def _flat(hair: skyrimhair.Hair):
@@ -223,11 +235,13 @@ def ray_hits_grid(origins: np.ndarray, dirs: np.ndarray, length: float, v0: np.n
 
 
 def face_through(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarray,
-                 gap: float = FACE_GAP) -> Tuple[np.ndarray, Dict]:
+                 gap: float = FACE_GAP, eye_z: Optional[float] = None) -> Tuple[np.ndarray, Dict]:
     """(need per helmet vertex in m, report): head points that are visibly through the helmet: a ray inward from
     `gap` above the skin meets a helmet face no deeper than FACE_DEPTH under the skin, and a ray outward from there
     meets none within FACE_COVER (nothing covers that skin). The face met inward needs to move out by the inward ray's
-    length (capped at FACE_MAX). Skin under a covering shell never counts, whatever lies under it."""
+    length (capped at FACE_MAX). Skin under a covering shell never counts, whatever lies under it, and neither does
+    skin in front of a face drawn facing the head (a lining: seen from inside the helmet only; counted as
+    lining_under_skin). eye_z: the eyes' height, for the report's "where" (forehead / eyes / nose-cheeks)."""
     pts, tris = _flat(hair)
     need = np.zeros(len(pts))
     hp, hn = np.asarray(head_pts, float), np.asarray(head_nrm, float)
@@ -243,6 +257,7 @@ def face_through(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarr
     q = np.nonzero(d_head < FACE_NEAR + edge)[0]
     if not len(q):
         return need, none
+    facing = _facing(hair)[(d_helm < FACE_NEAR)[tris].any(1)]
     v0, v1, v2 = pts[tri[:, 0]], pts[tri[:, 1]], pts[tri[:, 2]]
     origin = hp[q] + gap * hn[q]
     t_in, k_in = ray_hits_grid(origin, -hn[q], gap + FACE_DEPTH, v0, v1, v2)
@@ -250,7 +265,9 @@ def face_through(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarr
     if not len(hit):
         return need, none
     t_out, _k = ray_hits_grid(origin[hit] + 1e-5 * hn[q][hit], hn[q][hit], FACE_COVER, v0, v1, v2)
-    bare = hit[~np.isfinite(t_out)]
+    open_ = hit[~np.isfinite(t_out)]
+    lining = (facing[k_in[open_]] * hn[q][open_]).sum(1) < 0      # the face met is drawn facing the head
+    bare = open_[~lining]
     capped = 0
     for i in bare:
         c = tri[k_in[i]]
@@ -258,12 +275,37 @@ def face_through(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarr
         if amount > FACE_MAX:
             amount, capped = FACE_MAX, capped + 1
         need[c] = np.maximum(need[c], amount)
-    rep = {"skin_through": int(len(bare)), "covered_with_parts_under": int(len(hit) - len(bare))}
+    rep = {"skin_through": int(len(bare)), "covered_with_parts_under": int(len(hit) - len(open_)),
+           "lining_under_skin": int(lining.sum())}
+    if len(bare):
+        rep["where"] = _where(hp[q][bare], hn[q][bare], eye_z)
     if len(bare):
         rep["deepest_mm"] = round(1000 * float((t_in[bare] - gap).max()), 1)
     if capped:
         rep["capped"] = capped
     return need, rep
+
+
+EYE_BAND = 0.015           # m: skin within this height of the eyes counts as "eyes" in face_through's "where"
+
+
+def _where(p: np.ndarray, n: np.ndarray, eye_z: Optional[float]) -> Dict[str, int]:
+    """Counts of head points by region, from their outward normals (+Y forward, +Z up) and height against the eyes."""
+    out: Dict[str, int] = {}
+    for pi, ni in zip(p, n):
+        if ni[1] > 0.5:
+            k = ("face" if eye_z is None else "forehead" if pi[2] > eye_z + EYE_BAND
+                 else "eyes" if pi[2] > eye_z - EYE_BAND else "nose/cheeks/mouth")
+        elif ni[1] < -0.5:
+            k = "back"
+        elif ni[2] > 0.5:
+            k = "top"
+        elif ni[2] < -0.5:
+            k = "under"
+        else:
+            k = "sides"
+        out[k] = out.get(k, 0) + 1
+    return out
 
 
 def _push_need(hair: skyrimhair.Hair, need: np.ndarray, head_pts: np.ndarray, head_nrm: np.ndarray,
@@ -293,6 +335,25 @@ def _push_need(hair: skyrimhair.Hair, need: np.ndarray, head_pts: np.ndarray, he
     return skyrimhair.Hair(shapes, hair.bones, hair.host_of_root, hair.report)
 
 
+def _cap_move(hair: skyrimhair.Hair, start: np.ndarray, most: float) -> skyrimhair.Hair:
+    """The helmet with each vertex at most `most` from its place in `start` (the face rounds' total move: 2026-12-06,
+    four rounds of 12 mm each had moved the iron helmet 27 - 36 mm)."""
+    pos = _points(hair)
+    d = pos - start
+    r = np.linalg.norm(d, axis=1)
+    over = r > most
+    if not over.any():
+        return hair
+    pos = np.where(over[:, None], start + d * (most / np.maximum(r, 1e-12))[:, None], pos)
+    shapes, k = [], 0
+    for sh in hair.shapes:
+        m = len(sh.positions)
+        shapes.append(skyrimhair.HairShape(sh.name, pos[k:k + m], sh.normals, sh.tangents, sh.uvs, sh.triangles,
+                                           sh.weights, sh.shader_ref, sh.alpha_ref, sh.block))
+        k += m
+    return skyrimhair.Hair(shapes, hair.bones, hair.host_of_root, hair.report)
+
+
 def fit(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarray, gap: float = GAP,
         blend: float = skyrimhair.PUSH_BLEND, eyes=None, faces: bool = True) -> Tuple[skyrimhair.Hair, Dict]:
     """The placed helmet pushed out of Starfield's head to `gap` (skyrimhair.push_out), then each plate the skin
@@ -308,15 +369,17 @@ def fit(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarray, gap: 
     out, rep["push"] = skyrimhair.push_out(hair, pts, nrm, gap=gap, blend=blend)
     if faces:
         start = _points(out)
+        eye_z = float(np.mean(eyes[0][:, 2])) if eyes is not None and len(eyes[0]) else None
         rounds = []
         for _ in range(FACE_ROUNDS):
-            need, r = face_through(out, pts, nrm)
+            need, r = face_through(out, pts, nrm, eye_z=eye_z)
             rounds.append(r)
             if not need.any():
                 break
-            out = _push_need(out, np.where(need > 0, need + FACE_MARGIN, 0.0), pts, nrm, FACE_BLEND)
+            out = _cap_move(_push_need(out, np.where(need > 0, need + FACE_MARGIN, 0.0), pts, nrm, FACE_BLEND),
+                            start, FACE_MAX)
         else:
-            rounds.append(face_through(out, pts, nrm)[1])
+            rounds.append(face_through(out, pts, nrm, eye_z=eye_z)[1])
         moved = np.linalg.norm(_points(out) - start, axis=1) if len(start) else np.zeros(0)
         rep["faces"] = {"rounds": rounds, "before": rounds[0].get("skin_through", 0),
                         "after": rounds[-1].get("skin_through", 0),

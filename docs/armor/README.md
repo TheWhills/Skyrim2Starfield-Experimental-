@@ -108,8 +108,11 @@ the visor's slit edges and the cheek. The head fit matches the cranium, so a fac
 corners are all clear. Now (in game unverified) a skin point counts as through when a helmet face lies at most 10 mm
 behind it and nothing of the helmet lies within 4 cm in front of it (seen skin, not the hidden inner parts Skyrim
 helmets keep inside the head); only the plate round such spots moves out, to 2 mm clear, eased over 3 cm, at most
-12 mm a round. The console table adds "skin through N -> M (plate moved X mm)" per sex: N should be small, and
-helmets that looked right should show 0 and no move.
+12 mm in all. Only plates whose outer side faces away from the head count: the owner's first run of this counted
+169 points on the iron helmet (which looked right) and moved its plates 27 mm, most likely its lining under the
+forehead skin; faces drawn facing the head are now left alone and reported as "lining under skin". The console table
+adds per sex "skin through N -> M [where] (plate moved X mm), lining under skin L": helmets that looked right
+should show 0 and no move; [where] names the regions (forehead, eyes, nose/cheeks/mouth, sides, top, back).
 
 Not yet: helmets in item_convert's outfits (guards), hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.
