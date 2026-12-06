@@ -133,7 +133,7 @@ def convert(a, jobs: dict) -> dict:
         up = skyrimsnow.tilt_up(job["tilt"])
         scale, bias = job["falloff"]
         conv.shape_hook = lambda src, shapes, rep, up=up, scale=scale, bias=bias, ang=job["max_angle"]: [
-            skyrimsnow.with_snow(s, up, scale, bias, ang) for s in shapes]
+            skyrimsnow.with_snow(s, up, scale, bias, ang, a.vertex_alpha) for s in shapes]
 
         def shape_material(src, s, *args, **kw):
             m = plain_material(src, s, *args, **kw)
@@ -175,6 +175,8 @@ def main(argv=None):
     for k in ("--work", "--staging", "--out", "--skyrim-data", "--content-resources", "--texconv", "--starfield-data"):
         ap.add_argument(k, required=True)
     ap.add_argument("--model", default="", help="only this Skyrim mesh (e.g. Landscape\\Rocks\\RockL02.nif)")
+    ap.add_argument("--vertex-alpha", choices=("mask", "opaque"), default="mask",
+                    help="vertex alpha of the snow models: the snow weight (as built 2026-11-25) or 255 (test: black from afar)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--no-apply", action="store_true", help="convert only; the staging is left as it is")
     a = ap.parse_args(argv)

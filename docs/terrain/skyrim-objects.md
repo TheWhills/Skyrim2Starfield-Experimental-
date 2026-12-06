@@ -1386,7 +1386,16 @@ _1 / _2); Skyrim's distant snow is in its LOD textures, not in per-variant LOD m
 The test keeps today's LOD set and moves only the instances standing where a snow_bake reference stands (float32
 position + scale) to that reference's snow base. Offline: all 6,474 LOD files re-encode byte for byte from their
 parsed entries; 20,559 snow placements; 41,960 of 163,004 LOD instances (both world names, all levels) move, in
-3,184 files. Backup in <staging>\lod_backup_before_snow; `restore` puts the files back. Not yet run in game.
+3,184 files. Backup in <staging>\lod_backup_before_snow; `restore` puts the files back. Run 2026-12-04.
+**In game (owner, 2026-12-06): snow rocks still black from afar, normal up close** (also at night). So the black is
+the snow models at distance, not object LOD. Measured (staged RockL02 vs its snow variant rockl02_snow01bcd53c.nif):
+both one BSGeometry with only LOD slot 0 filled (no distance meshes); plain vertex colours (r, g, b, a) mostly
+(255, 255, 255, 255) / (128, 132, 138, 255); snow variant (0, 255, 255, 0) / (0, 132, 138, 0) on bare rock: the snow
+weight in red AND alpha (skyrimsnow.with_snow). No vanilla rock / cave / cliff / ice / snow mesh uses
+CaveSmoothSnow01 (searched Meshes01 / 02 / Patch by path), so there is no vanilla layout to copy. Supported
+hypothesis: a distance shading path reads vertex alpha (or colour) where the near path reads only the blend weight.
+Test 1: `snow_bake.ps1 -Model "Landscape\Rocks\RockL02.nif" -VertexAlpha opaque` (568 references, 96 variants):
+weight in red only, alpha 255 as plain meshes. Undo: the same without -VertexAlpha.
 * Expected (supported, not seen in game): Skyrim's snow statics draw their own LOD meshes (plain textures), not the
   two-layer snow material, so no black objects from afar; far less memory than full models. Unverified: whether the
   engine reads the model through the base FormID or the hashes (both point at the LOD mesh here), how 40 k full

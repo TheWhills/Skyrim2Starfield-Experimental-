@@ -53,6 +53,11 @@ class MaskTest(unittest.TestCase):
         bare = shape([])
         self.assertIs(skyrimsnow.with_snow(bare, (0, 0, 1), 0.35, 0.4), bare)    # no normals: unchanged
 
+    def test_with_snow_opaque_alpha(self):
+        s = shape([(0, 0, 1), (1, 0, 0)], colors=[(10, 20, 30, 255)] * 2)
+        out = skyrimsnow.with_snow(s, (0, 0, 1), 0.35, 0.4, alpha_mode="opaque")
+        self.assertEqual(out.colors, [(255, 20, 30, 255), (0, 20, 30, 255)])     # weight in red only
+
     def test_tilt_buckets(self):
         self.assertEqual(skyrimsnow.tilt_key(exterior.ref_matrix([0, 0, 2.5])), (0, 0))    # yaw only: upright
         for rot in ([0.4, 0, 1.0], [0, 0.7, -2.0], [0.2, 0.3, 0.1]):

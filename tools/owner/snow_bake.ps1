@@ -1,9 +1,10 @@
 # Snow on rocks, baked into the objects (2026-11-25): Skyrim's snowy statics get variants whose vertex colours carry a
 # snow mask, with vanilla Starfield's two-layer snow material (scripts\terrain\snow_bake.py), added to the staged
 # exterior in place; then reinstalls it. Starfield must be closed.
-#   powershell -ExecutionPolicy Bypass -File tools\owner\snow_bake.ps1 [-Model "Landscape\Rocks\RockL02.nif"]
+#   powershell -ExecutionPolicy Bypass -File tools\owner\snow_bake.ps1 [-Model "Landscape\Rocks\RockL02.nif"] [-VertexAlpha opaque]
 param(
     [string]$Model = "",
+    [ValidateSet("mask", "opaque")][string]$VertexAlpha = "mask",
     [string]$Work = "C:\Modding\work\sky_all",
     [string]$Out = "C:\Modding\work\sky_snow",
     [string]$Staging = "C:\Modding\staging\skyrim_all",
@@ -20,6 +21,7 @@ if (-not $NoInstall -and (Get-Process Starfield -ErrorAction SilentlyContinue)) 
 $a = @("--work", $Work, "--staging", $Staging, "--out", $Out, "--skyrim-data", $SKY, "--content-resources",
        "$SF\Tools\ContentResources.zip", "--texconv", $Texconv, "--starfield-data", "$SF\Data")
 if ($Model) { $a += @("--model", $Model) }
+$a += @("--vertex-alpha", $VertexAlpha)
 python -I scripts\terrain\snow_bake.py @a
 if ($LASTEXITCODE -ne 0) { Fail "snow_bake" }
 if ($NoInstall) { exit 0 }

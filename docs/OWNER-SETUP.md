@@ -314,6 +314,10 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
+8u. (2026-12-06) TEST: snow rocks black from afar. Only the RockL02 snow boulders, vertex alpha opaque. Starfield closed:
+   powershell -ExecutionPolicy Bypass -File tools\owner\snow_bake.ps1 -Model "Landscape\Rocks\RockL02.nif" -VertexAlpha opaque
+   Look at the boulders (console player.moveto 0A018E40) up close and from 200 m+: still snowy near, still black far?
+   Undo: the same command without -VertexAlpha opaque.
 8t. (2026-12-04) TEST: snow on distant objects (object LOD draws the snow version wherever an object has snow up
    close; everything else in the LOD stays exactly as installed). Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\lod_snow_test.ps1

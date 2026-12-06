@@ -51,9 +51,11 @@ def _mv(a, v):
     return tuple(a[3 * r] * v[0] + a[3 * r + 1] * v[1] + a[3 * r + 2] * v[2] for r in range(3))
 
 
-def with_snow(shape, up_model: Tuple[float, float, float], scale: float, bias: float, max_angle_deg: float = 90.0):
+def with_snow(shape, up_model: Tuple[float, float, float], scale: float, bias: float, max_angle_deg: float = 90.0,
+              alpha_mode: str = "mask"):
     """The shape with its vertex colours' red and alpha set to the snow weight (green / blue kept, 255 when the shape
-    had no colours). up_model: the projection axis in the model's frame (a tilted reference: R^T dir). Normals go
+    had no colours). alpha_mode "opaque" keeps the weight in red only and writes alpha 255, as plain meshes have
+    (test 2026-12-06: snow rocks with alpha 0 on bare rock draw black from afar, fine up close). up_model: the projection axis in the model's frame (a tilted reference: R^T dir). Normals go
     through the shape's own rotation into the model frame; the shape's own vertex alpha (Skyrim's painted snow limit)
     multiplies the dot, as in Skyrim. A shape without normals is returned unchanged (no snow)."""
     if not shape.normals:
@@ -70,7 +72,7 @@ def with_snow(shape, up_model: Tuple[float, float, float], scale: float, bias: f
         alpha = cols[i][3] / 255.0 if cols else 1.0
         v = int(round(255 * mask(d, scale, bias, max_angle_deg, alpha)))
         g, b = (cols[i][1], cols[i][2]) if cols else (255, 255)
-        out.append((v, g, b, v))
+        out.append((v, g, b, 255 if alpha_mode == "opaque" else v))
     return dataclasses.replace(shape, colors=out)
 
 
