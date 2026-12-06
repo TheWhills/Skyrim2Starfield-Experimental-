@@ -236,6 +236,11 @@ class names, plain names). Output read from the owner's install; labels per docs
   pathing presumably needs the clip's forward motion). **Unresolved:** a visual proof of no blending; the cleanest:
   in our copy of Critter_NonStrafing, point the Alive / Knockdown / Death switch's Alive input at Death (the copy's
   node 3): full control = the chicken lies as dead while alive.
+* **Full-control test (built, gate1j = gate1i + two scratch rewires in our copies, no CK change):** B's
+  IdleLocomotion switch sends Idle to the locomotion state machine (its gaits all Death_Left01), so the standing
+  chicken plays the death clip too; C's Critter_NonStrafing switch sends Alive to Death (Critter_Deaths). Reading:
+  either chicken lying or keeling over while alive = our graph makes the whole pose (no blend with the wrapped
+  graph); upright and normal = something else still drives it.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
