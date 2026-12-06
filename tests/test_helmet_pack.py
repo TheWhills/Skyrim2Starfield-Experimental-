@@ -76,6 +76,47 @@ class FitTests(unittest.TestCase):
         self.assertEqual(rep["push"]["vertices_moved"], 0)
         self.assertAlmostEqual(rep["after"]["median_mm"], 15.0, delta=0.5)
 
+    def test_head_through_large_faces(self):
+        """A coarse cap (8 x 3 faces) whose corners clear the head by 4 mm while the head bulges through the middles
+        of its faces (the guard visor's slit corners, 2026-12-06): pushed out until no head point comes through."""
+        c = np.array([0, 0, 1.6])
+        rings = [np.radians(e) for e in (10, 40, 70)]
+        pts = [c + (0, 0, 0.104)]
+        for el in rings:
+            pts += [c + 0.104 * np.array([np.cos(el) * np.cos(a), np.cos(el) * np.sin(a), np.sin(el)])
+                    for a in np.linspace(0, 2 * np.pi, 8, endpoint=False)]
+        tris = []
+        for r in range(2):
+            for j in range(8):
+                a, b = 1 + 8 * r + j, 1 + 8 * r + (j + 1) % 8
+                tris += [(a, b, b + 8), (a, b + 8, a + 8)]
+        tris += [(0, 17 + j, 17 + (j + 1) % 8) for j in range(8)]
+        sh = skyrimhair.HairShape(b"Cap", np.array(pts), np.zeros((0, 3)), np.zeros((0, 3)), [(0.0, 0.0)] * len(pts),
+                                  tris, [[("C_Head", 1.0)] for _ in pts], -1, -1, -1)
+        cap = skyrimhair.Hair([sh], [], {}, {})
+        out, rep = helmetfit.fit(cap, self.head_pts, self.head_nrm, gap=0.003)
+        self.assertEqual(rep["before"]["inside"], 0)                      # every corner clear...
+        self.assertGreater(rep["through_before"]["head_points_through"], 0)   # ...the faces not
+        self.assertEqual(rep["through_after"]["head_points_through"], 0)
+        tri = np.array(tris)
+        pos = np.asarray(out.shapes[0].positions)
+        hit, _k = helmetfit.ray_hits(self.head_pts, self.head_nrm, 0.05, pos[tri[:, 0]], pos[tri[:, 1]], pos[tri[:, 2]])
+        self.assertGreater(float(hit[np.isfinite(hit)].min()), 0.003 - 0.0005)   # every face over the skin by the gap
+        self.assertLess(float(np.linalg.norm(pos - c, axis=1).max()), 0.104 + 0.015)
+
+    def test_grid_rays_match_all_faces(self):
+        rng = np.random.default_rng(3)
+        v0 = rng.uniform(-0.05, 0.05, (300, 3))
+        v1, v2 = v0 + rng.uniform(-0.03, 0.03, (300, 3)), v0 + rng.uniform(-0.03, 0.03, (300, 3))
+        o = rng.uniform(-0.05, 0.05, (500, 3))
+        d = rng.normal(size=(500, 3))
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        a = helmetfit.ray_hits(o, d, 0.018, v0, v1, v2)
+        b = helmetfit.ray_hits_grid(o, d, 0.018, v0, v1, v2)
+        self.assertGreater(int(np.isfinite(a[0]).sum()), 20)
+        np.testing.assert_array_equal(a[0], b[0])
+        np.testing.assert_array_equal(a[1], b[1])
+
     def test_untextured_shape_left_out(self):
         h = skyrimhair.Hair(shell([(0, 0, 1.7)], b"Iron").shapes + shell([(0, 0, 1.7)], b"Shades").shapes,
                             [], {}, {})

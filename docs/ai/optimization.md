@@ -198,3 +198,10 @@ Measured (cloud container, 4 cores, fit_bench with scipy): one fit alone 18.5 - 
 records, archive indexes and textures; not measured). Expected on the owner's run (not measured): about 4x on top of
 the per-fit speed-up, so the 1.5 h Whiterun adults run would be roughly 10 - 15 min; the next run's start / end times
 and per-fit lines are the measurement.
+
+### 2026-12-06 Claude: helmet skin-through rays in a grid
+helmetfit.skin_through casts one short ray (18 mm) per head point near the helmet. Against every helmet face: 18.1 s
+for 12,800 rays x 7,920 faces (synthetic sphere head under a 4,050-vertex cap sunk to 1.5 mm, 5,756 hits; this
+container, numpy only). ray_hits_grid tests each ray only against faces in the 27 cells (2 cm) round its midpoint:
+0.72 s, identical hit distances and faces (np.array_equal; test_grid_rays_match_all_faces). Whole helmet fit at that
+size: 22.4 s -> 3.2 s.
