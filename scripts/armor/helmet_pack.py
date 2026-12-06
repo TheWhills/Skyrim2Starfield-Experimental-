@@ -188,6 +188,114 @@ def head_context(a, sf_world: dict, report: dict, female: bool):
     return ctx
 
 
+class HeadGear:
+    """The helmet conversion set up once, for this pack and for item_convert's outfits (2026-12-06, owner: "give the
+    converted NPCs their helmets and hats"): the vanilla hat records, the texture converter into `staging`, and per sex
+    the head fit with its eye guard and the _facebones template. convert() builds one Skyrim head item per sex,
+    records() its ARMA / ARMO."""
+
+    def __init__(self, skyrim_data: str, starfield: str, texconv: str, staging: str, report: dict, sexes=(False, True),
+                 race: str = "NordRace", gap: float = helmetfit.GAP, face_gap: float = helmetfit.FACE_ROOM,
+                 uniform_fit: bool = False, cloth_template: str = None, content_resources: str = None, sky=None,
+                 out_dir: str = OUT_DIR, warn=print):
+        import hair_pack
+        from fo4sf import bsa, skyrimconvert
+        self.race, self.gap, self.face_gap, self.out_dir, self.sexes = race, gap, face_gap, out_dir, list(sexes)
+        cr = content_resources or os.path.join(starfield, "Tools", "ContentResources.zip")
+        esm = os.path.join(starfield, "Data", "Starfield.esm")
+        for p_, what in ((cr, "ContentResources.zip (Creation Kit)"), (esm, "Starfield.esm")):
+            if not os.path.isfile(p_):
+                raise SystemExit(f"{what} not found: {p_}")
+        template_blob = (hair_pack.read_template(cloth_template) if cloth_template
+                         else hair_pack.find_template(starfield, report))
+        report.setdefault("cloth_template", cloth_template)
+        sk = smpcloth.human_skeleton(smpcloth.check_template(template_blob))
+        world = smpcloth.skeleton_world(sk)
+        self.sf_world = {b["name"]: world[i] for i, b in enumerate(sk["bones"])}
+        sf = sfplugin.records(esm, [b"ARMO", b"ARMA", b"KYWD"])
+        kw_names = {fid: sfplugin.edid(s) for t, _h, s, fid in sf if t == b"KYWD"}
+        self.armo_t, self.arma_t = hair_pack.head_apparel([r for r in sf if r[0] == b"ARMO"],
+                                                          [r for r in sf if r[0] == b"ARMA"], kw_names)
+        report["apparel_template"] = {
+            "armo": sfplugin.edid(self.armo_t[2]), "arma": sfplugin.edid(self.arma_t[2]),
+            "arma_bits": f"0x{slot_bits_of(self.arma_t):X}", "armo_bits": f"0x{slot_bits_of(self.armo_t):X}",
+            "male_model": sex_model(self.arma_t, False), "female_model": sex_model(self.arma_t, True)}
+        self.sky = sky if sky is not None else bsa.SkyrimArchives(skyrim_data)
+        self.conv = skyrimconvert.SkyrimConverter(self.sky, staging, texconv, cr, collision_template=None,
+                                                  prefix=hair_pack.PREFIX)
+        self.staging = staging
+        a = types.SimpleNamespace(skyrim_data=skyrim_data, starfield=starfield, uniform_fit=uniform_fit)
+        self.heads = {}
+        for female in self.sexes:
+            rep_ = report.setdefault("heads", {}).setdefault("female" if female else "male", {})
+            ctx = head_context(a, self.sf_world, rep_, female)
+            # the female face bones as the verified wigs (the cloth template hair's file first); the male from the
+            # vanilla hat's own male _facebones file (seen right on the owner's male character, 2026-12-06)
+            fb = hair_pack.facebones_template(starfield, sex_model(self.arma_t, female), rep_,
+                                              report.get("cloth_template") if female else None)
+            if fb is None:
+                warn(f"WARNING: no {'female' if female else 'male'} _facebones model for the vanilla hat "
+                     f"({rep_.get('facebones', {}).get('hat_file')}): the helmets will not show on the player or "
+                     "named NPCs of that sex (the game draws that file on actors with face bones)")
+            self.heads[female] = (ctx, fb)
+
+    def convert(self, inv: dict, fid: int) -> tuple:
+        """(report row, {female: model path}) of one Skyrim head item (its ARMO FormID in `inv`), built per sex."""
+        from fo4sf import bsa
+        import os_convert
+        item = inv["armo"][fid]
+        row = {"skyrim": item["edid"], "slots": item["slots"], "hair": helmetfit.hair_mode(item["slots"]),
+               "sexes": {}}
+        if not helmetfit.is_head_gear(item["slots"]):
+            row["note"] = "not head-only gear (on the body slot or no head slot): converted all the same"
+        models = {}
+        for female in self.sexes:
+            sex = "female" if female else "male"
+            ctx, fb = self.heads[female]
+            meshes = os_convert.worn_meshes(inv, [fid], self.race, female)
+            if not meshes:
+                row["sexes"][sex] = {"ok": False, "reason": f"no addon with a {sex} model"}
+                continue
+            path = meshes[0]["mesh"]
+            raw = self.sky._read(bsa.norm(path))
+            if raw is None:
+                row["sexes"][sex] = {"ok": False, "reason": f"not in Skyrim's archives: {path}", "mesh": path}
+                continue
+            out_name = f"{self.out_dir}/{re.sub(r'[^a-z0-9_]+', '_', item['edid'].lower())}_{'f' if female else 'm'}"
+            try:
+                r = build_one(raw, self.conv, self.sf_world, ctx, fb, self.staging, out_name, self.gap,
+                              self.face_gap)
+            except Exception as e:                           # noqa: BLE001 (one bad item must not stop the rest)
+                r = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+            r["mesh"] = path
+            row["sexes"][sex] = r
+            if r.get("ok"):
+                models[female] = r["model"]
+        return row, models
+
+    def records(self, edid: str, name: str, models: dict, sky_slots, first_index: int = 0, arma_fid: int = None,
+                armo_fid: int = None, arma_edid: str = None) -> tuple:
+        """(ARMA, ARMO) of a converted head item (helmet_records); with arma_fid / armo_fid (item_convert's kept ids)
+        the records take those FormIDs, the ARMO naming the ARMA by its new one; arma_edid: the ARMA's EditorID."""
+        aa, ao = helmet_records(self.armo_t, self.arma_t, first_index, edid, name, models.get(False, ""),
+                                models.get(True, ""), sky_slots)
+        return reid(aa, ao, arma_fid, armo_fid, arma_edid)
+
+
+def reid(aa, ao, arma_fid: int = None, armo_fid: int = None, arma_edid: str = None) -> tuple:
+    """(ARMA, ARMO) with new FormIDs (each kept when None) and the ARMA's EditorID; the ARMO's MODL follows."""
+    if arma_fid is not None and arma_fid != aa[3]:
+        ao = (ao[0], ao[1], [(s_, struct.pack("<I", arma_fid) + bytes(d)[4:]
+                              if s_ == b"MODL" and len(d) >= 4 and struct.unpack_from("<I", bytes(d))[0] == aa[3]
+                              else d) for s_, d in ao[2]], ao[3])
+        aa = (aa[0], aa[1], aa[2], arma_fid)
+    if armo_fid is not None:
+        ao = (ao[0], ao[1], ao[2], armo_fid)
+    if arma_edid:
+        aa = (aa[0], aa[1], sfplugin.edit(list(aa[2]), {b"EDID": sfplugin.zs(arma_edid)}), aa[3])
+    return aa, ao
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True, help="Skyrim SE's Data folder")
@@ -225,95 +333,41 @@ def main(argv=None):
     if out.lower().startswith(os.path.abspath(REPO).lower()):
         sys.exit("--out must be outside the repository")
     import hair_pack
-    import os_convert
     import npc_records
-    from fo4sf import bsa, skyrimconvert
+    from fo4sf import bsa
     os.makedirs(out, exist_ok=True)
     staging = os.path.join(out, "_staging")
     shutil.rmtree(staging, ignore_errors=True)
-    cr = a.content_resources or os.path.join(a.starfield, "Tools", "ContentResources.zip")
-    esm = os.path.join(a.starfield, "Data", "Starfield.esm")
-    for p, what in ((cr, "ContentResources.zip (Creation Kit)"), (esm, "Starfield.esm")):
-        if not os.path.isfile(p):
-            sys.exit(f"{what} not found: {p}")
     by = {x["edid"].lower(): fid for fid, x in inv["armo"].items() if x.get("edid")}
     missing = [e for e in a.armor if e.lower() not in by]
     if missing:
         sys.exit(f"no ARMO with this EditorID in Skyrim.esm: {', '.join(missing)} (--list shows the head items)")
     report = {"plugin": PLUGIN, "race": a.race, "items": [], "heads": {}}
-    template_blob = (hair_pack.read_template(a.cloth_template) if a.cloth_template
-                     else hair_pack.find_template(a.starfield, report))
-    report.setdefault("cloth_template", a.cloth_template)
-    sk = smpcloth.human_skeleton(smpcloth.check_template(template_blob))
-    world = smpcloth.skeleton_world(sk)
-    sf_world = {b["name"]: world[i] for i, b in enumerate(sk["bones"])}
-    sf = sfplugin.records(esm, [b"ARMO", b"ARMA", b"KYWD"])
-    kw_names = {fid: sfplugin.edid(s) for t, _h, s, fid in sf if t == b"KYWD"}
-    armo_t, arma_t = hair_pack.head_apparel([r for r in sf if r[0] == b"ARMO"], [r for r in sf if r[0] == b"ARMA"],
-                                            kw_names)
-    report["apparel_template"] = {"armo": sfplugin.edid(armo_t[2]), "arma": sfplugin.edid(arma_t[2]),
-                                  "arma_bits": f"0x{slot_bits_of(arma_t):X}", "armo_bits": f"0x{slot_bits_of(armo_t):X}",
-                                  "male_model": sex_model(arma_t, False), "female_model": sex_model(arma_t, True)}
     sky = bsa.SkyrimArchives(a.skyrim_data)
     strings = npc_records.skyrim_names(sky)
-    conv = skyrimconvert.SkyrimConverter(sky, staging, a.texconv, cr, collision_template=None, prefix=hair_pack.PREFIX)
     sexes = [s for s in (False, True) if a.sex == "both" or (a.sex == "female") == s]
-    heads = {}
-    for female in sexes:
-        rep = report["heads"].setdefault("female" if female else "male", {})
-        ctx = head_context(a, sf_world, rep, female)
-        # the female face bones as the verified wigs (the cloth template hair's file first); the male from the vanilla
-        # hat's own male _facebones file (unverified)
-        fb = hair_pack.facebones_template(a.starfield, sex_model(arma_t, female), rep,
-                                          report.get("cloth_template") if female else None)
-        if fb is None:
-            print(f"WARNING: no {'female' if female else 'male'} _facebones model for the vanilla hat "
-                  f"({rep.get('facebones', {}).get('hat_file')}): the helmets will not show on the player or named "
-                  "NPCs of that sex (the game draws that file on actors with face bones)")
-        heads[female] = (ctx, fb)
+    hg = HeadGear(a.skyrim_data, a.starfield, a.texconv, staging, report, sexes, a.race, a.gap / 1000.0,
+                  getattr(a, "face_gap", 1000 * helmetfit.FACE_ROOM) / 1000.0, a.uniform_fit, a.cloth_template,
+                  a.content_resources, sky)
+    esm = os.path.join(a.starfield, "Data", "Starfield.esm")
     recs = []
     for edid in a.armor:
         fid = by[edid.lower()]
         item = inv["armo"][fid]
         full = item.get("full") or strings.get(item.get("full_id") if item.get("full_id") is not None else -1) \
             or item["edid"]
-        row = {"skyrim": item["edid"], "name": full, "slots": item["slots"],
-               "hair": helmetfit.hair_mode(item["slots"]), "sexes": {}}
-        if not helmetfit.is_head_gear(item["slots"]):
-            row["note"] = "not head-only gear (on the body slot or no head slot): converted all the same"
-        models = {}
-        for female in sexes:
-            sex = "female" if female else "male"
-            ctx, fb = heads[female]
-            meshes = os_convert.worn_meshes(inv, [fid], a.race, female)
-            if not meshes:
-                row["sexes"][sex] = {"ok": False, "reason": f"no addon with a {sex} model"}
-                continue
-            path = meshes[0]["mesh"]
-            raw = sky._read(bsa.norm(path))
-            if raw is None:
-                row["sexes"][sex] = {"ok": False, "reason": f"not in Skyrim's archives: {path}", "mesh": path}
-                continue
-            out_name = f"{OUT_DIR}/{re.sub(r'[^a-z0-9_]+', '_', item['edid'].lower())}_{'f' if female else 'm'}"
-            try:
-                r = build_one(raw, conv, sf_world, ctx, fb, staging, out_name, a.gap / 1000.0,
-                              getattr(a, "face_gap", 1000 * helmetfit.FACE_ROOM) / 1000.0)
-            except Exception as e:                           # noqa: BLE001 (one bad item must not stop the rest)
-                r = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
-            r["mesh"] = path
-            row["sexes"][sex] = r
-            if r.get("ok"):
-                models[female] = r["model"]
+        row, models = hg.convert(inv, fid)
+        row = {"skyrim": row.pop("skyrim"), "name": full, **row}
         if models:
-            aa, ao = helmet_records(armo_t, arma_t, len(recs), EDID_PREFIX + re.sub(r"[^A-Za-z0-9]+", "_",
-                                                                                       item["edid"]),
-                                    f"{full} (Skyrim)", models.get(False, ""), models.get(True, ""), item["slots"])
+            aa, ao = hg.records(EDID_PREFIX + re.sub(r"[^A-Za-z0-9]+", "_", item["edid"]), f"{full} (Skyrim)",
+                                models, item["slots"], first_index=len(recs))
             recs += [aa, ao]
             row.update(ok=True, editor_id=sfplugin.edid(ao[2]), form_id_in_plugin=f"{ao[3] & 0xFFFFFF:06X}",
                        bits=f"0x{helmetfit.head_bits(item['slots']):X}")
         else:
             row["ok"] = False
         report["items"].append(row)
+    conv = hg.conv
     if not recs:
         sys.exit("no helmet converted: " + json.dumps(report["items"], indent=1, default=str))
     info = sfplugin.header_info(esm)

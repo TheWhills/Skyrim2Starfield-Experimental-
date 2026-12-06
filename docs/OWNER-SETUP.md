@@ -563,6 +563,18 @@ python -I scripts\armor\helmet_pack.py --skyrim-data $sky --starfield $sf --texc
 Each run writes S2SHelmets.esm with exactly the `--armor` items given (the test set above; leaving one out removes it
 from the plugin).
 
+Helmets and hats on the converted NPCs (2026-12-06): item_convert now converts the head gear in a Skyrim outfit the
+same way (helmet_pack's fit, its own models under `s2s\clothes\head`) and lists it in that outfit. To give every
+adult outfit already in S2SClothes.esm its head gear, without fitting the clothes again (Starfield closed):
+
+```powershell
+python -I scripts\armor\item_convert.py --skyrim-data $sky --starfield $sf --out "$mods\S2S Clothes" --all-outfits --reuse-staged
+```
+
+It prints one line per head item ("(head gear, hair hide|keep): ARMO ... (m: ok; f: ok)") and per outfit its items.
+The outfits keep their ids, so no face_fit rerun is needed. The children's outfits are left alone (no head gear for
+them). `--no-head-gear` leaves head gear out as before.
+
 Test NPCs with their faces, converted hair, Starfield beards and their outfits:
 
 ```powershell

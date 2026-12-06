@@ -526,3 +526,98 @@ class FemaleOnlyVersionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def esm_with_helmet(path):
+    """test_os_convert's Skyrim.esm with an iron helmet (slots 30 + 31, both sexes' models) in Ralof's outfit."""
+    test_os_convert.esm(path)
+    recs = [(t, HDR(t), list(s), fid) for t, _h, s, fid in sfplugin.records(path, [b"RACE", b"ARMA", b"ARMO", b"LVLI",
+                                                                                    b"OTFT", b"NPC_"])]
+    recs = [(t, h, sfplugin.edit(s, {b"INAM": u32(0x910) + u32(0x920) + u32(0x913)}) if sfplugin.edid(s) ==
+             "RalofOutfit" else s, fid) for t, h, s, fid in recs]
+    recs += [(b"ARMA", HDR(b"ARMA"), [(b"EDID", z("HelmetAA")), (b"BODT", u32(0b11) + bytes(4) + u32(0)),
+                                      (b"RNAM", u32(0x13746)), (b"MOD2", z("armor\\helmet_m.nif")),
+                                      (b"MOD3", z("armor\\helmet_f.nif"))], 0x903),
+             (b"ARMO", HDR(b"ARMO"), [(b"EDID", z("IronHelmet")), (b"BODT", u32(0b11) + bytes(4) + u32(0)),
+                                      (b"MODL", u32(0x903))], 0x913)]
+    with open(path, "wb") as fh:
+        fh.write(sfplugin.build(recs, {"hedr_version": 1.7, "form_version": 44}))
+
+
+class HeadGearTests(unittest.TestCase):
+    """Owner 2026-12-06: "give the converted NPCs their helmets and hats, if they have one in their Skyrim outfit"."""
+
+    def run_main(self, d, argv, rows_by, made):
+        import helmet_pack
+        import test_helmet_pack
+
+        class FakeHeadGear(helmet_pack.HeadGear):           # the records are real, the models stand-ins
+            def __init__(self, *a_, **k):
+                self.armo_t, self.arma_t = test_helmet_pack.template_records()
+                made.append(k.get("out_dir"))
+
+            def convert(self, inv, fid):
+                item = inv["armo"][fid]
+                return ({"skyrim": item["edid"], "slots": item["slots"], "hair": "hide",
+                         "sexes": {"male": {"ok": True}, "female": {"ok": True}}},
+                        {False: f"{IC.HEAD_DIR}\\x_m.nif", True: f"{IC.HEAD_DIR}\\x_f.nif"})
+        sky, sf = os.path.join(d, "Skyrim"), os.path.join(d, "SF")
+        os.makedirs(os.path.join(sf, "Data"), exist_ok=True)
+        os.makedirs(sky, exist_ok=True)
+        if not os.path.isfile(os.path.join(sky, "Skyrim.esm")):
+            esm_with_helmet(os.path.join(sky, "Skyrim.esm"))
+            sf_esm(os.path.join(sf, "Data", "Starfield.esm"))
+        out = os.path.join(d, "out")
+        with mock.patch.object(IC, "fit_item", stub_fit(rows_by)), \
+                mock.patch.object(helmet_pack, "HeadGear", FakeHeadGear), \
+                mock.patch.object(E, "template_model", lambda sf_data: ("mat", 2792)), \
+                mock.patch.object(IC.bsa, "SkyrimArchives", lambda p: object()), \
+                mock.patch("npc_records.skyrim_names", lambda sky: {}), mock.patch("builtins.print"):
+            self.assertEqual(IC.main(["--skyrim-data", sky, "--starfield", sf, "--out", out, "--jobs", "1"] + argv),
+                             0)
+        recs = sfplugin.records(os.path.join(out, IC.PLUGIN), [b"ARMA", b"ARMO", b"OTFT"])
+        return {sfplugin.edid(r[2]): r for r in recs}
+
+    def test_outfits_get_their_helmet(self):
+        rows_by = {("Cuirass", s): [row("Cuirass", s)] for s in IC.SEXES}
+        rows_by.update({("Boots", s): [row("Boots", s, (7,), item="Boots")] for s in IC.SEXES})
+        made = []
+        with tempfile.TemporaryDirectory() as d:
+            before = self.run_main(d, ["--npc", "Ralof", "--no-head-gear"], rows_by, made)
+            self.assertNotIn("S2S_IronHelmet", before)              # as the outfits so far: no head gear
+            self.assertEqual(made, [])
+            # the owner's next run: every outfit already converted, rebuilt with its head gear
+            after = self.run_main(d, ["--all-outfits"], rows_by, made)
+            self.assertEqual(made, [IC.HEAD_DIR])
+            otft = after["S2S_RalofOutfit"]
+            self.assertEqual(otft[3], before["S2S_RalofOutfit"][3])                     # the NPCs' outfit id kept
+            helmet, addon = after["S2S_IronHelmet"], after["S2S_IronHelmet_Head_AA"]
+            inam = dict(otft[2])[b"INAM"]
+            self.assertIn(u32(helmet[3]), [inam[i:i + 4] for i in range(0, len(inam), 4)])
+            self.assertIn((b"MODL", u32(addon[3])), [(s_, bytes(v)) for s_, v in helmet[2]])
+            a = dict(addon[2])
+            self.assertEqual((a[b"MOD2"], a[b"MOD3"]), (z(f"{IC.HEAD_DIR}\\x_m.nif"), z(f"{IC.HEAD_DIR}\\x_f.nif")))
+            self.assertEqual(struct.unpack_from("<Q", bytes(a[b"BO64"]))[0], 0x11)       # Hat + Hide Hair
+            again = self.run_main(d, ["--all-outfits"], rows_by, made)
+            self.assertEqual({k: r[3] for k, r in again.items()}, {k: r[3] for k, r in after.items()})
+
+    def test_converted_outfits_adults_and_children_apart(self):
+        child_race = 0x2AABCD
+        with tempfile.TemporaryDirectory() as d:
+            sf = os.path.join(d, "Starfield.esm")
+            with open(sf, "wb") as fh:
+                fh.write(sfplugin.build([(b"RACE", HDR(b"RACE"), [(b"EDID", z("ChildRace"))], child_race)],
+                                        {"hedr_version": 0.96, "form_version": 555}))
+            p = os.path.join(d, IC.PLUGIN)
+            recs = [(b"ARMA", HDR(b"ARMA"), [(b"EDID", z("S2S_Kid_AA")), (b"RNAM", u32(child_race))], 0x1000800),
+                    (b"ARMO", HDR(b"ARMO"), [(b"EDID", z("S2S_Kid")), (b"MODL", u32(0x1000800))], 0x1000801),
+                    (b"ARMO", HDR(b"ARMO"), [(b"EDID", z("S2S_Coat")), (b"RNAM", u32(0x13746))], 0x1000802),
+                    (b"OTFT", HDR(b"OTFT"), [(b"EDID", z("S2S_KidOutfit")), (b"INAM", u32(0x1000801))], 0x1000803),
+                    (b"OTFT", HDR(b"OTFT"), [(b"EDID", z("S2S_GuardOutfit")), (b"INAM", u32(0x1000802))], 0x1000804),
+                    (b"OTFT", HDR(b"OTFT"), [(b"EDID", z(f"{IC.TEST_NPC}_Outfit")), (b"INAM", u32(0x1000802))],
+                     0x1000805)]
+            with open(p, "wb") as fh:
+                fh.write(sfplugin.build(recs, {"hedr_version": 0.96, "form_version": 555}, masters=["Starfield.esm"]))
+            self.assertEqual(IC.converted_outfits(p, sf, child=False), ["GuardOutfit"])
+            self.assertEqual(IC.converted_outfits(p, sf, child=True), ["KidOutfit"])
+            self.assertEqual(IC.converted_outfits(os.path.join(d, "none.esm"), sf, child=False), [])

@@ -118,7 +118,16 @@ although the check read 0 after on the default face. The fit cannot see the wear
 are now kept `--face-gap` mm (default 5) off the face, from the hairline down (the nose then cleared; 25 mm above
 the eyes had left the forehead through the top of Krosis); the rest of the helmet keeps 2 mm.
 
-Not yet: helmets in item_convert's outfits (guards), hoods and neck guards against the body (only the head is pushed
+Helmets in the NPCs' outfits (2026-12-06, owner: "give the converted NPCs their helmets and hats, if they have one
+in their skyrim outfit"): item_convert sends a Skyrim outfit's head items (helmetfit.is_head_gear) through the same
+path (helmet_pack.HeadGear: head fit, face room, eye guard, `_facebones` twin, records copied from the vanilla hat)
+instead of the body fit, with ids kept in S2SClothes_ids.json (S2S_<ARMO>, S2S_<ARMO>_Head_AA) and the item listed in
+the outfit. `--all-outfits` rebuilds every outfit an earlier run wrote (adults' or children's by --race; a children's
+outfit is known by its ChildRace addons); `--no-head-gear` keeps the old behaviour; `--helmets` still means the
+outfit fit for head gear. Children's clothes get no head gear. In game unverified: NPCs wearing them (hair hidden
+under the converted Skyrim hairs too?).
+
+Not yet: hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.
 
 ### Clothing as items, first run (owner, 2026-11-09; verified in game)

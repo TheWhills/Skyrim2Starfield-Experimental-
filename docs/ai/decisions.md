@@ -3105,3 +3105,14 @@ exposure per room (next if the exposure still pumps).
 - 2026-12-06 Claude: owner, male, with the 5 mm face room: the nose is clear of Krosis; the forehead still shows
   slightly at the top of the mask. The room reached 25 mm above the eyes; now 70 mm (to the hairline), still only on
   forward-facing skin (FACE_BROW). Helmet brims over the forehead may stand up to 3 mm further off there.
+- 2026-12-06 Claude: head gear in the NPCs' outfits (owner: "give the converted NPCs their helmets and hats, if they
+  have one in their skyrim outfit"). **Decision:** item_convert converts an outfit's head items with helmet_pack's
+  path (helmet_pack.HeadGear, shared with the test pack: head fit per sex, face room, eye guard, `_facebones` twin,
+  ARMA / ARMO copied from the vanilla hat) and lists them in the outfit (os_export.item_records extra_armo); ids in
+  S2SClothes_ids.json (S2S_<ARMO>, S2S_<ARMO>_Head_AA); models under s2s/clothes/head (apart from S2S Helmets'
+  files, so both mods can be enabled). `--all-outfits` rebuilds every outfit already in the plugin (children's told
+  apart by their ChildRace addons), so one run gives all converted NPCs their head gear with the outfit ids kept.
+  Head gear is rebuilt each run (no fit cache: a few items, seconds each). **Why:** the fit was judged in game on the
+  test pack (both sexes); the outfit fit failed on helmets (2026-11-08). **Alternatives:** S2SHelmets.esm items
+  referenced from S2SClothes (two plugins every NPC depends on); a separate head-gear outfit (Starfield outfits hold
+  one list). Unresolved: NPCs wearing them in game, hair hiding with the converted Skyrim hairs.

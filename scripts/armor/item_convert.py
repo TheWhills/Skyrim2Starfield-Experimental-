@@ -35,13 +35,14 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "scripts", "npc"))
 
-from fo4sf import bsa, sfplugin, skyrimarmor, skyrimnpc  # noqa: E402
+from fo4sf import bsa, helmetfit, sfplugin, skyrimarmor, skyrimnpc  # noqa: E402
 
 PLUGIN = "S2SClothes.esm"
 IDS = "S2SClothes_ids.json"
 SEXES = ("male", "female")
 TAG = {"male": "M", "female": "F"}
 TEST_NPC = "S2S_ItemTest"
+HEAD_DIR = "s2s/clothes/head"      # head gear models (helmet_pack.HeadGear), apart from S2S Helmets' s2s/helmets
 
 
 class IdMap:
@@ -455,6 +456,62 @@ def test_npcs(sf_esm: str, outfit_fid: int, fid_of, label: str):
     return out, rows
 
 
+def converted_outfits(plugin_path: str, sf_esm: str, child: bool) -> list:
+    """Skyrim OTFT EditorIDs of the outfits earlier runs put in the plugin (S2S_<OTFT>; the test NPCs' outfit left
+    out), the children's (child=True) or the adults': a children's outfit's items or their addons are on Starfield's
+    ChildRace (RNAM, os_export.item_records race)."""
+    if not os.path.isfile(plugin_path):
+        return []
+    recs = sfplugin.records(plugin_path, [b"ARMO", b"ARMA", b"OTFT"])
+    child_race = next((fid for _t, _h, s_, fid in sfplugin.records(sf_esm, [b"RACE"])
+                       if sfplugin.edid(s_) == "ChildRace"), None)
+    on_child = set()
+    if child_race is not None:
+        cr = struct.pack("<I", child_race)
+        on_child = {fid for t, _h, s_, fid in recs if t in (b"ARMO", b"ARMA") and dict(s_).get(b"RNAM") == cr}
+    addons = {fid: [struct.unpack_from("<I", bytes(d))[0] for sg, d in s_ if sg == b"MODL" and len(d) >= 4]
+              for t, _h, s_, fid in recs if t == b"ARMO"}
+    out = []
+    for t, _h, s_, _fid in recs:
+        e = sfplugin.edid(s_)
+        if t != b"OTFT" or not e.startswith("S2S_") or e == f"{TEST_NPC}_Outfit":
+            continue
+        inam = b"".join(bytes(d) for sg, d in s_ if sg == b"INAM")
+        items = [struct.unpack_from("<I", inam, i)[0] for i in range(0, len(inam) - 3, 4)]
+        is_child = any(i in on_child or any(x in on_child for x in addons.get(i, ())) for i in items)
+        if is_child == child:
+            out.append(e[4:])
+    return out
+
+
+def head_gear(a, inv, edids, by_edid, sexes, staging, sky, strings, ids, rep) -> tuple:
+    """({Skyrim ARMO EditorID (lower case): ARMO FormID}, records) of the head items among `edids`, converted as the
+    helmet pack does (helmet_pack.HeadGear: worn the way Starfield's hats are, owner 2026-12-06: "give the converted
+    NPCs their helmets and hats"), with ids kept in the id file (S2S_<ARMO>, S2S_<ARMO>_Head_AA)."""
+    if not edids:
+        return {}, []
+    import gear_fit
+    import helmet_pack
+    hrep = rep.setdefault("head_gear", {"items": []})
+    hg = helmet_pack.HeadGear(a.skyrim_data, a.starfield, gear_fit.find_texconv(a.texconv), staging, hrep,
+                              [s == "female" for s in sexes], a.race, sky=sky, out_dir=HEAD_DIR)
+    fids, recs = {}, []
+    for e in edids:
+        fid = by_edid[e.lower()]
+        armo = inv["armo"][fid]
+        row, models = hg.convert(inv, fid)
+        hrep["items"].append(row)
+        base = f"S2S_{armo['edid']}"
+        if not models:
+            continue
+        aa, ao = hg.records(base, item_name(armo, strings), models, armo["slots"], arma_fid=ids(f"{base}_Head_AA"),
+                            armo_fid=ids(base), arma_edid=f"{base}_Head_AA")
+        recs += [aa, ao]
+        fids[armo["edid"].lower()] = ao[3]
+        row.update(ARMO=f"{ao[3]:08X}", bits=f"0x{helmetfit.head_bits(armo['slots']):X}")
+    return fids, recs
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True)
@@ -471,7 +528,16 @@ def main(argv=None):
                     help="a Skyrim mod folder (name under --skyrim-mods-dir, or a path), repeatable, in load order "
                          "(face_fit.py's: RS Children Overhaul for the children's clothes)")
     ap.add_argument("--sexes", default="male,female")
-    ap.add_argument("--helmets", action="store_true", help="also head gear (gear_fit.py --helmets)")
+    ap.add_argument("--helmets", action="store_true",
+                    help="head gear through the outfit fit (gear_fit.py --helmets; failed on the iron helmet "
+                         "2026-11-08) instead of the helmet path")
+    ap.add_argument("--no-head-gear", action="store_true",
+                    help="leave helmets, hoods, hats and circlets out (default: converted the way Starfield's hats "
+                         "are worn, as helmet_pack.py, and listed in the outfits)")
+    ap.add_argument("--all-outfits", action="store_true",
+                    help="also rebuild every outfit earlier runs put in the plugin (adults', or children's with a "
+                         "child --race): e.g. to give them their head gear; unchanged fits are reused")
+    ap.add_argument("--texconv", default="", help="texconv.exe for the head gear's textures (default: found)")
     ap.add_argument("--fit-args", default="", help="more gear_fit.py options, e.g. \"--conform\"")
     ap.add_argument("--test-npcs", action="store_true", help="a male and a female test NPC wearing the first outfit "
                                                              "(or all converted items)")
@@ -511,7 +577,9 @@ def main(argv=None):
         print("Skyrim load order:", ", ".join(source.loaded()))
     inv = skyrimarmor.read_armor_load_order(source) if source is not esm else skyrimarmor.read_armor(esm)
     by_edid = {x["edid"].lower(): fid for fid, x in inv["armo"].items() if x.get("edid")}
-    outfits, notes = skyrim_outfits(source, a.outfit, a.npc)
+    more = converted_outfits(os.path.join(a.out, PLUGIN), sf_esm, gear_fit_child(a.race)) if a.all_outfits else []
+    outfits, notes = skyrim_outfits(source, list(a.outfit) + [o for o in more if o.lower() not in
+                                                               {x.lower() for x in a.outfit}], a.npc)
     edids = list(a.armor) + [inv["armo"][f]["edid"] for o in outfits for f in o["armor"] if f in inv["armo"]]
     edids = list(dict.fromkeys(e for e in edids if e.lower() in by_edid))
     notes += [f"{e}: no ARMO with this EditorID" for e in a.armor if e.lower() not in by_edid]
@@ -521,9 +589,17 @@ def main(argv=None):
         print("  " + n)
     if not edids:
         sys.exit("nothing to convert (--armor / --outfit / --npc)")
+    head = [] if a.helmets or a.no_head_gear or gear_fit_child(a.race) else \
+        [e for e in edids if helmetfit.is_head_gear(inv["armo"][by_edid[e.lower()]].get("slots") or [])]
+    if a.no_head_gear and not a.helmets:
+        notes += [f"{e}: head gear left out (--no-head-gear)" for e in edids
+                  if helmetfit.is_head_gear(inv["armo"][by_edid[e.lower()]].get("slots") or [])]
+    fitted = [e for e in edids if e not in head]
     import os_convert
     if a.dry_run:
-        for e in edids:
+        for e in head:
+            print(f"{e}: head gear, converted as helmet_pack.py (head fit, worn like Starfield's hats)")
+        for e in fitted:
             for sex in sexes:
                 m = os_convert.worn_meshes(inv, [by_edid[e.lower()]], a.race, sex == "female")
                 print(f"{e} ({sex}): " + (", ".join(f"{x['mesh']} (addon {x['addon']}, slots {x['slots']})"
@@ -556,7 +632,7 @@ def main(argv=None):
     if jobs > 1:
         # which fits can be reused first, then the rest in parallel; the items are then put together as before
         todo = []
-        for e in edids:
+        for e in fitted:
             ed = inv["armo"][by_edid[e.lower()]]["edid"]
             for sex in sexes:
                 got = reused_fit(a, ed, sex, fit_args, fit_cache, save_cache)
@@ -566,7 +642,7 @@ def main(argv=None):
                     todo.append((ed, sex))
         if len(todo) > 1:
             done.update(fit_parallel(a, todo, fit_args, fit_cache, save_cache, min(jobs, len(todo))))
-    for e in edids:
+    for e in fitted:
         armo = inv["armo"][by_edid[e.lower()]]
         fits = {sex: done.get((armo["edid"], sex)) or fit_or_reuse(a, armo["edid"], sex, fit_args, fit_cache,
                                                                      save_cache) for sex in sexes}
@@ -592,15 +668,21 @@ def main(argv=None):
                            if sfplugin.edid(s_) == "ChildRace"), None)
         print(f"children's clothes: addons on ChildRace {child_race:08X}" if child_race is not None
               else "children's clothes: no ChildRace in Starfield.esm (addons keep the template's race)")
+    head_fids, head_recs = head_gear(a, inv, head, by_edid, sexes, staging, sky, strings, ids, rep)
     recs, prep = os_export.item_records(sf_esm, items, [{"edid": o["edid"], "items": [
         inv["armo"][f]["edid"] for f in o["armor"] if f in inv["armo"]]} for o in outfits], ids, tpl_vertices,
-        race=child_race)
+        race=child_race, extra_armo=head_fids)
+    recs = head_recs + recs
     new_edids = [sfplugin.edid(r[2]) for r in recs]
     # what this run's items and outfits wrote last time goes (renamed parts too); everything else in the plugin stays
     old_owned = {x.lower() for k in list(edids) + [o["edid"] for o in outfits] for x in ids.owned.get(k, [])}
     for it in items:
         base = f"S2S_{it['edid']}".lower()
         ids.owned[it["edid"]] = [x for x in new_edids if x.lower() == base or x.lower().startswith(base + "_")]
+    for e in head:
+        ed = inv["armo"][by_edid[e.lower()]]["edid"]
+        if ed.lower() in head_fids:
+            ids.owned[ed] = [f"S2S_{ed}", f"S2S_{ed}_Head_AA"]
     for o in outfits:
         ids.owned[o["edid"]] = [f"S2S_{o['edid']}"]
     tests = []
@@ -644,6 +726,12 @@ def main(argv=None):
             print(f"  {p['key']}: slots {p['slots']}, male {(p['male'] or {}).get('model', '-')}, "
                   f"female {(p['female'] or {}).get('model', '-')}" + (f"  ({p['one_sex']} only)" if p["one_sex"]
                                                                         else ""))
+    for h in rep.get("head_gear", {}).get("items", []):
+        sx = "; ".join(f"{sx_[0]}: " + ("ok" if x.get("ok") else f"not converted ({x.get('reason')})")
+                       for sx_, x in h["sexes"].items())
+        print(f"{h['skyrim']} (head gear, hair {h['hair']}): "
+              + (f"ARMO {h['ARMO']}  player.additem xx{int(h['ARMO'], 16) & 0xFFFFFF:06X} 1  ({sx})"
+                 if h.get("ARMO") else f"not converted ({sx})"))
     for e, r in rep["items"].items():
         for sex, f in r["fits"].items():
             if f.get("error"):
