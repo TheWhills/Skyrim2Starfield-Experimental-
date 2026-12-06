@@ -3137,3 +3137,10 @@ exposure per room (next if the exposure still pumps).
   outfit's items and each --npc's inventory armor, and a mistyped --npc gets close EditorIDs (os_convert.near_edids:
   containing it, then difflib). The fix (per-NPC outfits, or another list entry) waits for the owner's dry run.
   **Alternatives:** adding inventory head gear to the shared outfit (every NPC with that outfit would wear it).
+- 2026-12-06 Claude: owner's dry run: OlavatheFeeble and FraliaGrayMane both wear FarmClothesOutfit01WithHat, which
+  holds ClothesFarmHat02 (slots 31 + 42) directly (**verified**, item_convert --dry-run); their inventories hold
+  rings and necklaces only. The --all-outfits run made it ARMO 01000A14 in OTFT 010009F7 (3 items, m: ok; f: ok), and
+  the farm clothes' parts are on Starfield slots 3, 5, 7 (gear_fit SKY_TO_SF_SLOTS), apart from the hat's 0 and 4.
+  So the records hold the hat; unresolved why it is not drawn: the female hat model (every in-game NPC check so far
+  was male), or the save keeping their earlier outfit items. Next: the owner equips 01000A14 on the player and checks
+  Olava's inventory in the console.

@@ -725,7 +725,7 @@ class HiddenHeadGearTests(unittest.TestCase):
         self.assertIn("outfit HadvarOutfit: its leveled list LItemBootsOrHat may also give head gear FarmHat", text)
         self.assertNotIn("outfit RalofOutfit: its leveled list", text)
         self.assertIn("outfit HadvarOutfit: 2 items, worn by Hadvar: Cuirass (slots [32]), Boots (slots [37])", text)
-        self.assertIn("Ralof: armor in its inventory: FarmHat (slots [31])", text)
+        self.assertIn("Ralof: 1 armor items in its inventory, head gear: FarmHat (slots [31])", text)
         self.assertFalse(os.path.exists(os.path.join(d, "out")))
 
     def test_near_edids(self):

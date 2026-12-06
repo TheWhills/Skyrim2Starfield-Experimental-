@@ -681,8 +681,9 @@ def main(argv=None):
         for o in outfits:
             print(f"outfit {o['edid']}: {len(o['armor'])} items" + (f", worn by {', '.join(o['npcs'])}"
                                                                     if o["npcs"] else "") + f": {named(o['armor'])}")
-        for npc, fids in carried.items():
-            print(f"{npc}: armor in its inventory: {named(fids)}")
+        for npc, fids in carried.items():           # head gear only (2026-12-06: Olava's 120 rings drowned it)
+            heads = [f for f in fids if f in inv["armo"] and helmetfit.is_head_gear(inv["armo"][f].get("slots") or [])]
+            print(f"{npc}: {len(fids)} armor items in its inventory, head gear: {named(heads)}")
         return 0
     os.makedirs(a.out, exist_ok=True)
     plugin_path = os.path.join(a.out, PLUGIN)
