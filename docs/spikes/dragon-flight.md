@@ -204,6 +204,17 @@ class names, plain names). Output read from the owner's install; labels per docs
   **no AnimEventInfo / ClipGeneratorData for either take-over wrapper** (it wrote B's for gate1g's merge-with-wrapped
   form at 13:05, and none for gate1e's inline animation node). Claude put the set-aside ones (same wrapper names, the
   same six events, linked Critter_NonStrafing) into "S2S Creature AnimInfo" so missing tables do not confound.
+* **Result (owner + Claude's shot burst, 2026-12-06):** **B and C both walk normally** (B's six shots over ~4 s:
+  upright, legs mid-stride, moving along the kerb; no death pose). So with the wrapped ref out of the merge our copy
+  shows **nothing**, though its gaits name Death_Left01. Read together (supported hypothesis):
+  - a wrapper whose output does not reach its wrapped ref is not used: the slot plays the vanilla graph (gate1h), or
+    with tables missing the creature freezes (gate1d);
+  - with both in the merge our copy does play but **blended** with the wrapped graph: idle-flavour gaits gave smaller
+    steps (gate1f), death gaits cancelled the forward motion, chicken upright in place (gate1g); ours last showed
+    nothing visible (gate1g C).
+* **Next:** keep the wrapped ref on the output path but at zero weight, so our graph makes the whole pose: find a
+  vanilla node that selects or weights its inputs by a value we can fix (MiniBot's NT_SWITCH_NODE on a variable, a
+  blend node's weight), from the vanilla graphs' node types and properties, then build it.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
