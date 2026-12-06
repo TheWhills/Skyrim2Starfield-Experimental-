@@ -52,12 +52,12 @@ Where Skyrim's cell and location names differ, the cell keeps its own and the lo
 RiverwoodRiverwoodTrader "Riverwood Trader" in "Lucan's Dry Goods". Which of the two the save shows is the open
 question above.
 
-## Built (2026-12-06, read back from the plugins)
+## Built (2026-12-06, read back from the installed plugins)
 
-- FO4Port.esm (Riverwood, installed 11:57): 6 cells named, 6 locations parented to SkyrimTerrainTamriel.esm:000802.
-  Built before the ANAM line: its locations have no ANAM (what the engine assumes then is **unresolved**).
-- SkyrimWhiterun.esm (staged in C:\Modding\work\s2s\whiterun_interiors\convert, not installed: Starfield was started
-  during the build): 26 cells named, 24 locations parented to SkyrimTerrainWhiterunWorld.esm:000802, no ANAM yet.
+- FO4Port.esm (Riverwood, installed 13:05): 6 of 6 cells named and with XLCN; 6 locations, each with ANAM 1.0,
+  parent SkyrimTerrainTamriel.esm:000802.
+- SkyrimWhiterun.esm (installed 13:10): 26 of 26 cells named and with XLCN; 24 locations, each with ANAM 1.0, parent
+  SkyrimTerrainWhiterunWorld.esm:000802.
 - Backup of both installed plugins before this change: C:\Modding\work\s2s\interior_names\backup_2026-12-06.
 
 In game (not checked yet): save inside the Sleeping Giant Inn and inside Dragonsreach's dungeon. `Nirn - Sleeping
