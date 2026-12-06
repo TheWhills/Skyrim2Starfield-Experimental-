@@ -754,6 +754,7 @@ var extMarkerFor = new Dictionary<string, FormKey>();
 // cell (built now, or held until it is), one per Skyrim reference; in_cell points at that cell (IdFor: our cells' FormKey
 // comes from Skyrim's cell name). Until then both used the NPC's own cell: the inn's spot inside Sven's house.
 var builtCells = new Dictionary<string, Cell>(StringComparer.OrdinalIgnoreCase);              // Skyrim cell EditorID -> our cell
+var cellLocations = new Dictionary<string, Location>();                 // Skyrim LCTN form key -> our location
 var pendingMarkers = new Dictionary<string, List<PlacedObject>>(StringComparer.OrdinalIgnoreCase);
 var markerFor = new Dictionary<string, FormKey>();                                            // Skyrim ref -> its stand-in XMarker
 FormKey CellMarker(string skyCell, string srcRef, JsonElement v)
@@ -1480,6 +1481,26 @@ foreach (var cellPath in cellPaths)
         foreach (var hm in heldMarkers) cell.Persistent.Add(hm);
         Console.WriteLine($"cell {cellName}: {heldMarkers.Count} package spots of NPCs in other cells");
     }
+    // 2026-12-06 (owner: "saves just say you're in nirn but not which interior you're in"): the Skyrim cell's name as the
+    // cell's FULL and its Skyrim location as a location of ours (XLCN), one per Skyrim location; vanilla named interiors
+    // carry both (docs/interior/cell-names.md). Parent: the exterior world's location (below), so the planet chain holds.
+    if (root.TryGetProperty("name", out var cnj) && cnj.ValueKind == JsonValueKind.String && cnj.GetString() is { Length: > 0 } cname)
+        cell.Name = cname;
+    if (root.TryGetProperty("location", out var locj) && locj.ValueKind == JsonValueKind.Object
+        && locj.GetProperty("formkey").GetString() is { Length: > 0 } lkey)
+    {
+        if (!cellLocations.TryGetValue(lkey, out var loc))
+        {
+            // ANAM 1.0 as vanilla's CityAkilaCityTheRockLocation and our SKY_TamrielLocation
+            loc = new Location(Id("LCTN:" + lkey), release) { EditorID = "FO4Port_" + locj.GetProperty("editor_id").GetString(), ActorFadeMult = 1f };
+            if (locj.TryGetProperty("name", out var lnj) && lnj.ValueKind == JsonValueKind.String && lnj.GetString() is { Length: > 0 } lname)
+                loc.Name = lname;
+            else if (cell.Name != null) loc.Name = cell.Name.String;
+            mod.Locations.Add(loc);
+            cellLocations[lkey] = loc;
+        }
+        cell.Location.SetTo(loc.FormKey);
+    }
     var ltHex = Setting(src4, "LIGHTING_TEMPLATE", "06BCF8");   // KreetBase01LGTtemplate (underground); ShipInteriorLT 006658 is brighter
     cell.LightingTemplate.SetTo(new FormKey(sfEsm, Convert.ToUInt32(ltHex, 16)));
     // exposure + reflections like the vanilla underground interior DR017UndergroundInterior (25CAA7): without these the cell
@@ -2203,6 +2224,9 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
                           $"to our load doors, {navDoorsLost} to other doors dropped), {navNoCell} outside the exterior's cells");
     }
     mod.Worldspaces.Add(wo);
+    if (!wo.Location.IsNull)
+        foreach (var l in cellLocations.Values) l.ParentLocation.SetTo(wo.Location.FormKey);
+    Console.WriteLine($"interior locations: {cellLocations.Count}, parent {(wo.Location.IsNull ? "none (the world has no location)" : wo.Location.FormKey.ToString())}");
 }
 
 int teleLinked = 0, teleLost = 0, teleOut = 0, teleOutLost = 0;

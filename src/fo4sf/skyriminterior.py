@@ -12,7 +12,15 @@ marker wherever the export has a ref whose base EditorID is COCMarkerHeading). O
    position 3f, rotation 3f, no-alarm u32; xEdit wbDefinitionsTES5) of a persistent reference whose destination door is
    one of this cell's references;
 3. else the cell's own door references' positions (flagged: may face a wall).
+
+Names (2026-12-06, owner: "saves just say you're in nirn but not which interior you're in"): the export carries the
+cell's own name ("name", CELL FULL) and its location ("location": XLCN -> LCTN EditorID / FULL). Skyrim.esm is
+localized (TES4 flag 0x80, verified on the owner's Skyrim.esm): FULL is a u32 id into Strings\\Skyrim_<language>.STRINGS
+(loose or in the archives), read once per Source; an unlocalized plugin's FULL is the text itself. A cell without a FULL
+takes its location's name. PluginSpike writes the name as the Starfield cell's FULL and the location as a location of
+its own (docs/interior/cell-names.md).
 """
+import os
 import re
 import struct
 
@@ -28,6 +36,33 @@ COC_MARKER = "COCMarkerHeading"
 # call the field "Radius"; the CK's own meaning is unresolved. MIN_LIGHT_RADIUS: the CK's own minimum (20 units).
 MIN_LIGHT_RADIUS = 20.0
 LIGHT_FLICKER, LIGHT_PULSE, LIGHT_OFF_BY_DEFAULT = 0x8, 0x80, 0x20      # LIGH DATA flags (xEdit wbDefinitionsTES5)
+LOCALIZED = 0x80                   # TES4 record flag: FULL / DESC are string-table ids
+
+
+def read_strings(raw: bytes) -> dict:
+    """A .STRINGS table: u32 count, u32 data size, count x (id u32, offset u32), then zero-terminated strings. Skyrim's
+    English tables are Windows-1252 text where they are not plain ASCII."""
+    if not raw or len(raw) < 8:
+        return {}
+    count, _size = struct.unpack_from("<II", raw, 0)
+    base = 8 + 8 * count
+    out = {}
+    for i in range(count):
+        sid, off = struct.unpack_from("<II", raw, 8 + 8 * i)
+        p = base + off
+        if p >= len(raw):
+            continue
+        end = raw.find(b"\0", p)
+        b = raw[p:end if end >= 0 else len(raw)]
+        try:
+            out[sid] = b.decode("utf-8")
+        except UnicodeDecodeError:
+            out[sid] = b.decode("cp1252", "replace")
+    return out
+
+
+def _field(fields, want):
+    return next((d for sig, d in fields if sig == want), None)
 
 
 def _rgb(d, off):
@@ -240,8 +275,10 @@ class Source:
     """One open Skyrim plugin, read once for any number of interior cells: bases, lights, the interior cells by
     EditorID and (on first use) an index of every persistent load door, interior or exterior."""
 
-    def __init__(self, p, plugin_name="Skyrim.esm", navmesh_defaults=None):
+    def __init__(self, p, plugin_name="Skyrim.esm", navmesh_defaults=None, strings=None, language="english"):
         self.p, self.plugin_name, self.navmesh_defaults = p, plugin_name, navmesh_defaults
+        self._strings, self.language = strings, language    # strings: {id: text} (tests), else read on first use
+        self._locations = None
         self.bases = skyrimrefs.read_bases(p)
         self.lights = read_lights(p)
         self.cells, self.names = {}, {}           # lower EditorID -> (fid, fields, children range); fid -> EditorID
@@ -254,6 +291,61 @@ class Source:
         self.worlds = {}                          # lower world EditorID -> world fid (filled by doors())
         self._templates = None
         self._imgs = None
+
+    def localized(self) -> bool:
+        return bool(struct.unpack_from("<I", self.p.buf, 8)[0] & LOCALIZED)
+
+    def strings(self) -> dict:
+        """{string id: text} of the plugin's .STRINGS table (Data\\Strings, loose or in the Skyrim archives); {} when
+        missing (names are then left out, with a warning)."""
+        if self._strings is None:
+            self._strings = {}
+            path = getattr(self.p, "path", None)
+            if path:
+                from . import bsa
+                stem = os.path.splitext(os.path.basename(path))[0].lower()
+                raw = bsa.SkyrimArchives(os.path.dirname(os.path.abspath(path)))._read(
+                    f"strings\\{stem}_{self.language}.strings")
+                self._strings = read_strings(raw) if raw else {}
+                if not self._strings:
+                    print(f"WARNING: strings\\{stem}_{self.language}.strings not found: interior cells stay unnamed")
+        return self._strings
+
+    def text(self, d):
+        """A FULL field's text: a string-table id in a localized plugin, else the zero-terminated text."""
+        if d is None:
+            return None
+        if self.localized():
+            return self.strings().get(struct.unpack_from("<I", d)[0]) if len(d) >= 4 else None
+        return fo4land.zstring(d) or None
+
+    def locations(self) -> dict:
+        """{LCTN fid: {"editor_id", "full" (raw FULL or None), "parent" (PNAM fid or None)}}."""
+        if self._locations is None:
+            self._locations = {}
+            rng = self.p.top_group(b"LCTN")
+            for typ, off, flags, fid in (fo4land.iter_items(self.p.buf, *rng) if rng else ()):
+                if typ == "GRUP" or flags & skyrimrefs.DELETED:
+                    continue
+                f = list(fo4land.iter_subrecords(fo4land.record_data(self.p.buf, off)))
+                pn = _field(f, b"PNAM")
+                self._locations[fid] = {"editor_id": _edid(f), "full": _field(f, b"FULL"),
+                                        "parent": struct.unpack_from("<I", pn)[0] if pn and len(pn) >= 4 else None}
+        return self._locations
+
+    def cell_names(self, fields) -> dict:
+        """{"name": the cell's FULL text, else its location's, else None; "location": {"formkey", "editor_id", "name"}
+        of the cell's XLCN, or None}."""
+        name = self.text(_field(fields, b"FULL"))
+        xl = _field(fields, b"XLCN")
+        loc = None
+        if xl and len(xl) >= 4:
+            lfid = struct.unpack_from("<I", xl)[0]
+            L = self.locations().get(lfid)
+            if L:
+                loc = {"formkey": skyrimrefs.formkey(lfid, self.plugin_name), "editor_id": L["editor_id"],
+                       "name": self.text(L["full"])}
+        return {"name": name or (loc or {}).get("name"), "location": loc}
 
     def lighting_templates(self) -> dict:
         """{LGTM fid: {"ambient", "directional", "directional_rotation", "directional_fade", "directional_ambient"}}
@@ -500,7 +592,9 @@ class Source:
                            "source": "position of the cell's first door (no teleport into it found)"}
             else:
                 arrival = None
+        names = self.cell_names(fields)
         return {"schema_version": 2, "cell": name, "cell_formkey": skyrimrefs.formkey(cfid, plugin_name),
+                "name": names["name"], "location": names["location"],
                 "interior": True, "source": plugin_name, "lighting": self.cell_lighting(fields), "refs": refs,
                 "deferred_refs": deferred, "arrival": arrival,
                 "load_doors": [e["formkey"] for _f, e in doors if "teleport_destination" in e],
@@ -632,6 +726,11 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
         refs.append({"formkey": "ARRIVAL:" + export["cell"], "type": "Static", "base_editor_id": COC_MARKER,
                      "model": "", "pos": z_up, "rot": arr["rot"], "scale": 1.0, "disabled": 0})
     out = {"schema_version": 2, "cell": export["cell"], "cell_formkey": export.get("cell_formkey"), "refs": refs}
+    # the cell's Skyrim name and location: PluginSpike writes them as the cell's FULL and XLCN (save / load screen)
+    if export.get("name"):
+        out["name"] = export["name"]
+    if export.get("location"):
+        out["location"] = export["location"]
     if export.get("navmeshes"):
         # edge links to navmeshes outside this cell cannot be written yet (no target): cut cleanly
         from . import skyrimnavmesh

@@ -553,3 +553,12 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   VendorInfoScript, which calls ShowBarterMenu on the player's dialogue target when the line ends.
 - **Unresolved**: whether a topic-based player choice shows in Starfield's dialogue menu, or only scene player
   actions do. Details: docs/npc/vendors.md.
+
+## 2026-12-06 Interior cell names on the save screen (Claude)
+- **Verified** (owner's saves): the save's location text is `<planet> - <place>`; our interiors save as `Nirn` only
+  (no FULL, no XLCN), our exteriors `Nirn - Skyrim` / `Nirn - Whiterun`.
+- **Verified** (Starfield.esm + starfield_en.strings): 369 interior cells carry FULL and XLCN, 52 FULL only, 199 XLCN
+  only; named rooms match their location (The Rock, The Lodge, The Well); all 6,017 LCTN have ANAM 1.0.
+- **Verified** (owner's Skyrim.esm): localized (TES4 0x80), CELL FULL is a string id; 583 of 590 interiors named.
+- **Unresolved**: whether the save's `<place>` is the cell's FULL or its location's; the converter writes both.
+  docs/interior/cell-names.md.
