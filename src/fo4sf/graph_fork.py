@@ -166,8 +166,33 @@ def event_switch(name: str, inputs, guid: str, nl: str = "\n") -> str:
             f"</node>{nl}")
 
 
+def embed_blend_tree(name: str, inner: str, guid: str, nl: str = "\n") -> str:
+    """An NT_BLEND_TREE_EMBEDDED node (text) holding `inner` (top-level node texts) as its own graph, laid out as
+    MiniBot's AdditiveWheelControl (verified, SFBGS050 - Main.ba2): the node's header, one output, a sheet with its
+    Blend Tree Name, then <graph>, <Link_Style>0</Link_Style>, the inner nodes (links count within the inner graph,
+    the last node its output), an empty Blend Tree Name sheet and an empty Swap Graph Events sheet, </graph>."""
+    def sheet2(value):
+        return (f"\t<property_sheet>{nl}\t\t<num_columns>2</num_columns>{nl}"
+                f"\t\t<column> <header>Property</header> <types>5</types> </column>{nl}"
+                f"\t\t<column> <header>Value</header> <types>5</types> </column>{nl}\t\t<row>{nl}"
+                f"\t\t\t<prop> <type>2</type> <value>Blend Tree Name</value> </prop>{nl}"
+                f"\t\t\t<prop> <type>2</type> <value>{value}</value> </prop>{nl}\t\t</row>{nl}\t</property_sheet>{nl}")
+    head = "".join(f"\t<{k}>{v}</{k}>{nl}" for k, v in (
+        ("node_type", "NT_BLEND_TREE_EMBEDDED"), ("noninstanced", "False"), ("name", "Blend Tree Embedded"),
+        ("pos_x", 300), ("pos_y", 300), ("expanded_pos_x", 300), ("expanded_pos_y", 300), ("use_color_2", "True"),
+        ("user_id", 0), ("collapsed", "False"), ("guid", guid)))
+    swap = (f"\t<property_sheet>{nl}\t\t<num_columns>3</num_columns>{nl}"
+            f"\t\t<column> <header></header> <types>2</types> </column>{nl}"
+            f"\t\t<column> <header>Swap Graph Events</header> <types>2</types> </column>{nl}"
+            f"\t\t<column> <header>Blend Time</header> <types>1</types> </column>{nl}\t</property_sheet>{nl}")
+    if not inner.endswith("\n"):
+        inner += nl
+    return (f"<node>{nl}{head}\t<output> <name>Out</name> <id>1</id> <idx>0</idx>{nl} </output>{nl}{sheet2(name)}"
+            f"<graph>{nl}<Link_Style>0</Link_Style>{nl}{inner}{sheet2('')}{swap}</graph>{nl}</node>{nl}")
+
+
 def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep_wrapped: bool = True,
-            switch: bool = False) -> bytes:
+            switch: bool = False, ours_last: bool = False) -> bytes:
     """A wrapping graph of ours from a vanilla one (Critter_Wrapping_FloaterA): <Name> set to new_stem, the graph ref
     marked "Wrapped Graph" True pointed at `wrapped` (a stem), the blend tree named new_stem.
 
@@ -186,9 +211,21 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep
     2026-12-06). keep_wrapped False leaves the wrapped ref out of the merge (take-over test): the chicken then walks
     like vanilla, our copy unseen (2026-12-06). switch: our node and the wrapped ref go into an event switch
     (event_switch) whose default input is ours and whose other input waits on an event nothing sends; the switch
-    takes the merge's Input1 (the wrapped ref stays on the output path at zero weight). Used for gate 1's inline /
-    reference tests (docs/spikes/dragon-flight.md)."""
+    takes the merge's Input1 (the wrapped ref stays on the output path at zero weight). ours_last: the wrapped ref
+    keeps Input1 and our node is merged as a new last input (SFBGS050_Player_Revolver_Wrapping's order). Used for
+    gate 1's inline / reference tests (docs/spikes/dragon-flight.md)."""
     text = template.decode("utf-8")
+    # renames first, on the template alone: our node may hold a graph ref or blend tree names of its own
+    rx = re.compile(r"(<value>Graph Ref</value> </prop>\s*<prop> <type>\d+</type> <value>)([^<]*)(</value> </prop>\s*"
+                    r"</row>\s*<row>\s*<prop> <type>\d+</type> <value>Wrapped Graph</value> </prop>\s*"
+                    r"<prop> <type>\d+</type> <value>True</value>)")
+    text, n = rx.subn(lambda m: m.group(1) + wrapped + m.group(3), text)
+    if n != 1:
+        raise ValueError(f"the template has {n} wrapped graph refs, not 1")
+    text = re.sub(r"(<Name>)[^<]*(</Name>)", lambda m: m.group(1) + NAME_DIR + new_stem + ".agx" + m.group(2), text,
+                  count=1)
+    text = re.sub(r"(<value>Blend Tree Name</value> </prop>\s*<prop> <type>\d+</type> <value>)[^<]*(</value>)",
+                  lambda m: m.group(1) + new_stem + m.group(2), text)
     if output:
         spans = top_nodes(text)
         ref = next((i + 1 for i, (s, e) in enumerate(spans)
@@ -200,8 +237,13 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep
             raise ValueError("the template is not a wrapped graph ref merged in a last merge node")
         new_index = len(spans)                     # 1-based index of the inserted node: right before the merge
         first = new_index + 1 if switch else new_index      # what the merge's Input1 links: the switch, or our node
-        merge, n = re.subn(r"(<link>\s*<node>)" + str(ref) + r"(</node>)",
-                           lambda m: m.group(1) + str(first) + m.group(2), text[ms:me], count=1)
+        if ours_last and not switch:                        # the wrapped ref keeps Input1, ours goes in last
+            merge, appended = text[ms:me], new_index
+            n = len(re.findall(r"<link>\s*<node>" + str(ref) + "</node>", merge))
+        else:
+            merge, n = re.subn(r"(<link>\s*<node>)" + str(ref) + r"(</node>)",
+                               lambda m: m.group(1) + str(first) + m.group(2), text[ms:me], count=1)
+            appended = ref
         if n != 1:
             raise ValueError(f"the merge does not link node {ref}")
         ids = [int(x) for x in re.findall(r"<(?:input|output)> <name>[^<]*</name> <id>(\d+)</id>", merge)]
@@ -209,9 +251,9 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep
         last = merge.rindex("</input>") + len("</input>")
         nl = "\r\n" if "\r\n" in merge else "\n"
         extra = (f"{nl}\t<input> <name>input{count + 1}</name> <id>{max(ids) + 1}</id> <idx>{count}</idx>{nl}{nl}"
-                 f"\t\t<link>{nl}\t\t\t<node>{ref}</node> <output>0</output> <hidden>False</hidden>{nl}"
+                 f"\t\t<link>{nl}\t\t\t<node>{appended}</node> <output>0</output> <hidden>False</hidden>{nl}"
                  f"\t\t</link>{nl} </input>")
-        if keep_wrapped and not switch:
+        if (keep_wrapped or ours_last) and not switch:
             merge = merge[:last] + extra + merge[last:]
         guid = str(uuid.uuid5(uuid.NAMESPACE_URL, "s2s/" + new_stem + "/output"))
         node = re.sub(r"<guid>[^<]*</guid>", f"<guid>{guid}</guid>", output, count=1)
@@ -223,16 +265,6 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep
                                   ("S2SVanilla", ref, False, "S2S_VanillaGraphStart")],
                                  str(uuid.uuid5(uuid.NAMESPACE_URL, "s2s/" + new_stem + "/switch")), nl)
         text = text[:ms] + node + merge + text[me:]
-    rx = re.compile(r"(<value>Graph Ref</value> </prop>\s*<prop> <type>\d+</type> <value>)([^<]*)(</value> </prop>\s*"
-                    r"</row>\s*<row>\s*<prop> <type>\d+</type> <value>Wrapped Graph</value> </prop>\s*"
-                    r"<prop> <type>\d+</type> <value>True</value>)")
-    text, n = rx.subn(lambda m: m.group(1) + wrapped + m.group(3), text)
-    if n != 1:
-        raise ValueError(f"the template has {n} wrapped graph refs, not 1")
-    text = re.sub(r"(<Name>)[^<]*(</Name>)", lambda m: m.group(1) + NAME_DIR + new_stem + ".agx" + m.group(2), text,
-                  count=1)
-    text = re.sub(r"(<value>Blend Tree Name</value> </prop>\s*<prop> <type>\d+</type> <value>)[^<]*(</value>)",
-                  lambda m: m.group(1) + new_stem + m.group(2), text)
     return text.encode("utf-8")
 
 

@@ -360,6 +360,33 @@ class MainTests(unittest.TestCase):
         new = [re.search(r"<guid>([^<]*)</guid>", w[s:e]).group(1) for s, e in spans[3:5]]  # our ref, the switch
         self.assertEqual(len(set(new)), 2)
         self.assertFalse(any(g.startswith("g-") for g in new))                                # guids of their own
+        # embed-switch: no copies; node 4 an embedded blend tree holding one animation node (Death_Left01) in a
+        # graph of its own; the switch and merge as wrap-switch; top_nodes does not see the inner node
+        written, rep = {}, {}
+        B.own_graphs(prof, by_key.__getitem__, written.__setitem__, rep, None, "embed-switch")
+        self.assertEqual(sorted(written), [G.key_of("S2S_ChickenC_Wrapping"), G.tolink_key("S2S_ChickenC_Wrapping")])
+        self.assertEqual(written[G.tolink_key("S2S_ChickenC_Wrapping")], b"Critter_NonStrafing.agx\n")
+        w = written[G.key_of("S2S_ChickenC_Wrapping")].decode()
+        spans = G.top_nodes(w)
+        kinds = [w[s:e].split("<node_type>")[1].split("<")[0] for s, e in spans]
+        self.assertEqual(kinds, ["NT_GRAPH_REF", "NT_ASSIGN_VARIABLE", "NT_ASSIGN_VARIABLE", "NT_BLEND_TREE_EMBEDDED",
+                                 "NT_SWITCH_NODE", "NT_MERGE_NODE"])
+        tree = w[spans[3][0]:spans[3][1]]
+        self.assertEqual(tree.count("<graph>"), 1)
+        self.assertIn("<value>S2S_ChickenC_Own</value>", tree)
+        inner = tree.split("<graph>")[1]
+        self.assertIn("<node_type>NT_ANIMATION_NODE</node_type>", inner)
+        self.assertIn("<value>Death_Left01</value>", inner)
+        self.assertNotIn("g-NT_ANIMATION_NODE", inner)                                      # a guid of its own
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", w[spans[4][0]:spans[4][1]]), ["4", "1"])
+        # embed-merge: the wrapped ref keeps Input1, the blend tree is merged last (the revolver wrapper's order)
+        written, rep = {}, {}
+        B.own_graphs(prof, by_key.__getitem__, written.__setitem__, rep, None, "embed-merge")
+        w = written[G.key_of("S2S_ChickenC_Wrapping")].decode()
+        spans = G.top_nodes(w)
+        self.assertEqual([w[s:e].split("<node_type>")[1].split("<")[0] for s, e in spans][3:],
+                         ["NT_BLEND_TREE_EMBEDDED", "NT_MERGE_NODE"])
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", w[spans[4][0]:spans[4][1]]), ["1", "2", "3", "4"])
 
 
 if __name__ == "__main__":

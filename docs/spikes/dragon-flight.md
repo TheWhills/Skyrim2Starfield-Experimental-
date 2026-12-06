@@ -266,6 +266,14 @@ class names, plain names). Output read from the owner's install; labels per docs
   revolver's graph presumably moves bones Player_Gun leaves alone).
 * **Next candidate:** content inline in the wrapper as embedded state machines (MiniBot's form), so the CK indexes
   its clip generators under the wrapper's own set; then make it the pose source over the wrapped graph.
+* **Embedded test (built, gate1l; `--own-graph X=embed-switch` / `embed-merge`, graph_fork.embed_blend_tree):** no
+  copies. An NT_BLEND_TREE_EMBEDDED in the wrapper laid out as MiniBot's AdditiveWheelControl (header, Blend Tree
+  Name sheet, `<graph>`, Link_Style, inner nodes, empty Blend Tree Name and Swap Graph Events sheets) holding one
+  animation node, TagName Death_Left01. B: behind the event switch (default) as gate1i; C: merged after the wrapped
+  graph (revolver order). graph_fork.wrapper now renames the template (wrapped ref, Name, Blend Tree Name) before
+  inserting our node (it had renamed the embedded tree's names too; caught by the unit test). Readings: B and / or C
+  keeling over = content inside the wrapper draws the pose (the dragon's graph goes in inline); which of the two =
+  switch or merge; frozen = the embedded tree breaks the graph; upright = not drawn.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).

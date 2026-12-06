@@ -24,8 +24,10 @@ import argparse
 import json
 import os
 import posixpath
+import re
 import shutil
 import sys
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -421,8 +423,10 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
 
 
-GRAPH_MODES = ("rename", "wrap", "wrap-copy", "wrap-anim", "wrap-ref", "wrap-own", "wrap-switch")
+GRAPH_MODES = ("rename", "wrap", "wrap-copy", "wrap-anim", "wrap-ref", "wrap-own", "wrap-switch",
+               "embed-switch", "embed-merge")
 GRAPH_TEST_TAG = "WalkForward"      # wrap-anim's one animation node: the chicken walks in place when it plays
+EMBED_TEST_TAG = "Death_Left01"    # embed-*: the embedded blend tree's one clip: the chicken keels over when it plays
 
 
 def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "rename"):
@@ -442,7 +446,12 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
       in game the chicken walked like vanilla, our copy unseen (2026-12-06);
     mode wrap-switch: our ref and the wrapped ref in an event switch (graph_fork.event_switch) on the merge's
       Input1, ours the default, the wrapped one behind an event nothing sends: the wrapped graph stays on the
-      output path at zero weight.
+      output path at zero weight. In game our copy fed the chicken's movement but never its pose; a set table
+      naming our copy froze it (2026-12-06);
+    mode embed-switch: no copies; an embedded blend tree (graph_fork.embed_blend_tree, MiniBot's form) holding one
+      animation node (EMBED_TEST_TAG) inside the wrapper, behind the event switch as wrap-switch;
+    mode embed-merge: the same blend tree merged after the wrapped graph (wrapped ref Input1, ours last:
+      SFBGS050_Player_Revolver_Wrapping's order).
     swap: (tag a, tag b) exchanged in the copies, the visible sign that they play."""
     from fo4sf import graph_fork
     t = CP.TEMPLATES[p.template]
@@ -469,11 +478,19 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
         if mode == "wrap-anim":
             output = graph_fork.set_prop(graph_fork.node_of(sf_read(graph_fork.key_of(slot)), "NT_ANIMATION_NODE"),
                                          "TagName", GRAPH_TEST_TAG)
+        elif mode in ("embed-switch", "embed-merge"):
+            anim = graph_fork.set_prop(graph_fork.node_of(sf_read(graph_fork.key_of(slot)), "NT_ANIMATION_NODE"),
+                                       "TagName", EMBED_TEST_TAG)
+            anim = re.sub(r"<guid>[^<]*</guid>", "<guid>" + str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{wrap}/anim"))
+                          + "</guid>", anim, count=1)
+            output = graph_fork.embed_blend_tree(prefix + "Own", anim, "", "\r\n" if "\r\n" in anim else "\n")
         elif mode in ("wrap-ref", "wrap-own", "wrap-switch"):
             output = graph_fork.set_prop(graph_fork.node_of(sf_read(graph_fork.key_of(slot)), "NT_GRAPH_REF"),
                                          "Graph Ref", mapping[slot])
         out[wrap] = graph_fork.wrapper(sf_read(graph_fork.key_of(t.wrapper)), wrap, wrapped, output,
-                                     keep_wrapped=mode != "wrap-own", switch=mode == "wrap-switch")
+                                     keep_wrapped=mode != "wrap-own",
+                                     switch=mode in ("wrap-switch", "embed-switch"),
+                                     ours_last=mode == "embed-merge")
         for n, data in out.items():
             put(graph_fork.GRAPH_DIR + n.lower() + ".agx", data)
         linked = [wrapped] + ([mapping[slot]] if mode in ("wrap-ref", "wrap-own", "wrap-switch") else [])
@@ -484,7 +501,9 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
                                     "wrap-ref": f"graph ref {mapping.get(slot)}, then the wrapped graph",
                                     "wrap-own": f"graph ref {mapping.get(slot)} only",
                                     "wrap-switch": f"event switch: graph ref {mapping.get(slot)} (default) / "
-                                                   "the wrapped graph"}.get(mode, "the wrapped graph"),
+                                                   "the wrapped graph",
+                                    "embed-switch": f"event switch: embedded blend tree ({EMBED_TEST_TAG}, default) / the wrapped graph",
+                                    "embed-merge": f"the wrapped graph, then an embedded blend tree ({EMBED_TEST_TAG})"}.get(mode, "the wrapped graph"),
                          "references_rewritten": counts,
                          "tags_swapped": {k: v for k, v in swapped.items() if v} if swap and mapping else None}
         return
