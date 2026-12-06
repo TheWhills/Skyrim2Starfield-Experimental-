@@ -137,7 +137,11 @@ head gear onto the robe's own item (`S2S_<ARMO>_Head_AA`). Head gear an NPC carr
 outfit is named in the run's output with `--npc` ("carries head gear ... in its inventory"), not converted yet.
 Owner's run (2026-12-06): both hoods are a robe's second addon (**verified** on the records): ClothesMonkRobesHooded
 -> MonkHoodAA (Heimskr), EnchClothesMageRobesAppMagickaRate01 "Blue Mage Robes" -> MageHoodAA (Farengar, EditorID
-FarengarSecretFire); both converted for both sexes, neither NPC carries head gear in its inventory. In game: next.
+FarengarSecretFire); both converted for both sexes, neither NPC carries head gear in its inventory. In game: both hoods
+show (**verified**, owner). Olava's and Fralia's head gear does not (unresolved which case): the run now also
+names head gear a leveled list in an outfit may give instead of the entry taken, follows inventory leveled lists,
+`--dry-run` lists each outfit's items and each `--npc`'s inventory armor, and a mistyped `--npc` suggests EditorIDs.
+
 
 Not yet: hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.

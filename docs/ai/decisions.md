@@ -3129,3 +3129,11 @@ exposure per room (next if the exposure still pumps).
 - 2026-12-06 Claude: owner's run of the hood fix: Heimskr's ClothesMonkRobesHooded has MonkHoodAA, Farengar's Blue
   Mage Robes MageHoodAA, each a head-only second addon for NordRace (**verified** on the records, item_convert's
   output); neither NPC carries head gear in its inventory. In game unverified (the hood against the robe's collar).
+- 2026-12-06 Claude: owner (in game): Heimskr's and Farengar's hoods show (**verified**); Olava's and Fralia's head
+  gear does not. Unresolved which case they are. Two ways a Skyrim NPC wears head gear its converted outfit lacks:
+  in its inventory (CNTO, also through leveled lists; Skyrim equips it, supported) or as another entry of a leveled
+  list in its outfit (outfit_items takes the first entry giving armor). **Decision:** diagnose before converting:
+  item_convert names both (head_gear_notes; os_convert.reachable_armor / outfit_items others), --dry-run lists each
+  outfit's items and each --npc's inventory armor, and a mistyped --npc gets close EditorIDs (os_convert.near_edids:
+  containing it, then difflib). The fix (per-NPC outfits, or another list entry) waits for the owner's dry run.
+  **Alternatives:** adding inventory head gear to the shared outfit (every NPC with that outfit would wear it).

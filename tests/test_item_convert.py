@@ -676,3 +676,62 @@ class HoodTests(HeadGearTests):
         self.assertTrue(bits & 0x11 == 0x11 and bits & (1 << 3))            # hat + hide hair + its body slot
         self.assertNotIn("S2S_IronHelmet", by)                              # not in the outfit: not converted...
         self.assertTrue(any("Ralof: carries head gear IronHelmet" in p for p in printed))     # ...but named
+
+
+def esm_with_hidden_hats(path):
+    """test_os_convert's Skyrim.esm with a hat (slot 31) that no outfit gives directly: Hadvar's outfit gets a list
+    of boots-or-hat (boots taken), Ralof carries a list holding the hat in his inventory (CNTO)."""
+    test_os_convert.esm(path)
+    recs = [(t, HDR(t), list(s), fid) for t, _h, s, fid in sfplugin.records(path, [b"RACE", b"ARMA", b"ARMO", b"LVLI",
+                                                                                    b"OTFT", b"NPC_"])]
+    out = []
+    for t, h, s_, fid in recs:
+        if sfplugin.edid(s_) == "HadvarOutfit":
+            s_ = sfplugin.edit(s_, {b"INAM": u32(0x910) + u32(0x922)})
+        if sfplugin.edid(s_) == "Ralof":
+            s_ = s_ + [(b"CNTO", u32(0x923) + struct.pack("<i", 1))]
+        out.append((t, h, s_, fid))
+    out += [(b"ARMA", HDR(b"ARMA"), [(b"EDID", z("HatAA")), (b"BODT", u32(1 << 1) + bytes(4) + u32(0)),
+                                     (b"RNAM", u32(0x13746)), (b"MOD2", z("clothes\\hat.nif"))], 0x905),
+            (b"ARMO", HDR(b"ARMO"), [(b"EDID", z("FarmHat")), (b"BODT", u32(1 << 1) + bytes(4) + u32(0)),
+                                     (b"MODL", u32(0x905))], 0x914),
+            (b"LVLI", HDR(b"LVLI"), [(b"EDID", z("LItemBootsOrHat")),
+                                     (b"LVLO", struct.pack("<HHIHH", 1, 0, 0x911, 1, 0)),
+                                     (b"LVLO", struct.pack("<HHIHH", 1, 0, 0x914, 1, 0))], 0x922),
+            (b"LVLI", HDR(b"LVLI"), [(b"EDID", z("LItemHat")),
+                                     (b"LVLO", struct.pack("<HHIHH", 1, 0, 0x914, 1, 0))], 0x923)]
+    with open(path, "wb") as fh:
+        fh.write(sfplugin.build(out, {"hedr_version": 1.7, "form_version": 44}))
+
+
+class HiddenHeadGearTests(unittest.TestCase):
+    """Owner 2026-12-06: "i know olava and Fralia wear something on their head that isn't showing": the run names
+    head gear an outfit conversion leaves out, and suggests EditorIDs for a mistyped --npc."""
+
+    def test_dry_run_names_the_hats_it_leaves_out(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            sky = os.path.join(d, "sky")
+            os.makedirs(sky)
+            esm_with_hidden_hats(os.path.join(sky, "Skyrim.esm"))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                IC.main(["--skyrim-data", sky, "--starfield", os.path.join(d, "sf"), "--out", os.path.join(d, "out"),
+                         "--npc", "Hadvar", "--npc", "Ralof", "--npc", "Hadvr", "--dry-run"])
+        text = buf.getvalue()
+        self.assertIn("Hadvr: no NPC with this EditorID (like it: Hadvar)", text)
+        self.assertIn("Ralof: carries head gear FarmHat (slots [31]) in its inventory", text)       # through a list
+        self.assertIn("outfit HadvarOutfit: its leveled list LItemBootsOrHat may also give head gear FarmHat", text)
+        self.assertNotIn("outfit RalofOutfit: its leveled list", text)
+        self.assertIn("outfit HadvarOutfit: 2 items, worn by Hadvar: Cuirass (slots [32]), Boots (slots [37])", text)
+        self.assertIn("Ralof: armor in its inventory: FarmHat (slots [31])", text)
+        self.assertFalse(os.path.exists(os.path.join(d, "out")))
+
+    def test_near_edids(self):
+        import os_convert
+        names = ["FarengarSecretFire", "Farkas", "OlavaTheFeeble", "FraliaGrayMane", "Hadvar"]
+        self.assertEqual(os_convert.near_edids(names, "Farengar"), ["FarengarSecretFire"])
+        self.assertEqual(os_convert.near_edids(names, "olava"), ["OlavaTheFeeble"])
+        self.assertIn("FraliaGrayMane", os_convert.near_edids(names, "FraliaGreyMane"))     # a close spelling
+        self.assertEqual(os_convert.near_edids(names, "Nobody"), [])

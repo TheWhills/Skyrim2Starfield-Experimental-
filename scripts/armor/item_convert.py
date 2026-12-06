@@ -112,21 +112,31 @@ def pair_parts(male, female):
 
 
 def skyrim_outfits(esm, outfit_edids=(), npc_edids=()):
-    """[{"edid", "armor": [ARMO FormIDs], "skipped", "npcs"}] for the given outfits and the NPCs' default outfits.
-    esm: Skyrim.esm's path or a skyrimload.LoadOrder (mods over it: their outfits and NPC overrides win)."""
+    """([{"edid", "armor": [ARMO FormIDs], "skipped", "others", "npcs"}], notes, {NPC EditorID: [ARMO FormIDs]})
+    for the given outfits and the NPCs' default outfits. others: [(LVLI EditorID, ARMO FormID)] the outfit's leveled
+    lists may give instead of the entry taken (os_convert.outfit_items). The last: the armor each named NPC carries in
+    its inventory (CNTO, through leveled lists), which Skyrim equips too and the outfit does not hold (owner
+    2026-12-06: Olava's and Fralia's head gear missing). esm: Skyrim.esm's path or a skyrimload.LoadOrder (mods over
+    it: their outfits and NPC overrides win)."""
     import os_convert
     from fo4sf import skyrimload
     recs = {fid: (t, s) for t, _h, s, fid in skyrimload.records(esm, [b"OTFT", b"LVLI", b"ARMO"])}
     by_edid = {sfplugin.edid(s).lower(): fid for fid, (t, s) in recs.items() if t == b"OTFT"}
-    out, notes = {}, []
+    out, notes, carried = {}, [], {}
     wanted = [(e, None) for e in outfit_edids]
     if npc_edids:
-        npcs = {skyrimnpc.parse_npc(s, fid)["edid"].lower(): skyrimnpc.parse_npc(s, fid)
-                for _t, _h, s, fid in skyrimload.records(esm, [b"NPC_"])}
+        npcs = {}
+        for _t, _h, s, fid in skyrimload.records(esm, [b"NPC_"]):
+            n = skyrimnpc.parse_npc(s, fid)
+            npcs[n["edid"].lower()] = n
         for e in npc_edids:
             n = npcs.get(e.lower())
+            if n is not None:
+                carried[n["edid"]] = list(dict.fromkeys(x for i, _c in n.get("inventory", ())
+                                                        for x in os_convert.reachable_armor(recs, i)))
             if n is None:
-                notes.append(f"{e}: no NPC with this EditorID")
+                near = os_convert.near_edids([v["edid"] for v in npcs.values()], e)
+                notes.append(f"{e}: no NPC with this EditorID" + (f" (like it: {', '.join(near)})" if near else ""))
             elif n.get("outfit") not in recs:
                 notes.append(f"{e}: no default outfit")
             else:
@@ -138,11 +148,13 @@ def skyrim_outfits(esm, outfit_edids=(), npc_edids=()):
             continue
         o = out.get(fid)
         if o is None:
-            armor, skipped = os_convert.outfit_items(recs, fid)
-            o = out[fid] = {"edid": sfplugin.edid(recs[fid][1]), "armor": armor, "skipped": skipped, "npcs": []}
+            others = []
+            armor, skipped = os_convert.outfit_items(recs, fid, others)
+            o = out[fid] = {"edid": sfplugin.edid(recs[fid][1]), "armor": armor, "skipped": skipped,
+                            "others": [(sfplugin.edid(recs[lv][1]), x) for lv, x in others], "npcs": []}
         if npc:
             o["npcs"].append(npc)
-    return list(out.values()), notes
+    return list(out.values()), notes, carried
 
 
 # Children's items: one addon each, on a slot Starfield's ChildRace names. 2026-11-20 (owner's child_slot_test,
@@ -495,23 +507,27 @@ def head_addons(inv: dict, fid: int, race: str) -> list:
     return [x for x in pool[1:] if helmetfit.is_head_gear(inv["arma"][x]["slots"])][:1]
 
 
-def npc_head_items(source, npc_edids, inv: dict) -> list:
-    """Notes on head gear the named NPCs carry in their inventory (CNTO) rather than their outfit: Skyrim equips
-    that too, an outfit conversion does not see it (owner 2026-12-06: Farengar's hood missing)."""
-    if not npc_edids:
-        return []
-    from fo4sf import skyrimload
-    want = {e.lower() for e in npc_edids}
+def head_gear_notes(outfits, carried: dict, inv: dict) -> list:
+    """Notes on head gear an outfit conversion leaves out (owner 2026-12-06: Olava's and Fralia's missing): a named
+    NPC's inventory head gear (CNTO; Skyrim equips it too, the outfit does not hold it), and head gear an outfit's
+    leveled list may give instead of the entry taken, when the outfit gets none."""
+    def is_head(f):
+        return f in inv["armo"] and helmetfit.is_head_gear(inv["armo"][f].get("slots") or [])
     out = []
-    for _t, _h, s_, fid in skyrimload.records(source, [b"NPC_"]):
-        n = skyrimnpc.parse_npc(s_, fid)
-        if n["edid"].lower() not in want:
+    for npc, fids in carried.items():
+        for f in fids:
+            if is_head(f):
+                h = inv["armo"][f]
+                out.append(f"{npc}: carries head gear {h['edid']} (slots {h['slots']}) in its inventory, not its "
+                           "outfit: not converted with the outfit")
+    for o in outfits:
+        if any(is_head(f) for f in o["armor"]):
             continue
-        heads = [inv["armo"][i] for i, _c in n.get("inventory", ()) if i in inv["armo"]
-                 and helmetfit.is_head_gear(inv["armo"][i].get("slots") or [])]
-        for h in heads:
-            out.append(f"{n['edid']}: carries head gear {h['edid']} (slots {h['slots']}) in its inventory, not its "
-                       "outfit: not converted with the outfit")
+        for lv, f in o.get("others", ()):
+            if is_head(f):
+                out.append(f"outfit {o['edid']}: its leveled list {lv} may also give head gear "
+                           f"{inv['armo'][f]['edid']} (slots {inv['armo'][f]['slots']}): not taken (the first "
+                           "entry giving armor is)")
     return out
 
 
@@ -624,7 +640,7 @@ def main(argv=None):
     inv = skyrimarmor.read_armor_load_order(source) if source is not esm else skyrimarmor.read_armor(esm)
     by_edid = {x["edid"].lower(): fid for fid, x in inv["armo"].items() if x.get("edid")}
     more = converted_outfits(os.path.join(a.out, PLUGIN), sf_esm, gear_fit_child(a.race)) if a.all_outfits else []
-    outfits, notes = skyrim_outfits(source, list(a.outfit) + [o for o in more if o.lower() not in
+    outfits, notes, carried = skyrim_outfits(source, list(a.outfit) + [o for o in more if o.lower() not in
                                                                {x.lower() for x in a.outfit}], a.npc)
     edids = list(a.armor) + [inv["armo"][f]["edid"] for o in outfits for f in o["armor"] if f in inv["armo"]]
     edids = list(dict.fromkeys(e for e in edids if e.lower() in by_edid))
@@ -644,7 +660,7 @@ def main(argv=None):
     hoods = [] if a.helmets or a.no_head_gear or gear_fit_child(a.race) else \
         [(inv["armo"][by_edid[e.lower()]]["edid"], by_edid[e.lower()], x) for e in fitted
          for x in head_addons(inv, by_edid[e.lower()], a.race)]
-    for n in npc_head_items(source, a.npc, inv):
+    for n in head_gear_notes(outfits, carried, inv):
         print("  " + n)
         notes.append(n)
     import os_convert
@@ -659,9 +675,14 @@ def main(argv=None):
                 m = os_convert.worn_meshes(inv, [by_edid[e.lower()]], a.race, sex == "female")
                 print(f"{e} ({sex}): " + (", ".join(f"{x['mesh']} (addon {x['addon']}, slots {x['slots']})"
                                                      for x in m) or "no worn mesh"))
+        def named(fids):
+            return ", ".join(f"{inv['armo'][f]['edid']} (slots {inv['armo'][f]['slots']})" for f in fids
+                             if f in inv["armo"]) or "none"
         for o in outfits:
             print(f"outfit {o['edid']}: {len(o['armor'])} items" + (f", worn by {', '.join(o['npcs'])}"
-                                                                    if o["npcs"] else ""))
+                                                                    if o["npcs"] else "") + f": {named(o['armor'])}")
+        for npc, fids in carried.items():
+            print(f"{npc}: armor in its inventory: {named(fids)}")
         return 0
     os.makedirs(a.out, exist_ok=True)
     plugin_path = os.path.join(a.out, PLUGIN)

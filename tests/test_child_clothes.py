@@ -150,7 +150,7 @@ class LoadOrderArmorTests(unittest.TestCase):
         self.assertFalse(gear_fit.is_child_race("NordRace"))
 
     def test_outfits_through_the_mod_and_leveled_lists(self):
-        outfits, notes = IC.skyrim_outfits(self.lo, npc_edids=["Frodnar", "Dorthe"])
+        outfits, notes, _c = IC.skyrim_outfits(self.lo, npc_edids=["Frodnar", "Dorthe"])
         by = {o["edid"]: o for o in outfits}
         self.assertEqual(by["0RCOClothesOBlacksmith"]["armor"], [0x01000821])   # through RS's leveled list
         self.assertEqual(by["0RCOClothesOBlacksmith"]["npcs"], ["Frodnar"])
