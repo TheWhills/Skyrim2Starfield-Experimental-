@@ -145,3 +145,14 @@ moving it would change textures.py again and cost one more full reconvert.
   977 files, 152 MB packed (-78 %); Archive2 + copy of the archive: under 3 s. The 1,283 files left out (541 MB) are
   already loaded with Tamriel. Also: the city's ground textures are not converted again (terrain cut from Tamriel's:
   the terrain build took 4.8 s); its 319 models converted in 112 s, a rebuild with --resume in 17 s.
+
+### 2026-12-06 Claude: model checkpoints shared between checkouts of the same code
+- What: the model checkpoint signature (make_skyrim_objects / convert_batch) named each code file by its absolute path,
+  so a build from another checkout or worktree of byte-identical code (C:\Users\elija\s2s-containers vs the main
+  checkout) matched no checkpoint and converted every model again. It now names them by their path in the repo
+  (checkpoints.code_key, "src/fo4sf/nif.py"); a code change still invalidates. Commit 364c111b.
+- Before / after (Riverwood's convert step as riverwood_doors.ps1 runs it, `make_skyrim_objects.py convert --work
+  C:\Modding\work\s2s\riverwood_doors --resume ...`, 400 models, last checkpoints written from another folder):
+  before "reused": 0, 119.4 s (owner's build 2026-12-06; Whiterun the same: 0 reused, 254.3 s); after, converted from
+  the worktree C:\Users\elija\s2s-checkpoint-paths then run from the main checkout: "reused": 399, 13.0 s (-89 %).
+  The one-time cost of the new key: one full convert per work folder (Riverwood 140.8 s from the worktree).
