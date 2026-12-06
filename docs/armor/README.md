@@ -126,6 +126,11 @@ the outfit. `--all-outfits` rebuilds every outfit an earlier run wrote (adults' 
 outfit is known by its ChildRace addons); `--no-head-gear` keeps the old behaviour; `--helmets` still means the
 outfit fit for head gear. Children's clothes get no head gear. In game unverified: NPCs wearing them (hair hidden
 under the converted Skyrim hairs too?).
+First run (owner's PC, `--all-outfits --reuse-staged`, 2026-12-06): 134 clothing fits reused, 5 head items converted
+for both sexes (ClothesFarmHat02, ClothesBeggarHat, ArmorIronHelmet, ClothesCirclet03, ArmorHideHelmet) and listed in
+their outfits (the farm "WithHat" outfits, BeggarWithHatOutfit, ArmorBandedIronAllOutfit, ArmorHideAllOutfit,
+JarlClothesBalgruuf); 41 outfits kept their ids. The converted guards wear Skyrim's GuardWhiterunOutfitNoHelmet
+(NoShield), so no guard helmet: that is Skyrim's own outfit, not a conversion gap.
 
 Not yet: hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.
