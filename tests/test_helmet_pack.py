@@ -49,10 +49,10 @@ class SlotTests(unittest.TestCase):
     def test_hair_and_bits(self):
         self.assertEqual(helmetfit.hair_mode([30, 31]), "hide")
         self.assertEqual(helmetfit.hair_mode([31]), "hide")
-        self.assertEqual(helmetfit.hair_mode([30]), "morph")
+        self.assertEqual(helmetfit.hair_mode([30, 42]), "hide")       # dragon priest masks (owner: hair showed)
         self.assertEqual(helmetfit.hair_mode([42]), "keep")
         self.assertEqual(helmetfit.head_bits([30, 31, 43]), 0x11)  # Hat + Hide Hair
-        self.assertEqual(helmetfit.head_bits([30]), 0x12)          # Hat + Morph Hair, as the vanilla Akila hat
+        self.assertEqual(helmetfit.head_bits([30]), 0x11)
         self.assertEqual(helmetfit.head_bits([42]), 0x10)          # Hat only: the hair shows under a circlet
 
 
@@ -92,6 +92,57 @@ def template_records():
                                  (b"INDX", struct.pack("<H", 0)), (b"MODL", struct.pack("<I", 0x100)),
                                  (b"KSIZ", struct.pack("<I", 1)), (b"KWDA", struct.pack("<I", 0x77))], 0x200)
     return armo, arma
+
+
+def face_with_eyes(hole_x=0.032, z=0.0):
+    """A synthetic head: a front grid (y = 0.1, 4 mm cells) with two 4 x 4-cell eye openings at x = +-hole_x and a
+    back grid (y = -0.1) so the openings count as front loops; unwelded faces as Starfield's head mesh."""
+    n, step = 40, 0.004
+    pts, tris = [], []
+    for y, holes in ((0.1, True), (-0.1, False)):
+        base = len(pts)
+        pts += [(-0.08 + i * step, y, z - 0.08 + k * step) for k in range(n + 1) for i in range(n + 1)]
+        for k in range(n):
+            for i in range(n):
+                x = -0.08 + (i + 0.5) * step
+                zz = -0.08 + (k + 0.5) * step
+                if holes and any(abs(x - hx) < 2 * step and abs(zz) < 2 * step for hx in (-hole_x, hole_x)):
+                    continue
+                a = base + k * (n + 1) + i
+                tris += [(a, a + 1, a + n + 2), (a, a + n + 2, a + n + 1)]
+    return np.array(pts), tris
+
+
+class EyeTests(unittest.TestCase):
+    def test_eyeballs_behind_the_openings(self):
+        pts, tris = face_with_eyes()
+        ep, en, rep = helmetfit.eye_guard(pts, tris)
+        self.assertEqual(rep["eyes"], "guarded")
+        c = np.array(rep["eyeball_centres"])
+        np.testing.assert_allclose(np.sort(c[:, 0]), [-0.032, 0.032], atol=1e-6)
+        self.assertAlmostEqual(float(ep[:, 1].max()), 0.1 + helmetfit.EYE_FRONT, places=6)   # front just ahead
+        np.testing.assert_allclose(np.linalg.norm(en, axis=1), 1.0)
+        self.assertTrue((en[:, 1] >= -1e-9).all())                                           # front halves only
+
+    def test_no_openings(self):
+        pts, tris = face_with_eyes()
+        ep, _en, rep = helmetfit.eye_guard(pts[: len(pts) // 2], [])
+        self.assertEqual(len(ep), 0)
+        self.assertIn("not found", rep["eyes"])
+
+    def test_visor_pushed_off_the_eyes(self):
+        pts, tris = face_with_eyes()
+        ep, en, _rep = helmetfit.eye_guard(pts, tris)
+        head_pts = np.array([p for p in pts if p[1] > 0])                   # the face's skin, facing +Y
+        head_nrm = np.tile([0.0, 1.0, 0.0], (len(head_pts), 1))
+        visor = np.array([(x, 0.1 + 0.0035, z) for x in np.linspace(-0.05, 0.05, 21)
+                          for z in np.linspace(-0.01, 0.01, 5)])            # 3.5 mm off the skin: clear of it
+        _out, plain = helmetfit.fit(shell(visor), head_pts, head_nrm, gap=0.003)
+        self.assertEqual(plain["push"]["vertices_moved"], 0)                # the skin alone: nothing to do
+        out, rep = helmetfit.fit(shell(visor), head_pts, head_nrm, gap=0.003, eyes=(ep, en))
+        self.assertLess(rep["eyes_before"]["p1_mm"], 3.0)                    # the eyes stand closer than the gap
+        self.assertGreater(rep["push"]["vertices_moved"], 0)
+        self.assertGreaterEqual(rep["eyes_after"]["p1_mm"], 3.0 - 0.6)      # cleared (eyeball sampled at 1 mm)
 
 
 class RecordTests(unittest.TestCase):

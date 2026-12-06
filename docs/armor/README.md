@@ -94,8 +94,14 @@ plugin S2SHelmets.esm:
 - the model and its `_facebones.nif` twin (what the player and named NPCs draw; the wigs were invisible without it);
   female face bones read as for the verified wigs, the male ones from the vanilla hat's own male file (unverified);
 - one ARMO / ARMA per item copied from a vanilla hat (ArmorTypeApparelHead), male and female models, on the Hat
-  slot; the hair hidden when the Skyrim item hid it (slots 31 / 41), squashed as under Starfield's hats for open
-  helmets (slot 30 only), shown under circlets.
+  slot; the hair hidden under helmets, hoods and masks (Skyrim slots 30 / 31 / 41), shown under circlets.
+
+First run in game (owner, 2026-12-06, female; iron, Whiterun guard, college hood, farm hat, circlet, bronze dragon
+priest mask): **verified** drawn and seated on the head, eye band gone, hair hidden under the helmets / hoods and shown
+under the circlet; "mostly came out right". Two faults, fixed the same day (in game unverified): the guard helmet's
+visor clipped the eyes (the eyeballs are their own head parts, not in the head mesh the push clears: now each is a
+12 mm ball behind its lid opening, cleared by the same gap; the console table prints the closest visor point to the
+eyes before -> after), and the mask (slot 30 only, Morph Hair + Hat) showed the hair (slot 30 now hides it).
 
 Not yet: helmets in item_convert's outfits (guards), hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.

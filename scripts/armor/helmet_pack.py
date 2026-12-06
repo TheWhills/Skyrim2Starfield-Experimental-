@@ -7,11 +7,11 @@ Starfield's hats are". This pack does that, on the owner's PC, in one run (fo4sf
   1. reads the chosen Skyrim armor records (--armor EDID, repeatable; --list prints every head item) from Skyrim.esm,
      and each one's worn model for the race (--race, default NordRace) and each sex;
   2. places each model on Starfield's head of that sex by the measured head fit (the wigs' and Skyrim hairs'), pushes
-     it out of the head by --gap mm where the skulls differ, converts its textures (the outfit converter's
+     it out of the head and the eyeballs by --gap mm where the skulls differ, converts its textures (the outfit converter's
      SkyrimConverter) and leaves out shapes with no texture (the iron helmet's eye-shadow band);
   3. writes the model and its <model>_facebones.nif twin (drawn on the player and named NPCs) per sex, and one head
      apparel ARMO / ARMA per item copied from a vanilla hat (keyword ArmorTypeApparelHead), male and female models,
-     on the hat slot, hiding the hair when the Skyrim item hid it;
+     on the hat slot, hiding the hair under helmets, hoods and masks (circlets keep it);
   4. packs "S2SHelmets - Main.ba2" / "- Textures.ba2" (Archive2) or leaves the files loose, and lists the FormIDs.
 
     python -I scripts\\armor\\helmet_pack.py --skyrim-data "<Skyrim SE>\\Data" --starfield "<Starfield folder>"
@@ -96,7 +96,8 @@ def build_one(raw: bytes, conv, sf_world: dict, ctx, fb, staging: str, out_name:
         return row
     row["bones"] = sorted({b for sh in hair.shapes for vw in sh.weights for b, _w in vw})
     if ctx.head_surface is not None:
-        hair, row["fit"] = helmetfit.fit(hair, ctx.head_surface[0], ctx.head_surface[1], gap)
+        hair, row["fit"] = helmetfit.fit(hair, ctx.head_surface[0], ctx.head_surface[1], gap,
+                                         eyes=getattr(ctx, "eyes", None))
     else:
         row["fit"] = "Starfield head mesh not found: placed by the head fit only, not pushed out"
     hair_pack.write_files(staging, skyrimhair.nif_files(hair, mats, None, sf_world, out_name, backs))
@@ -176,6 +177,13 @@ def head_context(a, sf_world: dict, report: dict, female: bool):
                                 head_scale=skyrimhair.HEAD_SCALE, head_offset=list(skyrimhair.HEAD_OFFSET),
                                 conform=True, follow_head=False)
     hair_pack.setup_head(ctx, sf_world, report, female=female)
+    ctx.eyes = None
+    if ctx.head_surface is not None:         # the eyeballs, cleared like the head (2026-12-06: the guard's visor)
+        raw = hair_pack.read_game_file(a.starfield, hair_pack.SF_HEADS[female])
+        got = hair_pack.game_mesh_of(a.starfield, raw) if raw is not None else None
+        if got is not None:
+            pts, nrm, report["eye_guard"] = helmetfit.eye_guard(got[0], got[3])
+            ctx.eyes = (pts, nrm) if len(pts) else None
     return ctx
 
 
@@ -324,7 +332,9 @@ def main(argv=None):
         for s, x in r["sexes"].items():
             f = x.get("fit")
             if isinstance(f, dict):
-                fits.append(f"{s[0]}: {f['before'].get('inside', 0)} inside -> {f['after'].get('inside', 0)}")
+                eye = (f" (eyes {f['eyes_before'].get('p1_mm', '-')} -> {f['eyes_after'].get('p1_mm', '-')} mm)"
+                       if f.get("eyes_after", {}).get("judged") else "")
+                fits.append(f"{s[0]}: {f['before'].get('inside', 0)} inside -> {f['after'].get('inside', 0)}{eye}")
             elif not x.get("ok"):
                 fits.append(f"{s[0]}: not converted ({x.get('reason')})")
         lines.append(f"  {r['skyrim']:<38} ..{r['form_id_in_plugin'][-3:]}          {r['hair']:<6}  "
@@ -334,7 +344,7 @@ def main(argv=None):
                 lines.append(f"      {s}: left out (no texture): {', '.join(x['left_out_no_texture'])}")
     lines += ["", f"Records copied from the vanilla head apparel {report['apparel_template']['armo']} "
                   f"(addon bits {report['apparel_template']['arma_bits']}).",
-              "hair: hide = the hair is hidden (Skyrim hid it), morph = squashed as under Starfield's hats, keep = shown."]
+              "hair: hide = the hair is hidden (helmets, hoods, masks), keep = shown (circlets)."]
     with open(os.path.join(out, "README.txt"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     shutil.rmtree(staging, ignore_errors=True)

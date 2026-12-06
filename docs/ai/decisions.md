@@ -3056,3 +3056,10 @@ exposure per room (next if the exposure still pumps).
   the outfit's body fit with --helmets (failed on the iron helmet, 2026-11-08); a rigid helmet scaled up until clear
   of the head instead of the smooth push (keeps the shape exactly but stands off where the skulls differ most; next
   if the push dents rims). Unresolved: everything in game, the male face-bone twin, hair bits per item kind.
+- 2026-12-06 Claude: helmet pack first run (owner, in game, female): six items drawn and seated, eye band gone, hair
+  hidden / shown as intended for helmets, hoods, hat, circlet (**verified**). Fixed: (1) the Whiterun guard helmet's
+  visor clipped the eyes: the push now also clears the eyeballs, each a 12 mm ball behind its lid opening found on
+  the head mesh (childshape.starfield_eyes_mouth), front 2 mm ahead of the opening (supported, not measured on the
+  eye meshes); (2) the dragon priest mask showed the hair under Morph Hair + Hat: Skyrim slot 30 items hide the hair
+  too, Morph Hair is no longer used. **Alternatives:** reading the eye head parts' meshes for the exact eyeballs
+  (next if the ball model is off); a wider gap only around the eyes. Male helmets still unchecked in game.
