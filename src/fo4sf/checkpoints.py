@@ -22,6 +22,18 @@ def digest(path):
     return h.hexdigest()
 
 
+def code_key(path, root):
+    """A file's key in a checkpoint signature: its path inside the repository root (forward slashes) when it is in
+    there, else its resolved absolute path. 2026-12-06 (owner: "Is it redoing things we don't need it to"): the key was
+    the absolute path, so the same code built from another checkout or worktree (C:\\Users\\elija\\s2s-containers vs
+    the main checkout) threw away every model checkpoint ("reused": 0, Riverwood's 400 models converted again)."""
+    path, root = Path(path).resolve(), Path(root).resolve()
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
+
+
 def archive_identity(path):
     path = Path(path).resolve()
     stat = path.stat()

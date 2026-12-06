@@ -351,7 +351,7 @@ def checkpoint_signature(a):
     code = converter_modules(Path(REPO, "src", "fo4sf"))
     archives = sorted(p for p in Path(a.skyrim_data).iterdir() if p.suffix.lower() == ".bsa")
     return {"version": 1, "kind": "skyrim", "archives": [checkpoints.archive_identity(p) for p in archives],
-            "content": {str(p.resolve()): checkpoints.digest(p) for p in
+            "content": {checkpoints.code_key(p, REPO): checkpoints.digest(p) for p in
                         [*code, Path(a.texconv), Path(a.content_resources)]}
             | {"make_skyrim_objects convert": hashlib.sha256(convert_source().encode()).hexdigest()},
             "box_template": hashlib.sha256(box_template_nif(a)).hexdigest(),

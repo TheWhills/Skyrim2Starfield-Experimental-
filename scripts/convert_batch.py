@@ -26,7 +26,8 @@ def checkpoint_signature(a):
                       if p.name.lower().startswith("fallout4 - ") and p.suffix.lower() == ".ba2")
     if a.starfield_data:
         archives.append(Path(a.starfield_data) / "Starfield - Meshes01.ba2")
-    code = sorted(Path(__file__).resolve().parents[1].joinpath("src", "fo4sf").glob("*.py")) + [Path(__file__)]
+    repo = Path(__file__).resolve().parents[1]
+    code = sorted(repo.joinpath("src", "fo4sf").glob("*.py")) + [Path(__file__)]
     packages = {}
     for name in ("numpy", "Pillow"):
         try:
@@ -35,7 +36,7 @@ def checkpoint_signature(a):
             packages[name] = None
     sig = {"version": 1, "python": sys.version, "packages": packages,
            "archives": [checkpoints.archive_identity(p) for p in archives],
-           "content": {str(p.resolve()): checkpoints.digest(p) for p in
+           "content": {checkpoints.code_key(p, repo): checkpoints.digest(p) for p in
                        [*code, Path(a.texconv), Path(a.content_resources), Path(a.collision_template)]},
            "rig_doors": bool(a.starfield_data)}
     if getattr(a, "prefix", "fo4port") != "fo4port":   # output paths differ; the default keeps existing checkpoints valid
