@@ -176,6 +176,13 @@ class names, plain names). Output read from the owner's install; labels per docs
   Idle_Flavor01 (hand-edited in the scratch build, three TagName values, CRLF kept; no CK rerun: the wrapper's set
   already lists Idle_Flavor01.af). C gliding along while doing its idle flavour = our renamed graph plays through the
   wrapper; C moving like A = the merge shows only the wrapped graph.
+* **Result (owner, 2026-12-06):** C "appears to walk like A, but it's hard to tell", then "**C is taking smaller
+  steps**". Supported hypothesis: the merge blends our copy (idle flavour) with the wrapped graph's walk, damping
+  the steps; unresolved until a clip that cannot be mistaken.
+* **Fifth reading (built, gate1g, Claude ran the CK through MO2 and copied all four table folders):** B and C both
+  wrap-ref to copies of their own whose six gait tags (walk / jog / run, forward / backward) all play Death_Left01;
+  B merges our ref first (Input1), C last (hand-edited: Input1 = wrapped ref, input4 = ours). A chicken that lies
+  over or slumps while moving = our copy plays; which of B / C shows it more = which merge input wins.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
