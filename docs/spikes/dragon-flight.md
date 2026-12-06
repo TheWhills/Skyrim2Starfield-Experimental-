@@ -241,6 +241,19 @@ class names, plain names). Output read from the owner's install; labels per docs
   chicken plays the death clip too; C's Critter_NonStrafing switch sends Alive to Death (Critter_Deaths). Reading:
   either chicken lying or keeling over while alive = our graph makes the whole pose (no blend with the wrapped
   graph); upright and normal = something else still drives it.
+* **Result (owner + Claude's 8-shot burst, 2026-12-06):** **B in place doing its idles, upright; C walks around
+  normally, upright** (both side by side in the shots). C's Alive -> Death rewire shows nothing, B's idle -> death-gait
+  rewire shows nothing: **the pose is not made by our copy** (correction of the gate1i reading "our renamed graph
+  drives the creature"). What our copy does change: B's gaits (Death_Left01 since gate1g) keep it from travelling.
+  Supported hypothesis: our copy is loaded and its locomotion clips feed movement (pathing / speed), while the pose
+  comes from the graph the CK tables name: the set for (folder, wrapper) lists the graph file and clips to load
+  (AnimationFileData: count, then AnimTextData\Tables\Graphs\Critter_NonStrafing.agx, then the .af files), and the CK
+  always names the wrapped vanilla graph there.
+* **Table test (built, gate1k):** B's copy also gets Alive -> Death; B's tables in "S2S Creature AnimInfo"
+  (AnimationFileData 5325167058098254104, AnimEventInfo 3012489496) hand-edited to name
+  S2S_ChickenB_Critter_NonStrafing.agx (originals in C:\Modding\work\s2s\animinfo_stale\2026-12-06_gate1j_tables).
+  B lying as dead = the tables decide which graph makes the pose (we can write them ourselves); unchanged = not the
+  tables either.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
