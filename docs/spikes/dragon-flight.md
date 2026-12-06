@@ -200,6 +200,10 @@ class names, plain names). Output read from the owner's install; labels per docs
   Readings: C moves normally = our graph alone can drive the creature (the dragon's form); C frozen = the wrapped ref
   must stay in the output (then B / C blend is the most we get from a merge; next: MiniBot's switch). B falls over /
   lies when moving = full take-over, no blend.
+  CK run 2026-12-06 13:47 (verified, its output): clip tables for B / C as before (headed Critter_NonStrafing), but
+  **no AnimEventInfo / ClipGeneratorData for either take-over wrapper** (it wrote B's for gate1g's merge-with-wrapped
+  form at 13:05, and none for gate1e's inline animation node). Claude put the set-aside ones (same wrapper names, the
+  same six events, linked Critter_NonStrafing) into "S2S Creature AnimInfo" so missing tables do not confound.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
