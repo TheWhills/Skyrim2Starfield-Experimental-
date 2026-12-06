@@ -557,8 +557,11 @@ python -I scripts\armor\helmet_pack.py --skyrim-data $sky --list
 ```
 
 ```powershell
-python -I scripts\armor\helmet_pack.py --skyrim-data $sky --starfield $sf --texconv C:\Modding\tools\texconv.exe --out "$mods\S2S Helmets" --armor ArmorIronHelmet
+python -I scripts\armor\helmet_pack.py --skyrim-data $sky --starfield $sf --texconv C:\Modding\tools\texconv.exe --out "$mods\S2S Helmets" --armor ArmorIronHelmet --armor ArmorGuardHelmetFullWhiterun --armor ClothesCollegeHood --armor ClothesFarmHat01 --armor ClothesCirclet01 --armor ArmorDragonPriestMaskBronzeHelmet
 ```
+
+Each run writes S2SHelmets.esm with exactly the `--armor` items given (the test set above; leaving one out removes it
+from the plugin).
 
 Test NPCs with their faces, converted hair, Starfield beards and their outfits:
 

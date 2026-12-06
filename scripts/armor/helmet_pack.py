@@ -78,7 +78,8 @@ def back_faces(n) -> list:
     return [bool(skyrimnif.double_sided(n, s.shader_ref)) for s in skyrimskin.skinned_shapes(n)]
 
 
-def build_one(raw: bytes, conv, sf_world: dict, ctx, fb, staging: str, out_name: str, gap: float) -> dict:
+def build_one(raw: bytes, conv, sf_world: dict, ctx, fb, staging: str, out_name: str, gap: float,
+              face_gap: float = helmetfit.FACE_ROOM) -> dict:
     """Convert one Skyrim head model for one sex: placed by ctx's head fit, untextured shapes left out, pushed out of
     ctx.head_surface by `gap`, written with its _facebones twin into staging as out_name. Returns its report row."""
     import hair_pack
@@ -97,7 +98,7 @@ def build_one(raw: bytes, conv, sf_world: dict, ctx, fb, staging: str, out_name:
     row["bones"] = sorted({b for sh in hair.shapes for vw in sh.weights for b, _w in vw})
     if ctx.head_surface is not None:
         hair, row["fit"] = helmetfit.fit(hair, ctx.head_surface[0], ctx.head_surface[1], gap,
-                                         eyes=getattr(ctx, "eyes", None))
+                                         eyes=getattr(ctx, "eyes", None), face_gap=face_gap)
     else:
         row["fit"] = "Starfield head mesh not found: placed by the head fit only, not pushed out"
     hair_pack.write_files(staging, skyrimhair.nif_files(hair, mats, None, sf_world, out_name, backs))
@@ -199,6 +200,9 @@ def main(argv=None):
     ap.add_argument("--sex", choices=("both", "male", "female"), default="both")
     ap.add_argument("--gap", type=float, default=1000 * helmetfit.GAP,
                     help="mm the helmet is kept off Starfield's head where it would sink in (default %(default)s)")
+    ap.add_argument("--face-gap", type=float, default=1000 * helmetfit.FACE_ROOM,
+                    help="mm face plates (visors, masks) are kept off the face, brow down: room for the wearer's face "
+                         "sliders, which the default head the fit uses does not have (default %(default)s)")
     ap.add_argument("--uniform-fit", action="store_true",
                     help="one scale for the head fit instead of one per axis (as hair_pack --uniform-fit)")
     ap.add_argument("--cloth-template", help="as hair_pack: a vanilla hair whose skeleton is used (default: found)")
@@ -292,7 +296,8 @@ def main(argv=None):
                 continue
             out_name = f"{OUT_DIR}/{re.sub(r'[^a-z0-9_]+', '_', item['edid'].lower())}_{'f' if female else 'm'}"
             try:
-                r = build_one(raw, conv, sf_world, ctx, fb, staging, out_name, a.gap / 1000.0)
+                r = build_one(raw, conv, sf_world, ctx, fb, staging, out_name, a.gap / 1000.0,
+                              getattr(a, "face_gap", 1000 * helmetfit.FACE_ROOM) / 1000.0)
             except Exception as e:                           # noqa: BLE001 (one bad item must not stop the rest)
                 r = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
             r["mesh"] = path

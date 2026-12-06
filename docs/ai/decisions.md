@@ -3091,3 +3091,14 @@ exposure per room (next if the exposure still pumps).
   nose-cheeks-mouth / sides / top / back, by the head normal and the eyes' height). The next run's numbers check the
   hypothesis: iron should read 0 with its lining count instead. **Alternatives:** counting only bare spots surrounded
   by covered skin (would also drop the guard's slit edges, the case being fixed).
+- 2026-12-06 Claude: helmets, room for the face sliders. Owner's run (male): the check found the skin and cleared it
+  on the default face (guard: 34 points at the eyes, plate moved 1.6 mm; Krosis: 62 at nose / cheeks, 7.3 mm; both
+  0 after), yet in game the male nose still shows through both and skin at the guard's slits (female: fixed, so the
+  lining rule held). Supported reading: the fit sees Starfield's default male head, the wearer's face is moved by
+  chargen face bones (facefit: dials move bones between Minima / Maxima) and head morph keys, and a rigid helmet does
+  not follow them (one face bone, spread=False, no morph.dat). **Decision:** face plates keep 5 mm (--face-gap) off
+  the face (skin facing forward, from 25 mm above the eyes down) instead of 2 mm; the rest of the helmet keeps 2 mm
+  (a wider gap everywhere had inflated whole helmets, eeee340). **Alternatives:** the face sliders' reach measured
+  from the head morph.dat and the face-dial bones (an envelope per vertex; next if 5 mm is not enough or stands off
+  visibly); a helmet morph.dat / face-bone weights so the plate follows the face (would also bend it with
+  expressions). Unresolved: whether 5 mm covers the owner's character.

@@ -138,6 +138,19 @@ class FitTests(unittest.TestCase):
         self.assertEqual(helmetfit._where(p, n, 1.6), {"forehead": 1, "eyes": 1, "nose/cheeks/mouth": 1, "sides": 1,
                                                         "back": 1, "top": 1})
 
+    def test_face_plates_get_room_for_the_face_sliders(self):
+        """Owner, male character: the nose still through Krosis and the guard visor after the default face read clear.
+        A plate 3.3 mm off the whole head: clear at the 2 mm gap; with 5 mm face room only the face (front, brow down)
+        counts, never the sides, top or back."""
+        plate, _t = self.cap(0.1035, n=48, rings=tuple(range(-40, 90, 5)), facing=1)
+        h = skyrimhair.Hair([plate], [], {}, {})
+        _need, plain = helmetfit.face_through(h, self.head_pts, self.head_nrm)
+        self.assertEqual(plain["skin_through"], 0)
+        _need, room = helmetfit.face_through(h, self.head_pts, self.head_nrm, eye_z=1.6, face_gap=0.005)
+        self.assertGreater(room["skin_through"], 0)
+        self.assertLessEqual(set(room["where"]), {"forehead", "eyes", "nose/cheeks/mouth"})
+        self.assertGreater(room["where"].get("nose/cheeks/mouth", 0), 0)
+
     def test_hidden_parts_under_a_covering_shell_do_not_count(self):
         """eeee340's fault (owner: "that ruined all of them"): parts Skyrim keeps inside the head under a shell that
         covers the skin are not skin coming through."""

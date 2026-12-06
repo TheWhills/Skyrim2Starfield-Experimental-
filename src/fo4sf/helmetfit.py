@@ -133,6 +133,10 @@ def _points(hair: skyrimhair.Hair) -> np.ndarray:
 FACE_DEPTH = 0.010         # m: a face up to this far behind the skin counts as one the skin came through
 FACE_COVER = 0.04          # m: a helmet face this far in front of the skin covers it (the skin is not seen)
 FACE_GAP = 0.002           # m: the clearance a plate is moved out to over skin that came through it
+FACE_ROOM = 0.005          # m: ... over the face (front, brow down): room for the wearer's face sliders, which the
+#                            default head the fit sees does not have (owner, male character 2026-12-06: the nose
+#                            still through Krosis and the guard visor after both read 0 through on the default face)
+FACE_BROW = 0.025          # m: the face for FACE_ROOM reaches this far above the eyes' height
 FACE_BLEND = 0.03          # m: the move eases off over this distance (only the plate round the spot moves)
 FACE_MAX = 0.012           # m: the most any face moves, all rounds together (a larger need is reported, not followed)
 FACE_ROUNDS = 4            # rounds at most (each corner moves along its own head normal)
@@ -235,13 +239,15 @@ def ray_hits_grid(origins: np.ndarray, dirs: np.ndarray, length: float, v0: np.n
 
 
 def face_through(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarray,
-                 gap: float = FACE_GAP, eye_z: Optional[float] = None) -> Tuple[np.ndarray, Dict]:
+                 gap: float = FACE_GAP, eye_z: Optional[float] = None,
+                 face_gap: Optional[float] = None) -> Tuple[np.ndarray, Dict]:
     """(need per helmet vertex in m, report): head points that are visibly through the helmet: a ray inward from
     `gap` above the skin meets a helmet face no deeper than FACE_DEPTH under the skin, and a ray outward from there
     meets none within FACE_COVER (nothing covers that skin). The face met inward needs to move out by the inward ray's
     length (capped at FACE_MAX). Skin under a covering shell never counts, whatever lies under it, and neither does
     skin in front of a face drawn facing the head (a lining: seen from inside the helmet only; counted as
-    lining_under_skin). eye_z: the eyes' height, for the report's "where" (forehead / eyes / nose-cheeks)."""
+    lining_under_skin). eye_z: the eyes' height, for the report's "where" (forehead / eyes / nose-cheeks); with it,
+    face_gap (when larger) replaces gap on the face: skin facing forward (+Y) below eye_z + FACE_BROW."""
     pts, tris = _flat(hair)
     need = np.zeros(len(pts))
     hp, hn = np.asarray(head_pts, float), np.asarray(head_nrm, float)
@@ -259,8 +265,14 @@ def face_through(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarr
         return need, none
     facing = _facing(hair)[(d_helm < FACE_NEAR)[tris].any(1)]
     v0, v1, v2 = pts[tri[:, 0]], pts[tri[:, 1]], pts[tri[:, 2]]
-    origin = hp[q] + gap * hn[q]
-    t_in, k_in = ray_hits_grid(origin, -hn[q], gap + FACE_DEPTH, v0, v1, v2)
+    g = np.full(len(hp), gap)
+    if face_gap is not None and eye_z is not None and face_gap > gap:
+        g[(hn[:, 1] > 0.5) & (hp[:, 2] < eye_z + FACE_BROW)] = face_gap
+    gq = g[q]
+    origin = hp[q] + gq[:, None] * hn[q]
+    t_in, k_in = ray_hits_grid(origin, -hn[q], float(gq.max()) + FACE_DEPTH, v0, v1, v2)
+    t_in = np.where(t_in <= gq + FACE_DEPTH, t_in, np.inf)
+    k_in = np.where(np.isfinite(t_in), k_in, -1)
     hit = np.nonzero(np.isfinite(t_in))[0]
     if not len(hit):
         return need, none
@@ -280,7 +292,7 @@ def face_through(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarr
     if len(bare):
         rep["where"] = _where(hp[q][bare], hn[q][bare], eye_z)
     if len(bare):
-        rep["deepest_mm"] = round(1000 * float((t_in[bare] - gap).max()), 1)
+        rep["deepest_mm"] = round(1000 * float((t_in[bare] - gq[bare]).max()), 1)
     if capped:
         rep["capped"] = capped
     return need, rep
@@ -355,11 +367,13 @@ def _cap_move(hair: skyrimhair.Hair, start: np.ndarray, most: float) -> skyrimha
 
 
 def fit(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarray, gap: float = GAP,
-        blend: float = skyrimhair.PUSH_BLEND, eyes=None, faces: bool = True) -> Tuple[skyrimhair.Hair, Dict]:
+        blend: float = skyrimhair.PUSH_BLEND, eyes=None, faces: bool = True,
+        face_gap: float = FACE_ROOM) -> Tuple[skyrimhair.Hair, Dict]:
     """The placed helmet pushed out of Starfield's head to `gap` (skyrimhair.push_out), then each plate the skin
     still shows through moved out locally (face_through, unless faces is False), with the clearance before and after.
     head_pts / head_nrm: Starfield's head of the wearer's sex in the helmet's space (vertices, outward normals). eyes:
-    (points, normals) of eye_guard, cleared like the head (a visor in front of the eyes)."""
+    (points, normals) of eye_guard, cleared like the head (a visor in front of the eyes); they also mark the face, where
+    plates are kept face_gap off the skin (face_through)."""
     pts, nrm = np.asarray(head_pts, float), np.asarray(head_nrm, float)
     rep = {"gap_mm": round(1000 * gap, 1)}
     if eyes is not None and len(eyes[0]):
@@ -372,16 +386,16 @@ def fit(hair: skyrimhair.Hair, head_pts: np.ndarray, head_nrm: np.ndarray, gap: 
         eye_z = float(np.mean(eyes[0][:, 2])) if eyes is not None and len(eyes[0]) else None
         rounds = []
         for _ in range(FACE_ROUNDS):
-            need, r = face_through(out, pts, nrm, eye_z=eye_z)
+            need, r = face_through(out, pts, nrm, eye_z=eye_z, face_gap=face_gap)
             rounds.append(r)
             if not need.any():
                 break
             out = _cap_move(_push_need(out, np.where(need > 0, need + FACE_MARGIN, 0.0), pts, nrm, FACE_BLEND),
                             start, FACE_MAX)
         else:
-            rounds.append(face_through(out, pts, nrm, eye_z=eye_z)[1])
+            rounds.append(face_through(out, pts, nrm, eye_z=eye_z, face_gap=face_gap)[1])
         moved = np.linalg.norm(_points(out) - start, axis=1) if len(start) else np.zeros(0)
-        rep["faces"] = {"rounds": rounds, "before": rounds[0].get("skin_through", 0),
+        rep["faces"] = {"face_gap_mm": round(1000 * face_gap, 1) if eye_z is not None else None, "rounds": rounds, "before": rounds[0].get("skin_through", 0),
                         "after": rounds[-1].get("skin_through", 0),
                         "moved_vertices": int((moved > 1e-4).sum()),
                         "moved_most_mm": round(1000 * float(moved.max()), 1) if len(moved) else 0.0}
