@@ -226,6 +226,16 @@ class names, plain names). Output read from the owner's install; labels per docs
   on event S2S_VanillaGraphStart, which nothing sends; Do Nothing, blend 0), merge (6: switch, assigns). B's copy:
   death gaits (scratch edit); C's: as vanilla. B lying / falling when moving = our graph makes the whole pose; C
   moving normally = the form works for a normal graph; walking like vanilla = the switch is not used either.
+  CK run 14:06: again no event tables for B / C (the set-aside ones restored by the install script).
+* **Result (owner + Claude's 8-shot burst, 2026-12-06):** **C walks around normally; B stays on the spot, upright,
+  turning in place** (no forward travel in ~5 s, small turns, never lies over). Unlike gate1h (wrapped ref out:
+  both walk like vanilla), the switch form is used: B's movement comes from our copy, whose gaits give no forward
+  motion, while its idle / turning (the vanilla Creature_IdleTurning ref inside our copy, untouched) plays; C's copy
+  with vanilla gaits walks normally. **Supported: our renamed graph drives the creature through the switch wrapper,
+  the wrapped graph at zero weight.** The death pose itself never shows because the actor never enters a gait (the
+  pathing presumably needs the clip's forward motion). **Unresolved:** a visual proof of no blending; the cleanest:
+  in our copy of Critter_NonStrafing, point the Alive / Knockdown / Death switch's Alive input at Death (the copy's
+  node 3): full control = the chicken lies as dead while alive.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
