@@ -3126,3 +3126,6 @@ exposure per room (next if the exposure still pumps).
   unresolved whether his hood is a robe addon (then fixed the same way) or an inventory item: item_convert now names
   head gear a --npc carries in its inventory (CNTO, skyrimnpc.parse_npc "inventory"), which an outfit does not
   convert. **Alternatives:** fitting every addon in gear_fit (changes every outfit's fit and cache).
+- 2026-12-06 Claude: owner's run of the hood fix: Heimskr's ClothesMonkRobesHooded has MonkHoodAA, Farengar's Blue
+  Mage Robes MageHoodAA, each a head-only second addon for NordRace (**verified** on the records, item_convert's
+  output); neither NPC carries head gear in its inventory. In game unverified (the hood against the robe's collar).

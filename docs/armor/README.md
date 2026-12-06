@@ -135,6 +135,9 @@ In game (owner): Balgruuf wears his circlet; Farengar and Heimskr had no hoods. 
 second, head-only addon (Heimskr's ClothesMonkRobesHooded came out as skin + robe): that addon is now converted as
 head gear onto the robe's own item (`S2S_<ARMO>_Head_AA`). Head gear an NPC carries in its inventory instead of its
 outfit is named in the run's output with `--npc` ("carries head gear ... in its inventory"), not converted yet.
+Owner's run (2026-12-06): both hoods are a robe's second addon (**verified** on the records): ClothesMonkRobesHooded
+-> MonkHoodAA (Heimskr), EnchClothesMageRobesAppMagickaRate01 "Blue Mage Robes" -> MageHoodAA (Farengar, EditorID
+FarengarSecretFire); both converted for both sexes, neither NPC carries head gear in its inventory. In game: next.
 
 Not yet: hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.
