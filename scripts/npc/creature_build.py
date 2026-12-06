@@ -421,7 +421,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
 
 
-GRAPH_MODES = ("rename", "wrap", "wrap-copy", "wrap-anim", "wrap-ref")
+GRAPH_MODES = ("rename", "wrap", "wrap-copy", "wrap-anim", "wrap-ref", "wrap-own")
 GRAPH_TEST_TAG = "WalkForward"      # wrap-anim's one animation node: the chicken walks in place when it plays
 
 
@@ -437,6 +437,8 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
     mode wrap-ref: the same with a plain graph ref to our renamed copies of chain[1:] as the first input, the copy
       listed in the wrapper's tolink too (the CK indexes only listed graphs): does a graph of a new name play when
       the wrapped graph is vanilla. (First form of both, the wrapped ref left out of the merge: froze, 2026-12-03.)
+      Our copy's gaits then drive the chicken, the wrapped graph still blended in (supported, 2026-12-06);
+    mode wrap-own: wrap-ref with the wrapped ref left out of the merge: our copy alone makes the pose (take-over).
     swap: (tag a, tag b) exchanged in the copies, the visible sign that they play."""
     from fo4sf import graph_fork
     t = CP.TEMPLATES[p.template]
@@ -449,7 +451,7 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
         if not t.wrapper:
             raise ValueError(f"{p.name}: template {t.key} names no vanilla wrapper to clone")
         slot, wrap = t.graph_chain[1], prefix + "Wrapping"
-        copies = mode in ("wrap-copy", "wrap-ref")
+        copies = mode in ("wrap-copy", "wrap-ref", "wrap-own")
         out, mapping, counts = graph_fork.fork({n: sf_read(graph_fork.key_of(n)) for n in t.graph_chain[1:]},
                                                prefix) if copies else ({}, {}, {})
         swapped = {}
@@ -463,18 +465,20 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
         if mode == "wrap-anim":
             output = graph_fork.set_prop(graph_fork.node_of(sf_read(graph_fork.key_of(slot)), "NT_ANIMATION_NODE"),
                                          "TagName", GRAPH_TEST_TAG)
-        elif mode == "wrap-ref":
+        elif mode in ("wrap-ref", "wrap-own"):
             output = graph_fork.set_prop(graph_fork.node_of(sf_read(graph_fork.key_of(slot)), "NT_GRAPH_REF"),
                                          "Graph Ref", mapping[slot])
-        out[wrap] = graph_fork.wrapper(sf_read(graph_fork.key_of(t.wrapper)), wrap, wrapped, output)
+        out[wrap] = graph_fork.wrapper(sf_read(graph_fork.key_of(t.wrapper)), wrap, wrapped, output,
+                                     keep_wrapped=mode != "wrap-own")
         for n, data in out.items():
             put(graph_fork.GRAPH_DIR + n.lower() + ".agx", data)
-        linked = [wrapped] + ([mapping[slot]] if mode == "wrap-ref" else [])
+        linked = [wrapped] + ([mapping[slot]] if mode in ("wrap-ref", "wrap-own") else [])
         put(graph_fork.tolink_key(wrap), "".join(n + ".agx\n" for n in linked).encode())  # as floatera's tolink
         rep["graph_paths"] = graph_fork.record_paths({slot: wrap})
         rep["graphs"] = {"mode": mode, "wrapper": wrap, "wraps": wrapped, "template": t.wrapper, "copies": mapping,
                          "output": {"wrap-anim": f"animation node {GRAPH_TEST_TAG}",
-                                    "wrap-ref": f"graph ref {mapping.get(slot)}"}.get(mode, "the wrapped graph"),
+                                    "wrap-ref": f"graph ref {mapping.get(slot)}, then the wrapped graph",
+                                    "wrap-own": f"graph ref {mapping.get(slot)} only"}.get(mode, "the wrapped graph"),
                          "references_rewritten": counts,
                          "tags_swapped": {k: v for k, v in swapped.items() if v} if swap and mapping else None}
         return

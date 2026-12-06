@@ -328,6 +328,16 @@ class MainTests(unittest.TestCase):
         self.assertIn("<value>S2S_ChickenC_Critter_NonStrafing</value>", w[spans[3][0]:spans[3][1]])
         self.assertIn("<value>Critter_NonStrafing</value>", w[spans[0][0]:spans[0][1]])     # wrapped: vanilla
         self.assertEqual(rep["graphs"]["tags_swapped"], {"S2S_ChickenC_Critter_NonStrafing_IdleLocomotion": 2})
+        # wrap-own: the same, but the wrapped ref stays out of the merge (our copy alone makes the pose)
+        written, rep = {}, {}
+        B.own_graphs(prof, by_key.__getitem__, written.__setitem__, rep, None, "wrap-own")
+        w = written[G.key_of("S2S_ChickenC_Wrapping")].decode()
+        spans = G.top_nodes(w)
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", w[spans[-1][0]:spans[-1][1]]), ["4", "2", "3"])
+        self.assertIn("Wrapped Graph", w[spans[0][0]:spans[0][1]])                          # the slot's ref stays
+        self.assertEqual(written[G.tolink_key("S2S_ChickenC_Wrapping")],
+                         b"Critter_NonStrafing.agx\nS2S_ChickenC_Critter_NonStrafing.agx\n")
+        self.assertEqual(rep["graphs"]["output"], "graph ref S2S_ChickenC_Critter_NonStrafing only")
 
 
 if __name__ == "__main__":

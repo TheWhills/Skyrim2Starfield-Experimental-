@@ -132,7 +132,7 @@ def set_prop(node: str, prop: str, value: str) -> str:
     return node
 
 
-def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "") -> bytes:
+def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep_wrapped: bool = True) -> bytes:
     """A wrapping graph of ours from a vanilla one (Critter_Wrapping_FloaterA): <Name> set to new_stem, the graph ref
     marked "Wrapped Graph" True pointed at `wrapped` (a stem), the blend tree named new_stem.
 
@@ -146,7 +146,10 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "") -> b
     the merge where the wrapped graph ref was (Input1), the wrapped ref moved to a new last merge input. Every vanilla
     wrapper keeps its wrapped ref on the path to the output (MiniBot's: merge -> switch -> wrapped ref, its own
     additive state machine and blend tree beside it; verified, SFBGS050 - Main.ba2); our first form left it unlinked and
-    both test chickens froze (2026-12-03). Used for gate 1's inline / reference tests (docs/spikes/dragon-flight.md)."""
+    both test chickens froze (2026-12-03), but with stale / missing CK tables, so that is unresolved. Our ref first
+    with the wrapped ref after it: our copy's gaits drive the chicken, the wrapped graph still blended in (supported,
+    2026-12-06). keep_wrapped False leaves the wrapped ref out of the merge (take-over test). Used for gate 1's
+    inline / reference tests (docs/spikes/dragon-flight.md)."""
     text = template.decode("utf-8")
     if output:
         spans = top_nodes(text)
@@ -169,7 +172,8 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "") -> b
         extra = (f"{nl}\t<input> <name>input{count + 1}</name> <id>{max(ids) + 1}</id> <idx>{count}</idx>{nl}{nl}"
                  f"\t\t<link>{nl}\t\t\t<node>{ref}</node> <output>0</output> <hidden>False</hidden>{nl}"
                  f"\t\t</link>{nl} </input>")
-        merge = merge[:last] + extra + merge[last:]
+        if keep_wrapped:
+            merge = merge[:last] + extra + merge[last:]
         guid = str(uuid.uuid5(uuid.NAMESPACE_URL, "s2s/" + new_stem + "/output"))
         node = re.sub(r"<guid>[^<]*</guid>", f"<guid>{guid}</guid>", output, count=1)
         if not node.endswith("\n"):

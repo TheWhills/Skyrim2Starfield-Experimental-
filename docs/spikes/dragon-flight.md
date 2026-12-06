@@ -191,6 +191,15 @@ class names, plain names). Output read from the owner's install; labels per docs
   gets going); the wrapped graph is still blended in (no full death pose seen). **Unresolved:** blend vs take-over,
   and what B's in-place motion is exactly (the owner's view; next time Claude captures a shot burst with
   scripts/game/shot.ps1 while the owner keeps B in view).
+* **Note:** gate1d's "wrapped ref left out = frozen" is confounded: the mod then lacked C's AnimEventInfo /
+  ClipGeneratorData (the robocopy had not carried them) and B's were stale.
+* **Take-over test (built, gate1h; `--own-graph X=wrap-own`, graph_fork.wrapper keep_wrapped=False):** B and C merge
+  only our ref (Input1) and the two assigns; the wrapped ref stays in the file, unlinked. B's copy: all six gaits
+  Death_Left01 (scratch edit); C's copy: as vanilla. Clean tables: B's / C's AnimEventInfo / ClipGeneratorData set
+  aside (C:\Modding\work\s2s\animinfo_stale\2026-12-06_gate1g), CK run and all four folders copied by Claude.
+  Readings: C moves normally = our graph alone can drive the creature (the dragon's form); C frozen = the wrapped ref
+  must stay in the output (then B / C blend is the most we get from a merge; next: MiniBot's switch). B falls over /
+  lies when moving = full take-over, no blend.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
