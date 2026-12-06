@@ -284,7 +284,8 @@ class PlacedLightsTest(unittest.TestCase):
         # linearised (^2.2), drops from 0.90 to 0.014 (x63); Starfield's measured falloff (with its (1 - (d/R)^4)
         # window) about as much here: the spread between the two objects was under a tenth of a stop; with the build's
         # (1 - (d/R)^2) window (2026-11-29, LIGHT_RADIUS_EXPONENT 2) the far object read 0.4 stops darker; flat lights
-        # (no distance attenuation, window exponent 1) are flatter than Skyrim's seen curve: the far object 1.8 brighter
+        # (no distance attenuation, window exponent 1) are flatter than Skyrim's seen curve: the far object 1.8 brighter;
+        # with the shader's window (1 - (d/R)^2)^2 for flag-64 lights (2026-12-02) 1.5
         exp = {"cell": "Hall", "lighting": {"ambient": [0, 0, 0]},
                "refs": [{"type": "Light", "pos": [0, 0, 300], "formkey": "L", "base_editor_id": "Fill",
                          "light": light(radius=1400.0)},
@@ -293,7 +294,7 @@ class PlacedLightsTest(unittest.TestCase):
                          "base_editor_id": "B"}]}
         c = light_audit.audit_cell(exp, dict(light_audit.DEFAULTS))
         self.assertEqual(c["points"], 2)
-        self.assertAlmostEqual(c["ours_vs_skyrim"]["spread_stops"], 1.83, delta=0.15)
+        self.assertAlmostEqual(c["ours_vs_skyrim"]["spread_stops"], 1.47, delta=0.15)
 
 
 if __name__ == "__main__":

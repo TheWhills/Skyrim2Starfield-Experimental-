@@ -12,6 +12,7 @@ The cell's directional light: colour x directional fade x max(0, N.L) (direction
 Starfield: physically based (lumens, metres). Its falloff is NOT known yet; STARFIELD_FALLOFF names the hypothesis in use
 until the calibration cell measures it (docs/interior/lighting-model.md)."""
 import math
+import re
 
 UNITS_PER_M = 70.0
 AXES = ("x+", "x-", "y+", "y-", "z+", "z-")
@@ -30,6 +31,19 @@ def _norm(a):
     return (a[0] / n, a[1] / n, a[2] / n) if n > 0 else (0.0, 0.0, 0.0)
 
 
+def in_spot(light: dict, light_pos, p) -> bool:
+    """True unless the light is a spotlight ("spot" {dir, fov}, fo4sf.lightoverlay: a lighting mod's shadow spots) and p
+    lies outside its cone (full angle fov; supported hypothesis that Skyrim's FOV is the full angle, as Starfield's)."""
+    s = light.get("spot")
+    if not s:
+        return True
+    v = _sub(p, light_pos)
+    d = math.sqrt(_dot(v, v))
+    if d <= 0:
+        return True
+    return _dot(_norm(v), s["dir"]) >= math.cos(math.radians(float(s["fov"])) / 2.0)
+
+
 def skyrim_point(light: dict, light_pos, p, n=(0.0, 0.0, 1.0)) -> tuple:
     """RGB (0..1+, gamma space) one Skyrim light adds at point p (game units) on a surface facing n: colour x fade x
     (1 - (d / r)^2) x max(0, N.L). fade = the base's fade + the reference's XLIG fade offset (ref_fade_delta;
@@ -39,7 +53,7 @@ def skyrim_point(light: dict, light_pos, p, n=(0.0, 0.0, 1.0)) -> tuple:
     r = float(light.get("radius") or 0.0)
     v = _sub(light_pos, p)
     d = math.sqrt(_dot(v, v))
-    if r <= 0 or d >= r:
+    if r <= 0 or d >= r or not in_spot(light, light_pos, p):
         return (0.0, 0.0, 0.0)
     att = 1.0 - (d / r) ** 2
     ndl = max(0.0, _dot(n, _norm(v))) if d > 0 else 1.0
@@ -129,16 +143,32 @@ SF_RADIUS_EXPONENT = 1.0
 # window alone: (1 - (d/R)^2), Skyrim's own shape. Supported hypothesis (the flag's name and where vanilla uses it); what
 # it puts in place of 1 / (d^2 + 1.8) is unresolved: SF_FLAT_D2 assumes the near-field value (1.8 m^2), so a light keeps
 # its brightness right at the source and the lumens rule below holds the reference light's measured illuminance.
+# 2026-12-02 (owner: "Yes, switch it"; lighting-model.md "Flag 64 drops the inverse square"): measured in game, flag 128
+# never did that (no change on an omni, a spot cut to a disc); LIGH flag 64 does (Mutagen: DisableSpecular), on omni and
+# both spot kinds, verified. With it a light is the shader's window alone, saturate(1 - (d/R)^(2e))^2 (TiledDeferredLight;
+# e the RadiusFalloutExponent: e 1 gives (1 - (d/R)^2)^2, about Skyrim's (1 - (d/R)^2)^2.2), and SF_FLAT_D2 1.0: the
+# omni 3 m up was 11.0x its unflagged twin, (9 + 1.8) / 11.0 = 0.98 on this model's scale (the shader's 1 / (0 + 1))
 SF_DISTANCE_ATTENUATION = False
-SF_FLAT_D2 = SF_SOFT_M2
+SF_FLAT_D2 = 1.0
+
+
+def sf_window(d_m: float, radius_m: float, exponent: float) -> float:
+    """Starfield's radius window as the shader has it (verified): saturate(1 - (d/R)^(2e))^2."""
+    if not math.isfinite(radius_m):
+        return 1.0
+    return max(0.0, 1 - (d_m / radius_m) ** (2 * exponent)) ** 2
 
 
 def starfield_falloff(d_m: float, radius_m: float = float("inf"), exponent: float = None,
                       attenuation: bool = None) -> float:
+    """With distance attenuation: the calibration cell's measured fit (window (1 - (d/R)^n), 1 / (d^2 + 1.8)), which the
+    reference lumens rest on. Without (flag 64): the shader's window over SF_FLAT_D2."""
     n = SF_RADIUS_EXPONENT if exponent is None else exponent
-    win = max(0.0, 1 - (d_m / radius_m) ** n) if math.isfinite(radius_m) else 1.0
     att = SF_DISTANCE_ATTENUATION if attenuation is None else attenuation
-    return win / (d_m * d_m + SF_SOFT_M2) if att else win / SF_FLAT_D2
+    if not att:
+        return sf_window(d_m, radius_m, n) / SF_FLAT_D2
+    win = max(0.0, 1 - (d_m / radius_m) ** n) if math.isfinite(radius_m) else 1.0
+    return win / (d_m * d_m + SF_SOFT_M2)
 
 
 def starfield_point(lumens: float, radius_m: float, light_pos_units, p_units, n=(0.0, 0.0, 1.0)) -> float:
@@ -172,7 +202,7 @@ def distance_fit(light: dict, light_pos, points) -> tuple:
     r = float(light.get("radius") or 0.0) / UNITS_PER_M
     if r <= 0:
         return 1.0, None
-    ds = sorted(math.dist(light_pos, p) / UNITS_PER_M for p in points)
+    ds = sorted(math.dist(light_pos, p) / UNITS_PER_M for p in points if in_spot(light, light_pos, p))
     ds = [d for d in ds if d < r]
     if not ds:
         return 1.0, None
@@ -287,7 +317,12 @@ def adaptation_scale(mean_linear, ref=ADAPT_REF, strength=ADAPT_STRENGTH, limits
 # corner lit by the ambient alone and the median mostly by lights, the corner needs 4 - 6x the ambient: 150 (the
 # pinned-exposure match of 2026-11-21 14:06 too). With Skyrim's radii (XRDS) its lights reach less than the misread
 # radii did, so the ambient carries more than in Riverwood's 16:12 match (75).
-ENV_AMBIENT_SCALE = 150.0
+# 2026-11-30 (owner, with the flat lights and the exposure pinned at EV 4: "almost still looks like everything has a
+# biege filter on it compared to actually being lit by warm light"): 75. The 150 made up for lights that fell off with
+# the inverse square; flat lights reach the corners now, and the even ambient (Skyrim's (57, 53, 49), warm grey) gave
+# every surface one hue: red / blue 1.8 lit and unlit alike on the owner's shot, where Skyrim's lit parts run 2.6 - 5.
+# Skyrim's WhiteRunIntIS adds no tint but contrast 1.22: lit against unlit counts more than the level.
+ENV_AMBIENT_SCALE = 75.0
 
 
 def ambient_env(lighting: dict, room_scale: float = 1.0, scale: float = ENV_AMBIENT_SCALE) -> tuple:
@@ -348,6 +383,12 @@ def env_illuminance(radiance: float) -> float:
     return math.pi * radiance * physical_env_scale() / ENV_MATCHED_SCALE
 
 
+# 2026-12-02 (lighting-model.md "The Skyrim twin"): Skyrim's display = its light (added in display units); Starfield's
+# display ~ light^0.72 (image space 1C6C37's toe, each lumen doubling x3 linear) - so Starfield needs light ~ Skyrim's
+# display ^ (1 / 0.72) to show the same picture
+TONE_EXP = 1.39
+
+
 def _seen_linear(v: float) -> float:
     v = max(0.0, v)
     return v ** SKYRIM_GAMMA if v <= 1.0 else v
@@ -357,7 +398,7 @@ def fill_split(light: dict, light_pos, points):
     """None, or {"cover", "far_m", "ambient" (linear RGB, Skyrim units), "radius" (units), "fade", "match_m"} for a
     Skyrim light that lights the room (points: sample_points, game units): the even part as ambient and the smaller light
     that stays. Off-by-default lights are not fills."""
-    if light.get("off_by_default") or not points:
+    if light.get("off_by_default") or not points or light.get("spot"):    # a spot is a key light, not a fill
         return None
     r = float(light.get("radius") or 0.0) / UNITS_PER_M
     if r < FILL_MIN_RADIUS_M:
@@ -448,3 +489,424 @@ def clear_of_surfaces(pos_units, radius_m: float, points_m, tris):
     if float(h.min()) <= before:          # no better (a hall's open side ran into something): stay
         return list(pos_units), 0.0, round(before, 3), round(before, 3)
     return [float(v) * UNITS_PER_M for v in p], round(moved, 3), round(before, 3), round(float(h.min()), 3)
+
+
+# --- Skyrim's shadow lights as Starfield shadow spotlights (2026-11-30, docs/interior/lighting-model.md "Survey") ---
+# Starfield lights its interiors with wide shadow-casting spotlights (52,637 placements, FOV 150 / 120) and has no
+# shadow-casting point light; Skyrim's shadow lights carry its LIGH flag Omni Shadow (0x1000, xEdit TES5 bit 12,
+# supported). Such a light becomes a ShadowSpotlight of FOV SHADOW_SPOT_FOV aimed away from the nearer of floor and
+# ceiling: down when it hangs (a chandelier, a lantern: the ceiling nearer, or SHADOW_HANG_M or more above the floor),
+# up when it sits low (a hearth), the room above it in its cone. A low light keeps a small non-shadow glow for the floor
+# around it (PluginSpike). Supported hypothesis: a Starfield spotlight shines along its local +X (of Starfield's spots
+# placed at the top of their cells 44 % point down that way, 9 % up; no other axis is as one-sided), so down is
+# rotation (0, 270, 0) degrees - Starfield's most placed spotlight rotation (9,863) - and up (0, 90, 0).
+SKYRIM_OMNI_SHADOW = 0x1000
+SHADOW_HANG_M = 1.8
+SHADOW_SPOT_FOV = 150.0
+
+
+def shadow_aim(pos_units, light: dict, points_m, tris):
+    """{"aim": "down" | "up", "floor_m", "ceiling_m"} for a Skyrim shadow-casting light (flags & SKYRIM_OMNI_SHADOW),
+    else None. floor / ceiling: the distance straight down / up to the cell's collision (inf if none)."""
+    if not (int(light.get("flags") or 0) & SKYRIM_OMNI_SHADOW) or light.get("spot"):
+        return None
+    import numpy as np
+    from . import gearfit
+    o = np.asarray(pos_units, float) / UNITS_PER_M
+    d = gearfit.ray_hits(np.array([o, o]), np.array([[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]), points_m, tris)
+    floor, ceiling = float(d[0]), float(d[1])
+    aim = "down" if (ceiling <= floor or floor >= SHADOW_HANG_M) else "up"
+    r = lambda v: round(v, 2) if math.isfinite(v) else None
+    return {"aim": aim, "floor_m": r(floor), "ceiling_m": r(ceiling)}
+
+
+# 2026-12-01 (owner: "Yes do that now", on Dragonsreach against Skyrim from the same spots: the windows' cool daylight
+# and the great hall fire pit's warm glow were missing): a light's role, so PluginSpike can tune those two apart.
+#   daylight  a steady light whose colour is white or cool (blue >= DAYLIGHT_BLUE_RATIO x red: WRWindowFill 205,218,217,
+#             WRUderforgeOmniBrightShadow 255,255,255), or named for a window / the sun. PluginSpike: no warming gel
+#             (DAYLIGHT_COOL_MIRED cools it instead) and lumens x DAYLIGHT_POWER;
+#   hearth    a fire light (named for fire, not a candle) reaching HEARTH_MIN_RADIUS_M or more (WRFireLightNS, 13.5 m
+#             over Dragonsreach's pit). PluginSpike: lumens x HEARTH_POWER.
+DAYLIGHT_BLUE_RATIO = 0.95
+DAYLIGHT_NAME_RE = re.compile(r"window|daylight|sunlight", re.I)
+HEARTH_NAME_RE = re.compile(r"fire", re.I)
+HEARTH_MIN_RADIUS_M = 5.0
+
+
+def light_role(ref: dict):
+    """"daylight", "hearth" or None for a Skyrim light reference (its "light" and "base_editor_id")."""
+    L = ref.get("light") or {}
+    if L.get("spot"):                 # a lighting mod's shadow spot keeps its own aim and power (fo4sf.lightoverlay)
+        return None
+    name = ref.get("base_editor_id") or ""
+    if HEARTH_NAME_RE.search(name) and not re.search(r"candle", name, re.I):
+        return "hearth" if float(L.get("radius") or 0.0) / UNITS_PER_M >= HEARTH_MIN_RADIUS_M else None
+    c = L.get("color") or [0, 0, 0]
+    if DAYLIGHT_NAME_RE.search(name) or (not L.get("flicker") and c[0] > 0 and c[2] >= DAYLIGHT_BLUE_RATIO * c[0]):
+        return "daylight"
+    return None
+
+
+# 2026-12-01 (owner: "Build it", after the light spread test: a 90 degree shadow spot tilted 45 degrees lays a long,
+# raking pool - the Lodge's window light): a window light becomes a shadow spot aimed into the room. A window light
+# hangs at its window: the nearest wall (of WINDOW_DIRS horizontal rays through the collision, at the light's height)
+# within WINDOW_NEAR_M; the beam leans WINDOW_TILT_DEG from straight down, away from that wall. A daylight light further
+# from every wall (Dragonsreach's WRUderforgeOmniBrightShadow, 3.5 - 6.8 m: a hall's middle) is no window light: None.
+# Starfield rotation (light study, verified): (0, 270, 0) degrees is straight down, Y tilts the beam towards +x
+# (Y - 270 degrees), X towards -y (X degrees); combined for a diagonal (supported).
+WINDOW_DIRS = 16
+WINDOW_TILT_DEG = 45.0
+WINDOW_OPEN_CAP_M = 20.0
+WINDOW_NEAR_M = 3.0
+WINDOW_INSET_M = 1.5
+WINDOW_HANG_M = 6.0
+WINDOW_CEIL_GAP_M = 0.5
+
+
+def window_aim(pos_units, points_m, tris, tilt_deg: float = WINDOW_TILT_DEG):
+    """{"dir": [ux, uy], "wall_m", "rot_deg": [x, y, z]} for a shadow spot at a window light: aimed away from the
+    nearest wall when one is within WINDOW_NEAR_M, else None (also without geometry)."""
+    import numpy as np
+    from . import gearfit
+    if points_m is None or not len(points_m):
+        return None
+    o = np.asarray(pos_units, float) / UNITS_PER_M
+    hs = [2 * math.pi * k / WINDOW_DIRS for k in range(WINDOW_DIRS)]
+    d = np.array([(math.cos(h), math.sin(h), 0.0) for h in hs])
+    t = gearfit.ray_hits(np.repeat(o[None], len(hs), 0), d, np.asarray(points_m, float), tris)
+    t = np.minimum(np.nan_to_num(t, posinf=WINDOW_OPEN_CAP_M), WINDOW_OPEN_CAP_M)
+    k = int(np.argmin(t))
+    if t[k] > WINDOW_NEAR_M:
+        return None
+    ux, uy = -math.cos(hs[k]), -math.sin(hs[k])
+    rot = [round((-tilt_deg * uy) % 360.0, 1), round((270.0 + tilt_deg * ux) % 360.0, 1), 0.0]
+    # the spot hangs WINDOW_INSET_M into the room: at the light itself (in the window's recess) the shadow spot's own
+    # shadows from the lattice and wall held all its light back (2026-12-01 lab: x1 and x3 measured the same)
+    px, py = float(o[0] + ux * WINDOW_INSET_M), float(o[1] + uy * WINDOW_INSET_M)
+    # hung high like the Lodge's (6.5 m): WINDOW_HANG_M over the floor below, at most WINDOW_CEIL_GAP_M under the
+    # ceiling (2026-12-01 lab: at the window lights' own 2.8 m the beams ran into pillars and benches: small patches)
+    v = gearfit.ray_hits(np.array([[px, py, o[2]]] * 2), np.array([[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]),
+                         np.asarray(points_m, float), tris)
+    floor_z = o[2] - v[0] if math.isfinite(v[0]) else o[2] - 3.0
+    ceil_z = o[2] + v[1] if math.isfinite(v[1]) else floor_z + WINDOW_HANG_M + WINDOW_CEIL_GAP_M
+    pz = min(floor_z + WINDOW_HANG_M, ceil_z - WINDOW_CEIL_GAP_M)
+    p = [round(px * UNITS_PER_M, 1), round(py * UNITS_PER_M, 1), round(float(pz) * UNITS_PER_M, 1)]
+    return {"dir": [round(ux, 3), round(uy, 3)], "wall_m": round(float(t[k]), 2), "rot_deg": rot, "pos": p,
+            "hang_m": round(float(pz - floor_z), 2)}
+
+
+# --- Starfield's own lighting rig (2026-12-01, docs/interior/lighting-model.md "Audit: how Starfield lights its own
+# warm interiors"; owner: "Yes, Dragonsreach first") -------------------------------------------------------------------
+# Starfield's warm rooms (the Lodge, Akila's inn and estates) are lit by 10 - 25 lights per 100 m2 and no ambient:
+# ShadowSpotlights hung under the ceiling and aimed down, spotlights washing the walls, small omnis at the fixtures. The
+# rig builds that for a converted room: Skyrim's lights are not converted one by one; they say how much light, and what
+# colour, each floor and wall point had in Skyrim (skyrim_light_at with the cell's ambient: the rig has none of its
+# own), and Starfield kit lights are placed and solved (non-negative least squares) to put that light back:
+#   - "down": one per RIG_GRID_M column and storey (floor = a surface with RIG_MIN_CLEAR_M or more open above it, up to
+#     the next surface), hung RIG_HANG_M under that ceiling but at most RIG_MAX_HANG_M above the floor;
+#   - "wash": a wall within RIG_WALL_M of a floor point gets a spot RIG_WASH_OFF_M off it, aimed at it, solved to
+#     RIG_WASH_SPAN_M of that wall either side (an even wash, not a pool);
+#   - "bounce" (v2): one per RIG_BOUNCE_GRID_M tile and storey, a shadow spot RIG_BOUNCE_HEIGHT_M over the floor aimed
+#     up, solved to the ceiling (Skyrim lights it with the directional ambient from below; the Lodge: 63 spots aim up);
+#   - "glow": each Skyrim light keeps a small omni at its place (the candle or fire itself), radius RIG_GLOW_R of its own.
+# Units: as starfield_point (the measured falloff with distance attenuation, as the vanilla kit lights have it), with
+# Skyrim's seen light (linear) x RIG_K = the reference light's illuminance at 4 m per its seen light there
+# (MATCH_REF), the scale the matched rule uses. A spot spreads its lumens over its cone (supported hypothesis, the
+# SHADOW_SPOT_LUMENS note); the axis is local +X (supported hypothesis, shadow_aim).
+RIG_TEMPLATES = {"down": "10ED80",     # LGT_Interior_Spot_SS_Warm_006_8k: ShadowSpotlight 8000 lm, 8 m (the Lodge: 33)
+                 "wash": "25658A",     # LGT_Interior_Spot_NS_Warm_011_8k: NonShadowSpotlight, FOV 150 (the Lodge: 88)
+                 "bounce": "10ED80",   # the down template, aimed up (a shadow spot: no light through the floor above)
+                 "glow": "12A754",     # LGT_Interior_Omni_NS_Warm_003_4k: omni 4000 lm, 2 m (the Lodge: 14)
+                 "fill": "12A754"}     # the same omni, as a fill light (fill=True)
+RIG_FOV = {"down": 150.0, "wash": 150.0, "bounce": 150.0, "glow": None, "fill": None}
+# fill=True (2026-12-01, light lab round 4; owner: "Yes, run round 4"): the measured falloff (lighting-model.md "Can
+# Starfield's lights fall off like Skyrim's?") leaves no single light Skyrim's broad even shape, so the room gets what
+# Starfield's own rooms have: overlapping soft omnis, one per RIG_GRID_M column and storey, hung RIG_FILL_HEIGHT_M over
+# the floor (at most RIG_FILL_DROP_M under the ceiling), radius RIG_FILL_R_M, no shadows, solved to Skyrim's light on
+# the floors, walls and ceilings; the converted Skyrim lights stay beside them (lighting.json LIGHT_RIG "add")
+RIG_FILL_HEIGHT_M = 3.0
+RIG_FILL_DROP_M = 0.6
+RIG_FILL_R_M = 6.0
+RIG_SHADOW = frozenset({"down", "bounce"})   # shadow spots: what a ray reaches first stops them
+# v2 (2026-12-01, owner on v1: "yeah that did not come out good"; screenshot median 0.0021 linear, the build before
+# 0.0136): v1 gave Dragonsreach 330 lm per m2 of floor; the audited warm rooms give 420 - 1950 (the Lodge 1684) before
+# their per-reference fade (Fade1PlusMinus) and about 2700 with it (fade-weighted / base lumens 1.6 - 2.1, the Lodge
+# 1.61: the fade as a lumens multiplier is the supported hypothesis above). RIG_GAIN x 8 (3 stops) puts the rig at
+# that density at our fixed exposure (EV100 4): a measured correction of rig_k (supported hypothesis), not a filter
+RIG_GAIN = 8.0
+RIG_GRID_M = 3.0
+RIG_MIN_CLEAR_M = 2.2
+RIG_HANG_M = 0.4
+RIG_MAX_HANG_M = 6.0
+# a downlight reaches RIG_REACH_M past the floor below it (the Lodge shortens its 8 m kit lights where it places them:
+# median 4.3 m), so neighbours share the floor and none lights the whole room; five floor points per column
+# v2: v1 (1.5 / 4 m) left dark gaps between the columns' pools; the Lodge's effective radii run 4 - 10.5 m
+RIG_REACH_M = 3.0
+RIG_MIN_REACH_M = 6.0
+RIG_WALL_M = 4.0
+# v2: 1.2 m off the wall drew an oval per washer (v1 in game); 2.5 m spreads it, three wall points per washer
+RIG_WASH_OFF_M = 2.5
+RIG_WASH_SPAN_M = 1.5
+RIG_WASH_HEIGHT_M = 3.0
+RIG_WASH_MERGE_M = 2.5
+RIG_BOUNCE_GRID_M = 6.0
+RIG_BOUNCE_HEIGHT_M = 2.5              # over the floor (at most half the storey): above head height, cone clear of faces
+RIG_BOUNCE_REACH_M = 1.5               # past the ceiling
+# a bounce spot at most twice its template's lumens: Dragonsreach's 10 - 15 m roof asked 60000 of 28 of them (Skyrim's
+# ceiling light comes from its directional ambient, which no light placed 2.5 m over the floor matches up there)
+RIG_BOUNCE_MAX_LM = 16000.0
+RIG_GLOW_R = (0.3, 1.5, 4.0)           # fraction of the Skyrim radius, held to 1.5 .. 4 m
+RIG_MIN_LM, RIG_MAX_LM = 300.0, 60000.0
+RIG_ITER = 60
+RIG_MAX_LAYERS = 12
+
+
+def rig_k() -> float:
+    ref = MATCH_REF
+    e = FILL_REF_LM * starfield_falloff(ref["d_m"], ref["radius_m"], exponent=4, attenuation=True) / (4 * math.pi)
+    return e / skyrim_seen(ref["d_m"], ref["radius_m"], ref["fade"])
+
+
+def aim_rotation(d) -> list:
+    """Reference rotation (radians, as exterior.ref_matrix takes them) that turns local +X onto direction d:
+    R (1, 0, 0) = (cos y cos z, -cos y sin z, sin y), so y = asin(d_z), z = atan2(-d_y, d_x)."""
+    n = math.sqrt(sum(v * v for v in d)) or 1.0
+    x, y, z = (v / n for v in d)
+    return [0.0, math.asin(max(-1.0, min(1.0, z))), math.atan2(-y, x) if abs(x) + abs(y) > 1e-9 else 0.0]
+
+
+def _sf_window(d, r):
+    return max(0.0, 1 - (d / r) ** 4) / (d * d + SF_SOFT_M2) if d < r else 0.0
+
+
+def _linear_to_srgb(v):
+    v = max(0.0, min(1.0, v))
+    return 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+
+
+def rig_colour(rgb_linear) -> list:
+    """Display sRGB 0..255 (Starfield authors light colours as display sRGB, the survey) of a linear colour's
+    chroma, brightest channel 255, rounded to steps of 8 (fewer LIGH records)."""
+    m = max(rgb_linear) or 1.0
+    return [int(min(255, round(_linear_to_srgb(v / m) * 255 / 8) * 8)) for v in rgb_linear]
+
+
+def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0, fill: bool = False,
+                  shadow_clear_m: float = 0.0, tone_exp: float = None, fill_without_daylight=False) -> dict:
+    """{"lights": [{"kind", "template", "pos" (units), "rot" (radians), "lumens", "radius_m", "fov", "color"}],
+    "targets": n, "fit": relative rms error} for a room: see the block comment above. refs: the cell's references
+    (positions in units; lights with their Skyrim "light"); points_m / tris: its collision (collision_geometry).
+    shadow_clear_m (fill only; 2026-12-01, owner on Skyrim's pillar shadows: "Do that now"): no fill light within this
+    many metres (across) of a Skyrim shadow-casting light over the same floor, so the non-shadow fills do not light
+    in the shadows its Starfield shadow spot casts (the floor there stays a target: the fills further off still reach).
+    fill_without_daylight (fill only; 2026-12-02, owner: "Yes" to tuning the window lights in small rooms): the fills
+    are solved to Skyrim's light without its window lights (light_role "daylight"), which stay converted beside them:
+    the Bannered Mare against Skyrim with Lux had the fill's brightest omni 1.7 m from a window light and the two
+    spots facing windows 1.2 - 1.7 stops over, while the window lights alone came within 0.5 stop there.
+    fill_without_daylight "omni": the fills are solved without any of Skyrim's omni lights (only the ambient, the
+    directional light and the spotlights): every converted omni brings its own light.
+    fill_without_daylight "low" (2026-12-03, owner: "Yes test it"): without the window lights and without the low shadow
+    lights (shadow_aim "up": a hearth), which PluginSpike SHADOW_LIGHTS hang keeps as point lights that bring their own
+    light; every other light stays in the target ("omni" left Warmaiden's 1 - 2 stops dark)."""
+    import numpy as np
+    from . import gearfit
+    pts = np.asarray(points_m, float)
+    if not len(pts) or not len(tris):
+        return {"lights": [], "targets": 0, "fit": None}
+    sky = [(r["light"], r["pos"]) for r in refs if r.get("type") == "Light" and isinstance(r.get("light"), dict)
+           and not r.get("disabled") and not r["light"].get("off_by_default")]
+    k = rig_k() * RIG_GAIN * light_scale
+    up = np.array([0.0, 0.0, 1.0])
+    shadow_xyz = [tuple(v / UNITS_PER_M for v in pos) for L, pos in sky
+                  if int(L.get("flags") or 0) & SKYRIM_OMNI_SHADOW] if shadow_clear_m > 0 else []
+    # columns: RIG_GRID_M tiles that hold a reference
+    cols = sorted({(math.floor(r["pos"][0] / UNITS_PER_M / RIG_GRID_M), math.floor(r["pos"][1] / UNITS_PER_M / RIG_GRID_M))
+                   for r in refs})
+    if not cols:
+        return {"lights": [], "targets": 0, "fit": None}
+    xy = np.array([[(i + 0.5) * RIG_GRID_M, (j + 0.5) * RIG_GRID_M] for i, j in cols])
+    top = float(pts[:, 2].max()) + 1.0
+    o = np.column_stack([xy, np.full(len(xy), top)])
+    down = np.tile([0.0, 0.0, -1.0], (len(xy), 1))
+    hits = [[] for _ in xy]                      # per column: surface heights, top first
+    alive = np.arange(len(xy))
+    for _ in range(RIG_MAX_LAYERS):
+        if not len(alive):
+            break
+        t = gearfit.ray_hits(o[alive], down[alive], pts, tris)
+        keep = []
+        for a, tt in zip(alive, t):
+            if np.isfinite(tt):
+                z = o[a, 2] - tt
+                hits[a].append(z)
+                o[a, 2] = z - 0.02
+                keep.append(a)
+        alive = np.array(keep, int)
+    storeys = []                                 # (x, y, floor z, ceiling z)
+    for (x, y), hs in zip(xy, hits):
+        for above, below in zip(hs, hs[1:]):
+            if above - below >= RIG_MIN_CLEAR_M:
+                storeys.append((x, y, below, above))
+    targets, lights, weight = [], [], []         # targets: (point m, normal, rgb linear wanted); weight: a column = a wall
+
+    # tone_exp (2026-12-02, the Skyrim twin: Skyrim's screen is its light, Starfield's screen ~ light^0.72): the light
+    # a target needs is Skyrim's total display light ^ tone_exp (TONE_EXP 1.39 measured; None: SKYRIM_GAMMA, as before)
+    te = SKYRIM_GAMMA if tone_exp is None else tone_exp
+    target_lights = sky
+    if fill and fill_without_daylight:
+        omni = fill_without_daylight == "omni"
+        low = fill_without_daylight == "low"
+
+        def low_shadow(r):                       # a low shadow light (a hearth), kept a point light (SHADOW_LIGHTS hang)
+            a = shadow_aim(r["pos"], r["light"], points_m, tris)
+            return bool(a) and a["aim"] == "up"
+        target_lights = [(r["light"], r["pos"]) for r in refs if r.get("type") == "Light"
+                         and isinstance(r.get("light"), dict) and not r.get("disabled")
+                         and not r["light"].get("off_by_default")
+                         and (r["light"].get("spot") if omni
+                              else light_role(r) != "daylight" and not (low and low_shadow(r)))]
+
+    def wanted(p_m, n):
+        tot = skyrim_light_at(lighting or {}, target_lights, [v * UNITS_PER_M for v in p_m], tuple(n))["total"]
+        return [(max(0.0, v) ** te if v <= 1.0 else v) * k for v in tot]
+
+    q = RIG_GRID_M / 4
+    for x, y, fz, cz in storeys:
+        p = np.array([x, y, fz + 0.05])
+        targets.append((p, up, wanted(p, up)))
+        weight.append(0.2)
+        for dx, dy in ((-q, -q), (q, -q), (-q, q), (q, q)):     # the column's floor in more detail: nearby lights share it
+            pq = np.array([x + dx, y + dy, fz + 0.05])
+            targets.append((pq, up, wanted(pq, up)))
+            weight.append(0.2)
+        if fill:
+            if any(math.hypot(x - sx, y - sy) < shadow_clear_m and fz - 0.5 <= sz <= cz for sx, sy, sz in shadow_xyz):
+                continue                                          # the shadow light's own floor (shadow_clear_m)
+            lights.append({"kind": "fill", "pos": np.array([x, y, min(cz - RIG_FILL_DROP_M, fz + RIG_FILL_HEIGHT_M)]),
+                           "axis": np.array([0.0, 0.0, -1.0]), "radius_m": RIG_FILL_R_M, "own": len(targets) - 5})
+            continue
+        hz = min(cz - RIG_HANG_M, fz + RIG_MAX_HANG_M)
+        lights.append({"kind": "down", "pos": np.array([x, y, hz]), "axis": np.array([0.0, 0.0, -1.0]),
+                       "radius_m": round(max(RIG_MIN_REACH_M, hz - fz + RIG_REACH_M), 1), "own": len(targets) - 5})
+    # walls: four horizontal rays from each storey's floor point at 1.6 m (or half the room's height)
+    wo, wd, wf = [], [], []
+    for x, y, fz, cz in storeys:
+        h = fz + min(1.6, (cz - fz) / 2)
+        for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0)):
+            wo.append((x, y, h)); wd.append(d); wf.append((fz, cz))
+    if wo:
+        t = gearfit.ray_hits(np.array(wo, float), np.array(wd, float), pts, tris)
+        washers, found = [], []
+        for oo, dd, (fz, cz), tt in zip(wo, wd, wf, t):
+            if not (np.isfinite(tt) and 0.3 < tt <= RIG_WALL_M):
+                continue
+            dd = np.array(dd, float)
+            w = np.array(oo) + dd * tt
+            q = w - dd * min(RIG_WASH_OFF_M, tt - 0.1)
+            q[2] = min(cz - RIG_HANG_M, fz + RIG_WASH_HEIGHT_M)
+            if any(np.linalg.norm(q - u) < RIG_WASH_MERGE_M for u in washers):
+                continue
+            washers.append(q)
+            found.append((np.array(oo, float), dd, tt, w, q))
+        # the wall either side (where a ray from the floor point moved along the wall finds it near the same place)
+        so, sd = [], []
+        for oo, dd, tt, w, q in found:
+            side = np.array([-dd[1], dd[0], 0.0])
+            so += [oo + side * RIG_WASH_SPAN_M, oo - side * RIG_WASH_SPAN_M]
+            sd += [dd, dd]
+        st = gearfit.ray_hits(np.array(so, float), np.array(sd, float), pts, tris) if so else []
+        for i, (oo, dd, tt, w, q) in enumerate(found):
+            n = -dd
+            pw = [w] + [so[2 * i + k_] + dd * st[2 * i + k_] for k_ in (0, 1)
+                        if np.isfinite(st[2 * i + k_]) and abs(st[2 * i + k_] - tt) < 0.5]
+            for x in pw:
+                targets.append((x + n * 0.05, n, wanted(x + n * 0.05, n)))
+                weight.append(1.0 / len(pw))
+            if fill:                                              # the wall is a target; the fill lights it
+                continue
+            axis = (w - q) / np.linalg.norm(w - q)
+            lights.append({"kind": "wash", "pos": q, "axis": axis, "radius_m": 8.0, "own": len(targets) - len(pw)})
+    # bounce: per RIG_BOUNCE_GRID_M tile and storey (its first column), a spot aimed up at the ceiling
+    tiles = {}
+    for x, y, fz, cz in storeys:
+        tiles.setdefault((math.floor(x / RIG_BOUNCE_GRID_M), math.floor(y / RIG_BOUNCE_GRID_M), round(fz)), (x, y, fz, cz))
+    for x, y, fz, cz in tiles.values():
+        c_ = np.array([x, y, cz - 0.05])
+        targets.append((c_, -up, wanted(c_, -up)))
+        weight.append(0.5)
+        if fill:
+            continue
+        bz = fz + min(RIG_BOUNCE_HEIGHT_M, (cz - fz) / 2)
+        lights.append({"kind": "bounce", "pos": np.array([x, y, bz]), "axis": up.copy(),
+                       "radius_m": round(cz - bz + RIG_BOUNCE_REACH_M, 1), "own": len(targets) - 1})
+    if not targets:
+        return {"lights": [], "targets": 0, "fit": None}
+    # glows: fixed (their light at 1 m matches Skyrim's light at 1 m), subtracted from what the others must give
+    glows = []
+    for L, pos in ([] if fill else sky):                          # fill: the converted lights stay, no glows
+        r_sky = float(L.get("radius") or 0.0) / UNITS_PER_M
+        if r_sky <= 0:
+            continue
+        rg = min(RIG_GLOW_R[2], max(RIG_GLOW_R[1], RIG_GLOW_R[0] * r_sky))
+        fade = min(max(float(L.get("fade", 1.0) or 0.0) + float(L.get("ref_fade_delta", 0.0) or 0.0), 0.05), MATCH_FADE_MAX)
+        e1 = skyrim_seen(1.0, r_sky, fade) * k
+        lm = e1 * 4 * math.pi / _sf_window(1.0, rg)
+        c = L.get("color") or (255, 255, 255)
+        glows.append({"kind": "glow", "pos": np.asarray(pos, float) / UNITS_PER_M, "radius_m": round(rg, 1),
+                      "lumens": min(RIG_MAX_LM, max(RIG_MIN_LM, lm)), "color": [int(v) for v in c[:3]]})
+    P = np.array([t[0] for t in targets]); N = np.array([t[1] for t in targets])
+    W = np.array([t[2] for t in targets])                         # wanted, linear rgb
+    tau = W @ np.array([0.2126, 0.7152, 0.0722])
+    for g in glows:
+        v = g["pos"][None] - P
+        d = np.maximum(np.linalg.norm(v, axis=1), NEAR_M)
+        ndl = np.maximum(0.0, (N * v).sum(1) / d)
+        win = np.array([_sf_window(x, g["radius_m"]) for x in d])
+        tau = tau - g["lumens"] * win / (4 * math.pi) * ndl
+    tau = np.maximum(tau, 0.0)
+    # transfer: target x light (spots: lumens over the cone's solid angle, nothing outside it)
+    G = np.zeros((len(targets), len(lights)))
+    for j, L in enumerate(lights):
+        fov = RIG_FOV[L["kind"]] or 360.0                        # an omni: the whole sphere
+        omega = 2 * math.pi * (1 - math.cos(math.radians(fov / 2)))
+        v = P - L["pos"][None]
+        d = np.maximum(np.linalg.norm(v, axis=1), NEAR_M)
+        u = v / d[:, None]
+        inside = (u @ L["axis"]) >= math.cos(math.radians(fov / 2))
+        ndl = np.maximum(0.0, -(N * u).sum(1))
+        win = np.array([_sf_window(x, L["radius_m"]) for x in d])
+        G[:, j] = np.where(inside, win / omega * ndl, 0.0)
+        if L["kind"] in RIG_SHADOW:                               # a shadow spot stops at walls
+            idx = np.nonzero(G[:, j])[0]
+            if len(idx):
+                h = gearfit.ray_hits(np.repeat(L["pos"][None], len(idx), 0), u[idx], pts, tris)
+                G[idx[h < d[idx] - 0.1], j] = 0.0
+    phi = np.array([tau[L["own"]] / max(G[L["own"], j], 1e-9) for j, L in enumerate(lights)])
+    sw = np.sqrt(np.asarray(weight, float))
+    Gw, tw = G * sw[:, None], tau * sw                            # weighted least squares
+    cap = np.array([RIG_BOUNCE_MAX_LM if L["kind"] == "bounce" else RIG_MAX_LM for L in lights])
+    phi = np.clip(phi, 0.0, cap) + 1.0
+    for _ in range(RIG_ITER):                                      # Lee-Seung multiplicative NNLS
+        a = Gw @ phi
+        phi = phi * (Gw.T @ tw) / np.maximum(Gw.T @ a, 1e-12)
+        phi = np.minimum(phi, cap)
+    fit = float(np.sqrt(np.mean((Gw @ phi - tw) ** 2)) / max(float(np.sqrt(np.mean(tw ** 2))), 1e-9))
+    out = []
+    # the cut-off scales with light_scale (2026-12-01, round 5: at gain 0.5 the 300 lm cut dropped half the fill lights,
+    # a different layout, not only a dimmer one)
+    min_lm = RIG_MIN_LM * min(1.0, light_scale)
+    for j, L in enumerate(lights):
+        if phi[j] < min_lm:
+            continue
+        w = G[:, j] * phi[j]
+        rgb = (W * w[:, None]).sum(0) if w.sum() > 0 else W[L["own"]]
+        out.append({"kind": L["kind"], "template": RIG_TEMPLATES[L["kind"]],
+                    "pos": [round(float(v) * UNITS_PER_M, 1) for v in L["pos"]],
+                    "rot": [round(v, 4) for v in aim_rotation(L["axis"])], "lumens": float(f"{phi[j]:.2g}"),
+                    "radius_m": float(L["radius_m"]), "fov": RIG_FOV[L["kind"]], "color": rig_colour(rgb)})
+    for g in glows:
+        out.append({"kind": "glow", "template": RIG_TEMPLATES["glow"],
+                    "pos": [round(float(v) * UNITS_PER_M, 1) for v in g["pos"]], "rot": [0.0, 0.0, 0.0],
+                    "lumens": float(f"{g['lumens']:.2g}"), "radius_m": g["radius_m"], "fov": None,
+                    "color": [int(round(v / 8) * 8) if v < 252 else 255 for v in g["color"]]})
+    return {"lights": out, "targets": len(targets), "fit": round(fit, 3)}

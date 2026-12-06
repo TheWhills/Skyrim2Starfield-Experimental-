@@ -47,6 +47,11 @@ WATER_RE = re.compile(r"^\\?water[\\/]", re.I)
 # Skyrim's waterfall / rapids effect models (effects\FXWaterfall*.nif, ...): converted with water (classify water=True;
 # their foam and falling sheets become scrolling effect materials, skyrimconvert.skyrim_water_effect_material)
 WATER_EFFECT_MODEL_RE = re.compile(r"[\\/]fx(waterfall|rapids|whitewater|water)", re.I)
+# Skyrim's open fires (effects\FXfireWithEmbers01 / 02 / 03 / _lite, FXfireWithEmbersLogs01): flame cards on FXFireAtlas04
+# with GradFlame01, coal beds (FXembers) and burning logs (FXwoodBurning), like FireplaceWood01Burning's flames, which
+# convert (skyrimfire.FIRE_EFFECT). 2026-11-30 (owner on Dragonsreach / the Drunken Huntsman: the fire pits were empty;
+# 77 references in Whiterun's interiors): converted, not skipped as effect meshes
+FIRE_EFFECT_MODEL_RE = re.compile(r"[\\/]fxfirewithembers", re.I)
 
 
 def source_key(model: str, alt=None) -> str:
@@ -84,7 +89,8 @@ def classify(ref: dict, convert_types=CONVERT_TYPES, water: bool = False) -> Tup
         return "skip", "no_model", what
     if MARKER_RE.search(model):
         return "skip", "editor_marker", f"editor marker model {model}"
-    if EFFECTS_RE.search(model) and not (water and WATER_EFFECT_MODEL_RE.search("\\" + model)):
+    if EFFECTS_RE.search(model) and not (water and WATER_EFFECT_MODEL_RE.search("\\" + model)) \
+            and not FIRE_EFFECT_MODEL_RE.search("\\" + model):
         return "skip", "effect", f"effect mesh (fog, light beam or particles) {model}"
     if WATER_RE.search(model) and not water:
         return "skip", "water", f"placed water plane {model}: no water translation yet (as a static it is an opaque sheet)"

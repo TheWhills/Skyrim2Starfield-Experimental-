@@ -147,6 +147,36 @@ class DeploymentRollbackTests(unittest.TestCase):
             self.assertFalse(any((data / name).exists() for name in (deploy.PLUGIN, deploy.ARCHIVE)))
             self.assertFalse((data / deploy.MANIFEST).exists())
 
+    def test_voice_lines_go_into_an_uncompressed_voices_archive(self):
+        # 2026-12-04 (vendors' voiced answers): staging\sound -> "<stem> - Voices_en.ba2", no compression, as the DLCs'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            staging, game = root / "staging", root / "game"
+            (staging / "meshes").mkdir(parents=True)
+            (staging / "sound" / "voice").mkdir(parents=True)
+            (game / "Data").mkdir(parents=True)
+            (staging / deploy.PLUGIN).write_bytes(b"TES4" + bytes(32))
+            pt = root / "Plugins.txt"
+            pt.write_text("")
+            calls = []
+
+            def build(a, out, folders, fmt, compression="Default"):
+                calls.append((os.path.basename(out), folders, fmt, compression))
+                Path(out).write_bytes(b"BTDX" + bytes(32))
+            args = SimpleNamespace(staging=str(staging), starfield=str(game), dry_run=False)
+            with patch.object(deploy, "plugins_txt_path", return_value=str(pt)), \
+                    patch.object(deploy, "build_archive", side_effect=build):
+                deploy.install(args)
+            self.assertIn(("FO4Port - Voices_en.ba2", ["sound"], "General", "None"), calls)
+            self.assertTrue((game / "Data" / "FO4Port - Voices_en.ba2").exists())
+            self.uninstall_at(args, pt)
+            self.assertFalse((game / "Data" / "FO4Port - Voices_en.ba2").exists())
+        try:
+            deploy.use_plugin("SkyrimWhiterun.esm")
+            self.assertEqual(deploy.VOICE_ARCHIVE, "SkyrimWhiterun - Voices_en.ba2")
+        finally:
+            deploy.use_plugin("FO4Port.esm")
+
     def test_plugin_list_changes_during_archive_build_are_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

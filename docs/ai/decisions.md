@@ -3047,6 +3047,139 @@ concentrated", "so bright right on the food", corners dark, exposure pumping; Sk
 has 1.4x. **Alternatives:** sphere area lights (unmeasured, the calibration rows never read); splitting lights; a fixed
 exposure per room (next if the exposure still pumps).
 
+## 2026-11-30: interior exposure pinned at EV 4 (Claude)
+**Decision:** the interiors' auto exposure runs with ExposureMin = ExposureMax = 4 (riverwood_doors defaults), i.e. a
+fixed exposure. **Why:** owner: the adapting exposure made everything look washed out and hid what the lighting is;
+Starfield's own interiors use a fixed exposure; EV 4 is the level at which ambient 150 matched Skyrim (14:06 build).
+**Alternatives:** a per-room fixed exposure (Skyrim's eye adaptation baked per room, the 2026-11-21 rule: the
+hall-to-bedroom gap was 2.9 stops); CameraExposureMode FIXED with FixedValue (unmeasured in our image space).
+
+## 2026-11-30: interior ambient back to 75 (Claude)
+**Decision:** ENV_AMBIENT_SCALE / riverwood_doors -AmbientScale 75 (was 150). **Why:** owner: "a biege filter on it
+compared to actually being lit by warm light"; one hue lit and unlit (red / blue 1.8 everywhere); the 150 compensated
+inverse-square lights, which are flat now; Skyrim's Whiterun image space separates lit and unlit by contrast 1.22 with
+no tint. **Alternatives:** Skyrim's grade as a screen filter (declined 2026-11-21: it changes characters too); warmer
+light colours (a gel; next if the lit parts still read beige); the hearth fires (missing, next).
+
+## 2026-12-01: Dragonsreach lit by a Starfield rig, not converted Skyrim lights (Claude)
+**Decision:** rooms in make_skyrim_interior.STARFIELD_RIG_CELLS (Dragonsreach first) are lit by
+lightmodel.starfield_rig and have no ambient of ours (LIGHT_RIG starfield, ENV_AMBIENT 0, CELL_AMBIENT template). The
+rig places three kinds of Starfield kit lights:
+- shadow downlights under the ceiling, one per 3 m column and storey;
+- wall-washing spotlights;
+- a small omni at each Skyrim fixture.
+
+Their lumens are solved by weighted non-negative least squares to put Skyrim's light (lights + ambient, linearised) back
+on the floor and wall points. **Why:** the audit of 12 warm vanilla rooms (lighting-model.md) shows Starfield lights
+rooms with 10 - 25 lights per 100 m2, mostly shadow spotlights tuned in place, with a black environment cube. Ours had
+3 per 100 m2 of converted omnis plus an ambient cube, and two weeks of global tuning did not close the gap (owner: "do
+we need to rethink our approach"). **Alternatives:**
+- copy the Lodge's lights verbatim (no relation to Skyrim's rooms);
+- place kit lights at Skyrim's light positions only (Dragonsreach: 28 for 1,696 m2);
+- a light-probe / GI approach (Starfield has no baked GI to feed).
+
+## 2026-12-01: Dragonsreach rig v2: brighter by measurement, evened out, coal beds dimmed (Claude)
+- **Decision:**
+  - scale every rig light x 8 (RIG_GAIN), to the audited rooms' lumens per m2;
+  - widen the downlights' reach;
+  - move washers 2.5 m off the walls and solve them to 3 m of wall;
+  - add up-aimed shadow spots for the ceiling;
+  - give coal beds and burning logs 3 stops of emittance over the scene, not 8.
+- **Why:** the owner on v1 in game: "yeah that did not come out good". Measured 2.7 stops darker than the build before
+  it at the median, with black gaps and oval pools. v1 gave 330 lm/m2 against the vanilla ~2700 (docs/interior/
+  lighting-model.md, Rig v2).
+- **Alternatives:**
+  - revert Dragonsreach to converted lights (kept as the fallback: drop it from STARFIELD_RIG_CELLS);
+  - raise the exposure or image-space brightness (rejected, the owner: "not with filters, exposure etc.");
+  - non-shadow fill omnis (rejected: light through floors into the rooms above and below).
+
+## 2026-12-01: Dragonsreach off the rig, onto the light lab's fill lights (Claude)
+- **Decision:** Dragonsreach keeps its converted Skyrim lights on Starfield's default radius window (exponent 4), with
+  soft fill omnis added (lightmodel.starfield_rig fill=True, gain 0.7, PluginSpike LIGHT_RIG "add") and its ambient
+  cube at 15. make_skyrim_interior.FILL_LIGHT_CELLS. Offline: 207 fills, 11 per 100 m2.
+- **Why:** the owner on rig v2: "very blown out, bright, light spots are spotty". The light lab (five rounds on the
+  Drunken Huntsman, measured against Skyrim's own shots) found:
+  - the rig 1 - 3 stops spottier than Skyrim at every gain;
+  - the converted lights alone with Skyrim's shape but unable to light the room evenly;
+  - the fill lights at gain 0.7 / ambient 15 within 0.2 stop of Skyrim's ground floor with its shape.
+  Their upstairs is about a stop too bright (open).
+- **Alternatives:**
+  - keep tuning the rig (rejected: its spotlight cones are the spottiness);
+  - stronger converted lights alone (rejected: measured, only brighter pools);
+  - fix the upstairs first (the owner chose Dragonsreach first).
+
+## 2026-12-01: Dragonsreach's window daylight and hearth tuned apart, fill gain 1.0 (Claude)
+- Decision: Skyrim lights get a role (`lightmodel.light_role`: daylight / hearth); PluginSpike tunes those apart
+  (DAYLIGHT_COOL_MIRED, DAYLIGHT_POWER, HEARTH_POWER). Dragonsreach: fill gain 1.0, daylight x3 and 40 mired cooler,
+  hearth x4.
+- Why: the owner asked for the windows' daylight and the fire pit's glow ("Yes do that now"); the light lab on
+  Dragonsreach itself put every spot within 0.5 stop of Skyrim with this (was -0.95 .. +0.24).
+- Alternatives: the role lights alone (x6 / x8: at most +0.35 stop, the hall still -0.6); fill 1.4 (entrance +0.8).
+## 2026-11-29: Skyrim lit shapes with a glow become Starfield ColorEmissive materials (Claude)
+**Decision:** a lit shape with Own_Emit and a non-black emissive colour gets a material parented to vanilla's
+ColorEmissive shader model. Its emissive texture (slot 7, BC1 sRGB) is the diffuse x the glow map (glow shader type
+only). The tint and the fixed (non-adaptive) LuminousEmittance come from colour x multiple, linearised as the light
+model does, x lightmodel.physical_env_scale(). **Why:** Skyrim's window glass glows (+1.86 stops over the median in the
+owner's Warmaiden's pair) and ours was dark. Skyrim's glow is albedo x colour x multiple (x glow map) added to its light
+(Community Shaders' Lighting.hlsl). ColorEmissive is the lit single-layer emissive model of 554 vanilla materials.
+Using the light model's scale keeps the glow in Skyrim's ratio to the room's lights (docs/interior/lit-emission.md).
+**Alternatives:** adaptive emittance (vanilla's usual; it glowed "in the dark A LOT" on our water effects), the
+LayeredEmissivityComponent on the standard template (vanilla uses it on effects), the ambient scale 150 instead of the
+physical 20.1 (7.5x brighter; it is the cube's empirical scale, not the lights'), the glow map alone as the emissive
+texture (drops Skyrim's albedo factor).
+
+## 2026-12-01: Skyrim's lit glow at 30x the physical scale (Claude)
+- Decision: `skyrimconvert.EMIT_GAIN` = 30 on every glowing lit shape (window glass, candle wax, ...).
+- Why: owner, "Start with the window glass glow"; Dragonsreach's light lab measured the glass at the physical scale
+  no brighter than unlit (sRGB 83 vs 85), and at x30 at Skyrim's level (p90 197 vs 203).
+- Alternatives: a gain for windows only (candles were not measured; their wax glow looks like Skyrim's); adaptive
+  emittance (the exposure is fixed, so it would not help).
+
+## 2026-12-02: converted lights drop the inverse square with LIGH flag 64 (Claude)
+- Decision: LIGHT_DISTANCE_ATTENUATION off sets LIGH flag 64 (not Mutagen's DisableDistanceAttenuation, 128); the
+  light model's flat path is the shader's window over 1.0; Dragonsreach's fill room settings go to fill 0.7, exponent 1,
+  daylight / hearth x1, tone 1.39.
+- Why: owner, "Yes, switch it"; the spread cell measured 64 removing the inverse square on every light kind and 128
+  doing nothing on omnis; the Dragonsreach lab with flag 64 is -0.04 .. +0.60 stop on Skyrim at those settings.
+- Alternatives: keep 128 (a no-op on omnis: the converted lights kept the inverse square the model said they lacked);
+  keep the 2026-12-01 boosts (+1.5 .. +3.3 stops with flag 64); converted lights alone without fill (spottier, darker
+  corners).
+
+## 2026-12-02: the interiors' lighting target becomes Skyrim with Lux, behind a switch (Claude)
+- Decision: the interior converter can lay a lighting mod's interiors over Skyrim.esm's (`make_skyrim_interior.py
+  --lighting-overlay <json>`, fo4sf.lightoverlay; the JSON from `SkyLightTwin overlay <out> Skyrim.esm <mod plugins>`).
+  With Lux the cell takes Lux's template / image space, the vanilla lights Lux disables are dropped, the ones it moves
+  follow, and Lux's own lights are added; its shadow spotlights become Starfield ShadowSpotlights with Lux's rotation
+  and cone (lumens x the cone's share of the sphere). The target for Whiterun's look is Skyrim with Lux.
+- Why: owner, "It should become Skyrims Lux but let's make it reversible" (after the Lux study: Lux gets depth from
+  high shadow spots and warmth from its light colours, vanilla from ambient and grading, which our rooms copy flat).
+- Reversible: leave out `--lighting-overlay` (light_lab.ps1 `-LightingOverlay`) and every cell is vanilla Skyrim's, as
+  before; the overlay JSON and the Lux plugins stay outside the repo; the Lux labs use their own work folders.
+- Alternatives: borrow Lux's ideas on the vanilla conversion (keeps the vanilla target); parse Lux.esp in Python
+  (the reader is single-plugin; Mutagen resolves the load order already).
+- Not yet: Lux's other references (shadow planes, dust beams, window panels: 135 in the Bannered Mare), Skyrim-with-Lux
+  reference shots (needs Lux installed in Skyrim). **Verified:** the download's Lux.esp names `Lux - Resources.esp` as a
+  master; the archive's `Lux - Master plugin.esm` (ESM + ESL, masters Skyrim + Dawnguard) holds 16 records, IDs
+  0x800 - 0x810; Lux.esp refers to Resources IDs past those (358 references unresolved across 653 cells; Whiterun: one
+  base, 000811, in the Bannered Mare). **Supported hypothesis:** `Lux - Resources.esp` is a separate Lux download.
+
+## 2026-12-03: the fill is the converter's default for every interior, not a list of rooms (Claude)
+- Decision: `make_skyrim_interior.FILL` (gain 0.7, ambient 15, tone 1.39, `fill_without_daylight`, daylight / hearth
+  x1, window lights 40 mired cooler) applies to every interior the batch converts; `FILL_LIGHT_CELLS` is gone. Each
+  room's fill is still solved from that room's own Skyrim lights, windows, ambient and surfaces
+  (lightmodel.starfield_rig), so no value is per room. `FILL_OFF_CELLS` (empty) is for a room the rule gets wrong,
+  with the reason, until the rule is fixed. The light lab now checks the rule across kinds of room (inn, palace,
+  house, cave, ruin) rather than tuning one room.
+- Why: owner, "eventually all of this needs to live in a converter that auto converts skyrims interiors and lighting,
+  not per cell ... not handcrafted per cell", then "Yes, make it automatic". The two lab-tuned rooms (Dragonsreach, the
+  Bannered Mare) had already come out with the same numbers.
+- Reversible: `--no-fill` (each room keeps only its converted Skyrim lights; their fill settings are taken out of
+  lighting.json on the rebuild).
+- Risk: Dragonsreach now gets the window fix, which its lab never measured; rooms other than these two are unmeasured.
+  Both are checked after the Whiterun rebuild.
+- Alternatives: keep listing rooms one by one after a lab run each (does not scale to Skyrim's interiors); fill on
+  everywhere with the window lights in the fill (measured worse in the Bannered Mare: 0.70 vs 0.48 stop).
+
 ## 2026-11-30: beds laid out as Starfield's, double beds on Bed_Double01 (Claude)
 - Decision: make_furniture --bed-layout along_x (default): each bed's converted model is turned a quarter
   (sfnif.turned_copy: the root's children, shapes and collision bodies) so it runs along x as every vanilla bed does,
@@ -3073,3 +3206,19 @@ exposure per room (next if the exposure still pumps).
 - Alternatives: copying the vanilla guard and grafting the face onto it (its TPLT / TPTA template traits from a
   leveled list would fight the face); guards in S2SFaceTest.esm itself (face_fit would need to know about crime
   factions); Starfield's own security NPCs in Skyrim armour (no Skyrim faces).
+
+## 2026-12-03: low hearths stay point lights; the fill leaves them out
+- Decision: make_skyrim_interior.FILL sets SHADOW_LIGHTS hang (only hanging Skyrim shadow lights become Starfield shadow
+  spots) and fill_without_daylight "low" (the fill is solved without the window lights and those low point lights).
+- Why: as up-aimed spots the hearths took the fire's orange off the floor (owner: "Investigate warmth"); on three lab
+  rooms (owner: "Yes test it") this keeps each room's brightness error and gives the Bannered Mare its warmth back.
+- Alternatives: all shadow lights as point lights (loses the chandeliers' down shadows); the fill for Skyrim's ambient
+  share only (Warmaiden's 1 - 2 stops dark); keeping the up spots (flat warmth).
+
+## 2026-12-01: Skyrim NPC weight on Starfield's thin -> default -> muscular line (Claude)
+- **Decision:** each NPC's MWGT comes from its Skyrim weight (NAM7): 0 thin, 50 default, 100 muscular, never fat;
+  the ends at 0.82 / 0.66 (male / female) of the corners, so Skyrim's 0 -> 100 change matches in size (mean vertex move).
+- **Why:** owner: Skyrim's big body is muscular, Starfield's heavy corner is fat. Skyrim's weight-0 body is thinner
+  than its middle, which the thin end keeps. MRSV stays the fixed body (outfits were checked on it).
+- **Alternatives:** default -> muscular only (--weight-map muscular, the owner's second option); full corners
+  (Starfield's change 1.2x / 1.5x Skyrim's); the fixed body for everyone (--weight-map none, as before).

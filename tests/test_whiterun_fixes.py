@@ -467,14 +467,24 @@ class InteriorLookTests(unittest.TestCase):
     def test_flat_lights_keep_the_reference_illuminance_and_light_the_corners(self):
         from fo4sf import lightmodel as LM
         self.assertFalse(LM.SF_DISTANCE_ATTENUATION)
-        # no inverse square: the light right at the source is no brighter than its window; the window is the shape
-        self.assertAlmostEqual(LM.starfield_falloff(0.1, 4.0), (1 - 0.1 / 4) / LM.SF_FLAT_D2, places=9)
-        self.assertAlmostEqual(LM.starfield_falloff(3.2, 4.0) / LM.starfield_falloff(0.8, 4.0), 0.25, places=9)
+        # no inverse square: the light right at the source is no brighter than its window; the window is the shape,
+        # the shader's saturate(1 - (d/R)^(2e))^2 (e 1: (1 - (d/R)^2)^2), over SF_FLAT_D2 1 (measured: 11x at 3 m)
+        self.assertEqual(LM.SF_FLAT_D2, 1.0)
+        self.assertAlmostEqual(LM.starfield_falloff(0.1, 4.0), (1 - (0.1 / 4) ** 2) ** 2, places=9)
+        self.assertAlmostEqual(LM.starfield_falloff(2.0, 4.0), 0.5625, places=9)
+        self.assertEqual(LM.starfield_falloff(4.0, 4.0), 0.0)
+        self.assertAlmostEqual(LM.sf_window(4.0, 8.0, 4), (1 - 0.5 ** 8) ** 2, places=9)
+        # the calibrated path with the inverse square is unchanged
+        self.assertAlmostEqual(LM.starfield_falloff(4.0, 8.0, 4, True), (1 - 0.5 ** 4) / (16 + 1.8), places=9)
         # the reference light (8 m, fade 1) gets the lumens that give its measured illuminance at 4 m
         want = LM.starfield_falloff(4.0, 8.0, attenuation=True) / LM.starfield_falloff(4.0, 8.0)
         self.assertAlmostEqual(LM.match_scale({"radius": 560, "fade": 1.0}, 4.0), want, places=6)
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
-            self.assertIn("nl.Flags |= Light.Flag.DisableDistanceAttenuation", fh.read())
+            cs = fh.read()
+        # flag 64, not Mutagen's DisableDistanceAttenuation (128: measured, no change on an omni)
+        self.assertIn("const Light.Flag NoDistanceAttenuation = (Light.Flag)64;", cs)
+        self.assertIn('if (distAtt == "off") nl.Flags |= NoDistanceAttenuation;', cs)
+        self.assertNotIn("Light.Flag.DisableDistanceAttenuation", cs)
 
     def test_a_light_that_fills_the_room_becomes_ambient_and_a_smaller_light(self):
         from fo4sf import lightmodel as LM
@@ -571,6 +581,174 @@ class InteriorLookTests(unittest.TestCase):
         self.assertIn('"LIGHT_COLOUR_GEL_MIRED": "30"', msi)
         with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
             self.assertIn("ColourGel(cr, cg, cb, gelMired)", fh.read())
+
+    def test_shadow_lights_become_aimed_shadow_spotlights(self):
+        # 2026-11-30 (owner: "Yes, try shadows"): Skyrim's Omni Shadow lights (flag 0x1000) as Starfield shadow
+        # spotlights, aimed away from the nearer of floor and ceiling
+        from fo4sf import lightmodel as LM, skyriminterior
+        c = [(x, y, z) for x in (0.0, 6.0) for y in (0.0, 6.0) for z in (0.0, 4.0)]
+        idx = {v: i for i, v in enumerate(c)}
+        tris = []
+        for z in (0.0, 4.0):                                       # floor and ceiling of a 6 x 6 x 4 m room
+            a, b, cc, d = (0, 0, z), (6, 0, z), (6, 6, z), (0, 6, z)
+            tris += [(idx[a], idx[b], idx[cc]), (idx[a], idx[cc], idx[d])]
+        pts, tris = np.asarray(c, float), np.asarray(tris, int)
+        chandelier = {"flags": 0x3009, "radius": 400}              # flicker + omni shadow + portal-strict
+        hearth = {"flags": 0x1009, "radius": 500}
+        candle = {"flags": 0x2009, "radius": 200}                  # no shadow
+        self.assertEqual(LM.shadow_aim([210, 210, 3.6 * 70], chandelier, pts, tris)["aim"], "down")
+        low = LM.shadow_aim([210, 210, 0.5 * 70], hearth, pts, tris)
+        self.assertEqual(low["aim"], "up")
+        self.assertAlmostEqual(low["floor_m"], 0.5, places=2)
+        self.assertAlmostEqual(low["ceiling_m"], 3.5, places=2)
+        self.assertEqual(LM.shadow_aim([210, 210, 2.0 * 70], hearth, pts, tris)["aim"], "down")   # 2 m up: hangs
+        self.assertIsNone(LM.shadow_aim([210, 210, 2.0 * 70], candle, pts, tris))
+        refs = [{"formkey": f"00010{i}:Skyrim.esm", "type": "Light", "base_editor_id": n, "model": "",
+                 "pos": [210, 210, h * 70], "rot": [0, 0, 0], "scale": 1.0, "disabled": 0,
+                 "light": dict(L, fade=1.0, color=[216, 170, 101])}
+                for i, (n, L, h) in enumerate((("Chandelier", chandelier, 3.6), ("Hearth", hearth, 0.5),
+                                               ("Candle", candle, 1.0)))]
+        export = {"cell": "Room", "refs": refs, "lighting": {"ambient": [57, 53, 49]}, "navmeshes": []}
+        cell = skyriminterior.plugin_cell(export, [], geometry=(pts, tris))
+        aims = {r["base_editor_id"]: r["light"].get("shadow_spot") for r in cell["refs"]}
+        self.assertEqual(aims, {"Chandelier": "down", "Hearth": "up", "Candle": None})
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
+            ps = fh.read()
+        for s in ('SetProp(nl, "Type", "ShadowSpotlight")', '"SHADOW_LIGHTS", "spot"', 'spot == "down" ? 1.5 * Math.PI : 0.5 * Math.PI'):
+            self.assertIn(s, ps)
+
+    def test_starfield_rig_lights_a_room_like_the_lodge(self):
+        # 2026-12-01 (owner: "Yes, Dragonsreach first"): a room lit by Starfield kit lights solved to Skyrim's light on
+        # its floor and walls (lightmodel.starfield_rig), not by its converted Skyrim lights
+        from fo4sf import exterior as EX, lightmodel as LM, skyriminterior
+        W, D, H = 9.0, 6.0, 4.0                                        # a closed 9 x 6 x 4 m box
+        c = [(x, y, z) for x in (0.0, W) for y in (0.0, D) for z in (0.0, H)]
+        idx = {v: i for i, v in enumerate(c)}
+
+        def quad(a, b, cc, d):
+            return [(idx[a], idx[b], idx[cc]), (idx[a], idx[cc], idx[d])]
+        tris = (quad((0, 0, 0), (W, 0, 0), (W, D, 0), (0, D, 0)) + quad((0, 0, H), (W, 0, H), (W, D, H), (0, D, H))
+                + quad((0, 0, 0), (W, 0, 0), (W, 0, H), (0, 0, H)) + quad((0, D, 0), (W, D, 0), (W, D, H), (0, D, H))
+                + quad((0, 0, 0), (0, D, 0), (0, D, H), (0, 0, H)) + quad((W, 0, 0), (W, D, 0), (W, D, H), (W, 0, H)))
+        pts, tris = np.asarray(c, float), np.asarray(tris, int)
+        statics = [{"formkey": f"00020{i}:Skyrim.esm", "type": "Static", "base_editor_id": "Table", "model": "t.nif",
+                    "pos": [x * 70, y * 70, 0.0], "rot": [0, 0, 0], "scale": 1.0, "disabled": 0}
+                   for i, (x, y) in enumerate(((1, 1), (4.5, 3), (8, 5), (1, 5), (8, 1)))]
+        hearth = {"formkey": "000300:Skyrim.esm", "type": "Light", "base_editor_id": "Hearth", "model": "",
+                  "pos": [1.5 * 70, 3 * 70, 0.5 * 70], "rot": [0, 0, 0], "scale": 1.0, "disabled": 0,
+                  "light": {"flags": 0x1009, "radius": 7 * 70, "fade": 1.5, "color": [216, 170, 101]}}
+        lighting = {"ambient": [91, 80, 64]}
+        rig = LM.starfield_rig(statics + [hearth], lighting, pts, tris)
+        kinds = [r["kind"] for r in rig["lights"]]
+        self.assertGreaterEqual(kinds.count("down"), 3)                # 5 columns; the hearth's own glow lights one
+        self.assertGreaterEqual(kinds.count("wash"), 1)                # a wall the downlights reach too little
+        self.assertEqual(kinds.count("glow"), 1)                       # the hearth itself
+        self.assertGreaterEqual(kinds.count("bounce"), 1)              # v2: the ceiling lit from below
+        # v2: x RIG_GAIN (3 stops over v1, the audited rooms' lumens per m2): the same room at gain 1 has 1/8 the light
+        g0 = LM.RIG_GAIN
+        try:
+            LM.RIG_GAIN = 1.0
+            dim = LM.starfield_rig(statics + [hearth], lighting, pts, tris)
+        finally:
+            LM.RIG_GAIN = g0
+        total = sum(r["lumens"] for r in rig["lights"])
+        self.assertGreater(total, 4 * sum(r["lumens"] for r in dim["lights"]))
+        near = sum(r["lumens"] for r in rig["lights"] if r["pos"][0] < W / 2 * 70)
+        far = sum(r["lumens"] for r in rig["lights"] if r["pos"][0] > W / 2 * 70)
+        self.assertGreater(near, far)                                  # the hearth's half: Skyrim's warm end
+        for r in rig["lights"]:
+            self.assertEqual(r["template"], LM.RIG_TEMPLATES[r["kind"]])
+            self.assertTrue(LM.RIG_MIN_LM <= r["lumens"] <= LM.RIG_MAX_LM)
+            axis = EX.ref_matrix(r["rot"])
+            if r["kind"] == "down":                                    # hung under the ceiling, shining down (+X)
+                self.assertAlmostEqual(r["pos"][2], (H - LM.RIG_HANG_M) * 70, delta=1)
+                self.assertAlmostEqual(axis[6], -1.0, places=3)
+            if r["kind"] == "wash":                                    # shining at a wall (sideways and down)
+                self.assertLess(axis[6], 0.0)
+                self.assertGreater(abs(axis[0]) + abs(axis[3]), 0.5)
+            if r["kind"] == "bounce":                                  # v2: half the 4 m storey up, shining up
+                self.assertAlmostEqual(r["pos"][2], H / 2 * 70, delta=1)
+                self.assertAlmostEqual(axis[6], 1.0, places=3)
+                self.assertLessEqual(r["lumens"], LM.RIG_BOUNCE_MAX_LM)
+            self.assertGreater(r["color"][0], r["color"][2])          # warm: red over blue
+        for d in ((0, 0, -1), (0.6, -0.6, -0.5), (-1, 0, 0)):          # aim_rotation turns local +X onto d
+            m = EX.ref_matrix(LM.aim_rotation(d))
+            n = math.sqrt(sum(v * v for v in d))
+            for k in range(3):
+                self.assertAlmostEqual(m[3 * k], d[k] / n, places=6)
+        # plugin_cell: only for a rig room, from the lights as exported
+        export = {"cell": "Room", "refs": statics + [hearth], "lighting": lighting, "navmeshes": []}
+        self.assertNotIn("sf_rig", skyriminterior.plugin_cell(export, [], geometry=(pts, tris)))
+        cell = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=1.0)
+        self.assertEqual(len(cell["sf_rig"]["lights"]), len(rig["lights"]))
+        sys.path.insert(0, os.path.join(REPO, "scripts", "interior"))
+        import make_skyrim_interior as MSI
+        self.assertEqual(MSI.RIG_LIGHTING["ENV_AMBIENT"], "0")
+        # 2026-12-01 (owner: "Try Dragonsreach"): Dragonsreach off the rig, onto the light lab's fill lights
+        self.assertNotIn("WhiterunDragonsreach", MSI.STARFIELD_RIG_CELLS)
+        # 2026-12-03 (owner: "not handcrafted per cell"; "Yes, make it automatic"): one fill for every interior, any name
+        import types
+        self.assertFalse(hasattr(MSI, "FILL_LIGHT_CELLS"))
+        self.assertEqual({k: v for k, v in MSI.FILL.items() if k != "lighting"},
+                         {"gain": 0.7, "ambient": 15.0, "tone": 1.39, "fill_without_daylight": "low"})
+        self.assertEqual(MSI.FILL["lighting"]["SHADOW_LIGHTS"], "hang")      # 2026-12-03: low hearths stay point lights
+        no_args = types.SimpleNamespace()
+        for name in ("WhiterunDragonsreach", "WhiterunBanneredMare", "WhiterunBreezehome", "RiverwoodSleepingGiantInn",
+                     "SomeCaveNobodyListed01"):
+            self.assertIs(MSI.fill_for(name, no_args), MSI.FILL)
+        self.assertIsNone(MSI.fill_for("WhiterunBreezehome", types.SimpleNamespace(no_fill=True)))
+        self.assertEqual(MSI.FILL_OFF_CELLS, {})
+        self.assertIn("--no-fill", open(os.path.join(REPO, "scripts", "interior", "make_skyrim_interior.py"),
+                                        encoding="utf-8").read())
+        fill = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=0.7 / 8,
+                                          rig_fill=True)
+        self.assertEqual({L["kind"] for L in fill["sf_rig"]["lights"]}, {"fill"})
+        # 2026-12-03 (window lights in small rooms): the fill solved without the window lights
+        no_day = skyriminterior.plugin_cell(export, [], geometry=(pts, tris), light_rig=True, rig_light_scale=0.7 / 8,
+                                            rig_fill=True, rig_fill_without_daylight=True)
+        self.assertEqual({L["kind"] for L in no_day["sf_rig"]["lights"]}, {"fill"})
+        import tempfile
+        with tempfile.TemporaryDirectory() as work:                    # stale rig settings dropped, fill ones set
+            os.makedirs(os.path.join(work, "convert"))
+            with open(os.path.join(work, "convert", "lighting.json"), "w", encoding="utf-8") as fh:
+                json.dump({"WhiterunDragonsreach": dict(MSI.RIG_LIGHTING)}, fh)
+            a = types.SimpleNamespace(lighting_template=None, light_merge_m=None)
+            e = MSI.write_lighting(work, "WhiterunDragonsreach", a)
+        self.assertEqual((e["LIGHT_RIG"], e["LIGHT_RADIUS_EXPONENT"]), ("add", "1"))
+        self.assertEqual((e["DAYLIGHT_POWER"], e["DAYLIGHT_COOL_MIRED"], e["HEARTH_POWER"], e["SHADOW_LIGHTS"]),
+                         ("1", "40", "1", "hang"))
+        self.assertNotIn("ENV_AMBIENT", e)
+        self.assertNotEqual(e.get("CELL_AMBIENT"), "template")
+        with tempfile.TemporaryDirectory() as work:                    # --no-fill on a rebuild: the fill settings go
+            a = types.SimpleNamespace(lighting_template=None, light_merge_m=None)
+            MSI.write_lighting(work, "WhiterunBreezehome", a)
+            e = MSI.write_lighting(work, "WhiterunBreezehome", types.SimpleNamespace(lighting_template=None,
+                                                                                    light_merge_m=None, no_fill=True))
+        for k in ("LIGHT_RIG", "DAYLIGHT_POWER", "DAYLIGHT_COOL_MIRED", "HEARTH_POWER", "SHADOW_LIGHTS"):
+            self.assertNotIn(k, e)
+        self.assertEqual(e["LIGHT_RADIUS_EXPONENT"], "1")              # the interior default, not a fill setting
+        with open(os.path.join(REPO, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
+            ps = fh.read()
+        for s in ('FormKey RigLight(string cell, JsonElement s)', 'var rigMode = Setting(src4, "LIGHT_RIG", "skyrim");',
+                  'if (rigLights is JsonElement && rigMode == "starfield") continue;', '"RIG_POWER", "1"'):
+            self.assertIn(s, ps)
+
+
+class EmberTests(unittest.TestCase):
+    def test_coal_beds_glow_three_stops_over_not_eight(self):
+        # 2026-12-01 (owner's Dragonsreach screenshot): the hearths' coal beds read as white slabs at the hearth's 8 stops
+        import re
+        from fo4sf import skyrimfire as SF
+        for tex in ("textures/effects/FXembers01.dds", r"Textures\Effects\FXwoodBurning.dds"):
+            self.assertTrue(re.search(SF.EMBERS_RE, tex, re.I))
+            self.assertTrue(SF.is_fire_effect({"source": tex}))
+        self.assertFalse(re.search(SF.EMBERS_RE, "textures/effects/fxfireatlas01.dds", re.I))
+        self.assertEqual(SF.EMITTANCE["embers"]["ExposureOffset"], "3")
+        self.assertEqual(SF.EMITTANCE["hearth"]["ExposureOffset"], "8")
+        self.assertIn("embers", SF.EMITTANCE_SCALE)
+        with open(os.path.join(REPO, "src", "fo4sf", "skyrimflames.py"), encoding="utf-8") as fh:
+            self.assertIn('kind="embers" if re.search(skyrimfire.EMBERS_RE, info["source"], re.I) else "hearth"', fh.read())
+
 
 class SoundTests(unittest.TestCase):
     def test_skyrim_sound_markers_become_vanilla_ones(self):

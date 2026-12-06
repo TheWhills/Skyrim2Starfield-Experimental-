@@ -47,13 +47,19 @@ class MakeFurnitureTests(unittest.TestCase):
             struct.pack_into("<I", lean_raw, 8, S.IS_MARKER)
             alch = rec(b"FURN", 0x22, [(b"EDID", Z("CraftingAlchemyWorkbench")), (b"KWDA", struct.pack("<I", 0x12)),
                                        (b"FNPR", struct.pack("<HH", 1, 2))])
+            # 2026-12-04: Skyrim's invisible sit marker (record flag Is Marker) -> Starfield's invisible chair, not the drawn one
+            inv = rec(b"FURN", 0x23, [(b"EDID", Z("InvisibleChairMarker")), (b"MODL", Z("Furniture\\InvChair.nif")),
+                                      (b"FNPR", struct.pack("<HH", 1, 1))])
+            inv_raw = bytearray(inv)
+            struct.pack_into("<I", inv_raw, 8, S.IS_MARKER)
             idle = rec(b"IDLE", 0x31, [(b"EDID", Z("IdleLooseSweepingStart"))])
             sweep = rec(b"IDLM", 0x30, [(b"EDID", Z("SweepIdleMarker")), (b"IDLA", struct.pack("<I", 0x31))])
             cell = rec(b"CELL", 0x500, [(b"EDID", Z("RiverwoodSleepingGiantInn"))])
             other = rec(b"CELL", 0x501, [(b"EDID", Z("Elsewhere"))])
             refs = [ref(0x600, 0x20, (700, 140, 0), (0, 0, 1.5), scale=1.1), ref(0x601, 0x21, (-1250, 40, 0)),
-                    ref(0x602, 0x30, (0, 0, 0)), ref(0x603, 0x22, (10, 10, 0))]
-            body = (grup(b"KYWD", 0, kws) + grup(b"FURN", 0, [chair, bytes(lean_raw), alch]) + grup(b"IDLE", 0, [idle])
+                    ref(0x602, 0x30, (0, 0, 0)), ref(0x603, 0x22, (10, 10, 0)),
+                    ref(0x605, 0x23, (20, 20, 0))]
+            body = (grup(b"KYWD", 0, kws) + grup(b"FURN", 0, [chair, bytes(lean_raw), alch, bytes(inv_raw)]) + grup(b"IDLE", 0, [idle])
                     + grup(b"IDLM", 0, [sweep])
                     + grup(b"CELL", 0, [grup(0, 2, [grup(0, 3, [cell, grup(0x500, 6, [grup(0x500, 8, refs)]), other,
                                                                 grup(0x501, 6, [grup(0x501, 8, [ref(0x604, 0x20, (0, 0, 0))])])])])]))
@@ -63,6 +69,8 @@ class MakeFurnitureTests(unittest.TestCase):
             data = os.path.join(d, "Data")
             os.makedirs(os.path.join(data, "meshes", "furniture"))
             with open(os.path.join(data, "meshes", "furniture", "commonchair01.nif"), "wb") as fh:
+                fh.write(chair_nif())
+            with open(os.path.join(data, "meshes", "furniture", "invchair.nif"), "wb") as fh:
                 fh.write(chair_nif())
             work = os.path.join(d, "work")
             os.makedirs(work)
@@ -86,6 +94,9 @@ class MakeFurnitureTests(unittest.TestCase):
             self.assertEqual(ch["markers"][0], {"offset_m": [round(1.5 / 70, 3), round(-20 / 70, 3), 0.0],
                                                 "rot_deg": 180.0, "entry": ["Front"]})
             self.assertEqual(ch["markers"][1]["entry"], ["Front"])
+            iv = b["000023:Skyrim.esm"]
+            self.assertEqual((iv["kind"], iv["template"], iv["template_edid"], iv["model"]),
+                             ("chair", "0005B0A6", "NPCInvChairSit_Free", None))
             ln = b["000021:Skyrim.esm"]
             self.assertEqual((ln["kind"], ln["template_edid"], ln["model"], ln["markers"]),
                              ("bartender", "NPCBartender_Standing", None, []))
@@ -94,7 +105,8 @@ class MakeFurnitureTests(unittest.TestCase):
             self.assertNotIn("000022:Skyrim.esm", b)                  # crafting station: left as it is
             self.assertTrue(any("CraftingAlchemyWorkbench" in s for s in r["skipped"]))
             byref = {x["formkey"]: x for x in r["refs"]}
-            self.assertEqual(sorted(byref), ["000600:Skyrim.esm", "000601:Skyrim.esm", "000602:Skyrim.esm"])
+            self.assertEqual(sorted(byref), ["000600:Skyrim.esm", "000601:Skyrim.esm", "000602:Skyrim.esm",
+                                           "000605:Skyrim.esm"])
             self.assertEqual((byref["000600:Skyrim.esm"]["scale"], byref["000600:Skyrim.esm"]["rot"][2]), (1.1, 1.5))
             self.assertEqual([k for k, v in byref.items() if v["persistent"]], ["000601:Skyrim.esm"])
             self.assertIn("chair -> FoundCanvasChair01_Free: CommonChair01R x1", buf.getvalue())
@@ -146,7 +158,7 @@ class MakeFurnitureTests(unittest.TestCase):
             self.assertEqual([(x["formkey"], x["base"], x["persistent"], x["pos"]) for x in out],
                              [("000700:Skyrim.esm", "000020:Skyrim.esm", True, [4096.0, -8192.0, 50.0])])
             self.assertIn("outdoors: 1 furniture references", buf.getvalue())
-            self.assertEqual(len([x for x in r3["refs"] if x["cell"] != M.EXTERIOR]), 3)   # the interior ones unchanged
+            self.assertEqual(len([x for x in r3["refs"] if x["cell"] != M.EXTERIOR]), 4)   # the interior ones unchanged
             with contextlib.redirect_stdout(io.StringIO()):
                 M.main(["--skyrim", sky, "--skyrim-data", data, "--work", work, "--no-exterior"])
             with open(os.path.join(work, "furniture.json")) as fh:
@@ -173,6 +185,20 @@ class MakeFurnitureTests(unittest.TestCase):
             self.assertEqual(M.kind_of({"type": "FURN", "edid": e, "keywords": [], "entry_points": sit}), "chair", e)
         self.assertEqual(M.kind_of({"type": "FURN", "edid": "CraftingBlacksmithSharpeningWheel", "keywords": []}),
                          "grindstone")                         # a crafting station, not caught by the work rule
+        # 2026-12-04: Skyrim's action markers (a plain Sit marker, the action in a keyword) are no chairs
+        for e, kws, kind in (("KneelingMarker", ["isKneeling", "FurnitureSpecial"], "kneel"),
+                             ("PrayCrouchedMarker", ["FurnitureSpecial", "isIdlePrayCrouched"], "pray"),
+                             ("SitCrossLeggedMarkerNoSandbox", ["FurnitureForce3rdPerson", "isSitCrossLegged"], "sit_ground"),
+                             ("SitLedgeMarker", ["FurnitureSpecial", "isSitLedge"], "sit_ledge"),
+                             ("SoldierWallIdle", ["FurnitureSpecial", "isIdleSoldierWall"], "wall_lean"),
+                             ("HammerWallMarker", ["FurnitureForce3rdPerson", "isHammerWall"], "hammer_wall")):
+            self.assertEqual(M.kind_of({"type": "FURN", "edid": e, "keywords": kws, "entry_points": sit}), kind, e)
+            self.assertIn(kind, M.SPECIAL)                     # the template's own marker, its own invisible model
+            self.assertEqual(M.markers({"nif_markers": [{"offset": [0, 0, 0], "heading_deg": 0.0, "entry": ["Behind"]}]},
+                                       kind, "floor"), [])
+        self.assertEqual(M.TEMPLATES["kneel"], ("00019270", "NPCKneeling"))
+        self.assertEqual(M.TEMPLATES["wall_lean"], ("00252327", "NPCWallLeanBack"))
+        self.assertEqual(M.SANDBOX_KINDS, {"hammer_wall"})
 
     def test_crafting_kinds(self):
         pot = {"type": "FURN", "edid": "CraftingCookingPotSm", "bench_type": 1,

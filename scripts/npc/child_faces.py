@@ -171,9 +171,55 @@ CHILD_ETHNICITY = "european"   # owner 2026-11-19: every child, whatever its rac
 # 2026-11-19 (owner's survey of every ChildRace NPC): only three vanilla children carry a face skin layer, all with
 # the ADULT Dermaesthetic textures (UC_NA_BobbyKatz European_Male_Md1_Sk1, UC_NH_SylvieMunich European_Female_md1_Sk1
 # + a blemish mask, UC_CY_TayeImani European_Male_yo1_Sk3); the generic children have none (the race's default face).
-# Our children take the face layer block of these (FACE_DONORS) so their face skin is a European one.
+# Our children take the face skin layer of these (FACE_DONORS); since 2026-12-04 only the Dermaesthetic layer, counted
+# (with_skin_layer_only), with the child's painted face as its baked face.
 FACE_DONORS = {False: "UC_NA_BobbyKatz", True: "UC_NH_SylvieMunich"}
 FACE_SIGS = (b"TNAM", b"QNAM", b"INTV", b"MNAM", b"NNAM", b"VNAM")
+
+
+def without_face_layers(subs):
+    """subs with no face layer subrecords (FACE_SIGS) and their count EDCT 0 (2026-12-04, owner: Dorthe "has a mole",
+    Frodnar "a beard shadow"; "we haddd children looking fine"). The donor block (FACE_DONORS, with_face_block) was
+    written under the template's EDCT 0, so the game read no layers and drew the child's own painted tone (STON). The
+    town builds re-save the NPC through Mutagen, which recounts EDCT (FO4Port.esm: Dorthe 2, Frodnar 1; verified); with
+    a live layer the game draws the NPC's baked face instead (races.md 2026-11-30), here an adult template's with its
+    mole, make-up or beard (supported). With no layers there is nothing for a later save to switch on."""
+    out = [(s, d) for s, d in subs if s not in FACE_SIGS]
+    return [(s, bytes(1) if s == b"EDCT" else d) for s, d in out]
+
+
+SKIN_LAYER = "Dermaesthetic"
+
+
+def with_skin_layer_only(subs, donor_subs, keep=SKIN_LAYER):
+    """subs with the donor's face layer block (with_face_block) cut to its `keep` layer, and EDCT set to the layers
+    left (1; 0 when the donor has none). 2026-12-04, owner ("one of these very clearly is missing what we did": the
+    old painted Frodnar against today's plain tan one): with no layer (without_face_layers) a child on our converted
+    child race shows a plain tan face, with the donor block recounted live (the town builds' Mutagen re-save) the
+    adult donor's baked face. Faendal, an own head with one live Dermaesthetic layer (EDCT 1) and his painted face
+    as his baked face, shows his paint in game (verified today). The children get the same: this one layer, counted,
+    so a re-save changes nothing, and their painted face as their baked face (face_fit). The donor's other layers
+    (Sylvie Munich's Blemishes_FullFace2) are left out."""
+    out = with_face_block(subs, donor_subs)
+    res, skip = [], False
+    for i, (s, d) in enumerate(out):
+        if s == b"MNAM" and i + 1 < len(out) and out[i + 1][0] == b"TNAM":
+            skip = _zs(out[i + 1][1]) != keep
+        elif s == b"TNAM":
+            skip = _zs(d) != keep
+        elif s not in (b"QNAM", b"VNAM", b"NNAM", b"INTV"):
+            skip = False
+        if not skip:
+            res.append((s, d))
+    count = bytes([sum(1 for s, _d in res if s == b"TNAM")])
+    if any(s == b"EDCT" for s, _d in res):
+        return [(s, count if s == b"EDCT" else d) for s, d in res]
+    at = next((i for i, (s, _d) in enumerate(res) if s in FACE_SIGS), len(res))
+    return res[:at] + [(b"EDCT", count)] + res[at:]
+
+
+def _zs(d):
+    return bytes(d).split(b"\0", 1)[0].decode("latin-1")
 
 
 def face_block(donor_subs):

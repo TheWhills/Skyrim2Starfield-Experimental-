@@ -31,7 +31,9 @@ SLSF1_PALETTE_COLOR = 1 << 4         # Greyscale_To_PaletteColor
 SLSF1_PALETTE_ALPHA = 1 << 5         # Greyscale_To_PaletteAlpha
 SLSF2_DOUBLE_SIDED = 1 << 4
 
-FIRE_EFFECT = r"fire|flame|candle|woodfires"     # effect textures converted as flames (others stay skipped)
+# effect textures converted as flames (others stay skipped); 2026-11-30: + the open fires' coal beds (FXembers) and
+# burning logs (FXwoodBurning), both on the GradHotCoals palette (exterior.FIRE_EFFECT_MODEL_RE)
+FIRE_EFFECT = r"fire|flame|candle|woodfires|embers|woodburning"
 ADDON_MODELS = {49: "meshes\\mps\\mpscandleflame01.nif"}   # Skyrim ADDN DATA index -> model (000B9FC5 MPSCandleFlame01)
 GLOW_RADIUS = 40.0                   # units: particle systems bigger than this are halos (CandleGlow01: 80), not cards
 # Palette rows (owner's flame_textures run, 2026-11-15): GradFireExplosion is dark red -> orange -> white down to its
@@ -604,7 +606,7 @@ EFFECT_TEMPLATE_MAT = "Materials/Effects/Fires/FiresGeneric_Sm_01_14x14.mat"   #
 # materials are float / colour curves, timers and lerps: verified). So HYBRID_KINDS keep the emissive template and its
 # adaptive emittance at a third (EMITTANCE_SCALE) and drop EmissiveOnlyEffect, so the scene lights them as well: bright
 # in daylight from the sun, a dim glow left at night (supported hypothesis until seen in game).
-EMITTANCE_SCALE = {"hearth": 0.3, "candle": 1.0, "water": 1.0 / 3.0}
+EMITTANCE_SCALE = {"hearth": 0.3, "candle": 1.0, "water": 1.0 / 3.0, "embers": 0.3}
 HYBRID_KINDS = frozenset({"water"})
 RING = 0.85                          # flame card ring radius / emitter radius (v2 / v3: 0.55)
 # flame styles (owner 2026-11-15, after v3: "maybe it is better to use Starfield's flame"): "skyrim" = Skyrim's
@@ -754,7 +756,13 @@ EMITTANCE = {"hearth": {"LuminousEmittance": "5000", "AdaptiveEmittance": "true"
              # 2026-11-26: Skyrim's water foam / waterfalls (skyrimconvert.skyrim_water_effect_material) on the same
              # additive effect template, far dimmer than a fire (white water in daylight, not a glow at night); a first
              # value, to tune in game
-             "water": {"LuminousEmittance": "600", "AdaptiveEmittance": "true", "ExposureOffset": "4"}}
+             "water": {"LuminousEmittance": "600", "AdaptiveEmittance": "true", "ExposureOffset": "4"},
+             # 2026-12-01 (owner's Dragonsreach screenshot, the rig build): the hearths' coal beds and burning logs
+             # (EMBERS_RE) read as flat white slabs at the hearth's 8 stops over the scene. They are a large, dull
+             # surface, not a flame: 3 stops over (the soft candle's SOFT_EXPOSURE_OFFSET, which keeps its colour)
+             "embers": {"LuminousEmittance": "5000", "AdaptiveEmittance": "true", "ExposureOffset": "3"}}
+# effect textures of a fire's coal bed and burning logs (FXembers, FXwoodBurning): kind "embers", not "hearth"
+EMBERS_RE = r"embers|woodburning"
 
 
 def _curve(points, loop_seconds: float) -> dict:

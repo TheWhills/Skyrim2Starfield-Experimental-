@@ -76,6 +76,22 @@ class VoiceRecordTests(unittest.TestCase):
             self.assertEqual(tifl["size"], 8)
 
 
+    def test_player_sex_condition(self):
+        """2026-12-05 (owner: "Yes, body sex"): a line said only to a woman carries GetIsSex 1 run on the player,
+        byte for byte as Starfield.esm's MQ302b_VladimirPkg_FemaleVictim, after the GetIsID."""
+        self.assertEqual(NV.ctda_player_sex(1).hex(),
+                         "000000000000803f46000000010000000000000002000000" "14000000ffffffff")
+        self.assertEqual(NV.ctda_player_sex(0, or_=True)[0], 0x01)
+        self.assertEqual(NV.ctda_player_sex(0, op=1)[0], 0x20)                  # != : operator << 5
+        r = NV.response(HDR(b"INFO"), 0x3002801, "Pretty.", 0x3000814,
+                        player_sex=[{"sex": 1, "op": 0, "value": 1.0, "or": False}])
+        ctdas = [d for s, d in r[2] if s == b"CTDA"]
+        self.assertEqual(len(ctdas), 2)
+        self.assertEqual(NV._npc_of(r), struct.pack("<I", 0x3000814))           # Random End still finds the NPC
+        self.assertEqual(ctdas[1], NV.ctda_player_sex(1))
+        self.assertEqual([d for s, d in NV.response(HDR(b"INFO"), 1, "x", 2)[2] if s == b"CTDA"],
+                         [NV.ctda_get_is_id(2)])                                 # other lines: as before
+
     def test_voice_form_ids_do_not_follow_the_record_count(self):
         """One more record before the voices (an NPC's own hair) leaves every voice FormID - and so every NPC's
         VTCK and voice file name - as it was."""

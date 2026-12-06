@@ -208,17 +208,24 @@ class ExteriorTests(unittest.TestCase):
             with open(os.path.join(work, "actors.json")) as fh:
                 r = json.load(fh)
             pk = r["actors"][0]["packages"]
-            self.assertEqual([p["skyrim"] for p in pk], ["AlvorWorkForge"])
+            self.assertEqual([p["skyrim"] for p in pk], ["AlvorWorkForge", "AlvorVisitWhiterun"])
             loc = pk[0]["inputs"]["2"]
             self.assertEqual((loc["type"], loc["source"], loc["pos"], loc["cell"]),
                              ("near_exterior_reference", "000701:Skyrim.esm", [2000.0, 3000.0, 100.0], "exterior"))
-            self.assertTrue(any("AlvorVisitWhiterun: left out" in n for n in r["notes"]))
+            # 2026-12-04 (owner: Severio Pelagia slept all day): a place outside the batch is no longer left out (its
+            # hours had only "sleep any time" left): near the NPC's editor location, the radius capped to a house's
+            far_loc = pk[1]["inputs"]["2"]
+            self.assertEqual((far_loc["type"], far_loc["radius_m"]), ("near_editor_location", 7.314))   # 512 units, under the cap
+            self.assertIn("outside the batch", far_loc["stand_in"])
+            self.assertTrue(any("AlvorVisitWhiterun: its location" in n and "editor location instead" in n
+                                for n in r["notes"]))
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(M.main(args), 0)
             with open(os.path.join(work, "actors.json")) as fh:
-                # nothing converts without --exterior: since 2026-11-30 a sandbox around its own spot instead
-                self.assertEqual([p["edid"] for p in json.load(fh)["actors"][0]["packages"]],
-                                 ["S2S_AlvorFallbackSandbox"])
+                # without --exterior both are stand-ins near home, each in its own hours
+                self.assertEqual([(p["edid"], p["inputs"]["2"]["type"]) for p in json.load(fh)["actors"][0]["packages"]],
+                                 [("S2S_AlvorWorkForge", "near_editor_location"),
+                                  ("S2S_AlvorVisitWhiterun", "near_editor_location")])
 
             # 2026-11-15: an NPC Skyrim places outdoors (in a converted exterior cell) stands there; without
             # --exterior it is left out with a note
@@ -295,6 +302,81 @@ class AliasTests(unittest.TestCase):
             self.assertFalse(any("Eat Location" in n for n in notes))
 
 
+class FurnitureTargetTests(unittest.TestCase):
+    def test_sit_names_its_furniture(self):
+        """2026-11-30 (owner: Whiterun's stall keepers never seen, Jenassa gone): Skyrim's Sit names its furniture as
+        a specific reference (Search Criteria); it becomes Starfield's Sit Target. A Sit on furniture this build does
+        not place, or on none of its own, is left out (its vanilla copy's target is a chair in Neon)."""
+        from fo4sf import packages
+        with tempfile.TemporaryDirectory() as d:
+            tes4 = rec(b"TES4", 0, [(b"HEDR", struct.pack("<fII", 1.7, 0, 0x800))])
+            sit_t = pack(0x321, "Sit", 19, 0, None,
+                         [("Location", b"PLDT", struct.pack("<iIi", 3, 0, 0)),
+                          ("TargetSelector", b"PTDA", struct.pack("<iIi", 0, 0, 0))], [0, 1],
+                         [(0, "Sit Location"), (1, "Search Criteria")], [("Procedure", "Sit")])
+            def sit(fid, edid, ttype, ref):
+                return pack(fid, edid, 18, 0x321, (8, 0, 660),
+                            [("Location", b"PLDT", struct.pack("<iIi", 0, ref, 256)),
+                             ("TargetSelector", b"PTDA", struct.pack("<iIi", ttype, ref, 0))], [0, 1])
+            pk = [sit_t, sit(0x330, "CarlottaStall", 0, 0x611), sit(0x331, "OnAStatic", 0, 0x612),
+                  sit(0x332, "AnyChair", 1, 0x700)]
+            furn = rec(b"FURN", 0x700, [(b"EDID", Z("CounterLeanMarker"))])
+            stat = rec(b"STAT", 0x701, [(b"EDID", Z("Rock"))])
+            house = rec(b"CELL", 0x500, [(b"EDID", Z("Market")), (b"DATA", b"\x01\x00")])
+            refs = [rec(b"REFR", f, [(b"NAME", struct.pack("<I", base)), (b"DATA", struct.pack("<6f", 0, 0, 0, 0, 0, 0))])
+                    for f, base in ((0x611, 0x700), (0x612, 0x701))]
+            body = (grup(b"PACK", 0, pk) + grup(b"FURN", 0, [furn]) + grup(b"STAT", 0, [stat])
+                    + grup(b"CELL", 0, [grup(0, 2, [grup(0, 3, [house, grup(0x500, 6, [grup(0x500, 8, refs)])])])]))
+            sky_p = os.path.join(d, "Skyrim.esm")
+            with open(sky_p, "wb") as fh:
+                fh.write(tes4 + body)
+            sf = os.path.join(d, "Starfield.esm")
+            with open(sf, "wb") as fh:
+                fh.write(tes4 + grup(b"PACK", 0, [pack(
+                    0x3896, "Sit", 19, 0, None, [("SingleRef", b"PTDA", struct.pack("<iIi", 0, 0x1DEA0C, 0)),
+                                                 ("Float", b"CNAM", struct.pack("<f", 0))], [0, 1],
+                    [(0, "Sit Target"), (1, "ActualSeconds")], [("Procedure", "Sit")])]))
+            sf_tpls, _x = M.load_sf_templates(sf)
+            sky = packages.Index(sky_p)
+            try:
+                notes = []
+                got = M.convert_package(sky, sf_tpls, 0x330, {"Market"}, notes)
+                static = M.convert_package(sky, sf_tpls, 0x331, {"Market"}, notes)
+                by_type = M.convert_package(sky, sf_tpls, 0x332, {"Market"}, notes)
+            finally:
+                sky.close()
+            self.assertEqual(got["inputs"]["0"], {"kind": "ref", "source": "000611:Skyrim.esm",
+                                                  "skyrim": "Search Criteria"})
+            self.assertIsNone(static)
+            self.assertIsNone(by_type)
+            self.assertTrue(any("OnAStatic" in n and "not furniture" in n for n in notes))
+            self.assertTrue(any("AnyChair" in n and "names no furniture" in n for n in notes))
+
+    def test_plugin_spike_leaves_out_unplaced_targets_and_sit_fallbacks(self):
+        with open(os.path.join(ROOT, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8-sig") as fh:
+            src = fh.read()
+        self.assertIn("PlacedFurnitureKey(srcF)", src)
+        self.assertIn("if (unplaced) continue;", src)
+        self.assertIn('if (sft == "Sit" || sft == "UseIdleMarker") continue;', src)
+
+
+class SettledConditionTests(unittest.TestCase):
+    def test_quest_script_variables_and_the_clock(self):
+        """2026-11-30 (owner: Saffir / Amren, Adrianne / Idolaf stand at one spot all day): in a settled game a quest
+        script variable is the script's to answer (the intro scenes played), and GameHour is time of day; at the
+        start both read as before (0, the start's hour)."""
+        from fo4sf import skyrimdialog as SD
+        var = {"function": SD.F["GetVMQuestVariable"], "op": 0, "value": 0.0, "param1": 0x270A4}
+        hour = {"function": SD.F["GetGlobalValue"], "op": 3, "value": 8.0, "param1": 0x38}
+        start = SD.World(globals_={0x38: 8.0})
+        settled = SD.World(globals_={0x38: 8.0}, settled={0x123})
+        self.assertEqual(SD.evaluate(var, {}, start), (True, "start"))
+        self.assertEqual(SD.evaluate(var, {}, settled), (None, "script"))
+        self.assertEqual(SD.evaluate(hour, {}, start), (True, "start"))
+        self.assertEqual(SD.evaluate(hour, {}, settled), (None, "ambient"))
+        self.assertEqual(SD.verdict({"conditions": [var, hour]}, {}, settled)[0], "drop")
+
+
 class WhiterunRuleTests(unittest.TestCase):
     """2026-11-30 (Whiterun's NPCs): SandboxMultiLocation as a Sandbox at its first location (Kodlak, Hod at the inn),
     and a sandbox around its own spot for an NPC none of whose packages converted (Balgruuf, Irileth, Proventus)."""
@@ -355,7 +437,7 @@ class SitAtTests(unittest.TestCase):
         with open(os.path.join(ROOT, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
             cs = fh.read()
         self.assertIn('case "ref" when d is PackageDataTarget', cs)
-        self.assertIn('IdFor("EXTFURN:" + srcF)', cs)
+        self.assertIn('IdFor("EXTFURN:" + src)', cs)                    # PlacedFurnitureKey (2026-11-30)
         self.assertIn("skj.ValueKind == JsonValueKind.Null) continue;", cs)
 
     def test_plugin_spike_package_location_near_an_npc_follows_it(self):
@@ -369,6 +451,24 @@ class SitAtTests(unittest.TestCase):
         self.assertIn('var cellName = "FO4Port_" + src4;', cs)
         self.assertLess(cs.index("actorTargets.TryGetValue(srcRef"), cs.index("if (exterior && !placedBySource.ContainsKey(srcRef))"))
         self.assertLess(cs.index("actorTargets.TryGetValue(srcX"), cs.index("if (!extMarkerFor.TryGetValue(srcX"))
+
+    def test_plugin_spike_targets_in_another_cell(self):
+        """2026-12-04 (owner: Sven and Severio slept all day; "why isnt it just converting which cell to be in from
+        skyrim"): a near_reference's stand-in marker goes into the target's Skyrim cell (held until that cell is
+        built), once per Skyrim reference; in_cell points at Skyrim's cell, not the NPC's own."""
+        with open(os.path.join(ROOT, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            cs = fh.read()
+        i = cs.index("FormKey CellMarker(string skyCell, string srcRef, JsonElement v)")
+        body = cs[i:i + 1200]
+        self.assertIn("if (markerFor.TryGetValue(srcRef, out var known)) return known;", body)     # one per reference
+        self.assertIn('Id($"REFR:FO4Port_{skyCell}:{srcRef}:marker")', body)                      # the same key as before
+        self.assertIn("if (builtCells.TryGetValue(skyCell, out var built)) built.Persistent.Add(m);", body)
+        self.assertIn("pendingMarkers[skyCell] = list", body)
+        self.assertIn("? cpo.FormKey : CellMarker(refCell, srcRef, v);", cs)
+        self.assertIn('var inKey = IdFor("CELL:FO4Port_" + inCell);', cs)
+        self.assertNotIn("new LocationCell { Link = new FormLink<ICellGetter>(cell.FormKey) }", cs)  # never the NPC's own
+        j = cs.index('var cell = new Cell(Id("CELL:" + cellName), release)')
+        self.assertIn("if (pendingMarkers.Remove(src4, out var heldMarkers))", cs[j:j + 400])
 
 
 if __name__ == "__main__":

@@ -82,15 +82,31 @@ def clean_wav(data: bytes):
 
 
 def lines_for(npc, topics, texts, voice_edid, scope: str, keep_player_lines: bool = False, skipped=None,
-              world=None):
+              world=None, infos=None):
     """The NPC's lines: [{topic, subtype, how, info, number, text, conditions, start, why}]. With world
     (skyrimdialog.World, 2026-11-10: Delphine spoke of the dragon mounds, Embry as if romanced): only lines that
     would play at the start of a new Skyrim game (skyrimdialog.verdict: the topic's quest running, the conditions
-    passing; 'ambient' ones, under time / weather / place conditions, kept; with keep_player_lines also those under
-    the player's race / sex / class). Without world: the older rule, lines conditioned on the player left out
-    (skyrimdialog.about_player) unless keep_player_lines. Left-out lines are counted in skipped."""
+    passing; 'ambient' ones, under time / weather / place conditions, kept; those under the player's sex kept with
+    the condition in player_sex, for the game to decide; with keep_player_lines also those under the player's race /
+    class). Without world: the older rule, lines conditioned on the player left out
+    (skyrimdialog.about_player) unless keep_player_lines. Left-out lines are counted in skipped.
+    infos (2026-12-04, vendors: Lucan's shared merchant answers): a set of Skyrim INFO FormIDs (low 24 bits); only
+    these, in any topic, whatever the scope and the story checks, if the NPC speaks them (own, voice type or anyone)."""
     out = []
     for t in topics:
+        if infos is not None:
+            for info in t["infos"]:
+                if info["form_id"] & 0xFFFFFF not in infos:
+                    continue
+                how = skyrimdialog.speaks(info, npc["form_id"], npc.get("voice"))
+                if how is None:
+                    continue
+                for r in info["responses"]:
+                    text = r["text"] if r["text"] is not None else texts.get(r["text_id"] or -1, "")
+                    out.append({"topic": t["edid"], "subtype": t["subtype_code"], "how": how,
+                                "info": f"{info['form_id'] & 0xFFFFFF:08X}", "number": r["number"], "text": text,
+                                "voice_type": voice_edid, "conditions": [], "start": "asked", "why": []})
+            continue
         if scope == "greetings" and t["subtype_code"] not in GREETING_CODES:
             continue
         if scope == "greetings" and t["edid"].upper().startswith("WI"):
@@ -103,10 +119,15 @@ def lines_for(npc, topics, texts, voice_edid, scope: str, keep_player_lines: boo
             how = skyrimdialog.speaks(info, npc["form_id"], npc.get("voice"))
             if how is None or (scope == "own" and how != "own") or (how == "anyone" and scope != "all"):
                 continue
-            start, why = "keep", []
+            start, why, sex = "keep", [], []
             if world is not None:
-                lenient = {"ambient", "player"} if keep_player_lines else {"ambient"}
+                # the player's sex is decided in game (2026-12-05, owner: Sigrid's lines, "Yes, body sex"): kept, with
+                # its condition (player_sex, npc_voice writes it as GetIsSex on the player); race / class only with
+                # keep_player_lines
+                lenient = {"ambient", "player_sex", "player"} if keep_player_lines else {"ambient", "player_sex"}
                 start, why = skyrimdialog.verdict(info, npc, world, t.get("quest"), lenient)
+                if start != "drop":
+                    sex = skyrimdialog.player_sex_conditions(info, npc, world, t.get("quest"))
                 if start == "drop":
                     if skipped is not None:
                         skipped["not_at_game_start"] = skipped.get("not_at_game_start", 0) + 1
@@ -127,7 +148,8 @@ def lines_for(npc, topics, texts, voice_edid, scope: str, keep_player_lines: boo
                 text = r["text"] if r["text"] is not None else texts.get(r["text_id"] or -1, "")
                 out.append({"topic": t["edid"], "subtype": t["subtype_code"], "how": how,
                             "info": f"{info['form_id'] & 0xFFFFFF:08X}", "number": r["number"], "text": text,
-                            "voice_type": voice_edid, "conditions": conds, "start": start, "why": why[:4]})
+                            "voice_type": voice_edid, "conditions": conds, "start": start, "why": why[:4],
+                            "player_sex": sex})
     return out
 
 
@@ -178,12 +200,28 @@ def to_lips(wav_path: str, stem: str, text: str, male: bool, starfield: str):
     return str(max(found, key=lambda p: p.stat().st_size)) if found else None
 
 
+def info_filter(infos, npc_edid):
+    """--info values for one NPC: None (no --info: the scope's lines), else the INFO FormIDs (low 24 bits) given plainly
+    or as <this NPC>:HEX (2026-12-04, vendors.py)."""
+    if not infos:
+        return None
+    out = set()
+    for x in infos:
+        who, _sep, hexid = x.rpartition(":")
+        if not who or who.lower() == npc_edid.lower():
+            out.add(int(hexid, 16) & 0xFFFFFF)
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True)
     ap.add_argument("--npc", action="append", required=True, help="Skyrim NPC EditorID (repeatable)")
     ap.add_argument("--out", required=True, help="a folder outside the repository")
     ap.add_argument("--scope", choices=("greetings", "own", "all"), default="greetings")
+    ap.add_argument("--info", action="append", default=[],
+                    help="only these Skyrim INFOs (hex FormID, repeatable), e.g. a vendor's merchant answers; "
+                         "NPC:HEX for one NPC's only (vendors.py: each vendor's own answers in one run)")
     ap.add_argument("--limit", type=int, default=0, help="at most this many lines per NPC (0: all)")
     ap.add_argument("--language", default="english")
     ap.add_argument("--keep-player-lines", action="store_true",
@@ -224,7 +262,8 @@ def main(argv=None):
         voice = vtyp.get(n.get("voice") or -1, "")
         male = not n["female"]
         skipped = {}
-        rows = lines_for(n, tops, texts, voice, a.scope, a.keep_player_lines, skipped, world)
+        rows = lines_for(n, tops, texts, voice, a.scope, a.keep_player_lines, skipped, world,
+                         info_filter(a.info, n["edid"]))
         if a.limit:
             rows = rows[:a.limit]
         folder = os.path.join(out, "lines", voice or "novoice")

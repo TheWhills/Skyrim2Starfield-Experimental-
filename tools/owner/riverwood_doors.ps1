@@ -48,6 +48,23 @@ param(
     # 2026-11-21 (owner: wine, bread, cabbages, potions pickable): Skyrim's placed food / drink / potions / ingredients
     # and clutter (MiscItem: plates, tankards, baskets; 2026-11-21) as Starfield items with a vanilla item's physics body (make_items.py; docs/interior/items.md "Placed items")
     [switch]$Items,
+    # 2026-12-04 (owner: "Test one vendor first"): vendors JSON for PluginSpike's VENDORS, e.g. tools\owner\vendor_test_lucan.json
+    # (vendor faction, stock container, trade scene; docs/npc/vendors.md)
+    [string]$Vendors = "",
+    # with -Vendors: skyrim_voice.py --info's --out folder (the answers' converted Skyrim audio); missing = silent answers
+    [string]$VendorVoice = "C:\Modding\work\voice_vendors",
+    # 2026-12-04 (owner: "all vendors in riverwood and whiterun ... open and close hours"): without -Vendors, with -Items
+    # and NPCs, every vendor among the NPCs (scripts\npc\vendors.py -> <Work>\vendors.json, their answers' audio into
+    # -VendorVoice); -NoVendors for none
+    [switch]$NoVendors,
+    # 2026-12-04 (owner: generic dialogue, "Yes, one NPC first"): small talk for these NPCs (scripts\npc\small_talk.py
+    # -> <Work>\talk.json, the answers' audio into -TalkVoice), e.g. -TalkNpc AdrianneAvenicci; -TalkTopic: only these
+    # Skyrim topics (DIAL EditorIDs)
+    [string[]]$TalkNpc = @(),
+    [string[]]$TalkTopic = @(),
+    # 2026-12-04 (owner: "start small talk"): without -TalkNpc every NPC of the build gets its small talk; -NoTalk for none
+    [switch]$NoTalk,
+    [string]$TalkVoice = "C:\Modding\work\voice_talk",
     [switch]$NoOutdoorItems,      # with -Items: leave the outdoor food / drink / clutter around -NavAround as statics
     [switch]$NoOutdoorFurniture,  # with -Furniture: leave the outdoor benches / chairs / forge around -NavAround as they are
     [string]$Faces = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods\S2S Face Test\faces.json",
@@ -72,17 +89,20 @@ param(
     # Flame-only: -AssetsOnly
     [double]$CandleExposure = 3,
     # Skyrim's ambient as each room's environment light: radiance per linear unit (2026-11-21: 38, then 150;
-    # higher = brighter shadows / corners). Written by step 1: a full build
-    [double]$AmbientScale = 150,
+    # higher = brighter shadows / corners). Written by step 1: a full build. 2026-11-30: 75 (owner: a "biege filter"
+    # on everything instead of warm light; the flat lights reach the corners, the even ambient need not)
+    [double]$AmbientScale = 75,
     # 2026-11-21: exposure like Skyrim's, adapting to what you look at (auto, a copy of LGT_NoLut with Starfield's auto
     # exposure between EV100 ExposureMin and ExposureMax), or fixed (EV 5, each room's lights scaled instead). Step 1
     [ValidateSet("auto", "fixed")][string]$Exposure = "auto",
     # 2026-11-21: add the light falloff calibration cell FO4Port_S2SLightCalib (scripts/interior/light_calib.py)
     [switch]$LightCalib,
     # the auto exposure's EV100 range (2026-11-21: wide, 0 .. 10, so it can adapt per view; the level is set by
-    # ExposureCompensation now)
-    [double]$ExposureMin = 0,
-    [double]$ExposureMax = 10,
+    # ExposureCompensation now). 2026-11-30 (owner: "the exposure reaction ... causing everything to look washed out,
+    # lets try without it"): pinned, both EV 4 - the level whose views matched Skyrim with ambient 150 (14:06 build,
+    # every view held at ExposureMin 4). Higher = darker. -ExposureMin 0 -ExposureMax 10 adapts again
+    [double]$ExposureMin = 4,
+    [double]$ExposureMax = 4,
     # the auto exposure's compensation (DefaultImageSpace's curve, which has controls; 2026-11-21: -2 gave every view
     # 2.2 - 2.9 stops over Skyrim, adapting per view; 0.5 next: higher = darker, if a unit is a stop)
     [double]$ExposureCompensation = 0.5,
@@ -230,6 +250,54 @@ if ($Furniture -and -not $NoOutdoorFurniture) { $args1 += @("--exterior-furnitur
 # outdoor items (2026-11-21, owner: "lets add items to riverwood exterior too"): food, drink, potions and clutter around
 # -NavAround become real items outside too (their models converted with the interiors)
 if ($Items -and -not $NoOutdoorItems) { $args1 += @("--exterior-items", $NavAround, "--exterior-radius", $NavRadius, "--exterior-world", $NavWorld) }
+# all vendors (2026-12-04, owner: "Can we add all of that for all vendors in riverwood and whiterun"): every NPC of this
+# build in a Skyrim vendor faction with a chest and hours, with Skyrim's trade answers (scripts\npc\vendors.py; docs\npc\
+# vendors.md "All vendors"); the answers converted as the greetings are (ffmpeg, Wwise, lips; reused when already there)
+if (-not $Vendors -and -not $NoVendors -and -not $NoActors -and $Items -and $Actors.Count -gt 0) {
+    Step "1b. the vendors among the NPCs"
+    $va = @("--skyrim-data", $SKY, "--out", (Join-Path $Work "vendors.json"))
+    foreach ($n in ($Actors -join ",").Split(",")) { if ($n.Trim()) { $va += @("--npc", $n.Trim()) } }
+    $ffmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+    if (-not $ffmpeg) {
+        $ffmpeg = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+    }
+    $wwise = "C:\Audiokinetic\Wwise_2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe"
+    if ($ffmpeg -and (Test-Path $wwise)) {
+        $va += @("--voice-out", $VendorVoice, "--ffmpeg", $ffmpeg, "--starfield", $SF, "--wwise", $wwise, "--lips")
+    } else {
+        Write-Host "vendors: no ffmpeg / Wwise found: the answers stay silent unless -VendorVoice has them" -ForegroundColor Yellow
+    }
+    Run python -I scripts\npc\vendors.py @va
+    if ($LASTEXITCODE -ne 0) { Fail "vendors" }
+    $Vendors = Join-Path $Work "vendors.json"
+}
+# small talk (2026-12-04; docs\npc\small-talk.md): the NPCs' plain Skyrim questions and their voiced answers
+$talkJson = ""
+if ($TalkNpc.Count -eq 0 -and -not $NoTalk -and -not $NoActors) { $TalkNpc = $Actors }
+if ($TalkNpc.Count -gt 0 -and -not $NoTalk) {
+    Step "1c. small talk: $($TalkNpc -join ', ')"
+    $ta = @("--skyrim-data", $SKY, "--out", (Join-Path $Work "talk.json"))
+    foreach ($n in ($TalkNpc -join ",").Split(",")) { if ($n.Trim()) { $ta += @("--npc", $n.Trim()) } }
+    foreach ($n in ($TalkTopic -join ",").Split(",")) { if ($n.Trim()) { $ta += @("--topic", $n.Trim()) } }
+    $ffmpegT = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+    if (-not $ffmpegT) {
+        $ffmpegT = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+    }
+    $wwiseT = "C:\Audiokinetic\Wwise_2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe"
+    if ($ffmpegT -and (Test-Path $wwiseT)) {
+        $ta += @("--voice-out", $TalkVoice, "--ffmpeg", $ffmpegT, "--starfield", $SF, "--wwise", $wwiseT, "--lips")
+    } else {
+        Write-Host "small talk: no ffmpeg / Wwise found: the answers stay silent unless -TalkVoice has them" -ForegroundColor Yellow
+    }
+    Run python -I scripts\npc\small_talk.py @ta
+    if ($LASTEXITCODE -ne 0) { Fail "small talk" }
+    $talkJson = Join-Path $Work "talk.json"
+}
+# vendors' stock (2026-12-04, owner: "Yes, stock next"): with -Vendors and -Items the merchant chests' items get their
+# models converted here and become items in step 2e (vendor_stock.py; docs/npc/vendors.md "Stock")
+if ($Vendors -and $Items) { $args1 += @("--stock-from", (Resolve-Path $Vendors).Path) }
 Run python -I scripts\interior\make_skyrim_interior.py @args1
 if ($LASTEXITCODE -ne 0) { Fail "batch" }
 
@@ -316,10 +384,14 @@ if ($Navmesh) { $env:EXTERIOR_NAVMESH = Join-Path $navWork "exterior_navmesh.jso
 if ($Actors.Count -gt 0) { $env:ACTORS = Join-Path $Work "actors.json" }
 if ($Furniture) { $env:FURNITURE = Join-Path $Work "furniture.json" }
 if ($Items) { $env:ITEMS = Join-Path $Work "items.json" }
+if ($Vendors) { $env:VENDORS = (Resolve-Path $Vendors).Path }
+if ($Vendors -and $VendorVoice -and (Test-Path $VendorVoice)) { $env:VENDOR_VOICE = (Resolve-Path $VendorVoice).Path }
+if ($talkJson) { $env:TALK = $talkJson }
+if ($talkJson -and $TalkVoice -and (Test-Path $TalkVoice)) { $env:TALK_VOICE = (Resolve-Path $TalkVoice).Path }
 $env:PLUGIN_NAME = $Plugin
 Run dotnet run --project dotnet\PluginSpike -- $staging (Join-Path $staging "manifest.json") ("@" + (Join-Path $Work "cells.txt"))
 $rc = $LASTEXITCODE
-Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:SPIN_PARTS, Env:PLUGIN_NAME -ErrorAction SilentlyContinue
+Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:VENDORS, Env:VENDOR_VOICE, Env:TALK, Env:TALK_VOICE, Env:SPIN_PARTS, Env:PLUGIN_NAME -ErrorAction SilentlyContinue
 if ($rc -ne 0) { Fail "PluginSpike (paste its output: compile errors name the Mutagen property)" }
 
 if ($Navmesh) {

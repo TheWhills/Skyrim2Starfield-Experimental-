@@ -251,11 +251,24 @@ SETTLED_STAGE = 1000.0                   # past every stage (Skyrim stages are 0
 # a variable of a reference's Papyrus script (Hod's sawmill: ResourceObjectSawRiverwood's state): only that script,
 # converted, can answer
 SCRIPT_STATE = {F["GetVMScriptVariable"]}
+# Skyrim's clock (GLOB 0x35-0x39: GameYear, GameMonth, GameDay, GameHour, GameDaysPassed; verified in Skyrim.esm)
+CLOCK_GLOBALS = {0x35, 0x36, 0x37, 0x38, 0x39}
 STORY_ALIAS = {F[n] for n in ("GetIsAliasRef", "GetInCurrentLocAlias", "IsInSameCurrentLocAsRefAlias",
                               "LocAliasHasKeyword")}
 OPS = {0: lambda a, b: a == b, 1: lambda a, b: a != b, 2: lambda a, b: a > b, 3: lambda a, b: a >= b,
        4: lambda a, b: a < b, 5: lambda a, b: a <= b}
 QUEST_START_ENABLED = 0x0001
+# Faction ranks (2026-12-04, owner's small-talk rollout: Vignar asked "as the new Jarl", Brill about "the change in
+# government"). Skyrim.esm, verified 2026-12-04:
+#  - every jarl and steward holds the job at rank -1; the sitting ones (Balgruuf, Proventus, Ulfric, Korir, Laila,
+#    Igmund ...) are GovRuling 0, their civil-war replacements (Vignar, Brill, Brunwulf, Kraldar ...) GovRuling -1;
+#  - merchants hold their job at -1 too (Belethor, Lucan, Ulfberth: JobMerchantFaction -1), and their trade lines,
+#    GetInFaction(JobMerchantFaction) == 1, play from the start.
+# So a listed rank counts as a member (as before), except the civil war's: GovRuling / GovExiled at -1 are not, and a
+# jarl or steward job at -1 is held only by the ruling side (GovRuling >= 0). A supported hypothesis: the civil war's
+# setup hands the jobs to the ruling side at run time.
+GOV_RULING, GOV_EXILED = 0x3662A, 0x36629
+CIVIL_WAR_JOBS = {0x50920, 0x50922}       # JobJarlFaction, JobStewardFaction
 
 
 class World:
@@ -331,12 +344,24 @@ def evaluate(c: Dict, speaker: Dict, world: World) -> Tuple[Optional[bool], str]
     p1 = c.get("param1")
     if f in AMBIENT:
         return None, "ambient"
-    if f in (F["GetPCIsRace"], F["GetPCIsSex"], F["GetPCIsClass"]):
+    if f == F["GetPCIsSex"]:
+        # 2026-12-05 (owner: "Should sigrid have dialogue", then "Yes, body sex"): decided in game instead, as
+        # Starfield's GetIsSex on the player (player_sex_conditions)
+        return None, "player_sex"
+    if f in (F["GetPCIsRace"], F["GetPCIsClass"]):
         return None, "player"
     if p1 in world.settled and f in SETTLED_FUNCTIONS:
         v = {F["GetStage"]: SETTLED_STAGE, F["GetStageDone"]: 1.0, F["GetQuestCompleted"]: 1.0,
              F["GetQuestRunning"]: 0.0}[f]
         return op(v, want), "settled"
+    if world.settled and f == F["GetVMQuestVariable"]:
+        # 2026-11-30 (owner: Saffir / Amren, Adrianne / Idolaf stand at one spot all day): a quest script's variables
+        # are 0 at the start, but a settled game is past the scripts that set them (DialogueWhiterun's
+        # EstablishScene_var / pAmrenScene_var: the intro scenes played) - only the script can answer
+        return None, "script"
+    if world.settled and f == F["GetGlobalValue"] and p1 in CLOCK_GLOBALS:
+        # the clock moves on in a settled game: GameHour >= 8 and < 20 holds by day, not at the start's hour
+        return None, "ambient"
     if f in START_ZERO:
         return op(0.0, want), "start"
     if f in STORY_ALIAS:
@@ -371,9 +396,15 @@ def evaluate(c: Dict, speaker: Dict, world: World) -> Tuple[Optional[bool], str]
         if f == F["GetPCInFaction"]:
             who = world.npcs.get(0x7, {"factions": []})
         ranks = dict(who.get("factions", []))
+        member = p1 in ranks
+        if member and ranks[p1] < 0:
+            if p1 in (GOV_RULING, GOV_EXILED):
+                member = False
+            elif p1 in CIVIL_WAR_JOBS:
+                member = ranks.get(GOV_RULING, -1) >= 0
         if f == F["GetFactionRank"]:
             return op(float(ranks.get(p1, -1)), want), "start"
-        return op(1.0 if p1 in ranks else 0.0, want), "start"
+        return op(1.0 if member else 0.0, want), "start"
     if f == F["GetRelationshipRank"]:
         if player or p1 in PLAYER_FORMS:
             return op(0.0, want), "start"           # strangers: acquaintance (0) with everyone at the start
@@ -389,15 +420,9 @@ def evaluate(c: Dict, speaker: Dict, world: World) -> Tuple[Optional[bool], str]
     return None, "unknown"
 
 
-def verdict(info: Dict, speaker: Dict, world: World, quest: Optional[int] = None,
-            lenient=frozenset({"ambient"})) -> Tuple[str, List[str]]:
-    """('keep' | 'ambient' | 'drop', reasons) of an INFO said by speaker at the start of a new game: its topic's quest
-    must run from the start, and the quest's dialogue conditions with the INFO's own (AND of OR groups, as the
-    engine reads them: a condition with the OR flag joins the next one) must pass. Undecided groups: 'ambient' when
-    only ambient conditions are undecided (kept: they hold some of the time), else 'drop'."""
-    reasons = []
-    if quest is not None and not world.running(quest):
-        return "drop", [f"quest {quest:08X} not running at the start"]
+def _groups(info: Dict, world: World, quest: Optional[int]) -> List[List[Dict]]:
+    """The quest's dialogue conditions and the INFO's own as the engine reads them: AND of OR groups (a condition
+    with the OR flag joins the next one)."""
     conds = list(world.quest_conditions.get(quest, [])) + list(info.get("conditions", []))
     groups, cur = [], []
     for c in conds:
@@ -407,8 +432,38 @@ def verdict(info: Dict, speaker: Dict, world: World, quest: Optional[int] = None
             cur = []
     if cur:
         groups.append(cur)
+    return groups
+
+
+def player_sex_conditions(info: Dict, speaker: Dict, world: World, quest: Optional[int] = None) -> List[Dict]:
+    """The player-sex conditions a line kept under verdict's 'player_sex' needs in game (2026-12-05, owner: Sigrid's
+    lines to a man or a woman, "Yes, body sex"): every AND group left open only by GetPCIsSex, as Starfield's GetIsSex
+    run on the player (verified in Starfield.esm: MQ302b's Male/FemaleVictim packages, CTDA function 70, run on
+    reference 0x14, param 1 = 0 male / 1 female, the same numbers as Skyrim's GetPCIsSex). [{sex, op, value, or}];
+    'or' joins the next one, as Skyrim's flag. A group that some other condition already passes needs none."""
+    out = []
+    for g in _groups(info, world, quest):
+        vals = [(evaluate(c, speaker, world), c) for c in g]
+        if any(v is True for (v, _k), _c in vals):
+            continue
+        open_ = [c for (v, k), c in vals if v is None and k == "player_sex"]
+        if open_ and len(open_) == sum(1 for (v, _k), _c in vals if v is None):
+            out += [{"sex": int(c.get("param1") or 0), "op": int(c.get("op", 0)), "value": float(c.get("value", 1.0)),
+                     "or": i + 1 < len(open_)} for i, c in enumerate(open_)]
+    return out
+
+
+def verdict(info: Dict, speaker: Dict, world: World, quest: Optional[int] = None,
+            lenient=frozenset({"ambient"})) -> Tuple[str, List[str]]:
+    """('keep' | 'ambient' | 'drop', reasons) of an INFO said by speaker at the start of a new game: its topic's quest
+    must run from the start, and the quest's dialogue conditions with the INFO's own (AND of OR groups, as the
+    engine reads them: a condition with the OR flag joins the next one) must pass. Undecided groups: 'ambient' when
+    only ambient conditions are undecided (kept: they hold some of the time), else 'drop'."""
+    reasons = []
+    if quest is not None and not world.running(quest):
+        return "drop", [f"quest {quest:08X} not running at the start"]
     undecided = set()
-    for g in groups:
+    for g in _groups(info, world, quest):
         vals = [(evaluate(c, speaker, world), c) for c in g]
         if any(v is True for (v, _k), _c in vals):
             continue

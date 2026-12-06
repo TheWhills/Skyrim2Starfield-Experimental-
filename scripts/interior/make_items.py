@@ -25,6 +25,10 @@ as statics):
     reference is shifted back by the same amount (origin_offset_m), so the item stands where Skyrim put it.
 Each reference keeps Skyrim's position, rotation, scale, Initially Disabled and Don't Havok Settle flags; its owner
 (XOWN) is recorded but not written yet (no ownership: taking is not stealing).
+
+Vendors' stock (2026-12-04, owner: "Yes, stock next"): with <work>\\stock.json (batch --stock-from, vendor_stock.py) the
+items in the merchant chests' lists are made too, as the placed ones are (books and soul gems as clutter, MISC); the
+stock (chests, lists, items) is copied into items.json "stock" for PluginSpike, which rebuilds the lists.
 """
 import argparse
 import json
@@ -94,7 +98,7 @@ def u32(d, p=0):
 
 def skyrim_kind(sig: str, edid: str, model: str, flags: int) -> str:
     """drink / food / potion of a Skyrim ALCH ("ALCH") or INGR ("INGR") by its ENIT flags and words; misc for MISC."""
-    if sig == "MISC":
+    if sig in ("MISC", "BOOK", "SLGM"):            # books and soul gems (vendors' stock): clutter-like items
         return "misc"
     if sig == "INGR":
         return "food"
@@ -274,11 +278,13 @@ def skyrim_base(subs):
     return {"edid": d.get(b"EDID", b"").split(b"\0")[0].decode("latin-1"), "name": name,
             "model": d.get(b"MODL", b"").split(b"\0")[0].decode("latin-1"),
             "value": (struct.unpack_from("<i", enit)[0] if len(enit) >= 4
-                      else struct.unpack_from("<i", d[b"DATA"])[0] if len(d.get(b"DATA", b"")) == 8 else 0),
+                      else struct.unpack_from("<i", d[b"DATA"])[0] if len(d.get(b"DATA", b"")) == 8
+                      else struct.unpack_from("<i", d[b"DATA"], 8)[0] if len(d.get(b"DATA", b"")) == 16 else 0),
             "flags": u32(enit, 4),
-            # ALCH DATA: weight; MISC / INGR DATA: value, weight
+            # ALCH DATA: weight; MISC / INGR / SLGM DATA: value, weight; BOOK DATA: flags, type, teaches, value, weight
             "weight": (struct.unpack_from("<f", d[b"DATA"])[0] if len(d.get(b"DATA", b"")) == 4
-                       else struct.unpack_from("<f", d[b"DATA"], 4)[0] if len(d.get(b"DATA", b"")) == 8 else 0.0),
+                       else struct.unpack_from("<f", d[b"DATA"], 4)[0] if len(d.get(b"DATA", b"")) == 8
+                       else struct.unpack_from("<f", d[b"DATA"], 12)[0] if len(d.get(b"DATA", b"")) == 16 else 0.0),
             "bounds": bounds}
 
 
@@ -293,7 +299,7 @@ def ref_info(subs):
     return base, owner
 
 
-def build(cells, ix, manifest, donors, names, convert_dir, read_physics, bounds_of, align=True):
+def build(cells, ix, manifest, donors, names, convert_dir, read_physics, bounds_of, align=True, stock=None):
     """items.json content and the item NIFs to write ({path relative to meshes: bytes}).
     cells: [cell.json dicts]; ix: Skyrim Index (subs / records / kind); manifest: {"meshes\\<skyrim model>" lower: our
     model}; donors: starfield_donors(); names: Skyrim string id -> text; read_physics(donor) -> with_physics args or
@@ -327,6 +333,20 @@ def build(cells, ix, manifest, donors, names, convert_dir, read_physics, bounds_
                          "owner": f"{owner & 0xFFFFFF:06X}:Skyrim.esm" if owner else None})
     out = {"bases": bases, "refs": refs, "skipped": skipped}
     out.update(settle_stacks(refs, bases))
+    if stock:
+        # vendors' stock: every item vendor_stock.py marked (not gold: credits, PluginSpike), made as the placed ones
+        for key, leaf in sorted(stock["leaves"].items()):
+            if not leaf["stock"] or re.search(SKYRIM_MISC_SKIP_RX, leaf["edid"], re.I) or key in bases:
+                continue
+            if key in skipped_keys(skipped):
+                continue
+            got = make_base(key, int(key.split(":")[0], 16), ix, manifest, donors, names, convert_dir, read_physics,
+                            bounds_of, align, nifs, bodies)
+            if isinstance(got, str):
+                skipped.append({"base": key, "edid": leaf["edid"], "why": got, "stock": True})
+            else:
+                bases[key] = got
+        out["stock"] = stock
     return out, nifs
 
 
@@ -517,6 +537,10 @@ def main(argv=None):
     ext = None if a.no_exterior else read_exterior(a.work)
     if ext:
         cells.append(ext)
+    stock = None
+    if os.path.exists(os.path.join(a.work, "stock.json")):
+        with open(os.path.join(a.work, "stock.json"), encoding="utf-8") as fh:
+            stock = json.load(fh)
     convert_dir = os.path.join(a.work, "convert")
     man_path = os.path.join(convert_dir, "manifest.json")
     if not os.path.exists(man_path):
@@ -558,7 +582,8 @@ def main(argv=None):
     names = npc_records.skyrim_names(bsa.SkyrimArchives(a.skyrim_data))
     ix = packages.Index(a.skyrim)
     try:
-        out, nifs = build(cells, ix, manifest, donors, names, convert_dir, read_physics, bounds_of, not a.no_align)
+        out, nifs = build(cells, ix, manifest, donors, names, convert_dir, read_physics, bounds_of, not a.no_align,
+                          stock)
     finally:
         ix.close()
     for model, data in nifs.items():
@@ -588,7 +613,11 @@ def main(argv=None):
         print(f"  {(b['family'] or b['kind']):7} {b['edid'][:28]:28} x{by_base.get(k, 0):<3} -> {b['donor_edid'][:40]:40} "
               f"size {b['size_m']} vs {b['donor_size_m']} (fit {b['fit']})")
     for s in out["skipped"]:
-        print(f"  skipped {s['edid']}: {s['why']} (left as a static)")
+        print(f"  skipped {s['edid']}: {s['why']}" + (" (left out of the stock)" if s.get("stock") else " (left as a static)"))
+    if stock:
+        made = sum(1 for k, v in stock["leaves"].items() if v["stock"] and k in out["bases"])
+        print(f"vendors' stock: {made} of {sum(v['stock'] for v in stock['leaves'].values())} items made "
+              f"({len(stock['lists'])} lists, {len(stock['chests'])} chests)")
     print(f"-> {path}")
     return 0
 

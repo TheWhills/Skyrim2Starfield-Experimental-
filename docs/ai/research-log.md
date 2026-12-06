@@ -436,3 +436,120 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   SourceSoftAdditive, no EmissiveOnlyEffect; WaterJetTile_Ribbon_01 adaptive emittance; FiresGeneric (our effect
   template) EmissiveOnlyEffect true + adaptive emittance 5000: **verified**. Effect BlendingMode values in vanilla:
   SourceSoftAdditive 254, Additive 220, AlphaBlend 3, DestinationInvertedSoftAdditive 3, others 1: **verified**.
+- Lit emission (2026-11-29, Claude; docs/interior/lit-emission.md). **Verified**:
+  - WRIntWallStr01WinB shape 3 is environment-map type, SLSF1 A2400380, SLSF2 00008021, emissive (0.882, 1, 1) x 1.5.
+  - Own_Emit is on 2,423 of 2,423 lit shapes of Whiterun's interiors batch, but only 88 shapes in 68 models have a
+    non-black colour. In the exterior export, 41 shapes in 27 models do.
+  - ColorEmissive.mat is the lit emissive shader model: 554 vanilla materials resolve to it, 317 of them with slot 7.
+  - Vanilla `_emissive.dds` textures are BC1_UNORM_SRGB (151 of 151 sampled).
+  - The converter writes the ColorEmissive layout on the real NIFs (offline, scratch staging).
+
+  **Supported hypothesis**:
+  - Skyrim's glow = albedo x EmitColor (x the glow map, Glowmap technique only), from Community Shaders'
+    Lighting.hlsl. The later part of the file was read only as a summary.
+  - LuminousEmittance is in nits on the same scale as our lights' lumens.
+
+  **Unresolved**: how bright the glass looks in game.
+- 2026-12-01 Starfield light / shadow probe (lighting-model.md "Probe: Starfield's lights, shadows and interior sun"):
+  **verified** - interior directional with SunlightShadows, ContactShadowComponent, FalloffExponent 0.2 - 0.5 and
+  Rectangle area shadow spots change nothing measurable in Dragonsreach's lab; **supported hypothesis** - Starfield's
+  interior sun only lights sky-lit / space cells, XCLL's Unknown1 holds inherit bits (0x79F on 11,430 interiors),
+  LIGH flag 0x1000 marks daylight-linked lights.
+- 2026-12-01 light study (lighting-model.md "Light study"): **verified** - a spot is about 4x an omni of the same
+  lumens on axis at any cone 90 - 150; spot axis local +X, (0, 270, 0) down, Y tilts along x, X along y;
+  PlacedObject.Lighting.Fade1PlusMinus is a multiplier (0 = off), Fov90PlusMinus adds to the cone, PlacedObject.Radius
+  offsets the radius. **Correction:** SHADOW_SPOT_LUMENS 0.37 assumed lumens spread over the cone (they are not).
+- 2026-12-01 light spread across a floor (lighting-model.md "Light spread across a floor"): **verified** - a point
+  light's spread matches the measured model and, at the same radius, Skyrim's linearised curve within 5 % to 6 m;
+  a 150 degree down spot hung 3 m up pools (fades well inside its cone), hung 6 m up spreads evenly; a 45 degree
+  tilted 90 degree spot lays a long raking pool; PlacedObject fade 0.5 halves the light at every distance.
+- 2026-12-02 Skyrim twin (lighting-model.md "The Skyrim twin"): **verified** in Skyrim - light adds in display units
+  (ladder linear in fade); a light's own display light is N.L x (1 - (d/R)^2) x fade (shader formula, within 0.02);
+  Dragonsreach's ambient 0.15 display units. **Verified** in Starfield - display ~ light^0.72 (each lumen doubling x3
+  linear) under image space 1C6C37. **Supported hypothesis:** a converted light should add (A + L)^1.39 - A^1.39, not
+  L^2.2 (correction to lightmodel._seen_linear's use for converted lights / the rig's targets).
+- 2026-12-02 Starfield's shaders read (lighting-model.md "What Starfield's shaders say"): **verified** - point-light
+  falloff `saturate(1 - (k d^2)^e)^2 / (d^2 + 1)`, e = 4 matching the spread cell within 0.02; the shader has a
+  no-inverse-square path (per-light bit), its record field **unresolved** (LIGH flag 128 showed no effect). **Verified**
+  HDRComposite order: bloom, exposure, curve (none / ACES fit / ACESReference with W, E / Hable piecewise), cinematic
+  (saturation, tint, brightness, contrast, fade), S-curve + gamma, 16^3 LUT. **Supported hypothesis (strong):** our
+  1C6C37 rooms tone-map with GlobalImageSpace's ACESReference W 11.2 E 0.7, which reproduces the measured "x3 per
+  doubling, rolling off above linear 0.3"; display ~ light^0.72 holds in darks / lower mids only (correction). LGT_NoLut's
+  LUT is the identity and its cinematic block neutral, so the colour gap is upstream of post-processing (supported).
+- 2026-12-02 light flags in game (lighting-model.md "Flag 64 drops the inverse square"): **verified** - LIGH flag 64
+  removes the inverse square on omni, shadow-spot and non-shadow-spot lights (centre 10.7 - 11.8x the control at 3 m,
+  1 / (d^2 + 1) predicts 10x; omni 6 m = 3 m; profile = the window `saturate(1 - (d/R)^8)^2 x N.L` within 0.04);
+  flag 128 keeps the inverse square and cuts a spot's pool to a disc sized by its cone, nothing on an omni; flag 1 no
+  effect. **Supported hypothesis:** Mutagen's names are one bit off here (64 = DisableDistanceAttenuation, 128 = beam
+  / direct-spot mode). **Correction:** the converter's LIGHT_DISTANCE_ATTENUATION off sets 128, the wrong bit.
+  **Unresolved:** whether 64 also drops specular or shadows.
+- 2026-12-02 Dragonsreach with flag 64 (lighting-model.md "Dragonsreach with flag 64"): **verified** in game - the
+  flag changes a real room (the 2026-12-01 settings +1.5 .. +3.3 stops); with Skyrim's window (exponent 1) and the
+  daylight / hearth boosts back at x1 the lab lands -0.04 .. +0.60 stop on Skyrim at four spots. The other Whiterun
+  rooms under flag 64: **unresolved** (not measured).
+- 2026-12-02 three more Whiterun rooms with flag 64 (lighting-model.md "Three more Whiterun rooms with flag 64"):
+  **verified** in game - the converted lights alone (flag 64) leave the Bannered Mare, the Drunken Huntsman and
+  Warmaiden's about 1 stop under Skyrim on the open floor (mean signed -0.51 over 12 spots); Dragonsreach's fill
+  settings bring them to mean |0.51| (Warmaiden's |0.23|), erring bright beside windows and in the Drunken Huntsman's
+  bedroom (+1.0 .. +1.4). **Supported hypothesis:** the fill rig should go to every room, with less fill near windows
+  and in small rooms; not built.
+- 2026-12-02 Lux in Whiterun (lighting-model.md "What Lux does to Whiterun's interiors"): **verified** from the data -
+  Lux disables 313 of 328 vanilla lights and places 429; templates ambient 10 - 20 grey (vanilla 57, 53, 49); one or two
+  high, down-pointing shadow spots per room (9 - 60 m, fade 1 - 12) carry the light; flames 255, 143, 43; window fills
+  beige / grey; image space neutral (contrast 1, adaptation 1). **Supported hypothesis:** a high shadow key spot per
+  room (flag 64) would give our rooms Skyrim's depth better than more fill; not tried. Lux's look in game: not seen.
+
+## 2026-12-02: what the downloaded Lux needs from `Lux - Resources.esp` (Claude)
+- **Verified** (Mutagen `SkyLightTwin overlay` over Skyrim.esm + the archive's `Lux - Master plugin.esm` renamed to
+  `Lux - Resources.esp` + Lux.esp; fo4land read of the renamed file): the archive's master plugin has masters
+  Skyrim.esm and Dawnguard.esm, flags 0x201 (ESM, ESL), 13 STAT and 3 LIGH, own IDs 0x800 - 0x810. Across the 653
+  interior cells Lux.esp touches, references to `Lux - Resources.esp` IDs it lacks stay unresolved (358 references;
+  also Dragonborn 78, HearthFires 77, Dawnguard 31, those plugins not loaded). Whiterun: the Bannered Mare's base 000811
+  only; the Drunken Huntsman, Warmaiden's, Dragonsreach and Jorrvaskr resolve fully.
+- **Supported hypothesis:** the real `Lux - Resources.esp` is a separate Lux download that holds these records (and
+  Lux's meshes: the archive has plugins only). **Unresolved:** what base 000811 is.
+- **Verified** (later the same day): it is Lux Via's "Optional Lux Resource pack" (Nexus SSE 63588, 2.2; also inside
+  Lux Via's main archive): `Lux - Resources.esp` (22 375 bytes, masters Skyrim.esm, flags 0x201) plus
+  `Lux - Resources.bsa` and `Lux - Resources - Textures.bsa`. With it and Update / Dawnguard / HearthFires / Dragonborn
+  loaded, `SkyLightTwin overlay` resolves every reference in the 725 cells (0 unresolved). The Bannered Mare's lights
+  are unchanged by it; base 000811 resolves to two MoveableStatic Lux_LanternWhiterunHanging02. Note: with the DLC
+  loaded the overlay also lists 72 cells only Update / the DLC edit (winner not Lux.esp).
+
+## 2026-12-03 Warmth of the converted interiors (Claude)
+- **Verified:** converted Whiterun colour textures equal Skyrim's (12 maps: mean luminance, red / blue, saturation).
+- **Verified:** one converted hearth-coloured light on Skyrim's wood floor is as orange in Starfield as in Skyrim (red /
+  blue at the pool's centre 4.33 vs 4.22); white and window lights come out about 0.35 cooler.
+- **Verified:** WhiteRunIntIS's grade (contrast 1.22, saturation 0.95) accounts for part of Skyrim's warmth on the
+  reference shots; the converted rooms' warmth is flat across brightness where Skyrim's rises with it.
+- **Supported hypothesis:** the low hearth lights turned into upward shadow spots take the fire's orange off the floor
+  and walls; the Bannered Mare lab with them as point lights and the fill for the ambient share only: main room warmth
+  2.13 -> 2.89 (Skyrim ungraded 3.22) at the same 0.48 stop error. docs/interior/lighting-model.md "Warmth".
+
+## 2026-12-03 The low-hearth rule on three lab rooms (Claude)
+- **Verified (light lab, vanilla Skyrim shots):** low shadow lights kept as point lights (PluginSpike SHADOW_LIGHTS hang)
+  and left out of the fill target with the window lights (fill_without_daylight "low"): Bannered Mare 0.48 stops mean
+  (as now), main-room warmth 2.13 -> 2.87, warmth now rising with brightness; Warmaiden's 0.34 -> 0.33, warmth
+  unchanged; Dragonsreach unchanged (no low shadow lights).
+- **Verified:** the ambient-share-only fill (noday=2) that matched the Bannered Mare leaves Warmaiden's 1 - 2 stops dark
+  (mean 1.46 / 0.91): the converted candles and chandelier do not carry Skyrim's light alone. Corrects the earlier
+  one-room hypothesis. docs/interior/lighting-model.md "The low-hearth rule on three lab rooms".
+- **Verified (installed Whiterun build, same spots):** with the rule, mean stops off vanilla Skyrim: Bannered Mare
+  0.85 -> 0.48, Drunken Huntsman 0.43 -> 0.18 (warmer at all four spots), Dragonsreach 0.61 -> 0.62, Warmaiden's
+  0.34 -> 0.33.
+- **2026-12-03, six more Whiterun rooms (Claude), verified in game:** installed build vs vanilla Skyrim at the same
+  spots, mean stops: Temple 0.17, catacombs 0.48, Underforge 0.55 (bright, flat), Jorrvaskr 0.58 (fire pit far less
+  warm), Belethor's 0.89 (window side -1.3 / -1.6, as Dragonsreach). Unresolved: the catacombs' floor candle clusters
+  render as flat glowing wax without flames. Breezehome not comparable (vanilla is unfurnished until bought; 379 of 465
+  refs enable-parented, all converted). docs/interior/lighting-model.md "Six more Whiterun rooms".
+
+## 2026-12-04 How vendors work in Skyrim and Starfield (Claude)
+- **Verified** (Skyrim.esm, Starfield.esm): both games make a vendor from a faction with the vendor flag (DATA 0x4000)
+  whose VENC names a placed, persistent, respawning container (the stock: Skyrim's hidden merchant chest, Starfield's
+  invisible containermarker.nif container), VEND a keyword form list (what it trades) and VENV hours / radius / buy
+  flags. Skyrim's radius is a u32 in units, Starfield's a float (supported: metres).
+- **Verified**: Skyrim opens the menu from OfferServicesTopic (DialogueGeneric, 33 responses; generic one on
+  GetInFaction JobMerchantFaction), whose fragment calls ShowBarterMenu (44 TIF fragments do).
+- **Supported** (script string table): Starfield's vendor scenes give the NPC's answer the attached
+  VendorInfoScript, which calls ShowBarterMenu on the player's dialogue target when the line ends.
+- **Unresolved**: whether a topic-based player choice shows in Starfield's dialogue menu, or only scene player
+  actions do. Details: docs/npc/vendors.md.

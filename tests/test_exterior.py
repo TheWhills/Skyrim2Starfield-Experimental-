@@ -37,6 +37,14 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(ex.classify(ref("4", t="Activator", model=""))[1], "no_model")
         self.assertEqual(ex.classify(ref("5", model="markers\\xmarker.nif"))[1], "editor_marker")
         self.assertEqual(ex.classify(ref("6", t="MovableStatic", model="effects\\ambient\\fog01.nif"))[1], "effect")
+        # 2026-11-30: Skyrim's open fires convert (Whiterun's fire pits were empty); dust beams stay out
+        self.assertEqual(ex.classify(ref("6f", t="MovableStatic", model="Effects\\FXfireWithEmbers02.nif"))[0], "convert")
+        self.assertEqual(ex.classify(ref("6g", t="MovableStatic", model="Effects\\FXfireWithEmbersLogs01.nif"))[0], "convert")
+        self.assertEqual(ex.classify(ref("6h", t="MovableStatic", model="Effects\\Ambient\\FXAmbBeamDust01.nif"))[1], "effect")
+        from fo4sf import skyrimfire
+        for tex in ("textures\\effects\\FXembers.dds", "textures\\effects\\FXwoodBurning.dds", "textures\\effects\\FXFireAtlas04.dds"):
+            self.assertTrue(skyrimfire.is_fire_effect({"source": tex}), tex)
+        self.assertFalse(skyrimfire.is_fire_effect({"source": "textures\\effects\\VaporTile01.dds"}))
         self.assertEqual(ex.classify(ref("7", t="Flora", model="landscape\\plants\\tato.nif"))[0], "convert")
         self.assertEqual(ex.classify(ref("8", t="Activator", model="Water\\Water1024.nif"))[1], "water")
         self.assertEqual(ex.classify(ref("9", model="SetDressing\\WaterCooler\\WaterCooler01.nif"))[0], "convert")

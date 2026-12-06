@@ -5,6 +5,9 @@ install  : packs <staging>/{meshes,geometries,materials} into "FO4Port - Main.ba
            in %LOCALAPPDATA%\\Starfield\\Plugins.txt. Starfield loads a plugin's "<name> - Main.ba2" automatically, so no
            ini change is needed. It refuses to overwrite existing files; everything it adds is recorded in
            Data/FO4Port.deploy.json.
+           With <staging>/sound (2026-12-04, vendors' voice lines: .wem + .ffxanim under sound\\voice\\<plugin>\\<voice
+           type>): "FO4Port - Voices_en.ba2", uncompressed, as the DLCs' voice archives are (SFBGS050 - Voices_en.ba2:
+           10,271 .wem, none compressed).
 uninstall: removes exactly what the manifest lists, including the Plugins.txt line.
 
 usage: python deploy_starfield.py install|uninstall --staging <dir> --starfield <game dir> [--dry-run]
@@ -23,9 +26,10 @@ import tempfile
 PLUGIN = "FO4Port.esm"
 ARCHIVE = "FO4Port - Main.ba2"
 TEX_ARCHIVE = "FO4Port - Textures.ba2"
+VOICE_ARCHIVE = "FO4Port - Voices_en.ba2"
 MANIFEST = "FO4Port.deploy.json"
 MAIN_DIRS = ("meshes", "geometries", "materials")
-DEPLOYED_FILES = frozenset((PLUGIN, ARCHIVE, TEX_ARCHIVE))
+DEPLOYED_FILES = frozenset((PLUGIN, ARCHIVE, TEX_ARCHIVE, VOICE_ARCHIVE))
 _UNSET = object()
 
 
@@ -33,10 +37,11 @@ def use_plugin(name):
     """Deploy another plugin than FO4Port.esm (--plugin, 2026-11-29: a city's interiors in their own plugin, e.g.
     SkyrimWhiterun.esm): its archives "<stem> - Main.ba2" / "<stem> - Textures.ba2" and manifest "<stem>.deploy.json",
     so the two installs are independent."""
-    global PLUGIN, ARCHIVE, TEX_ARCHIVE, MANIFEST, DEPLOYED_FILES
+    global PLUGIN, ARCHIVE, TEX_ARCHIVE, VOICE_ARCHIVE, MANIFEST, DEPLOYED_FILES
     stem = os.path.splitext(name)[0]
     PLUGIN, ARCHIVE, TEX_ARCHIVE, MANIFEST = name, f"{stem} - Main.ba2", f"{stem} - Textures.ba2", f"{stem}.deploy.json"
-    DEPLOYED_FILES = frozenset((PLUGIN, ARCHIVE, TEX_ARCHIVE))
+    VOICE_ARCHIVE = f"{stem} - Voices_en.ba2"
+    DEPLOYED_FILES = frozenset((PLUGIN, ARCHIVE, TEX_ARCHIVE, VOICE_ARCHIVE))
 
 
 def plugins_txt_path():
@@ -158,7 +163,7 @@ def write_lines(p, lines, original=None):
     atomic_write_bytes(p, render_lines(lines, original), ".fo4port-plugins-", expected_current=original)
 
 
-def build_archive(a, out, folders, fmt):
+def build_archive(a, out, folders, fmt, compression="Default"):
     tool = os.path.join(a.starfield, "Tools", "Archive2", "Archive2.exe")
     if not os.path.exists(tool):
         sys.exit(f"Archive2 not found at {tool} (install the Starfield Creation Kit)")
@@ -166,7 +171,7 @@ def build_archive(a, out, folders, fmt):
     with tempfile.TemporaryDirectory(prefix=".fo4port-archive-", dir=os.path.dirname(os.path.abspath(out))) as temporary:
         fresh = os.path.join(temporary, os.path.basename(out))
         r = subprocess.run([tool, ",".join(folders), f"-create={fresh}", f"-root={a.staging}", f"-format={fmt}",
-                            "-compression=Default"], cwd=a.staging, capture_output=True, text=True)
+                            f"-compression={compression}"], cwd=a.staging, capture_output=True, text=True)
         if r.returncode != 0 or not os.path.isfile(fresh):
             sys.exit("Archive2 failed (no successful fresh output):\n" + r.stdout + r.stderr)
         with open(fresh, "rb") as stream:
@@ -235,7 +240,9 @@ def install(a):
         sys.exit(f"{PLUGIN} not found in staging")
     main_dirs = [d for d in MAIN_DIRS if os.path.isdir(os.path.join(a.staging, d))]
     has_tex = os.path.isdir(os.path.join(a.staging, "textures"))
+    has_voice = os.path.isdir(os.path.join(a.staging, "sound"))
     targets = [os.path.join(data, PLUGIN), os.path.join(data, ARCHIVE)] + ([os.path.join(data, TEX_ARCHIVE)] if has_tex else [])
+    targets += [os.path.join(data, VOICE_ARCHIVE)] if has_voice else []
     clash = [t for t in targets if os.path.exists(t)]
     if clash:
         sys.exit("refusing to overwrite existing files:\n  " + "\n  ".join(clash))
@@ -251,6 +258,9 @@ def install(a):
     if has_tex:
         built.append(os.path.join(a.staging, TEX_ARCHIVE))
         build_archive(a, built[2], ["textures"], "DDS")
+    if has_voice:
+        built.append(os.path.join(a.staging, VOICE_ARCHIVE))
+        build_archive(a, built[-1], ["sound"], "General", "None")
     for index, b in enumerate(built):
         with open(b, "rb") as f:
             head = f.read(4)

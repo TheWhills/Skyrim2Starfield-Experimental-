@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from fo4sf import exterior, fo4land, skyriminterior, skyrimrefs  # noqa: E402
+from fo4sf import exterior, fo4land, lightmodel, lightoverlay, skyriminterior, skyrimrefs  # noqa: E402
 
 
 FURNITURE_TYPES = ("Furniture", "IdleMarker")
@@ -52,6 +52,29 @@ def exterior_furniture(esm, around, radius, world="Tamriel"):
 
 
 ITEM_TYPES = ("Ingestible", "Ingredient", "MiscItem")       # make_items.py's (food, drink, potions, ingredients, clutter)
+
+
+def vendor_stock_models(esm, vendors_json, by_model):
+    """Vendors' stock (2026-12-04, vendor_stock.py): each vendor's merchant chest walked to its items; the models of
+    the items converted (STOCK_TYPES, not Skyrim's gold: Starfield's credits) join by_model. Returns the stock."""
+    import vendor_stock
+    from fo4sf import packages
+    with open(vendors_json, encoding="utf-8") as fh:
+        chests = vendor_stock.vendor_chests(json.load(fh)["vendors"])
+    ix = packages.Index(esm)
+    try:
+        stock = vendor_stock.collect(ix, chests)
+    finally:
+        ix.close()
+    added = 0
+    for k, leaf in sorted(stock["leaves"].items()):
+        if leaf["stock"] and not re.match(r"gold0", leaf["edid"], re.I):
+            key = exterior.source_key(leaf["model"])
+            if key not in by_model:
+                by_model[key] = {"model": leaf["model"], "type": vendor_stock.STOCK_TYPES[leaf["type"]], "formkey": k}
+                added += 1
+    print(f"vendors' stock: {vendor_stock.summary(stock)}; {added} more models to convert")
+    return stock
 
 
 def exterior_items(esm, around, radius, world="Tamriel"):
@@ -134,13 +157,67 @@ INTERIOR_LIGHTING = {"LIGHTING_TEMPLATE": "006658", "LIGHT_MERGE_M": "1", "IMAGE
 # 0.5 s), LIGHT_POWER 2.5 (10000 lm). 11:05 (Faendal's house, subtle flicker accepted): "let's tone it back down, the
 # light seems very bright right at the source" -> LIGHT_POWER 2 (8000 lm)
 # earlier defaults: a stored value equal to one of these was written by an older export, not by hand, and is updated
+# 2026-12-01 (owner: "Yes, Dragonsreach first"; docs/interior/lighting-model.md "Audit: how Starfield lights its own
+# warm interiors"): these rooms are lit by a Starfield rig (fo4sf.lightmodel.starfield_rig: kit spotlights solved to
+# Skyrim's light on the floors and walls) in place of the converted Skyrim lights, with no ambient of ours (the black
+# cube and the template's ambient, as every vanilla room audited)
+# 2026-12-01 (owner on rig v2: "very blown out, bright, light spots are spotty"): no room uses the rig now; the light
+# lab measured it 1 - 3 stops spottier than Skyrim at every gain (lighting-model.md "Light lab")
+STARFIELD_RIG_CELLS = set()
+RIG_LIGHTING = {"LIGHT_RIG": "starfield", "ENV_AMBIENT": "0", "CELL_AMBIENT": "template"}
+# 2026-12-01 (owner: "Try Dragonsreach"): the light lab's best (round 5, the Drunken Huntsman: the ground floor within
+# 0.2 stop of Skyrim with Skyrim's shape): the converted lights kept, Starfield's default radius window (exponent 4),
+# plus the rig's fill omnis (lightmodel.starfield_rig fill=True) at gain 0.7, and the ambient cube at 15
+# 2026-12-01 (owner: "Yes do that now", the windows' daylight and the fire pit's glow): the light lab on Dragonsreach
+# itself (S2SLightLab.esm, same spots as Skyrim): fill gain 1.0, the window lights x3 and 40 mired cooler, the hearth x4
+# (lightmodel.light_role) - every spot within 0.5 stop of Skyrim (0.7: -0.95 .. +0.23); lighting-model.md "Dragonsreach lab"
+# 2026-12-02 (owner: "Yes, switch it"): the converted lights now really drop the inverse square (LIGH flag 64; 128 never
+# did, lighting-model.md "Flag 64 drops the inverse square"), so the boosts that made up for their steep tail overshoot
+# (the lab, fill 0.7 / exponent 4 / day 3 / hearth 4 with flag 64: +1.5 .. +3.3 stops on Skyrim). The lab's best with
+# flag 64: fill 0.7, Skyrim's window (exponent 1), daylight and hearth x1, the fill solve's tone exponent 1.39 (the twin):
+# -0.04 .. +0.60 stops on Skyrim at the four spots (lighting-model.md "Dragonsreach with flag 64")
+# 2026-12-03 (owner: "Yes" to tuning the window lights in small rooms): the Bannered Mare gets the same fill, solved
+# without Skyrim's window lights (lightmodel.starfield_rig fill_without_daylight), which stay converted beside it. The
+# light lab against vanilla Skyrim at its four spots: the converted lights alone (in game until now) +0.69 / -1.60 /
+# +0.39 / -0.21 stops, mean 0.72; this fill +1.07 / -0.15 / +0.40 / +0.30, mean 0.48 (the fill with the window lights:
+# +1.34 / -0.16 / +0.96 / +0.32). The same against Skyrim with Lux: mean 0.97 -> 0.68 (lighting-model.md "Window lights
+# out of the fill"). Dragonsreach keeps its fill as it was (not measured without its window lights yet).
+# 2026-12-03 (owner: "eventually all of this needs to live in a converter that auto converts skyrims interiors and
+# lighting, not per cell ... not handcrafted per cell"; "Yes, make it automatic"): the fill is the converter's default for
+# every interior, no list of rooms. The two rooms the lab tuned (Dragonsreach, the Bannered Mare) had come out with the
+# same numbers; each room's fill is solved from its own Skyrim lights, windows and ambient (lightmodel.starfield_rig),
+# so nothing here is per room. The window fix (fill_without_daylight) is on for all, Dragonsreach included (its lab
+# value was measured without it; to be re-measured). --no-fill: the converted lights only, as before 2026-12-01.
+# 2026-12-03 (owner: "Investigate warmth", then "Yes test it"): a low shadow light (a hearth) stays a point light
+# (PluginSpike SHADOW_LIGHTS hang; as a spot it was aimed at the ceiling and the fire's orange missed the floor), and the
+# fill is solved without it as well as without the window lights (fill_without_daylight "low"), since it brings its own
+# light. Light lab against vanilla Skyrim, mean stops off at the four spots / room-spot warmth: the Bannered Mare 0.48 /
+# 2.13 -> 0.48 / 2.87 (Skyrim 3.98), Warmaiden's 0.34 -> 0.33 (warmth unchanged), Dragonsreach unchanged (no low shadow
+# lights). Filling only Skyrim's ambient share ("omni") left Warmaiden's 1 - 2 stops dark (lighting-model.md "Warmth").
+FILL = {"gain": 0.7, "ambient": 15.0, "tone": 1.39, "fill_without_daylight": "low",
+        "lighting": {"DAYLIGHT_POWER": "1", "DAYLIGHT_COOL_MIRED": "40", "HEARTH_POWER": "1", "SHADOW_LIGHTS": "hang"}}
+# a room the rule gets wrong goes here only with the reason, and the rule is fixed so it can come out again
+FILL_OFF_CELLS = {}
+
+
+def fill_for(cell: str, a=None):
+    """The fill setting for this room (FILL), or None: --no-fill, or the room is in FILL_OFF_CELLS."""
+    if getattr(a, "no_fill", False) or cell in FILL_OFF_CELLS:
+        return None
+    return FILL
+
+
+FILL_LIGHTING = {"LIGHT_RIG": "add", "LIGHT_RADIUS_EXPONENT": "1"}
 PREVIOUS_LIGHTING = {"LIGHT_POWER": {"4", "1.5", "2.5"}, "LIGHT_FLICKER": {"template"}, "LIGHT_MIRED_SHIFT": {"95"},
                      "LIGHT_RADIUS_EXPONENT": {"2"}}
 
 
-def write_lighting(work, cell, a):
+def write_lighting(work, cell, a, fill="default"):
     """<work>/convert/lighting.json (read by PluginSpike from its output folder): defaults for this cell, under
-    values already in the file (hand edits survive a re-export), under --lighting-template / --light-merge-m."""
+    values already in the file (hand edits survive a re-export), under --lighting-template / --light-merge-m. `fill`:
+    the room's fill setting (fill_for; "default": fill_for(cell, a)), None for no fill (its settings are taken out)."""
+    if fill == "default":
+        fill = fill_for(cell, a)
     path = os.path.join(work, "convert", "lighting.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     cfg = load(path) if os.path.exists(path) else {}
@@ -150,6 +227,19 @@ def write_lighting(work, cell, a):
         entry["LIGHTING_TEMPLATE"] = a.lighting_template
     if a.light_merge_m is not None:
         entry["LIGHT_MERGE_M"] = str(a.light_merge_m)
+    if cell in STARFIELD_RIG_CELLS:
+        entry.update(RIG_LIGHTING)
+    else:                                      # a room taken off the rig loses its rig settings (kept above)
+        for k in RIG_LIGHTING:
+            if entry.get(k) == RIG_LIGHTING[k]:
+                entry.pop(k)
+    if fill:
+        entry.update(FILL_LIGHTING)
+        entry.update(fill.get("lighting", {}))                     # the window daylight and the hearth
+    else:                                      # a room without the fill loses its fill settings (kept above)
+        for k, v in list(FILL_LIGHTING.items()) + list(FILL["lighting"].items()):
+            if entry.get(k) == v and INTERIOR_LIGHTING.get(k) != v:
+                entry.pop(k)
     cfg[cell] = entry
     save(path, cfg)
     return entry
@@ -166,7 +256,36 @@ ADAPT_LOOK = {"Settings.OverrideToneMapping": False, "Settings.Cinematic.ColorGr
               "Settings.Cinematic.TintColorValue.Value.z": 0.50196}
 
 
-def skyrim_grading(exports, image_spaces) -> dict:
+def load_overlay(a):
+    """The lighting mod overlay (--lighting-overlay, fo4sf.lightoverlay), or None: vanilla Skyrim's lighting."""
+    path = getattr(a, "lighting_overlay", "") or ""
+    if not path:
+        return None
+    ov = lightoverlay.load(path)
+    print(f"lighting overlay {path}: {' + '.join(ov.get('plugins', []))}, {len(ov.get('cells', {}))} interior cells")
+    return ov
+
+
+def overlaid(exports, ov, base_lights):
+    """The exports with the overlay laid over each cell it touches (fo4sf.lightoverlay.apply), with a line per cell."""
+    if not ov:
+        return exports
+    out = []
+    for e in exports:
+        n = lightoverlay.apply(e, lightoverlay.cell(ov, e["cell"]), ov.get("plugins", []), base_lights)
+        lo = n.get("lighting_overlay")
+        if lo:
+            print(f"  {e['cell']}: {lo['template']} / {lo['image_space']}: {len(lo['removed'])} vanilla lights removed, "
+                  f"{len(lo['changed'])} changed, {lo['added']} added ({lo['added_spots']} shadow spots, "
+                  f"{lo['added_initially_disabled']} initially disabled), {lo['other_refs_not_converted']} other "
+                  f"references of the mod not converted, {lo['unresolved']} unresolved")
+        else:
+            print(f"  {e['cell']}: not in the overlay (vanilla lighting)")
+        out.append(n)
+    return out
+
+
+def skyrim_grading(exports, image_spaces, by_formkey=None) -> dict:
     """Skyrim's final colour grade (IMGS CNAM saturation / brightness / contrast, TNAM tint amount + colour) of the image
     space most of the batch's cells use (2026-11-21, owner: "colors overall are different": Riverwood's FarmInteriorIS
     adds saturation 1.05, contrast 1.2, brightness 1.15 and a 5 % orange tint, which we did not carry). {} if none."""
@@ -174,7 +293,9 @@ def skyrim_grading(exports, image_spaces) -> dict:
     used = Counter((e.get("lighting") or {}).get("image_space") for e in exports)
     used.pop(None, None)
     for fk, _n in used.most_common():
-        ims = image_spaces.get(int(fk.split(":")[0], 16)) if image_spaces else None
+        # a lighting overlay's image spaces by formkey; Skyrim.esm's by FormID (another plugin's FormID is not Skyrim's)
+        ims = (by_formkey or {}).get(fk) or (image_spaces.get(int(fk.split(":")[0], 16))
+                                            if image_spaces and fk.endswith(":Skyrim.esm") else None)
         if ims:
             return dict(ims, formkey=fk)
     return {}
@@ -279,7 +400,10 @@ def cmd_export(a):
     work = outside_repo(a.work)
     os.makedirs(work, exist_ok=True)
     nav_defaults = load(a.navmesh_defaults) if a.navmesh_defaults else None
-    exp = skyriminterior.export_interior(a.skyrim, a.cell, navmesh_defaults=nav_defaults)
+    ov = load_overlay(a)
+    with fo4land.Plugin(a.skyrim) as p:
+        src = skyriminterior.Source(p, navmesh_defaults=nav_defaults)
+        exp = overlaid([src.export(a.cell)], ov, src.lights)[0]
     sub, skipped = exterior.select(exp, skyrimrefs.CONVERT_TYPES)
     by_model = {}
     for r in sub["refs"]:
@@ -290,7 +414,7 @@ def cmd_export(a):
     save(os.path.join(work, "export.json"), exp)
     save(os.path.join(work, "convert_input.json"), {"schema_version": 2, "cell": exp["cell"], "refs": models})
     save(os.path.join(work, "cell.json"), cell)
-    lighting = write_lighting(work, exp["cell"], a)
+    lighting = write_lighting(work, exp["cell"], a, None)   # no surfaces here, so no fill
     rep = {"cell": exp["cell"], "cell_formkey": exp["cell_formkey"], "refs": len(exp["refs"]),
            "deferred": len(exp["deferred_refs"]), "to_convert": len(sub["refs"]), "models": len(models),
            "lights": sum(1 for r in cell["refs"] if r["type"] == "Light"), "skipped": len(skipped),
@@ -333,10 +457,12 @@ def cmd_batch(a):
             sys.exit(str(e))
         if not picked:
             sys.exit("no interior cell matches (--cells / --find / --connected-from / --from-world)")
-        exports = [src.export(n) for n in picked]
+        ov = load_overlay(a)
+        exports = overlaid([src.export(n) for n in picked], ov, src.lights)
         ext_doors = (skyriminterior.exterior_doors(src, exports, getattr(a, "from_world", "") or "")
                      if a.exterior else [])
-        skyrim_grade = skyrim_grading(exports, src.image_spaces())
+        skyrim_grade = skyrim_grading(exports, src.image_spaces(),
+                                      lightoverlay.image_spaces(ov) if ov else None)
     doors = skyriminterior.link_load_doors(exports, exterior=a.exterior)
     batch_nav = {n["formkey"] for e in exports for n in e["navmeshes"]}
     adapt_blob = write_adapt_imagespace(work, a, skyrim_grade)
@@ -353,19 +479,31 @@ def cmd_batch(a):
                 from fo4sf import bsa
                 archives = bsa.SkyrimArchives(os.path.dirname(os.path.abspath(a.skyrim)))
             geometry = skyriminterior.collision_geometry(e["refs"], archives, geo_cache)
-        cell = skyriminterior.plugin_cell(e, sub["refs"], batch_nav, geometry=geometry)
+        fill = fill_for(e["cell"], a) if geometry is not None else None   # the fill is solved on the room's surfaces
+        cell = skyriminterior.plugin_cell(e, sub["refs"], batch_nav, geometry=geometry,
+                                          light_rig=e["cell"] in STARFIELD_RIG_CELLS or bool(fill),
+                                          rig_fill=bool(fill),
+                                          rig_shadow_clear_m=(fill or {}).get("shadow_clear_m", 0.0),
+                                          rig_tone_exp=(fill or {}).get("tone"),
+                                          rig_fill_without_daylight=(fill or {}).get("fill_without_daylight", False),
+                                          rig_light_scale=(fill["gain"] / lightmodel.RIG_GAIN if fill
+                                                           else 1.0 if adapt_blob is not None else None))
+        if cell.get("sf_rig"):
+            rg = cell["sf_rig"]
+            kinds = {k: sum(1 for x in rg["lights"] if x["kind"] == k) for k in ("down", "wash", "bounce", "glow", "fill")}
+            print(f"  {e['cell']}: Starfield rig {len(rg['lights'])} lights {kinds}, {rg['targets']} points, fit {rg['fit']}")
         moved = [(r["base_editor_id"], r["light"]["moved_m"]) for r in cell["refs"] if (r.get("light") or {}).get("moved_m")]
         if moved:
             print(f"  {e['cell']}: {len(moved)} lights moved off their surfaces: "
                   + ", ".join(f"{n} {m:.2f} m" for n, m in moved[:6]) + (" ..." if len(moved) > 6 else ""))
         if adapt_blob is not None:          # Starfield adapts per view now: no per-room bake (skyrim_mean_light kept)
             cell["light_scale"] = 1.0
-        write_ambient_cube(work, cell, a.ambient_scale)
+        write_ambient_cube(work, cell, fill["ambient"] if fill else a.ambient_scale)
         save(os.path.join(work, "exports", e["cell"] + ".json"), e)
         path = os.path.join(work, "cells", e["cell"] + ".json")
         save(path, cell)
         cell_files.append(path)
-        write_lighting(work, e["cell"], a)
+        write_lighting(work, e["cell"], a, fill)
         rows.append({"cell": e["cell"], "to_convert": len(sub["refs"]), "skipped": len(skipped),
                      "actors": sum(1 for d in e["deferred_refs"] if d["reason"].startswith("placed actor")),
                      "navmeshes": len(e["navmeshes"]), "unreadable_navmeshes": len(e["unreadable_navmeshes"]),
@@ -389,6 +527,9 @@ def cmd_batch(a):
                                                                       "formkey": r["formkey"]})
         save(os.path.join(work, "exterior_items.json"), ext_items)
         print(f"outdoor items around {a.exterior_items}: {len(ext_items['refs'])} references")
+    if getattr(a, "stock_from", ""):
+        stock = vendor_stock_models(a.skyrim, a.stock_from, by_model)
+        save(os.path.join(work, "stock.json"), stock)
     models = [by_model[k] for k in sorted(by_model)]
     save(os.path.join(work, "convert_input.json"), {"schema_version": 2, "cell": "batch", "refs": models})
     with open(os.path.join(work, "cells.txt"), "w", encoding="utf-8") as f:
@@ -398,7 +539,8 @@ def cmd_batch(a):
         print(f"exterior: {len(ext_doors)} worldspace load doors lead into the batch "
               f"({', '.join(d['src'] for d in ext_doors[:6])}); {doors['to_exterior']} batch doors lead out -> "
               f"{os.path.join(work, 'exterior_doors.json')}")
-    rep = {"cells": rows, "models": len(models), "load_doors": doors}
+    rep = {"cells": rows, "models": len(models), "load_doors": doors,
+           "lighting_overlay": getattr(a, "lighting_overlay", "") or None}
     save(os.path.join(work, "batch.json"), rep)
     for r in rows:
         print(f"  {r['cell'][:40]:40} {r['to_convert']:>5} refs  {r['navmeshes']} navmesh  "
@@ -472,6 +614,9 @@ def parser():
     ap.add_argument("--skyrim", help="Skyrim.esm (read-only)")
     ap.add_argument("--cell", help="export: interior cell EditorID (from list)")
     ap.add_argument("--work", help="work folder OUTSIDE the repo")
+    ap.add_argument("--lighting-overlay", default="",
+                    help="export / batch: a lighting mod's interiors (SkyLightTwin overlay JSON, e.g. Lux) laid over "
+                         "Skyrim.esm's (fo4sf.lightoverlay); leave it out for vanilla Skyrim's lighting")
     ap.add_argument("--lighting-template", help="export: Starfield LGTM FormID hex for the cell (default 006658)")
     ap.add_argument("--light-merge-m", type=float, help="export: merge lights closer than this many metres (default 1)")
     ap.add_argument("--navmesh-defaults", help="export: navmesh_defaults.json from navmesh_survey.py (values of the "
@@ -479,6 +624,9 @@ def parser():
     ap.add_argument("--keep-light-positions", action="store_true",
                     help="batch: leave lights where Skyrim has them (default: lights closer to a surface than "
                          "lightmodel.CLEAR_M move into open space, from the cells' collision)")
+    ap.add_argument("--no-fill", action="store_true",
+                    help="batch: no fill lights (make_skyrim_interior.FILL): each room keeps only its converted Skyrim "
+                         "lights, as before 2026-12-01")
     ap.add_argument("--ambient-scale", type=float, default=None,
                     help="batch: the environment cube's radiance per linear unit of Skyrim's ambient (default "
                          "fo4sf.lightmodel.ENV_AMBIENT_SCALE; docs/interior/lighting-model.md)")
@@ -522,6 +670,9 @@ def parser():
     ap.add_argument("--exterior-items", default="",
                     help="batch: also Skyrim's outdoor food / drink / potions / clutter around this exterior cell "
                          "(EditorID or X,Y): their models converted, exterior_items.json for make_items.py")
+    ap.add_argument("--stock-from", default="",
+                    help="batch: a vendors JSON (PluginSpike's VENDORS): their merchant chests' items (vendor_stock.py) "
+                         "get their models converted; stock.json for make_items.py")
     ap.add_argument("--exterior-world", default="Tamriel",
                     help="batch --exterior-furniture / --exterior-items: the Skyrim worldspace they are in (2026-11-30: "
                          "WhiterunWorld for the city's market stalls, forge and lean posts)")

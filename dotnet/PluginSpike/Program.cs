@@ -21,6 +21,9 @@ using Noggog;
 
 const float UnitsPerMetre = 70f;
 const uint FirstId = 0x800;
+// LIGH flag bit 64 drops a light's inverse square (measured 2026-12-02, lighting-model.md "Flag 64 drops the inverse
+// square"); Mutagen names it DisableSpecular
+const Light.Flag NoDistanceAttenuation = (Light.Flag)64;
 var outDir = args[0];
 Directory.CreateDirectory(outDir);
 
@@ -44,6 +47,22 @@ var sourceMap = new SortedDictionary<string, string>();      // source form key 
 // every navmesh written (interiors and exterior), for the NAVI entries and the load doors' XNDP: its key, geometry and
 // parent (world + grid, or cell)
 var navInfos = new List<(FormKey nav, NavmeshGeometry geo, FormKey? world, short gx, short gy, FormKey? cell)>();
+// the Skyrim references make_furniture.py's furniture.json places, by cell ("exterior": EXTFURN further on; an
+// interior: REFR:FO4Port_<cell>:<ref>): a package may only name furniture that is placed (2026-11-30)
+Dictionary<string, string>? furnCellOf = null;
+FormKey? PlacedFurnitureKey(string src)
+{
+    if (furnCellOf == null)
+    {
+        furnCellOf = new Dictionary<string, string>();
+        var fp = Environment.GetEnvironmentVariable("FURNITURE");
+        if (fp != null && File.Exists(fp))
+            foreach (var r in JsonDocument.Parse(File.ReadAllText(fp)).RootElement.GetProperty("refs").EnumerateArray())
+                furnCellOf[r.GetProperty("formkey").GetString()!] = r.GetProperty("cell").GetString()!;
+    }
+    if (!furnCellOf.TryGetValue(src, out var c)) return null;
+    return c == "exterior" ? IdFor("EXTFURN:" + src) : IdFor($"REFR:FO4Port_{c}:{src}");
+}
 // the FormKey a later Id(key) will give, without claiming the key (a package naming furniture placed further on)
 FormKey IdFor(string key)
 {
@@ -249,7 +268,9 @@ var soundsCleared = new SortedSet<string>();         // looping sounds taken off
 // (fo4sf.lightmodel.adaptation_scale): our image space holds a fixed exposure, so the room's lights carry it instead.
 // Set per cell before its lights are made; LIGHT_ADAPT 0 ignores it
 float cellLightScale = 1f;
-FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
+// spot: "" (a point light as before) or "down" / "up" (2026-11-30: Skyrim's shadow lights as Starfield shadow spotlights,
+// fo4sf.lightmodel.shadow_aim); radiusCapM / lmScale: the small non-shadow glow kept under a low ("up") one
+FormKey SkyrimLight(string cell, JsonElement L, FormKey template, string spot = "", float radiusCapM = 0f, double lmScale = 1.0)
 {
     float F(string k, float d) => L.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetSingle() : d;
     var c = L.GetProperty("color");
@@ -265,6 +286,18 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     var radiusExp = Setting(cell, "LIGHT_RADIUS_EXPONENT", "keep");
     var distAtt = Setting(cell, "LIGHT_DISTANCE_ATTENUATION", "on");
     var gelMired = double.Parse(Setting(cell, "LIGHT_COLOUR_GEL_MIRED", "0"), CultureInfo.InvariantCulture);
+    // 2026-12-01 (owner: "Yes do that now", Dragonsreach's missing window daylight and fire pit glow): the light's
+    // "role" (fo4sf.lightmodel.light_role). daylight: DAYLIGHT_COOL_MIRED, when set, replaces the warming gel with a
+    // cooling one (that many mired bluer); lumens x DAYLIGHT_POWER. hearth: lumens x HEARTH_POWER. Unset: as before.
+    var role = L.TryGetProperty("role", out var rv) && rv.ValueKind == JsonValueKind.String ? rv.GetString()! : "";
+    double roleLm = 1.0;
+    if (role == "daylight")
+    {
+        var cool = Setting(cell, "DAYLIGHT_COOL_MIRED", "");
+        if (cool != "") gelMired = -double.Parse(cool, CultureInfo.InvariantCulture);
+        roleLm = double.Parse(Setting(cell, "DAYLIGHT_POWER", "1"), CultureInfo.InvariantCulture);
+    }
+    else if (role == "hearth") roleLm = double.Parse(Setting(cell, "HEARTH_POWER", "1"), CultureInfo.InvariantCulture);
     // owner 2026-11-16 on LGT_Fire_Cauldron as the base: "very flickery and incredibly dark". LIGHT_FLICKER template: the
     // base's own flicker (Starfield's fire: period 1 s, its effect sequence) instead of Skyrim's (0.33 s, and a movement
     // in Skyrim units that was written as metres: 2 - 16 m of jitter); LIGHT_FALLOFF skyrim: Skyrim's falloff exponent
@@ -278,12 +311,33 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     float flickerPeriod = float.Parse(Setting(cell, "LIGHT_FLICKER_PERIOD", "0.5"), CultureInfo.InvariantCulture);
     var falloffMode = Setting(cell, "LIGHT_FALLOFF", "keep");
     float radius = Math.Max(F("radius", 300f) / UnitsPerMetre, 1f) * rscale, fade = Math.Max(F("fade", 1f), 0.05f);
+    if (radiusCapM > 0f) radius = Math.Min(radius, radiusCapM);
+    if (radiusCapM < 0f) radius = -radiusCapM;      // a negative cap: this reach exactly (WINDOW_SPOT_RADIUS_M)
+    // 2026-12-01 (owner on Skyrim's pillar shadows: "Do that now"): SHADOW_SPOT_RADIUS_SCALE lengthens a shadow spot's
+    // reach (Starfield's radius window ends it about where Skyrim's light still casts the pillars' long shadows)
+    if (spot != "") radius *= float.Parse(Setting(cell, "SHADOW_SPOT_RADIUS_SCALE", "1"), CultureInfo.InvariantCulture);
+    // a shadow spotlight's lumens: x SHADOW_SPOT_LUMENS (lighting.json, default 0.37 = a 150 degree cone's solid angle
+    // over the full sphere, supported hypothesis that Starfield's lumens spread over the cone: the same light per area)
+    // 2026-12-02: a lighting mod's own spotlight ("spot", fo4sf.lightoverlay) as a study spot of its cone: lumens x the
+    // cone's share of the sphere (as SHADOW_SPOT_LUMENS: Starfield spreads a spot's lumens over its cone, supported)
+    double spotLm = spot == "" ? 1.0
+        : spot.StartsWith("study:") ? (L.TryGetProperty("spot", out var modSpotL) && modSpotL.ValueKind == JsonValueKind.Object
+                                       && modSpotL.TryGetProperty("cone_fraction", out var cf) ? cf.GetDouble() : 1.0)
+        : double.Parse(Setting(cell, "SHADOW_SPOT_LUMENS", "0.37"), CultureInfo.InvariantCulture);
+    float spotFov = float.Parse(Setting(cell, "SHADOW_SPOT_FOV", "150"), CultureInfo.InvariantCulture);
     bool flicker = L.TryGetProperty("flicker", out var fl) && fl.ValueKind == JsonValueKind.True;
+    var falloffOverride = Setting(cell, "LIGHT_FALLOFF_EXPONENT", "");
+    bool contactShadows = Setting(cell, "CONTACT_SHADOWS", "0") == "1";
+    float spotAreaM = float.Parse(Setting(cell, "SHADOW_SPOT_AREA_M", "0"), CultureInfo.InvariantCulture);
     // the cap on (power x fade x area): 16 before 2026-11-21 held Sven's 65.7 m light to 64000 lm where the rule gives
     // 135x (the audit: his house 1.8 stops under the rest); LIGHT_MAX_SCALE, default 256
     double maxScale = double.Parse(Setting(cell, "LIGHT_MAX_SCALE", "256"), CultureInfo.InvariantCulture);
+    // 2026-12-02 (owner: "Yes" - can a light drop the inverse square; TiledDeferredLight has a per-light path without it):
+    // the cell JSON's "light_flags" ORs raw LIGH flag bits into the base (the spread room's flag pads; vanilla's direct
+    // spots carry 193 = 1 + 64 + 128, bit 1 unnamed in Mutagen)
+    int extraFlags = L.TryGetProperty("light_flags", out var lfv) && lfv.ValueKind == JsonValueKind.Number ? lfv.GetInt32() : 0;
     var key = string.Create(CultureInfo.InvariantCulture,
-        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}");
+        $"LIGH:{template.ID:X6}:{radius:0.00}:{cr},{cg},{cb}:{fade:0.###}:{power:0.###}:{temperature}:{miredShift:0.#}:{(flicker ? 1 : 0)}:{flickerMode}:{flickerIntensity:0.###}:{flickerPeriod:0.###}:{falloffMode}:{F("falloff_exponent", 1f):0.###}:{cellLightScale:0.###}:{maxScale:0.#}:{F("calib_lumens", 0f):0.#}:{(Setting(cell, "LIGHT_DISTANCE_FIT", "1") != "0" ? F("fit_scale", 1f) : 1f):0.##}:{F("area_radius_m", 0f):0.###}:{Setting(cell, "LIGHT_RULE", "match")}:{F("match_scale", -1f):0.####}:{radiusExp}:{gelMired:0.#}:{distAtt}:{spot}:{spotLm:0.###}:{spotFov:0.#}:{lmScale:0.###}:{role}:{roleLm:0.###}:{falloffOverride}:{(contactShadows ? 1 : 0)}:{spotAreaM:0.##}:{extraFlags}");
     if (lightBases.TryGetValue(key, out var have)) return have;
     if (!SfCache().TryResolve<ILightGetter>(template, out var tpl))
         throw new InvalidOperationException($"OMNI_LIGHT {template} is not a LIGH in Starfield.esm");
@@ -304,9 +358,11 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
     // window shape, without the hard rim of 4 (supported hypothesis, fo4sf.lightmodel.SF_RADIUS_EXPONENT)
     if (radiusExp != "keep") SetProp(nl, "RadiusFalloutExponent", float.Parse(radiusExp, CultureInfo.InvariantCulture));
     // 2026-11-29 (owner: "the whites are just too concentrated"): LIGHT_DISTANCE_ATTENUATION off sets the light's
-    // DisableDistanceAttenuation flag (Light.Flag 128; vanilla: the sun stand-in spots), so it is its radius window alone,
-    // Skyrim's flat shape (fo4sf.lightmodel.SF_DISTANCE_ATTENUATION)
-    if (distAtt == "off") nl.Flags |= Light.Flag.DisableDistanceAttenuation;
+    // no-inverse-square flag, so it is its radius window alone, Skyrim's flat shape (fo4sf.lightmodel.SF_DISTANCE_ATTENUATION).
+    // 2026-12-02 (owner: "Yes, switch it"): measured in the spread cell, that is LIGH flag 64 (Mutagen's name:
+    // DisableSpecular), not 128 (Mutagen's DisableDistanceAttenuation: no change on an omni, cuts a spot to a disc)
+    if (distAtt == "off") nl.Flags |= NoDistanceAttenuation;
+    if (extraFlags != 0) { nl.Flags |= (Light.Flag)extraFlags; nl.EditorID += $"_F{extraFlags}"; }
     if (tplLm > 0)
     {
         // bigger than the template: more lumens to reach as far; smaller: the template's (scaling down made the inn darker)
@@ -326,6 +382,7 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
         }
         // the light calibration cell (scripts/interior/light_calib.py): exact lumens, no rule
         if (F("calib_lumens", 0f) > 0f) lm = F("calib_lumens", 0f);
+        lm *= spotLm * lmScale * roleLm;
         SetProp(nl, "PbrLuminousPowerLm", (uint)Math.Round(lm));
     }
     else lightNotes.Add($"template {template} has no PbrLuminousPowerLm: power not scaled");
@@ -346,6 +403,24 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
         SetProp(nl, "FlickerMovementAmplitude", F("flicker_movement", 0f) / UnitsPerMetre);   // Skyrim units -> metres
     }
     if (falloffMode == "skyrim") SetProp(nl, "FalloffExponent", F("falloff_exponent", 1f));
+    // 2026-12-01 (owner: "probe starfields shaders and lights and shadow system"): LIGHT_FALLOFF_EXPONENT forces
+    // FalloffExponent (vanilla: 2 / 1, a few 0.2 - 0.75); CONTACT_SHADOWS 1 gives the light the ContactShadowComponent
+    // most vanilla lights carry (copied from LGT_Interior_Omni_NS_Warm_003_4k 12A754; LGT_Fire_Cauldron has none);
+    // SHADOW_SPOT_AREA_M makes a shadow spot a diffuse Rectangle area light that wide and high (vanilla AreaRect softboxes)
+    if (falloffOverride != "") SetProp(nl, "FalloffExponent", float.Parse(falloffOverride, CultureInfo.InvariantCulture));
+    if (contactShadows && GetProp(nl, "Components") is System.Collections.IList cl0
+        && !cl0.Cast<object>().Any(o => o.GetType().Name.Contains("ContactShadow"))
+        && SfCache().TryResolve<ILightGetter>(new FormKey(sfEsm, 0x12A754), out var csTpl)
+        && csTpl.Components.OfType<IContactShadowComponentGetter>().FirstOrDefault() is { } csGetter)
+        cl0.Add(csGetter.DeepCopy());
+    if (spot != "" && spotAreaM > 0f)
+    {
+        nl.AreaLight ??= new AreaLight();
+        nl.AreaLight.Type = AreaLight.TypeOption.Rectangle;
+        nl.AreaLight.Width = spotAreaM;
+        nl.AreaLight.Height = spotAreaM;
+        nl.AreaLight.IsDiffuse = true;
+    }
     // 2026-11-21 (owner: walls right at a light far too bright): a light's size (FLAD AreaLight, Type Sphere) from the
     // cell JSON's area_radius_m; the calibration cell's rows 4, 5 measure what it does to the falloff near the light
     if (F("area_radius_m", 0f) > 0f)
@@ -353,6 +428,22 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
         nl.AreaLight ??= new AreaLight();
         nl.AreaLight.Type = AreaLight.TypeOption.Sphere;
         nl.AreaLight.Radius = F("area_radius_m", 0f);
+    }
+    if (spot.StartsWith("study:"))
+    {
+        // the light study cell (light_calib.py --study): "study:<LightType>:<fov>", exact lumens (calib_lumens)
+        var parts = spot.Split(':');
+        SetProp(nl, "Type", parts[1]);
+        SetProp(nl, "FOV", float.Parse(parts[2], CultureInfo.InvariantCulture));
+        SetProp(nl, "InnerFOV", 0f);
+        nl.EditorID += "_Study";
+    }
+    else if (spot != "")
+    {
+        SetProp(nl, "Type", "ShadowSpotlight");
+        SetProp(nl, "FOV", spotFov);
+        SetProp(nl, "InnerFOV", 0f);
+        nl.EditorID += "_ShadowSpot";
     }
     mod.Lights.Add(nl);
     lightBases[key] = nl.FormKey;
@@ -363,6 +454,38 @@ FormKey SkyrimLight(string cell, JsonElement L, FormKey template)
             $"{GetProp(nl, "FlickerPeriod")} s x{GetProp(nl, "FlickerIntensityAmplitude")} move {GetProp(nl, "FlickerMovementAmplitude")} " +
             $"({GetProp(nl, "FlickerEffect")}, {(GetProp(nl, "Components") as System.Collections.ICollection)?.Count ?? 0} components), " +
             $"area {nl.AreaLight?.Type} {nl.AreaLight?.Radius:0.##} m"));
+    return nl.FormKey;
+}
+// 2026-12-01 (owner: "Yes, Dragonsreach first"): a light of the room's Starfield rig (fo4sf.lightmodel.starfield_rig,
+// the cell JSON's "sf_rig"): a copy of the vanilla kit light it names (template: a down / wash spotlight or a glow omni,
+// as the Lodge uses them) with the rig's colour (through LIGHT_COLOUR_GEL_MIRED, as every converted light: Starfield shows
+// Skyrim's colours too white, 2026-11-29), lumens x RIG_POWER (lighting.json, default 1), radius and cone. Everything else
+// - falloff, distance attenuation, shadows, volumetrics, flags - stays the kit light's own.
+FormKey RigLight(string cell, JsonElement s)
+{
+    var tplKey = new FormKey(sfEsm, Convert.ToUInt32(s.GetProperty("template").GetString()!, 16));
+    var c = s.GetProperty("color");
+    int cr = c[0].GetInt32(), cg = c[1].GetInt32(), cb = c[2].GetInt32();
+    var gelMired = double.Parse(Setting(cell, "LIGHT_COLOUR_GEL_MIRED", "0"), CultureInfo.InvariantCulture);
+    double power = double.Parse(Setting(cell, "RIG_POWER", "1"), CultureInfo.InvariantCulture);
+    double lm = s.GetProperty("lumens").GetDouble() * power;
+    float radius = s.GetProperty("radius_m").GetSingle();
+    float? fov = s.TryGetProperty("fov", out var fv) && fv.ValueKind == JsonValueKind.Number ? fv.GetSingle() : null;
+    var key = string.Create(CultureInfo.InvariantCulture, $"RIG:{tplKey.ID:X6}:{cr},{cg},{cb}:{gelMired:0.#}:{lm:0}:{radius:0.0}:{fov:0.#}");
+    if (lightBases.TryGetValue(key, out var have)) return have;
+    if (!SfCache().TryResolve<ILightGetter>(tplKey, out var tpl))
+        throw new InvalidOperationException($"rig template {tplKey} is not a LIGH in Starfield.esm");
+    var nl = (Light)tpl.Duplicate(Id(key));
+    if (nl.SoundReference != null) { nl.SoundReference = null; soundsCleared.Add($"light {tpl.EditorID}"); }
+    nl.EditorID = $"FO4Port_RigLight_{lightBases.Count:D3}";
+    var oldColour = GetProp(nl, "Color") is System.Drawing.Color oc ? oc : System.Drawing.Color.White;
+    var (gr, gg, gb) = ColourGel(cr, cg, cb, gelMired);
+    SetProp(nl, "Color", System.Drawing.Color.FromArgb(oldColour.A, gr, gg, gb));
+    SetProp(nl, "PbrLuminousPowerLm", (uint)Math.Max(1, Math.Round(lm)));
+    SetProp(nl, "Radius", radius);
+    if (fov is float f) SetProp(nl, "FOV", f);
+    mod.Lights.Add(nl);
+    lightBases[key] = nl.FormKey;
     return nl.FormKey;
 }
 void SkyrimAmbient(Cell cell, string src4, JsonElement sl, FormKey templateKey)
@@ -625,6 +748,31 @@ IStarfieldModGetter? FacePlugin(string path)
 var extMarkers = new List<(PlacedObject m, JsonElement pos)>();
 var extMarkerFor = new Dictionary<string, FormKey>();
 
+// Package spots in another cell (2026-12-04, owner: "why isnt it just converting which cell to be in from skyrim"; Sven
+// slept all day, Severio's evening was in his own house): make_schedule gives a near_reference / in_cell target the
+// Skyrim cell it is in, and that cell is always in the batch. The stand-in XMarker for an editor marker goes into THAT
+// cell (built now, or held until it is), one per Skyrim reference; in_cell points at that cell (IdFor: our cells' FormKey
+// comes from Skyrim's cell name). Until then both used the NPC's own cell: the inn's spot inside Sven's house.
+var builtCells = new Dictionary<string, Cell>(StringComparer.OrdinalIgnoreCase);              // Skyrim cell EditorID -> our cell
+var pendingMarkers = new Dictionary<string, List<PlacedObject>>(StringComparer.OrdinalIgnoreCase);
+var markerFor = new Dictionary<string, FormKey>();                                            // Skyrim ref -> its stand-in XMarker
+FormKey CellMarker(string skyCell, string srcRef, JsonElement v)
+{
+    if (markerFor.TryGetValue(srcRef, out var known)) return known;
+    var m = new PlacedObject(Id($"REFR:FO4Port_{skyCell}:{srcRef}:marker"), release)
+        { Base = new FormLinkNullable<IPlaceableObjectGetter>(xMarker), Position = Pos(v.GetProperty("pos")), Rotation = Rot(v.GetProperty("rot")) };
+    m.MajorRecordFlagsRaw |= 0x400;                                                           // persistent, as package targets are
+    if (builtCells.TryGetValue(skyCell, out var built)) built.Persistent.Add(m);
+    else
+    {
+        if (!pendingMarkers.TryGetValue(skyCell, out var list)) pendingMarkers[skyCell] = list = new List<PlacedObject>();
+        list.Add(m);
+    }
+    markerFor[srcRef] = m.FormKey;
+    sourceMap[srcRef] = m.FormKey.ToString();
+    return m.FormKey;
+}
+
 // Packages Skyrim shares between NPCs (2026-11-12, owner's Riverwood build: AlvorSigridDortheEat20x1 is Alvor's, Sigrid's
 // and Dorthe's; the second copy stopped the build on a duplicate EditorID): built once and linked from each NPC, as in
 // Skyrim. When the same package comes out different for another NPC (its converted inputs, or its cell for "in cell"),
@@ -634,6 +782,8 @@ var builtPackages = new Dictionary<string, (FormKey key, string sig)>();
 // exterior (2026-11-15, owner: only Embry, Delphine and Orgnar in game, "not the rest of Riverwood"): an NPC Skyrim
 // places outdoors goes into the world's persistent cell at ExtPos (posOf); its package targets resolve against every
 // reference this build placed (indoors or out); one with no placed reference keeps the package near its editor location.
+var placedActorRef = new Dictionary<string, FormKey>(StringComparer.OrdinalIgnoreCase);   // Skyrim NPC -> our ACHR (vendors' aliases)
+var placedActorAt = new Dictionary<string, (Cell cell, P3Float pos)>(StringComparer.OrdinalIgnoreCase);   // and where (vendors' outdoor chests)
 void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, FormKey> placedBySource,
                 Func<JsonElement, P3Float>? posOf = null, bool exterior = false)
 {
@@ -710,6 +860,7 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
         pk.ScheduleMinute = (sbyte)sch.GetProperty("minute").GetInt32();
         pk.ScheduleDurationInMinutes = sch.GetProperty("duration_min").GetInt32();
         pk.PreferredSpeed = (Package.Speed)pj.GetProperty("speed").GetInt32();
+        var unplaced = false;
         foreach (var ip in pj.GetProperty("inputs").EnumerateObject())
         {
             var idx = sbyte.Parse(ip.Name);
@@ -734,6 +885,18 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                                 notes.Add($"{edid}: near the NPC {srcRef} ({actorRefKey}): follows them, as in Skyrim");
                                 break;
                             }
+                            var ownSky = exterior ? null : cellName.StartsWith("FO4Port_") ? cellName["FO4Port_".Length..] : cellName;
+                            var refCell = v.TryGetProperty("cell", out var rcj) && rcj.ValueKind == JsonValueKind.String ? rcj.GetString() : null;
+                            if (refCell != null && !string.Equals(refCell, ownSky, StringComparison.OrdinalIgnoreCase)
+                                && (!exterior || builtCells.ContainsKey(refCell)))
+                            {
+                                // in another cell (the inn, the temple): its persistent reference there, else a stand-in in that cell
+                                var crossKey = placedAll.TryGetValue(srcRef, out var cpo) && (cpo.MajorRecordFlagsRaw & 0x400) != 0
+                                    ? cpo.FormKey : CellMarker(refCell, srcRef, v);
+                                target = new LocationTarget { Link = new FormLink<IPlacedGetter>(crossKey) };
+                                notes.Add($"{edid}: near {srcRef} in Skyrim's cell {refCell} ({crossKey})");
+                                break;
+                            }
                             if (exterior && !placedBySource.ContainsKey(srcRef))
                             {
                                 notes.Add($"{edid}: {srcRef} not placed by this build (outdoor NPC): near its editor location");
@@ -741,15 +904,8 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                                 break;
                             }
                             if (!placedBySource.TryGetValue(srcRef, out var refKey))
-                            {
                                 // not placed by us (an editor marker): a Starfield XMarker at its spot, persistent as package targets are
-                                var m = new PlacedObject(Id($"REFR:{cellName}:{srcRef}:marker"), release)
-                                    { Base = new FormLinkNullable<IPlaceableObjectGetter>(xMarker), Position = Pos(v.GetProperty("pos")), Rotation = Rot(v.GetProperty("rot")) };
-                                m.MajorRecordFlagsRaw |= 0x400;
-                                cell.Persistent.Add(m);
-                                placedBySource[srcRef] = refKey = m.FormKey;
-                                sourceMap[srcRef] = m.FormKey.ToString();
-                            }
+                                placedBySource[srcRef] = refKey = CellMarker(ownSky ?? cellName, srcRef, v);
                             target = new LocationTarget { Link = new FormLink<IPlacedGetter>(refKey) };
                             break;
                         case "near_exterior_reference":
@@ -773,9 +929,22 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                             target = new LocationTarget { Link = new FormLink<IPlacedGetter>(mk) };
                             break;
                         }
-                        case "in_cell" when exterior:
-                            target = new LocationFallback { Type = LocationTargetRadius.LocationType.NearEditorLocation }; break;
-                        case "in_cell": target = new LocationCell { Link = new FormLink<ICellGetter>(cell.FormKey) }; break;
+                        case "in_cell":
+                        {
+                            // Skyrim's cell, which make_schedule keeps only when it is in the batch (Severio's evening:
+                            // WhiterunBelethorsGeneralGoods, as Skyrim has it); outdoors, a cell this build made
+                            var inCell = v.GetProperty("cell").GetString()!;
+                            if (exterior && !builtCells.ContainsKey(inCell))
+                            {
+                                target = new LocationFallback { Type = LocationTargetRadius.LocationType.NearEditorLocation };
+                                notes.Add($"{edid}: in {inCell}, not built: near its editor location");
+                                break;
+                            }
+                            var inKey = IdFor("CELL:FO4Port_" + inCell);
+                            target = new LocationCell { Link = new FormLink<ICellGetter>(inKey) };
+                            notes.Add($"{edid}: in Skyrim's cell {inCell} ({inKey})");
+                            break;
+                        }
                         case "near_package_start": target = new LocationFallback { Type = LocationTargetRadius.LocationType.NearPackageStart }; break;
                         case "near_editor_location": target = new LocationFallback { Type = LocationTargetRadius.LocationType.NearEditorLocation }; break;
                         case "near_self": target = new LocationFallback { Type = LocationTargetRadius.LocationType.NearSelf }; break;
@@ -792,7 +961,15 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                 case "ref" when d is PackageDataTarget pt:
                 {
                     var srcF = v.GetProperty("source").GetString()!;
-                    var fk = placedBySource.TryGetValue(srcF, out var inKey) ? inKey : IdFor("EXTFURN:" + srcF);
+                    var placedKey = placedBySource.TryGetValue(srcF, out var inKey) ? inKey : PlacedFurnitureKey(srcF);
+                    if (placedKey is not FormKey fk)
+                    {
+                        // 2026-11-30: never a Sit / UseIdleMarker package on its vanilla target (Whiterun's stall keepers
+                        // walked to a chair in Neon): no furniture placed for it, no package
+                        notes.Add($"{edid}: input {idx}: Skyrim {srcF} is not placed as furniture in this build; package left out");
+                        unplaced = true;
+                        break;
+                    }
                     if (pt.Target is PackageTargetSpecificReference sr) sr.Reference.SetTo(fk);
                     else
                     {
@@ -806,6 +983,7 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                 default: notes.Add($"{edid}: input {idx} is {d.GetType().Name}, not {v.GetProperty("kind").GetString()}; vanilla kept"); break;
             }
         }
+        if (unplaced) continue;
         mod.Packages.Add(pk);
         npc.Packages.Add(new FormLink<IPackageGetter>(pk.FormKey));
         builtPackages.TryAdd(pj.GetProperty("edid").GetString()!, (pk.FormKey, pkSig));
@@ -823,6 +1001,10 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
             // packages make_schedule adds (--sit-at: "skyrim" null) get no vanilla fallback: a vanilla Sit package names
             // some vanilla furniture elsewhere
             if (pj.TryGetProperty("skyrim", out var skj) && skj.ValueKind == JsonValueKind.Null) continue;
+            // nor a Sit / UseIdleMarker package (2026-11-30): its vanilla copy names a vanilla reference elsewhere
+            // (Carlotta, Fralia, Anoriath, Jenassa: FC_Neon_AyumiKomikoDefaultPackage, a chair in Neon)
+            var sft = pj.TryGetProperty("sf_template", out var sftj) ? sftj.GetString() : null;
+            if (sft == "Sit" || sft == "UseIdleMarker") continue;
             var tkey = new FormKey(sfEsm, Convert.ToUInt32(pj.GetProperty("sf_template_form").GetString(), 16) & 0xFFFFFF);
             if (vanillaPackage.TryGetValue(tkey, out var vp0) && !npc.Packages.Any(l => l.FormKey == vp0.FormKey))
             {
@@ -834,6 +1016,8 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
         { Base = new FormLinkNullable<INpcGetter>(npc.FormKey), Position = (posOf ?? new Func<JsonElement, P3Float>(Pos))(ac.GetProperty("pos")), Rotation = Rot(ac.GetProperty("rot")) };
     achr.MajorRecordFlagsRaw |= 0x400;
     cell.Persistent.Add(achr);
+    placedActorRef[sk] = achr.FormKey;
+    placedActorAt[sk] = (cell, achr.Position);
     sourceMap[ac.GetProperty("source").GetString()!] = achr.FormKey.ToString();
     sourceMap["NPC_:" + sk] = npc.FormKey.ToString();
     Console.WriteLine($"actor {sk}: NPC {npc.FormKey} ({lookNote}), {npc.Packages.Count} packages, placed {achr.FormKey} in {cellName}");
@@ -898,6 +1082,58 @@ void SetOwner(PlacedObject o, JsonElement r)
         if (ow.TryGetProperty("rank", out var rk) && rk.ValueKind == JsonValueKind.Number) o.FactionRank = rk.GetInt32();
         ownedByFaction++;
     }
+}
+// ---- vendors (2026-12-04, owner: "Test one vendor first"; docs/npc/vendors.md) -----------------------------------------
+// VENDORS: a JSON {"vendors": [{npc, faction, chest, hours, container_template, player_line, response_lines}]} (npc and
+// faction: Skyrim EditorIDs; chest: the Skyrim merchant chest reference as the cell exports name it). Each vendor gets
+// what Starfield's own vendors have (read from Starfield.esm, AkilaCity_Aggie_TL01_Vendor and its faction):
+// - the vendor faction: our S2S_<Skyrim faction> (the NPC joins it as any faction of ours, below), vendor flag, VENC the
+//   stock container, open hours as given, trading everything (no VEND list, "buys / sells everything not in the list");
+// - the stock container: a copy of a vanilla vendor's (its invisible marker model, its leveled list), persistent, in
+//   place of the Skyrim chest's static;
+// - a scene in the quest S2S_Vendors, as Starfield's vendor scenes are: flags 0x2814, condition GetIsAliasRef the vendor,
+//   action 1 the player's line (alias -2), action 2 the NPC's answer, whose INFOs carry the vanilla VendorInfoScript (on
+//   the line's end it opens the barter menu with the dialogue target; no Papyrus of ours).
+// Voice (2026-12-04, owner: "he doesn't actually say 'take a look'"): an answer line {text, skyrim_info} with
+// VENDOR_VOICE (skyrim_voice.py --info's --out folder) gets its converted Skyrim audio: <VENDOR_VOICE>\lines\
+// <skyrim_voice_type>\<skyrim_info>_1.wem (+ .ffxanim) copied to <out>\sound\voice\<our plugin>\<the NPC's
+// Starfield voice type>\<id>.wem, the id (our INFO's FormID without its plugin byte, as npc_voice.py does) in the
+// response's TRDA. deploy_starfield.py packs sound\ into "<plugin> - Voices_en.ba2", uncompressed, as the DLCs' are.
+var vendorsPath = Environment.GetEnvironmentVariable("VENDORS");
+JsonElement? vendorsRoot = vendorsPath == null ? null : JsonDocument.Parse(File.ReadAllText(vendorsPath)).RootElement.Clone();
+// All vendors (2026-12-04, owner: "Can we add all of that for all vendors in riverwood and whiterun, we'll need to adjust
+// for open and close hours as well"): scripts/npc/vendors.py writes each vendor with its shops, "factions": [{faction,
+// chest, chest_edid, hours}] (Adrianne trades for two factions with one chest; Lucan and Camilla share one faction and
+// chest), and "hours" (the shops' merged hours: the trade scene's time condition). A vendor without "factions" (the
+// one-vendor test's file) is one shop from its own faction / chest / hours. One container per chest, whoever comes first.
+IEnumerable<(string faction, string chest, string chestEdid, JsonElement hours)> Shops(JsonElement v)
+{
+    if (v.TryGetProperty("factions", out var fl))
+        foreach (var f in fl.EnumerateArray())
+            yield return (f.GetProperty("faction").GetString()!, f.GetProperty("chest").GetString()!,
+                          f.TryGetProperty("chest_edid", out var ce) ? ce.GetString() ?? "" : "", f.GetProperty("hours"));
+    else
+        yield return (v.GetProperty("faction").GetString()!, v.GetProperty("chest").GetString()!, "", v.GetProperty("hours"));
+}
+var vendorChests = new Dictionary<string, JsonElement>();   // Skyrim chest reference -> the first vendor trading from it
+var vendorChestRefs = new Dictionary<string, FormKey>();    // Skyrim chest reference -> our container reference
+if (vendorsRoot is JsonElement vr0)
+    foreach (var v in vr0.GetProperty("vendors").EnumerateArray())
+        foreach (var shop in Shops(v)) vendorChests.TryAdd(shop.chest, v.Clone());
+FormKey VendorContainer(string chest, JsonElement v)
+{
+    var npc = v.GetProperty("npc").GetString()!;
+    var chestEdid = Shops(v).First(x => x.chest == chest).chestEdid;
+    var tk = new FormKey(sfEsm, Convert.ToUInt32(v.GetProperty("container_template").GetString(), 16) & 0xFFFFFF);
+    if (!SfCache().TryResolve<IContainerGetter>(tk, out var tpl))
+        throw new InvalidOperationException($"VENDORS: container_template {tk} is not a CONT in Starfield.esm");
+    var c = (Container)tpl.Duplicate(Id("CONT:vendor:" + chest));
+    c.EditorID = "S2S_VendorChest_" + (chestEdid != "" ? chestEdid : npc);
+    c.VirtualMachineAdapter = null;
+    StockContainer(c, chest);   // Skyrim's stock, when items.json has it
+    mod.Containers.Add(c);
+    Console.WriteLine($"vendors: {npc}'s stock container {c.EditorID} {c.FormKey}, a copy of {tpl.EditorID} ({c.Items?.Count ?? 0} entries)");
+    return c.FormKey;
 }
 Furniture.EntryParameterType Sides(JsonElement arr)
 {
@@ -1087,6 +1323,10 @@ var itemNotes = new SortedSet<string>();
         Second = new P3Float(bb[1][0].GetSingle(), bb[1][1].GetSingle(), bb[1][2].GetSingle()),
     };
     var model = new Model { File = b.GetProperty("model").GetString()! };
+    // Skyrim's price and weight (2026-12-04, owner: "Yes, Skyrim prices"; docs/npc/vendors.md "Prices"): Skyrim's gold
+    // counts 1:1 as credits; an items.json from before make_items.py wrote them keeps the donor's.
+    int? skValue = b.TryGetProperty("skyrim_value", out var svj) ? svj.GetInt32() : null;
+    float? skWeight = b.TryGetProperty("skyrim_weight", out var swj) ? swj.GetSingle() : null;
     FormKey made;
     string tplEdid;
     // record (make_items.py): ALCH for food / drink / potions, MISC for clutter (2026-11-21, owner: "lets do clutter next")
@@ -1104,6 +1344,8 @@ var itemNotes = new SortedSet<string>();
         misc.FeaturedItemMessage.SetToNull();        // no donor pickup message
         misc.Model = model;
         misc.ObjectBounds = bounds;
+        if (skValue is int mv) misc.Value = Math.Max(0, mv);
+        if (skWeight is float mw) misc.Weight = mw;
         mod.MiscItems.Add(misc);
         made = misc.FormKey;
         tplEdid = mtpl.EditorID ?? tk.ToString();
@@ -1122,14 +1364,79 @@ var itemNotes = new SortedSet<string>();
         ing.Description = "";
         ing.Model = model;
         ing.ObjectBounds = bounds;
+        if (skValue is int iv) ing.Value = (uint)Math.Max(0, iv);
+        if (skWeight is float iw) ing.Weight = iw;
         mod.Ingestibles.Add(ing);
         made = ing.FormKey;
         tplEdid = tpl.EditorID ?? tk.ToString();
     }
     var o = b.GetProperty("origin_offset_m");
     if (itemBases.Count < 120)
-        itemNotes.Add($"S2S_Item_{bedid} {made}: copy of {tplEdid} ({b.GetProperty("kind").GetString()}), \"{name}\"");
+        itemNotes.Add($"S2S_Item_{bedid} {made}: copy of {tplEdid} ({b.GetProperty("kind").GetString()}), \"{name}\"" +
+                      (skValue is int nv ? $", {nv} credits, {skWeight:0.##} kg" : ""));
     return itemBases[key] = (made, new P3Float(o[0].GetSingle(), o[1].GetSingle(), o[2].GetSingle()));
+}
+
+// ---- vendors' stock (2026-12-04, owner: "Yes, stock next"; docs/npc/vendors.md "Stock") ---------------------------------
+// items.json "stock" (make_items.py, from vendor_stock.py): a merchant chest's CNTO and the Skyrim leveled lists under
+// it, rebuilt as Starfield LVLI (S2S_<EditorID>; chance none in percent and flags 0x1 / 0x2 / 0x4, which mean the same in
+// both games; each entry's level and count) whose entries are our items (ItemBase), the lists under them, or Starfield's
+// Credits (00000F) for Skyrim's gold. An entry whose item was not made (weapons, armour, ammunition: a step of their
+// own) is left out, and a list left empty with it. The vendor's container gets the chest's entries in place of its
+// template's list.
+var stockLists = new Dictionary<string, FormKey?>();
+var stockLeftOut = new SortedDictionary<string, SortedSet<string>>();
+var credits = new FormKey(sfEsm, 0x00000F);
+FormKey? StockRef(string key)
+{
+    var st = itemsRoot!.Value.GetProperty("stock");
+    if (st.GetProperty("lists").TryGetProperty(key, out var lj)) return StockList(key, lj);
+    if (!st.GetProperty("leaves").TryGetProperty(key, out var leaf)) return null;
+    var edid = leaf.GetProperty("edid").GetString()!;
+    if (edid.StartsWith("Gold0", StringComparison.OrdinalIgnoreCase)) return credits;
+    if (itemsRoot.Value.GetProperty("bases").TryGetProperty(key, out _) && ItemBase(key) is { } ib) return ib.key;
+    var t = leaf.GetProperty("type").GetString()!;
+    if (!stockLeftOut.TryGetValue(t, out var set)) stockLeftOut[t] = set = new SortedSet<string>();
+    set.Add(edid);
+    return null;
+}
+FormKey? StockList(string key, JsonElement lj)
+{
+    if (stockLists.TryGetValue(key, out var have)) return have;
+    stockLists[key] = null;                                     // a list inside itself: that entry left out
+    var entries = new List<LeveledItemEntry>();
+    foreach (var e in lj.GetProperty("entries").EnumerateArray())
+        if (StockRef(e.GetProperty("ref").GetString()!) is FormKey fk)
+            entries.Add(new LeveledItemEntry
+            {
+                Level = (short)e.GetProperty("level").GetInt32(), Count = (short)e.GetProperty("count").GetInt32(),
+                Reference = new FormLink<IItemGetter>(fk),
+            });
+    if (entries.Count == 0) return null;
+    var l = new LeveledItem(Id("LVLI:" + key), release)
+    {
+        EditorID = "S2S_" + lj.GetProperty("edid").GetString(),
+        ChanceNone = lj.GetProperty("chance_none").GetInt32(),
+        Flags = (LeveledItem.Flag)(lj.GetProperty("flags").GetInt32() & 0x7),
+        Entries = new ExtendedList<LeveledItemEntry>(),
+    };
+    l.Entries.AddRange(entries);
+    mod.LeveledItems.Add(l);
+    return stockLists[key] = l.FormKey;
+}
+void StockContainer(Container c, string chestKey)
+{
+    if (itemsRoot is not JsonElement ir || !ir.TryGetProperty("stock", out var st)
+        || !st.GetProperty("chests").TryGetProperty(chestKey, out var cj)) return;
+    c.Items = new ExtendedList<ContainerEntry>();
+    int lists0 = mod.LeveledItems.Count, items0 = itemBases.Count;
+    foreach (var e in cj.GetProperty("entries").EnumerateArray())
+        if (StockRef(e.GetProperty("ref").GetString()!) is FormKey fk)
+            c.Items.Add(new ContainerEntry { Item = new ContainerItem { Item = new FormLink<IItemGetter>(fk), Count = e.GetProperty("count").GetInt32() } });
+    Console.WriteLine($"vendors: {c.EditorID} stocked as Skyrim's {cj.GetProperty("edid").GetString()}: {c.Items.Count} of " +
+                      $"{cj.GetProperty("entries").GetArrayLength()} entries, {mod.LeveledItems.Count - lists0} lists, " +
+                      $"{itemBases.Count - items0} more items; left out: " +
+                      (stockLeftOut.Count == 0 ? "nothing" : string.Join(", ", stockLeftOut.Select(kv => $"{kv.Key} {kv.Value.Count}"))));
 }
 
 // 2026-11-21 (docs/interior/lighting-model.md): Skyrim adapts its exposure to what the camera sees; a fixed exposure
@@ -1167,6 +1474,12 @@ foreach (var cellPath in cellPaths)
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"cell {cellName}: lights x{cellLightScale:0.###} (Skyrim's eye adaptation; room mean light {(root.TryGetProperty("skyrim_mean_light", out var sml) ? sml.GetSingle() : 0f):0.###})"));
     var cell = new Cell(Id("CELL:" + cellName), release) { EditorID = cellName, Flags = Cell.Flag.IsInteriorCell };
+    builtCells[src4] = cell;
+    if (pendingMarkers.Remove(src4, out var heldMarkers))
+    {
+        foreach (var hm in heldMarkers) cell.Persistent.Add(hm);
+        Console.WriteLine($"cell {cellName}: {heldMarkers.Count} package spots of NPCs in other cells");
+    }
     var ltHex = Setting(src4, "LIGHTING_TEMPLATE", "06BCF8");   // KreetBase01LGTtemplate (underground); ShipInteriorLT 006658 is brighter
     cell.LightingTemplate.SetTo(new FormKey(sfEsm, Convert.ToUInt32(ltHex, 16)));
     // exposure + reflections like the vanilla underground interior DR017UndergroundInterior (25CAA7): without these the cell
@@ -1188,9 +1501,30 @@ foreach (var cellPath in cellPaths)
     if (root.TryGetProperty("skyrim_lighting", out var skyLighting) && skyLighting.ValueKind == JsonValueKind.Object
         && Setting(src4, "CELL_AMBIENT", "template") == "skyrim")
         SkyrimAmbient(cell, src4, skyLighting, new FormKey(sfEsm, Convert.ToUInt32(ltHex, 16)));
+    // 2026-12-01 (owner: "probe starfields shaders and lights and shadow system"): an interior sun. SUN_LEVEL (0 - 255)
+    // sets the cell's directional light to a warm white of that level, SUN_XY / SUN_Z its rotation (XCLL
+    // DirectionalRotationXY / Z, degrees), and the cell gets Cell.Flag.SunlightShadows (vanilla: 31 space cells only;
+    // unresolved whether it shades an ordinary interior). Needs the cell's own lighting (CELL_AMBIENT skyrim).
+    if (cell.Lighting is CellLighting sunCl && Setting(src4, "SUN_LEVEL", "") is var sunLevel && sunLevel != "")
+    {
+        var lv = float.Parse(sunLevel, CultureInfo.InvariantCulture);
+        sunCl.DirectionalColor = System.Drawing.Color.FromArgb(0, (int)Math.Clamp(lv, 0, 255), (int)Math.Clamp(lv * 0.95f, 0, 255), (int)Math.Clamp(lv * 0.88f, 0, 255));
+        sunCl.DirectionalRotationXY = (int)float.Parse(Setting(src4, "SUN_XY", "0"), CultureInfo.InvariantCulture);
+        sunCl.DirectionalRotationZ = (int)float.Parse(Setting(src4, "SUN_Z", "45"), CultureInfo.InvariantCulture);
+        sunCl.DirectionalFade = 1f;
+        if (Setting(src4, "SUN_SHADOWS", "1") != "0") cell.Flags |= Cell.Flag.SunlightShadows;
+        Console.WriteLine($"cell {cellName}: interior sun {sunCl.DirectionalColor.R},{sunCl.DirectionalColor.G},{sunCl.DirectionalColor.B} rotation {sunCl.DirectionalRotationXY} / {sunCl.DirectionalRotationZ}, flags {cell.Flags}");
+    }
     var lit = new List<P3Float>();
     var placedBySource = new Dictionary<string, FormKey>();               // Skyrim / FO4 ref -> its new reference
     int lights = 0, placed = 0, skipped = 0, disabled = 0, innerDoors = 0, effectRefs = 0, itemsPlaced = 0;
+    int shadowSpots = 0, windowSpots = 0;
+    // 2026-12-01: LIGHT_RIG "starfield" (lighting.json) with the cell JSON's "sf_rig": the rig replaces the converted lights
+    // "add" (2026-12-01, light lab round 4): the rig's lights (its fill lights) beside the converted lights, which stay
+    var rigMode = Setting(src4, "LIGHT_RIG", "skyrim");
+    JsonElement? rigLights = (rigMode == "starfield" || rigMode == "add") && root.TryGetProperty("sf_rig", out var rigj)
+        && rigj.ValueKind == JsonValueKind.Object && Environment.GetEnvironmentVariable("FO4PORT_NO_LIGHTS") != "1"
+        ? rigj.GetProperty("lights") : null;
     foreach (var r in root.GetProperty("refs").EnumerateArray())
     {
         var src = r.GetProperty("formkey").GetString()!;
@@ -1204,13 +1538,100 @@ foreach (var cellPath in cellPaths)
         else if (r.GetProperty("type").GetString() == "Light")
         {
             if (Environment.GetEnvironmentVariable("FO4PORT_NO_LIGHTS") == "1") continue;
+            if (rigLights is JsonElement && rigMode == "starfield") continue;   // a rig room: its rig lights it (below)
             var pos = Pos(r.GetProperty("pos"));
             if (lit.Any(q => Math.Abs(q.X - pos.X) < merge && Math.Abs(q.Y - pos.Y) < merge && Math.Abs(q.Z - pos.Z) < merge)) continue;
             lit.Add(pos);
-            var lightBase = r.TryGetProperty("light", out var lj) && lj.ValueKind == JsonValueKind.Object
-                            && Setting(src4, "SKYRIM_LIGHTS", "1") != "0" ? SkyrimLight(src4, lj, omni) : omni;
+            bool skyLight = r.TryGetProperty("light", out var lj) && lj.ValueKind == JsonValueKind.Object
+                            && Setting(src4, "SKYRIM_LIGHTS", "1") != "0";
+            // 2026-11-30: a Skyrim shadow light as a Starfield shadow spotlight (SHADOW_LIGHTS spot, the default; "omni"
+            // keeps the point light), aimed down (rotation 0, 270, 0 degrees) or up (0, 90, 0): a spotlight shines along
+            // its local +X (supported hypothesis, fo4sf.lightmodel.shadow_aim)
+            // 2026-12-03 (owner: "Yes test it", lighting-model.md "Warmth"): SHADOW_LIGHTS "hang" makes only the hanging
+            // shadow lights spots (aimed down); a low one (a hearth, aimed up under "spot") stays a point light, so its
+            // fire's orange reaches the floor round it as in Skyrim, and gets no glow
+            var shadowMode = Setting(src4, "SHADOW_LIGHTS", "spot");
+            var spot = skyLight && (shadowMode == "spot" || shadowMode == "hang") && lj.TryGetProperty("shadow_spot", out var ss)
+                       && ss.ValueKind == JsonValueKind.String && (shadowMode == "spot" || ss.GetString() == "down") ? ss.GetString()! : "";
+            // 2026-12-01 (owner: "Run the study"): the light study cell's lights (light_calib.py --study): "study_spot"
+            // {type, fov, rot_deg} and per-placement overrides "ref" {fade, fov, end_cap, radius} (vanilla: the Lodge's
+            // 494 of 498 placed lights carry them)
+            JsonElement studySpot = default, studyRef = default;
+            bool isStudySpot = skyLight && lj.TryGetProperty("study_spot", out studySpot) && studySpot.ValueKind == JsonValueKind.Object;
+            // 2026-12-02 (owner: "It should become Skyrims Lux but let's make it reversible"): a lighting mod's shadow
+            // spotlight ("spot" {fov, rot_deg}, fo4sf.lightoverlay) keeps its own aim and cone: a ShadowSpotlight placed with
+            // the Skyrim reference's rotation (both games' spots shine along local +X: supported hypothesis)
+            if (!isStudySpot && skyLight && lj.TryGetProperty("spot", out var modSpot) && modSpot.ValueKind == JsonValueKind.Object)
+            {
+                using var sd = JsonDocument.Parse(string.Create(CultureInfo.InvariantCulture,
+                    $"{{\"type\":\"ShadowSpotlight\",\"fov\":{modSpot.GetProperty("fov").GetDouble()},\"rot_deg\":{modSpot.GetProperty("rot_deg").GetRawText()}}}"));
+                studySpot = sd.RootElement.Clone();
+                isStudySpot = true;
+            }
+            if (isStudySpot)
+                spot = string.Create(CultureInfo.InvariantCulture, $"study:{studySpot.GetProperty("type").GetString()}:{studySpot.GetProperty("fov").GetSingle():0.###}");
+            // a study spot may name its own base (a vanilla spotlight, not the omni turned into one)
+            var baseTpl = isStudySpot && studySpot.TryGetProperty("template", out var stp) && stp.ValueKind == JsonValueKind.String
+                ? new FormKey(sfEsm, Convert.ToUInt32(stp.GetString()!, 16)) : omni;
+            var lightBase = skyLight ? SkyrimLight(src4, lj, baseTpl, spot) : omni;
             obj = new PlacedObject(Id($"REFR:{cellName}:{src}"), release) { Base = new FormLinkNullable<IPlaceableObjectGetter>(lightBase), Position = pos };
+            if (isStudySpot)
+            {
+                var rd = studySpot.GetProperty("rot_deg");
+                obj.Rotation = new P3Float((float)(rd[0].GetDouble() * Math.PI / 180), (float)(rd[1].GetDouble() * Math.PI / 180), (float)(rd[2].GetDouble() * Math.PI / 180));
+            }
+            else if (spot != "") { obj.Rotation = new P3Float(0f, (float)(spot == "down" ? 1.5 * Math.PI : 0.5 * Math.PI), 0f); shadowSpots++; }
+            if (skyLight && lj.TryGetProperty("ref", out studyRef) && studyRef.ValueKind == JsonValueKind.Object)
+            {
+                float R(string k) => studyRef.TryGetProperty(k, out var v) ? v.GetSingle() : 0f;
+                obj.Lighting = new PlacedObjectLighting { Fade1PlusMinus = R("fade"), Fov90PlusMinus = R("fov"), EndDistanceCap = R("end_cap"),
+                                                          ShadowDepthBias = R("bias") };
+                if (studyRef.TryGetProperty("radius", out var rr)) obj.Radius = rr.GetSingle();
+            }
+            // 2026-12-01 (owner: "Build it"; lighting-model.md "Light spread across a floor"): a window light (role
+            // daylight with "window_aim", fo4sf.lightmodel.window_aim) as a shadow spot tilted into the room - the Lodge's
+            // window light. WINDOW_SPOTS off (default) | add (beside the converted light) | replace; WINDOW_SPOT_FOV (90),
+            // WINDOW_SPOT_LUMENS (x the light's own lumens, default 1; a spot is ~4x an omni on its axis)
+            var winMode = Setting(src4, "WINDOW_SPOTS", "off");
+            if (skyLight && winMode != "off" && lj.TryGetProperty("window_aim", out var wa) && wa.ValueKind == JsonValueKind.Object)
+            {
+                var wfov = float.Parse(Setting(src4, "WINDOW_SPOT_FOV", "90"), CultureInfo.InvariantCulture);
+                var wlm = double.Parse(Setting(src4, "WINDOW_SPOT_LUMENS", "1"), CultureInfo.InvariantCulture);
+                // WINDOW_SPOT_RADIUS_M (0 = the Skyrim light's own reach; 2026-12-01: Dragonsreach's 3 - 7 m left small patches)
+                var wrad = float.Parse(Setting(src4, "WINDOW_SPOT_RADIUS_M", "0"), CultureInfo.InvariantCulture);
+                var wBase = SkyrimLight(src4, lj, omni, string.Create(CultureInfo.InvariantCulture, $"study:ShadowSpotlight:{wfov:0.#}"), -wrad, wlm);
+                var wr = wa.GetProperty("rot_deg");
+                var wpos = wa.TryGetProperty("pos", out var wp) && wp.ValueKind == JsonValueKind.Array ? Pos(wp) : pos;   // inside the room
+                var wo = new PlacedObject(Id($"REFR:{cellName}:{src}:window"), release)
+                {
+                    Base = new FormLinkNullable<IPlaceableObjectGetter>(wBase), Position = wpos,
+                    Rotation = new P3Float((float)(wr[0].GetDouble() * Math.PI / 180), (float)(wr[1].GetDouble() * Math.PI / 180), (float)(wr[2].GetDouble() * Math.PI / 180))
+                };
+                windowSpots++;
+                if (winMode == "replace") { obj = wo; spot = ""; }
+                else { cell.Temporary.Add(wo); lights++; }
+            }
+            if (spot == "up")
+            {
+                // the floor round a low shadow light (its cone shines up): a non-shadow point light of the same colour,
+                // reach SHADOW_GLOW_RADIUS_M (2.5), lumens x SHADOW_GLOW_LUMENS (0.5)
+                var glow = SkyrimLight(src4, lj, omni, "", float.Parse(Setting(src4, "SHADOW_GLOW_RADIUS_M", "2.5"), CultureInfo.InvariantCulture),
+                                       double.Parse(Setting(src4, "SHADOW_GLOW_LUMENS", "0.5"), CultureInfo.InvariantCulture));
+                var go = new PlacedObject(Id($"REFR:{cellName}:{src}:glow"), release) { Base = new FormLinkNullable<IPlaceableObjectGetter>(glow), Position = pos };
+                cell.Temporary.Add(go);
+                lights++;
+            }
             lights++;
+        }
+        else if (vendorChests.TryGetValue(src, out var vch))
+        {
+            // a vendor's stock chest (VENDORS): our invisible stock container where Skyrim hid its chest, persistent
+            obj = new PlacedObject(Id($"REFR:{cellName}:{src}"), release)
+            {
+                Base = new FormLinkNullable<IPlaceableObjectGetter>(VendorContainer(src, vch)),
+                Position = Pos(r.GetProperty("pos")), Rotation = Rot(r.GetProperty("rot")),
+            };
+            vendorChestRefs[src] = obj.FormKey;
         }
         else if (furnRefs.Contains(src)) continue;                  // placed below as furniture
         else if (itemRefs.TryGetValue(src, out var itr) && ItemBase(itr.GetProperty("base").GetString()!) is { } ib)
@@ -1285,7 +1706,9 @@ foreach (var cellPath in cellPaths)
         // load doors are persistent, as in Skyrim: in the cell's persistent group AND with the record's Persistent flag
         // (0x400). Mutagen sets the group only; the flag-less doors of the owner's Oct 2026 run teleported once, then lost
         // their prompt until a reload and sent the return trip to the wrong end (scripts/interior/door_survey.py).
-        if (tele0(r)) { obj.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(obj); } else cell.Temporary.Add(obj);
+        if (tele0(r)) { obj.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(obj); }
+        else if (vendorChestRefs.ContainsKey(src)) { obj.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(obj); }   // a vendor's VENC
+        else cell.Temporary.Add(obj);
         placedBySource[src] = obj.FormKey;
         placedAll[src] = obj;
         sourceMap[src] = obj.FormKey.ToString();
@@ -1313,6 +1736,26 @@ foreach (var cellPath in cellPaths)
             sourceMap[src] = fo.FormKey.ToString();
             furnPlaced++;
         }
+    if (rigLights is JsonElement rig)
+    {
+        var rigKinds = new SortedDictionary<string, int>();
+        int ri = 0;
+        foreach (var s in rig.EnumerateArray())
+        {
+            var kind = s.GetProperty("kind").GetString()!;
+            var ro = s.GetProperty("rot");
+            var o = new PlacedObject(Id($"REFR:{cellName}:rig:{ri++}"), release)
+            {
+                Base = new FormLinkNullable<IPlaceableObjectGetter>(RigLight(src4, s)),
+                Position = Pos(s.GetProperty("pos")),
+                Rotation = new P3Float(ro[0].GetSingle(), ro[1].GetSingle(), ro[2].GetSingle()),
+            };
+            cell.Temporary.Add(o);
+            rigKinds[kind] = rigKinds.GetValueOrDefault(kind) + 1;
+            lights++;
+        }
+        Console.WriteLine($"  Starfield rig: {string.Join(", ", rigKinds.Select(kv => $"{kv.Value} {kv.Key}"))} ({(rigMode == "add" ? "beside" : "in place of")} the converted lights)");
+    }
     if (furnPlaced > 0) Console.WriteLine($"  furniture: {furnPlaced} references");
     if (itemsPlaced > 0) Console.WriteLine($"  items: {itemsPlaced} references (ALCH / MISC copies, dynamic)");
     var navNote = WriteNavmeshes(cell, cellName, root, placedBySource);
@@ -1325,6 +1768,8 @@ foreach (var cellPath in cellPaths)
     sub.Cells.Add(cell);
     block.SubBlocks.Add(sub);
     mod.Cells.Records.Add(block);
+    if (shadowSpots > 0) Console.WriteLine($"  {shadowSpots} shadow spotlights (Skyrim's shadow lights)");
+    if (windowSpots > 0) Console.WriteLine($"  {windowSpots} window spotlights (tilted into the room, WINDOW_SPOTS {Setting(src4, "WINDOW_SPOTS", "off")})");
     Console.WriteLine($"cell {cellName} {cell.FormKey}: placed {placed} references + {lights} lights ({disabled} initially disabled), skipped {skipped}"
         + (effectRefs > 0 ? $", {effectRefs} Starfield effects (particle fires)" : "")
         + (innerDoors > 0 ? $", {innerDoors} room doors left out (open doorways)" : "") + navNote);
@@ -1789,6 +2234,8 @@ foreach (var (obj, t) in pendingTeleports)
 if (extDir == null && furnRoot is JsonElement freW
     && freW.GetProperty("refs").EnumerateArray().Any(x => x.GetProperty("cell").GetString() == "exterior"))
     Console.WriteLine("WARNING: outdoor furniture not placed (no EXTERIOR_DIR with EXTERIOR_DOORS / EXTERIOR_NAVMESH)");
+foreach (var (pc, pl) in pendingMarkers)
+    Console.WriteLine($"WARNING: {pl.Count} package spots in {pc}, a cell this build did not make: those packages point at nothing");
 if (extMarkers.Count > 0)
     Console.WriteLine($"WARNING: {extMarkers.Count} outdoor package spots not placed (no EXTERIOR_DIR with EXTERIOR_DOORS / EXTERIOR_NAVMESH): those packages point at nothing");
 if (teleOut + teleOutLost > 0)
@@ -1934,6 +2381,295 @@ List<ModKey> MastersOf(string file)
 }
 if (naviO != null) FillNavi(new[] { sfEsm, extKey, planetKey }.Where(k => k != null).Select(k => k!.Value).ToList());
 
+// the Starfield voice type of an NPC we made (its face-test record's, or a vanilla one): the voice folder's name
+string? VoiceTypeEdid(FormKey npcKey)
+{
+    var rec = mod.Npcs.FirstOrDefault(n => n.FormKey == npcKey);
+    if (rec == null || rec.Voice.IsNull) return null;
+    var vk = rec.Voice.FormKey;
+    foreach (var fm in faceMods.Values)
+        if (fm.VoiceTypes.FirstOrDefault(x => x.FormKey == vk) is { } vt) return vt.EditorID;
+    return SfCache().TryResolve<IVoiceTypeGetter>(vk, out var svt) ? svt.EditorID : null;
+}
+// a converted Skyrim voice line (skyrim_voice.py: <folder>\lines\<Skyrim voice type>\<INFO>_<n>.wem, + .ffxanim) copied
+// to <out>\sound\voice\<our plugin>\<the NPC's Starfield voice type>\<soundId>.wem; false when it is not there
+bool CopyVoice(string? folder, string? skyVt, string? skyInfo, int number, string? vtEdid, uint soundId)
+{
+    if (folder == null || skyVt == null || skyInfo == null || vtEdid == null) return false;
+    var wem = Path.Combine(folder, "lines", skyVt, $"{Convert.ToUInt32(skyInfo, 16):X8}_{number}.wem");
+    if (!File.Exists(wem)) return false;
+    var vdir = Path.Combine(outDir, "sound", "voice", modKey.FileName.String.ToLowerInvariant(), vtEdid.ToLowerInvariant());
+    Directory.CreateDirectory(vdir);
+    File.Copy(wem, Path.Combine(vdir, $"{soundId:x8}.wem"), true);
+    var lip = Path.ChangeExtension(wem, ".ffxanim");
+    if (File.Exists(lip)) File.Copy(lip, Path.Combine(vdir, $"{soundId:x8}.ffxanim"), true);
+    return true;
+}
+// vendors (VENDORS, above): each vendor's faction, alias and trade scene, once its chest and the NPC are placed
+if (vendorsRoot is JsonElement vr1)
+{
+    var vq = new Quest(Id("QUST:S2S_Vendors"), release)
+    {
+        // one per plugin (FO4Port.esm's Riverwood, SkyrimWhiterun.esm's ...): the plugin in the EditorID, so two never clash
+        EditorID = "S2S_Vendors_" + Path.GetFileNameWithoutExtension(modKey.FileName.String),
+        // as Starfield's dialogue quests (DialogueFCAkilaCity: flags 0x10011, Start Game Enabled among them; priority 15)
+        Data = new QuestData { Flags = (Quest.Flag)0x10011, Priority = 15 },
+    };
+    // Mutagen leaves some of a new record's lists null (2026-12-04: Quest.Aliases): each one made before use
+    vq.Aliases ??= new();
+    var emotion = new FormKey(sfEsm, 0x0C8670);   // the vanilla vendor answers' emotion keyword
+    var vendorVoice = Environment.GetEnvironmentVariable("VENDOR_VOICE");
+    uint aliasId = 0;
+    foreach (var v in vr1.GetProperty("vendors").EnumerateArray())
+    {
+        var npc = v.GetProperty("npc").GetString()!;
+        if (!placedActorRef.TryGetValue(npc, out var actorRef))
+        {
+            Console.WriteLine($"vendors: {npc} left out (not placed in this build)");
+            continue;
+        }
+        var shopNotes = new List<string>();
+        foreach (var shop in Shops(v))
+        {
+            if (!vendorChestRefs.TryGetValue(shop.chest, out var chestRef))
+            {
+                // a chest outside the converted interiors (Skyrim's outdoor stalls: Carlotta, Anoriath, Fralia in
+                // WhiterunWorld, Eorlund at the Skyforge, Alvor in Tamriel's persistent cell): our invisible stock
+                // container goes with the vendor, persistent, in the cell the vendor is placed in, 10 m under the
+                // vendor's spot (Starfield's vendor containers are persistent references nobody reaches; where they
+                // stand does not matter: supported hypothesis, the in-game check)
+                var (acell, apos) = placedActorAt[npc];
+                var oref = new PlacedObject(Id($"REFR:vendorchest:{shop.chest}"), release)
+                {
+                    Base = new FormLinkNullable<IPlaceableObjectGetter>(VendorContainer(shop.chest, v)),
+                    Position = new P3Float(apos.X, apos.Y, apos.Z - 10f),
+                };
+                oref.MajorRecordFlagsRaw |= 0x400;
+                acell.Persistent.Add(oref);
+                vendorChestRefs[shop.chest] = chestRef = oref.FormKey;
+                shopNotes.Add($"chest {shop.chest} not in a converted cell: placed under {npc}");
+            }
+            var fac = FactionFor(shop.faction);
+            fac.Flags |= Faction.FactionFlag.Vendor;
+            fac.MerchantContainer.SetTo(chestRef);
+            fac.VendorValues = new VendorValues
+            {
+                // Skyrim's hours (Starfield's own vendors are all 0-24); the scene's time condition does the closing
+                StartHour = (ushort)shop.hours[0].GetInt32(), EndHour = (ushort)shop.hours[1].GetInt32(),
+                BuySellEverythingNotInList = true, BuysNonStolenItems = true,
+            };
+            shopNotes.Add($"{fac.EditorID} {fac.FormKey} from {chestRef}, {shop.hours[0]}-{shop.hours[1]}");
+        }
+        var hrs = v.TryGetProperty("hours", out var hj) ? hj : Shops(v).First().hours;
+        var aid = aliasId++;
+        // the vendor by its placed reference (persistent); the vanilla ones name a unique actor
+        vq.Aliases.Add(new QuestReferenceAlias { ID = aid, Name = npc, ForcedReference = new FormLinkNullable<IPlacedGetter>(actorRef) });
+        DialogTopic SceneTopic(string what) => new(Id($"DIAL:vendor:{npc}:{what}"), release)
+        {
+            EditorID = $"S2S_Vendor_{npc}_{what}", Quest = new FormLink<IQuestGetter>(vq.FormKey), Priority = 50,
+            Category = DialogTopic.CategoryEnum.Scene, Subtype = DialogTopic.SubtypeEnum.CustomScene,
+            SubtypeName = DialogTopic.SubtypeNameEnum.CustomScene,
+        };
+        var playerTopic = SceneTopic("Player");
+        var pinfo = new DialogResponses(Id($"INFO:vendor:{npc}:player"), release) { Flags = new DialogResponseFlags() };
+        pinfo.Responses.Add(new DialogResponse { ResponseText = v.GetProperty("player_line").GetString()! });
+        playerTopic.Responses.Add(pinfo);
+        var npcTopic = SceneTopic("Trade");
+        int li = 0;
+        var vtEdid = npcRecordFor.TryGetValue(npc, out var npcKey) ? VoiceTypeEdid(npcKey) : null;
+        var skyVt = v.TryGetProperty("skyrim_voice_type", out var svj) ? svj.GetString() : null;
+        int voiced = 0;
+        foreach (var line in v.GetProperty("response_lines").EnumerateArray())
+        {
+            var text = line.ValueKind == JsonValueKind.String ? line.GetString()! : line.GetProperty("text").GetString()!;
+            var skyInfo = line.ValueKind == JsonValueKind.Object && line.TryGetProperty("skyrim_info", out var sij) ? sij.GetString() : null;
+            var ninfo = new DialogResponses(Id($"INFO:vendor:{npc}:{li++}"), release)
+            {
+                Flags = new DialogResponseFlags { Flags = 2 },   // random, as the vanilla answers
+                VirtualMachineAdapter = new DialogResponsesAdapter { Version = 6, ObjectFormat = 2 },
+            };
+            ninfo.VirtualMachineAdapter.Scripts.Add(new ScriptEntry { Name = "VendorInfoScript", Flags = ScriptEntry.Flag.Local });
+            var resp = new DialogResponse { ResponseText = text, Emotion = new FormLink<IKeywordGetter>(emotion) };
+            var soundId = ninfo.FormKey.ID & 0xFFFFFF;
+            if (CopyVoice(vendorVoice, skyVt, skyInfo, 1, vtEdid, soundId))
+            {
+                resp.WEMFile = soundId;
+                voiced++;
+            }
+            ninfo.Responses.Add(resp);
+            npcTopic.Responses.Add(ninfo);
+        }
+        // the last random answer: Random End too (flags 0x22), as the vanilla vendor answers
+        if (npcTopic.Responses.Count > 0) npcTopic.Responses[^1].Flags = new DialogResponseFlags { Flags = 0x22 };
+        vq.DialogTopics.Add(playerTopic);
+        vq.DialogTopics.Add(npcTopic);
+        var sc = new Scene(Id($"SCEN:vendor:{npc}"), release)
+        {
+            EditorID = $"S2S_Vendor_{npc}_TL01", Flags = (Scene.Flag)0x2814,
+            Quest = new FormLinkNullable<IQuestGetter>(vq.FormKey), LastActionIndex = 2,
+        };
+        sc.Actions ??= new();
+        sc.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
+        sc.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
+        sc.Actors.Add(new SceneActor { ID = aid, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = (SceneActor.BehaviorFlag)266 });
+        sc.Actors.Add(new SceneActor { ID = 0xFFFFFFFE, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = (SceneActor.BehaviorFlag)266 });
+        var playerAct = new DialogueSceneAction
+        {
+            Topic = new FormLinkNullable<IDialogTopicGetter>(playerTopic.FormKey), LoopingMax = 10, LoopingMin = 1, Name = "",
+            AliasID = -2, Index = 1, Flags = 0, StartPhase = 0, EndPhase = 0, HNAM = new HeadTracking(),
+        };
+        (playerAct.HNAM.Aliases ??= new()).Add((int)aid);
+        sc.Actions.Add(playerAct);
+        sc.Actions.Add(new DialogueSceneAction
+        {
+            Topic = new FormLinkNullable<IDialogTopicGetter>(npcTopic.FormKey), LoopingMax = 10, LoopingMin = 1, Name = "",
+            AliasID = (int)aid, Index = 2, Flags = 0, StartPhase = 1, EndPhase = 1, HNAM = new HeadTracking(),
+        });
+        sc.Conditions.Add(new ConditionFloat
+        {
+            CompareOperator = CompareOperator.EqualTo, ComparisonValue = 1,
+            Data = new GetIsAliasRefConditionData { FirstParameter = (int)aid, RunOnType = Condition.RunOnType.Subject },
+        });
+        sc.Conditions.AddRange(OpenHours(hrs[0].GetInt32(), hrs[1].GetInt32()));
+        vq.Scenes.Add(sc);
+        Console.WriteLine($"vendors: {npc}: {string.Join("; ", shopNotes)}; open {hrs[0]}-{hrs[1]}; " +
+                          $"scene {sc.EditorID} {sc.FormKey}: \"{v.GetProperty("player_line").GetString()}\"; " +
+                          $"{npcTopic.Responses.Count} answers, {voiced} voiced (voice type {vtEdid ?? "none"}{(vendorVoice == null ? ", no VENDOR_VOICE" : "")})");
+    }
+    if (vq.Scenes.Count > 0) mod.Quests.Add(vq);
+}
+// ---- small talk (2026-12-04, owner: "add the actual dialogue menu to NPCs, nothing tied to quests but generic ones",
+// "Yes, one NPC first"; docs/npc/small-talk.md). TALK = scripts/npc/small_talk.py's JSON: per NPC its plain Skyrim
+// questions (top-level branches of the town dialogue quests, no follow-up choice), each built as the vendors' trade line
+// is (a scene in S2S_Talk_<plugin>: flags 0x2814, GetIsAliasRef the NPC, the player's line, then the NPC's answer) without
+// VendorInfoScript. An answer is one INFO with Skyrim's responses in order (Adrianne: four lines). Each line its own
+// voice file, as Starfield's: in Starfield.esm all 11,564 multi-response INFOs have a distinct TRDA sound ID per
+// response, none equal to the INFO's FormID (verified 2026-12-04); ours: the INFO's for the first line, a FormID of
+// this plugin's (Id "VOICE:...", no record) for each further one. TALK_VOICE: small_talk.py --voice-out's folder.
+var talkPath = Environment.GetEnvironmentVariable("TALK");
+if (talkPath != null)
+{
+    var talkRoot = JsonDocument.Parse(File.ReadAllText(talkPath)).RootElement;
+    var talkVoice = Environment.GetEnvironmentVariable("TALK_VOICE");
+    var tq = new Quest(Id("QUST:S2S_Talk"), release)
+    {
+        EditorID = "S2S_Talk_" + Path.GetFileNameWithoutExtension(modKey.FileName.String),
+        Data = new QuestData { Flags = (Quest.Flag)0x10011, Priority = 15 },   // as the vendors' (DialogueFCAkilaCity)
+    };
+    tq.Aliases ??= new();
+    var talkEmotion = new FormKey(sfEsm, 0x0C8670);
+    uint taid = 0;
+    foreach (var t in talkRoot.GetProperty("talk").EnumerateArray())
+    {
+        var npc = t.GetProperty("npc").GetString()!;
+        if (!placedActorRef.TryGetValue(npc, out var actorRef))
+        {
+            Console.WriteLine($"talk: {npc} left out (not placed in this build)");
+            continue;
+        }
+        var aid = taid++;
+        tq.Aliases.Add(new QuestReferenceAlias { ID = aid, Name = npc, ForcedReference = new FormLinkNullable<IPlacedGetter>(actorRef) });
+        var vtEdid = npcRecordFor.TryGetValue(npc, out var npcKey) ? VoiceTypeEdid(npcKey) : null;
+        var skyVt = t.GetProperty("skyrim_voice_type").GetString();
+        foreach (var x in t.GetProperty("topics").EnumerateArray())
+        {
+            var key = x.GetProperty("skyrim_topic").GetString()!;
+            DialogTopic SceneTopic(string what) => new(Id($"DIAL:talk:{npc}:{key}:{what}"), release)
+            {
+                EditorID = $"S2S_Talk_{npc}_{key}_{what}", Quest = new FormLink<IQuestGetter>(tq.FormKey), Priority = 50,
+                Category = DialogTopic.CategoryEnum.Scene, Subtype = DialogTopic.SubtypeEnum.CustomScene,
+                SubtypeName = DialogTopic.SubtypeNameEnum.CustomScene,
+            };
+            var playerTopic = SceneTopic("Player");
+            var pinfo = new DialogResponses(Id($"INFO:talk:{npc}:{key}:player"), release) { Flags = new DialogResponseFlags() };
+            pinfo.Responses.Add(new DialogResponse { ResponseText = x.GetProperty("player_line").GetString()! });
+            playerTopic.Responses.Add(pinfo);
+            var npcTopic = SceneTopic("Answer");
+            int lines = 0, voiced = 0;
+            foreach (var an in x.GetProperty("answers").EnumerateArray())
+            {
+                var skyInfo = an.GetProperty("skyrim_info").GetString()!;
+                var ninfo = new DialogResponses(Id($"INFO:talk:{npc}:{key}:{skyInfo}"), release)
+                {
+                    Flags = new DialogResponseFlags { Flags = 2 },   // random among the answers, as the vendors'
+                };
+                int li = 0;
+                foreach (var ln in an.GetProperty("lines").EnumerateArray())
+                {
+                    var n = ln.GetProperty("number").GetInt32();
+                    var soundId = li++ == 0 ? ninfo.FormKey.ID & 0xFFFFFF : Id($"VOICE:talk:{npc}:{skyInfo}:{n}").ID & 0xFFFFFF;
+                    var resp = new DialogResponse { ResponseText = ln.GetProperty("text").GetString()!, Emotion = new FormLink<IKeywordGetter>(talkEmotion) };
+                    if (CopyVoice(talkVoice, skyVt, skyInfo, n, vtEdid, soundId)) { resp.WEMFile = soundId; voiced++; }
+                    ninfo.Responses.Add(resp);
+                    lines++;
+                }
+                npcTopic.Responses.Add(ninfo);
+            }
+            if (npcTopic.Responses.Count > 0) npcTopic.Responses[^1].Flags = new DialogResponseFlags { Flags = 0x22 };
+            tq.DialogTopics.Add(playerTopic);
+            tq.DialogTopics.Add(npcTopic);
+            var sc = new Scene(Id($"SCEN:talk:{npc}:{key}"), release)
+            {
+                EditorID = $"S2S_Talk_{npc}_{key}", Flags = (Scene.Flag)0x2814,
+                Quest = new FormLinkNullable<IQuestGetter>(tq.FormKey), LastActionIndex = 2,
+            };
+            sc.Actions ??= new();
+            sc.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
+            sc.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
+            sc.Actors.Add(new SceneActor { ID = aid, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = (SceneActor.BehaviorFlag)266 });
+            sc.Actors.Add(new SceneActor { ID = 0xFFFFFFFE, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = (SceneActor.BehaviorFlag)266 });
+            var playerAct = new DialogueSceneAction
+            {
+                Topic = new FormLinkNullable<IDialogTopicGetter>(playerTopic.FormKey), LoopingMax = 10, LoopingMin = 1, Name = "",
+                AliasID = -2, Index = 1, Flags = 0, StartPhase = 0, EndPhase = 0, HNAM = new HeadTracking(),
+            };
+            (playerAct.HNAM.Aliases ??= new()).Add((int)aid);
+            sc.Actions.Add(playerAct);
+            sc.Actions.Add(new DialogueSceneAction
+            {
+                Topic = new FormLinkNullable<IDialogTopicGetter>(npcTopic.FormKey), LoopingMax = 10, LoopingMin = 1, Name = "",
+                AliasID = (int)aid, Index = 2, Flags = 0, StartPhase = 1, EndPhase = 1, HNAM = new HeadTracking(),
+            });
+            sc.Conditions.Add(new ConditionFloat
+            {
+                CompareOperator = CompareOperator.EqualTo, ComparisonValue = 1,
+                Data = new GetIsAliasRefConditionData { FirstParameter = (int)aid, RunOnType = Condition.RunOnType.Subject },
+            });
+            tq.Scenes.Add(sc);
+            Console.WriteLine($"talk: {npc}: \"{x.GetProperty("player_line").GetString()}\" -> scene {sc.EditorID} {sc.FormKey}, " +
+                              $"{npcTopic.Responses.Count} answers, {lines} lines, {voiced} voiced (voice type {vtEdid ?? "none"}{(talkVoice == null ? ", no TALK_VOICE" : "")})");
+        }
+    }
+    if (tq.Scenes.Count > 0) mod.Quests.Add(tq);
+}
+// The shop's hours as scene conditions (2026-12-04, owner: "adjust for open and close hours"): Skyrim offers the trade
+// line only while GetOffersServicesNow (the faction's VENV hours and place) holds; Starfield's vendors are all open 0-24
+// (146 vendor factions in Starfield.esm, two at 0-0) and only 5 of its scenes use GetOffersServicesNow, so the hours are
+// spelled out with GetCurrentTime (game hour): start <= hour < end, or past midnight (start > end) hour >= start OR
+// hour < end. 0-24 needs none.
+static List<Condition> OpenHours(int start, int end)
+{
+    var cs = new List<Condition>();
+    if (start == 0 && end >= 24) return cs;
+    ConditionFloat Hour(CompareOperator op, int h) => new()
+    {
+        CompareOperator = op, ComparisonValue = h,
+        Data = new GetCurrentTimeConditionData { RunOnType = Condition.RunOnType.Subject },
+    };
+    if (start <= end)
+    {
+        if (start > 0) cs.Add(Hour(CompareOperator.GreaterThanOrEqualTo, start));
+        if (end < 24) cs.Add(Hour(CompareOperator.LessThan, end));
+    }
+    else
+    {
+        var a = Hour(CompareOperator.GreaterThanOrEqualTo, start);
+        a.Flags |= Condition.Flag.OR;
+        cs.Add(a);
+        cs.Add(Hour(CompareOperator.LessThan, end));
+    }
+    return cs;
+}
 // owner factions' members (2026-11-30): each placed NPC joins the furniture-owning factions it is in in Skyrim
 // (make_schedule.py "factions"), at its Skyrim rank
 if (actorsRoot is JsonElement actorsForFactions && ownerFactions.Count > 0)

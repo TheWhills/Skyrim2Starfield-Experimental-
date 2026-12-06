@@ -762,6 +762,11 @@ class RaceNpcTests(unittest.TestCase):
             # no Skyrim colour: the middle tone; a race without tones: unchanged
             self.assertEqual(S.race_skin(subs, {"tones": t}, False, None)[1]["slot"], 4)
             self.assertEqual(S.race_skin(subs, {"tones": None}, False, [1, 2, 3]), (subs, None, None))
+            # 2026-11-30: an own head's face is built from STON (no baked face on an own head): the layer stays
+            out, info, _c = S.race_skin(subs, {"tones": t}, False, [142, 104, 71], runtime_face=True)
+            self.assertEqual(dict(out)[b"STON"], bytes([30]))
+            self.assertEqual(dict(out)[b"QNAM"], Z("European_Male_md1_Sk3"))
+            self.assertTrue(info["skin_layer"].startswith("kept"))
 
     def test_human_face_colour(self):
         """2026-11-12: templates chosen by face ethnicity first; a template whose skin tone differs from the NPC's
@@ -789,3 +794,64 @@ class RaceNpcTests(unittest.TestCase):
         got = skintone.median_colour(skintone.decode_dds(colour(face)))
         self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(got, want)), (got, want))
         self.assertEqual(S.human_face_colour(tpl, None, False, body.__getitem__), (None, None))
+
+
+class EarWeightTests(unittest.TestCase):
+    def test_ear_weight_from_the_ear_keys_only(self):
+        """2026-12-01 (Elrindir's hair bulging around his ears): the ear mask is how far the vanilla Ears phenotype
+        keys move a vertex, full from EAR_FULL of their largest move; other regions' keys and unmoved vertices 0."""
+        import types
+        morph = types.SimpleNamespace(
+            keys=["male_eu_md2_Ears", "male_af_md1_Ears", "male_eu_md2_Nose", "Overweight"],
+            deltas={"male_eu_md2_Ears": {0: np.array([0.01, 0, 0]), 1: np.array([0.001, 0, 0])},
+                    "male_af_md1_Ears": {0: np.array([0.0, 0.002, 0])},
+                    "male_eu_md2_Nose": {2: np.array([0.05, 0, 0])},
+                    "Overweight": {3: np.array([0.05, 0, 0])}})
+        w = S.ear_weight_from_morph(morph, 5)
+        np.testing.assert_allclose(w, [1.0, 0.001 / (S.EAR_FULL * 0.01), 0, 0, 0])
+        self.assertIsNone(S.ear_weight_from_morph(types.SimpleNamespace(keys=[], deltas={}), 3))
+
+
+class SkyrimWeightTests(unittest.TestCase):
+    """Skyrim's weight slider on Starfield's body triangle (MWGT thin / muscular / fat)."""
+
+    def test_path_runs_thin_default_muscular_never_fat(self):
+        f = lambda w: S.skyrim_weight_mwgt(w, 0.8)                                      # noqa: E731
+        np.testing.assert_allclose(f(0), (0.8, 0, 0))
+        np.testing.assert_allclose(f(25), (0.4, 0, 0))
+        np.testing.assert_allclose(f(50), (0, 0, 0))
+        np.testing.assert_allclose(f(75), (0, 0.4, 0))
+        np.testing.assert_allclose(f(100), (0, 0.8, 0))
+        np.testing.assert_allclose(f(None), (0, 0, 0))                                  # no NAM7: the default
+        np.testing.assert_allclose(f(140), (0, 0.8, 0))                                 # clamped
+
+    def test_muscular_map_starts_at_default(self):
+        np.testing.assert_allclose(S.skyrim_weight_mwgt(0, 0.5, "muscular"), (0, 0, 0))
+        np.testing.assert_allclose(S.skyrim_weight_mwgt(100, 0.5, "muscular"), (0, 0.5, 0))
+
+    def test_with_weight_replaces_only_an_existing_mwgt(self):
+        subs = [(b"EDID", b"X\0"), (b"MWGT", struct.pack("<3f", 0.09, 0, 0)), (b"MRSV", b"\0" * 8)]
+        out, put = S.with_weight(subs, (0, 0.41, 0))
+        self.assertTrue(put)
+        self.assertEqual([s for s, _d in out], [b"EDID", b"MWGT", b"MRSV"])
+        np.testing.assert_allclose(struct.unpack("<3f", dict(out)[b"MWGT"]), (0, 0.41, 0), atol=1e-6)
+        same, put = S.with_weight([(b"EDID", b"X\0")], (0, 0.41, 0))
+        self.assertFalse(put)
+        self.assertEqual(same, [(b"EDID", b"X\0")])
+
+
+class ChildFaceTemplateTests(unittest.TestCase):
+    """Children take pre-built faces only from adults with nothing on the face but skin (no beard, mole, make-up)."""
+
+    def test_beards_and_face_layers_are_left_out(self):
+        z = lambda s: s.encode() + b"\0"                                                # noqa: E731
+        beard = (b"HDPT", None, [(b"EDID", z("Beard")), (b"PNAM", struct.pack("<I", 4))], 0x100)
+        brow = (b"HDPT", None, [(b"EDID", z("Brow")), (b"PNAM", struct.pack("<I", 6))], 0x101)
+        skin = [(b"TNAM", z("Dermaesthetic")), (b"QNAM", z("European_Female_md2_Sk1")), (b"INTV", struct.pack("<I", 64))]
+        npcs = [(b"NPC_", None, [(b"EDID", z("Plain")), (b"PNAM", struct.pack("<I", 0x101))] + skin, 1),
+                (b"NPC_", None, [(b"EDID", z("Bearded")), (b"PNAM", struct.pack("<I", 0x100))] + skin, 2),
+                (b"NPC_", None, [(b"EDID", z("Mole"))] + skin +
+                 [(b"TNAM", z("ComplexionMask1")), (b"QNAM", z("Moles_Cheek_L")), (b"INTV", struct.pack("<I", 64))], 3),
+                (b"NPC_", None, [(b"EDID", z("NoBakedFace"))] + skin, 4)]
+        baked = {1: {"color": ("a", "1")}, 2: {"color": ("a", "2")}, 3: {"color": ("a", "3")}}
+        self.assertEqual(S.child_face_templates(npcs, baked, [beard, brow]), {1: baked[1]})

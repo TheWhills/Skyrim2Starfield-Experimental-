@@ -415,6 +415,19 @@ def with_layer_texture(subs, layer: str, texture: str, path: Optional[str] = Non
 RACE_HAIR_COLOR = {"redguard": "Black", "nord": "Brown", "imperial": "BlackBrown", "breton": "Brown"}
 
 
+def race_hair_colors(race_subs) -> Dict[bool, int]:
+    """{female: CLFM FormID} of a Skyrim RACE's default hair colours: HCLF, one 8-byte field (male, female). Verified
+    2026-12-01 on Skyrim.esm: DarkElfRace and OrcRace HairColor11Black, NordRace / HighElfRace HairColor04HoneyBlond,
+    WoodElfRace HairColor08MediumBrown, BretonRace HairColor09DarkBrown, RedguardRace / ImperialRace HairColor11Black
+    (owner, 2026-12-01: Jenassa, who has no colour of her own, came out light brown; black in Skyrim)."""
+    for s, d in race_subs:
+        d = bytes(d)
+        if s == b"HCLF" and len(d) >= 8:
+            m, f = struct.unpack_from("<2I", d, 0)
+            return {k: v for k, v in ((False, m), (True, f)) if v}
+    return {}
+
+
 def default_hair_color(race_edid: str, names) -> Optional[str]:
     low = (race_edid or "").lower()
     pick = next((v for k, v in RACE_HAIR_COLOR.items() if k in low), None)

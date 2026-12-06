@@ -109,6 +109,22 @@ class MedianTests(unittest.TestCase):
         self.assertEqual(S.median_colour(out), (90, 120, 80))
         self.assertLess(int(out[0, 0, 1]), 120)
 
+    def test_lift_past_white_keeps_hue(self):
+        """2026-11-30, owner: Olfina's face "yellowish" - a pale face lifted 1.30 / 1.36 / 1.30 cut red at 255 while
+        green and blue rose, so the skin went yellow. A pixel past white now keeps its channel ratios."""
+        img = np.full((2, 2, 4), 255, np.uint8)
+        img[..., :3] = (240, 185, 160)
+        img[0, 0, :3] = (100, 75, 65)                       # a dark pixel: plainly scaled
+        f = (1.2962, 1.3629, 1.3048)
+        out = S.scale_linear(img, f)
+        lin = lambda c: S.srgb_to_linear(np.array(c, np.float32))      # noqa: E731
+        want = lin((240, 185, 160)) * np.array(f)
+        want = want / want.max()
+        got = lin(out[1, 1, :3])
+        np.testing.assert_allclose(got / got.max(), want, atol=0.02)   # the hue of the lifted skin, not yellowed
+        self.assertEqual(int(out[1, 1, 0]), 255)
+        np.testing.assert_allclose(lin(out[0, 0, :3]), lin((100, 75, 65)) * np.array(f), atol=0.01)
+
 
 class GroupTests(unittest.TestCase):
     def test_kinds(self):

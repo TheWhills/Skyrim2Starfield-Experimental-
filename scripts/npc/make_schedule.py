@@ -49,8 +49,16 @@ FALLBACK_SANDBOX_RADIUS_M = 512 / 70.0
 # ran at the copied vanilla package's location, not the stump / the inn; FaendalCarryFirewood had no input at all:
 # its Carry Start is a reference, not a Location). Until carry-and-drop is rebuilt, its sandbox is at the carry start
 # (the woodpile), CARRY_RADIUS_M around it (an assumption: Skyrim's carry has no radius).
+# Skyrim templates whose specific-reference input is the furniture / idle marker to use: Starfield's own template's
+# first single-reference input (Sit: Sit Target, UseIdleMarker: Marker) gets it
+FURNITURE_TARGET = ("sit", "useidlemarker")
 INPUT_ALIAS = {"eat": {"eatlocation": "location"}, "carryanddropitem": {"carrystart": "location"}}
 CARRY_RADIUS_M = 2.0
+# 2026-12-04 (owner: Severio Pelagia slept all day): a package whose place is outside the batch (his farm work, 8-20 at
+# Pelagia Farm outside Whiterun's walls) used to be left out, and in its hours the NPC had only "sleep any time" left.
+# It is kept, near the NPC's editor location (home) instead, at most STAND_IN_RADIUS_M around it (an assumption: a
+# house's size), until that place is converted; its own place comes back by itself then.
+STAND_IN_RADIUS_M = 8.0
 # inputs set on the Starfield side whatever Skyrim had (by normalized Starfield input name): Starfield has no Eat
 # template; its NPCs eat while sandboxing (Allow Eating / Allow Sitting)
 FORCE = {"eat": {"alloweating": True, "allowsitting": True}}
@@ -191,8 +199,20 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
     inputs, skipped, drop = {}, [], None
     first_loc = tname.lower() in FIRST_LOCATION_ONLY
     alias = INPUT_ALIAS.get(tname.lower(), {})
+    furn_idx = target_index(sf) if tname.lower() in FURNITURE_TARGET else None
     for k, (inp, idx) in enumerate(zip(p["inputs"], value_indexes(p))):
         name = sky_names.get(idx)
+        if furn_idx is not None and str(furn_idx) not in inputs and is_specific_ref(inp):
+            # 2026-11-30 (owner: Whiterun's stall keepers never seen; Jenassa gone): Skyrim's Sit / UseIdleMarker
+            # names its furniture (Carlotta's stall lean 02BE20); Starfield's Sit Target / Marker got nothing, so the
+            # copied vanilla package kept its own target - a chair in Neon (CF06_Chair01Ref) - and they walked there
+            ref = inp["value"]["value"]
+            why = furniture_ref_missing(sky, ref, cell_names, ext_cells)
+            if why:
+                drop = f"its furniture {sky.edid(ref) or f'{ref:08X}'} {why}"
+                continue
+            inputs[str(furn_idx)] = {"kind": "ref", "source": skyrimrefs.formkey(ref, "Skyrim.esm"), "skyrim": name}
+            continue
         target = by_name.get(alias.get(norm(name), norm(name)))
         v = inp["value"]
         if (alias.get(norm(name)) == "location" and (inp["type"] or "").lower() == "singleref"
@@ -231,7 +251,11 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
                                    pos=pos, rot=rot, base=(info.get("base") or {}).get("edid"), cell="exterior")
                         inputs[str(target)] = loc
                         continue
-                    drop = f"its location {name} is near a reference in {where or 'the exterior'}, outside the batch"
+                    loc.update(type="near_editor_location", radius_m=min(loc["radius_m"], STAND_IN_RADIUS_M) or STAND_IN_RADIUS_M,
+                               stand_in=f"near a reference in {where or 'the exterior'}, outside the batch")
+                    notes.append(f"{p['edid']}: its location {name} is near a reference in {where or 'the exterior'}, "
+                                 "outside the batch: near the NPC's editor location instead")
+                    inputs[str(target)] = loc
                     continue
                 loc.update(type="near_reference", source=skyrimrefs.formkey(v["value"], "Skyrim.esm"), pos=pos, rot=rot,
                            base=(info.get("base") or {}).get("edid"),
@@ -239,7 +263,11 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             elif v["type"] == 1 and v["value"]:
                 e = sky.edid(v["value"])
                 if e not in cell_names:
-                    drop = f"its location {name} is the cell {e}, outside the batch"
+                    loc.update(type="near_editor_location", radius_m=min(loc["radius_m"], STAND_IN_RADIUS_M) or
+                               STAND_IN_RADIUS_M, stand_in=f"the cell {e}, outside the batch")
+                    notes.append(f"{p['edid']}: its location {name} is the cell {e}, outside the batch: "
+                                 "near the NPC's editor location instead")
+                    inputs[str(target)] = loc
                     continue
                 loc.update(type="in_cell", cell=e)
             elif v["type"] in (2, 3, 12):
@@ -250,6 +278,9 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             inputs[str(target)] = loc
         else:
             skipped.append(f"{name or idx} ({inp['type']})")
+    if furn_idx is not None and str(furn_idx) not in inputs and not drop:
+        # without its own target the copied vanilla Sit / UseIdleMarker package keeps a vanilla reference elsewhere
+        drop = "it names no furniture of its own (Skyrim finds one by type: not translated yet)"
     if drop:
         notes.append(f"{p['edid']}: left out: {drop} (NPCs outside the converted interiors come later)")
         return None
@@ -265,6 +296,26 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             "skyrim_schedule": p["schedule"], "speed": p["speed"],
             "skyrim_template": tname, "sf_template": sf_name, "sf_template_form": f"{sf['form']:08X}",
             "conditions_dropped": p["conditions"], "inputs": inputs}
+
+
+def is_specific_ref(inp) -> bool:
+    """A package input naming one reference (TargetSelector / SingleRef, 'Specific reference')."""
+    v = inp.get("value")
+    return ((inp.get("type") or "").lower() in ("targetselector", "singleref") and isinstance(v, dict)
+            and v.get("type") == 0 and bool(v.get("value")))
+
+
+def furniture_ref_missing(sky, ref, cell_names, ext_cells):
+    """None when a Skyrim reference is furniture this build places (a FURN / IDLM reference in a converted interior,
+    or outdoors in the converted exterior: make_furniture.py makes both); else why not."""
+    info = sky.name_of(ref)
+    if ((info.get("base") or {}).get("type") or "") not in ("FURN", "IDLM"):
+        return f"is not furniture ({(info.get('base') or {}).get('type')})"
+    if (info.get("cell") or {}).get("edid") in cell_names:
+        return None
+    if ext_cells and sky.cell_of.get(ref) in ext_cells:
+        return None
+    return f"is in {(info.get('cell') or {}).get('edid') or 'the exterior'}, outside the batch"
 
 
 def target_index(sf_tpl):

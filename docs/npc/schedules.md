@@ -300,3 +300,51 @@ stalls. Asked: are Whiterun's animations converted (stall leans, post leans, the
   throne JobJarlFaction. Cell-level ownership (whole houses) left out. Unverified in game: whether Starfield's
   sandbox / sleep honour it as Skyrim's do (supported: same engine line).
 - Voices: skyrim_voice.py for all 78 NPCs (Riverwood's lines reused), then face_fit.
+
+### Whiterun, owner's second look (2026-11-30, evening)
+Owner: Saffir and Amren, Adrianne and Idolaf stand at one spot all day; no stall keeper seen at the market; no
+Jenassa. Found from actors.json, the build log and the installed SkyrimWhiterun.esm (verified):
+- **Intro scenes all day.** Each one's first package was a Skyrim scene-position Travel (WhiterunSaffirScenePosition,
+  WhiterunAdrianneEstablishingScene ...) gated by DialogueWhiterun's script variables (EstablishScene_var,
+  pAmrenScene_var == 0) and, for Saffir / Amren, GameHour 8-20. skyrimdialog read a quest script variable as 0 (the
+  start) and GameHour as the start's hour, so the verdict was "keep" and they ran any time without conditions. Now,
+  in the settled moment only: GetVMQuestVariable is the script's to answer ("script") and the clock globals
+  (GameYear..GameDaysPassed) are time ("ambient"). Left out as a result: those four, Braith's and Lars' fight, Uthgerd's
+  scene, Heimskr's jailed-after-siege. Riverwood's schedules unchanged (rerun offline, same packages).
+- **Stall keepers and Jenassa walked to Neon.** Skyrim's Sit names its furniture as a specific reference (Search
+  Criteria: Carlotta 02BE20, Anoriath 02BE21, Fralia 02BE2A, Jenassa's chair 0C7A9C); Starfield's Sit Target got
+  nothing, so the copied vanilla package (FC_Neon_AyumiKomikoDefaultPackage) kept CF06_Chair01Ref, a chair in Neon,
+  and the A/B fallback added that package again. make_schedule now sets Sit Target / UseIdleMarker's Marker from it
+  (FURNITURE_TARGET) when it is FURN / IDLM furniture in a converted cell or the converted exterior; a Sit with no
+  reference of its own (Ahlam's SitNearTree: by type) is left out. PluginSpike resolves the target in any cell of the
+  build (PlacedFurnitureKey from furniture.json), leaves out a package whose furniture is not placed (Sigurd's chopping
+  block 0CDD7A is not in furniture.json), and adds no vanilla A/B fallback for Sit / UseIdleMarker. Offline: 10 of 11
+  Whiterun Sit / idle-marker targets placed (the three stalls, Carlotta's sweep marker, the temple beds, Jenassa's
+  chair, Jon's, Olava's). Unverified in game.
+
+## Sven and Severio sleep all day (2026-12-04)
+Owner: "do you have any insight into why Servio Pelagio and Sven sleep all day", then "why isnt it just converting
+which cell to be in from skyrim".
+- **Cause 1, verified in the code: the plugin builder used the NPC's own cell.** make_schedule already gave each
+  near_reference / in_cell target its Skyrim cell (Sven's inn package: RiverwoodSleepingGiantInn). PluginSpike ignored
+  it:
+  - The stand-in XMarker for an editor marker went into the NPC's own cell, at the target's coordinates. Sven's
+    "around the inn, 10:00 for 16 h" pointed at a spot in his house, where the sandbox let him sleep.
+  - in_cell pointed at the NPC's own cell. Severio's evening, WhiterunBelethorsGeneralGoods in Skyrim (sic), was his
+    house.
+  - Packages with a target in another interior cell: Whiterun 45 across 33 NPCs (the Bannered Mare, the temple, the
+    Drunken Huntsman); Riverwood 6 across 6 NPCs (Sven, Alvor's tavern evening, Hod, Dorthe, Lucan, Camilla).
+- **Cause 2, verified in the code: a package whose place is outside the batch was left out.** Severio's
+  PelagiaFarmWork8x12 (8-20 near PelagiaFarmWorkArea, outside the walls) went. From 23:00 to 20:00 his only package
+  was DefaultSleepPackageAnyTime.
+- **Fix:**
+  - PluginSpike CellMarker puts the stand-in XMarker into the target's Skyrim cell: added now if that cell is built,
+    held until it is if not. One marker per Skyrim reference, the same FormID key as before. A persistent reference of
+    ours already there is used as is.
+  - in_cell points at `IdFor("CELL:FO4Port_" + cell)`. An outdoor NPC's targets in a built interior go there too,
+    instead of near its editor location.
+  - make_schedule keeps a package whose place is outside the batch. It sandboxes near the NPC's editor location
+    (home), Skyrim's radius capped at STAND_IN_RADIUS_M 8 m, with `stand_in` saying why. schedule_readiness lists it as
+    "near home for now". Once the place is converted, the package gets it back automatically.
+- **Verified in game (owner, 2026-12-04):** Sven is at the inn during the day.
+- Not yet seen in game: Severio at home by day and at Belethor's in the evening.

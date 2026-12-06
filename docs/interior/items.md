@@ -113,8 +113,8 @@ cells. MiscItem clutter (plates, tankards, baskets) stays static for now.
   of the sorted flat sides, our converted model's bounds against the donor's OBND (read as 6 floats, metres; a
   donor with any other OBND layout ranks last: supported, Mutagen's Starfield ObjectBounds is P3Float and our
   furniture OBND in metres verified in game). Unscripted (no VMAD) before scripted. The first of the best 12 whose
-  NIF has a body wins. The copy keeps the donor's effects, sounds, keywords, value and weight (step 5: Starfield's
-  own); Skyrim's value / weight are in items.json for later.
+  NIF has a body wins. The copy keeps the donor's effects, sounds and keywords; its value and weight are Skyrim's
+  (items.json skyrim_value / skyrim_weight; 2026-12-04, owner: "Yes, Skyrim prices": Skyrim's gold 1:1 as credits).
 - **Model:** <static>_item.nif next to the static in convert\meshes (packed with it): the static's own fixed box
   body is overwritten in place by the donor's dynamic one (item_test.with_physics; appending it, as for the wine
   test's collision-less model, left the static box first: found by test_make_items). The donor's hull is the

@@ -455,3 +455,41 @@ on, bare skin matching their hands - each child item one merged addon on a Child
 built on Starfield's child outfit records, carrying Starfield's whole body uncut on the child hands' own material
 (female_child_01_body.mat). Slots 37 (shoes) verified with it; 6 / 29 / 35 / 5 (hands, other items) still unverified.
 
+2026-12-04 owner (Riverwood, in game): Dorthe "has a mole" and Frodnar "a beard shadow". Cause (verified,
+faces.json + Starfield.esm): child_baked_face copies an adult template's pre-built face textures, and those carry
+everything on that face. Dorthe's CF_KlaudiaSwist has Moles_Cheek_L, blush, lipstick, eye shadow and eyeliner layers;
+Frodnar's ChargenPresetMale16 wears Human_Male_Beard_BeardStache. Children now take the face only from a template
+with no facial hair part and no face layer but Dermaesthetic (child_face_templates: 72 of 1,255 baked faces); offline
+pick: boys ChargenPresetFemale04_Swap (STON 0-3), girls ChargenPresetFemale04 / ChargenPresetMale16_Swap /
+ChargenPresetMale03_Swap by tone. Textures only: no record changes, so no town rebuild. In game unverified.
+Correction (same day, owner: "we haddd children looking fine"; his old Frodnar shot shows the v6 painted face). The
+paint and the donor textures were not what changed. **Verified:** S2SFaceTest.esm wrote each child's face layer block
+(FACE_DONORS: Dermaesthetic, plus Blemishes_FullFace2 on the girls) under the child template's EDCT 0: Dorthe EDCT 0
+with 2 layers, Frodnar EDCT 0 with 1. The town builds re-save every NPC through Mutagen, which recounts EDCT:
+FO4Port.esm (2026-12-04 09:14) has Dorthe 2 and Frodnar 1, and SkyrimWhiterun.esm has Braith 2 and Nelkir 1.
+**Supported:** with a live Dermaesthetic layer the game draws the NPC's baked face texture rather than STON's face
+(races.md 2026-11-30, the elves). For the children that is child_baked_face's adult template. The owner's screenshots
+match those donors exactly: Dorthe's single left-cheek mole and eyeliner are CF_KlaudiaSwist's, Frodnar's stubble
+and joined brows are ChargenPresetMale16's (BeardStache, Eyebrow_Connected). With EDCT 0 (test NPCs from
+S2SFaceTest.esm) the game read no layers and drew the painted tone. **Now:** children carry no face layer at all, with
+EDCT 0 (child_faces.without_face_layers), so no later save can switch one on. 164a99f0's bare donors stay in place;
+they matter only if a baked face is ever drawn again. cb18f068 (paint without dirt) was reverted in 31fa253f.
+Needs face_fit and then the Riverwood and Whiterun builds (record change). In game unverified.
+
+Correction (2026-12-04, afternoon): dropping the face layers (1f37e36f) was wrong. With no layer, Frodnar
+on our converted child race showed a plain tan face in game, not his painted tone. The owner compared it with the
+old painted Frodnar: "one of these very clearly is missing what we did". What the record does now:
+- **Verified:** S2S_NordChildRace is ChildRace's record byte for byte, apart from EditorID, name and RNAM
+  (armor race = ChildRace). Its tone groups are ChildRace's AVMDs, which S2SFaceTest.esm extends; no later
+  plugin overrides them.
+- **Verified (owner's screenshot today):** Faendal, an own head with one live Dermaesthetic layer (EDCT 1) and his
+  painted face written as his baked face (0ab2a313), shows his paint in game.
+- **Built:** the children now work the same way. They keep only the donor's Dermaesthetic layer, with EDCT 1
+  counted (child_faces.with_skin_layer_only), so a Mutagen re-save changes nothing. Their painted face (the light
+  tone's face texture) replaces the donor's baked colour texture (face_fit.child_painted_bake). A child with no
+  painted face (Nelkir and Frothar, STON 0) keeps the bare donor's colour; faces.json test_npc.baked_face.colour
+  says which.
+- **Unresolved:** why the same race data behaves unlike the Nov 19 ChildRace runs ("a ChildRace NPC does not draw
+  baked face textures"). It may be the race's FormID, or something that changed since.
+- **Verified in game (owner, 2026-12-04 13:00, after face_fit and both town builds):** "there we go, they look right":
+  the children show their own painted faces again.

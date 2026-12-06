@@ -900,3 +900,93 @@ why the mod needs no clothes of its own.
   textures/s2s/eyes/<name>_color.dds, appended to both lists as S2S_<name> (a mod's eyes outside Actors/Character/
   Eyes keep their folder: S2S_ranaline_eyebrown, not vanilla EyeBrown), the NPC's ECOL set to it. Offline on the 78
   NPCs (verified): 23 textures, every NPC on its own Skyrim eye. Unverified in game.
+- 2026-11-30 owner's first look at Whiterun with the elf tones and Skyrim eyes built (17:45): Irileth, Athis,
+  Elrindir still a plain human face (Athis' body blue-grey: STON 42 works on the body), the elves' eyes not red,
+  Olfina's face "yellowish". Found, from the installed files: the elves' baked faces ARE written in their tone
+  (Irileth's 0000083a_color.dds median (82, 93, 82)) and S2SRaceTest.esm's FaceSkinTones lists hold the Dunmer face
+  tones (index 42 -> dunmer/face/female_sk6_color.dds, median (87, 105, 99)); no later plugin overrides them. But an
+  own head draws no baked face (children-mods.md, 2026-11-19), so the face is built from STON, and the one own head
+  verified with a face of its tone (Frodnar) keeps his Dermaesthetic layer, while the elves had it dropped (EDCT 0).
+  Changed (supported hypothesis): race_skin(runtime_face=True) for an NPC with its own head keeps the layer
+  (faces.json race.skin.skin_layer). Olfina (verified offline): her template face lifted 1.30 / 1.36 / 1.30 to
+  tone 0 clipped red - baked median (255, 200, 157) - so the light skin went yellow; skintone.scale_linear /
+  match_median now bring a pixel past white back by its brightest channel (scaled_keeping_hue). Eyes: unresolved -
+  the eye lists, texture paths and the race eye models' material (left_eye.mat, as vanilla) all check out offline.
+- 2026-11-30 owner's third look (after the skin-layer fix): Irileth's face grey "honestly kindve green", her gloved
+  hands pink, her eyes red but "in skyrim the entire eye is red, like even the white part". Found (verified offline):
+  - **Green:** the race tones were tinted from Starfield's warm human skin (race_heads, skintone.relative): Dunmer
+    female slot 6 face (87, 105, 99). What Skyrim draws: every race wears the same human head texture
+    (textures/actors/character/<sex>/<sex>head.dds; the elves' head texture sets differ only in normal maps) times the
+    NPC's FaceGen tint, twice, in gamma space - Irileth (179, 194, 201), Athis (186, 190, 192), Elrindir (241, 216,
+    192). Rejected first: turning the tones to the Skyrim tint preset colour (85, 118, 136) - Skyrim's screenshot of
+    Irileth renders warm ash-grey, not that blue. Built (owner's choice, "paint from Skyrim"): scripts/npc/adult_paint.py
+    - an own-head NPC of a race with tones gets a tone of its own: the race tone of its slot turned to the hue of its
+    Skyrim face (skintone.hue_to, brightness kept), its Skyrim face tint painted on (childpaint, as Frodnar's; the
+    correspondences now made for adult own heads too, adult_own_head -> child_paint_points), body and hands at the
+    same hue; appended to S2SRaceTest.esm's adult tone groups (STON 45+). faces.json race.skin.own_tone.
+  - **Hands:** a converted gauntlet hides Starfield's hands and brings its own bare-hand piece on DefaultHands<F|M>.mat,
+    whose colour is _sk3_color; the wearer's tone swaps onto the naked hands only. Built (owner: "skyrim hides the
+    hands in gloves like we're doing and just has the actual skin color on glove copies"): scripts/npc/glove_tones.py -
+    per tone worn (tone 3 needs none), a hands material with that tone's hands texture, the hand piece's model on it,
+    copies of its ARMA / ARMO / OTFT in S2SFaceTest.esm (links into S2SClothes moved to its master index), the NPC's
+    outfit set to the copy; shared per outfit and tone. faces.json glove_tones, row glove_tone.
+  - **Eye whites:** Starfield's eye material (left_eye.mat / right_eye.mat) has the iris (swapped by ECOL) and a fixed
+    sclera layer (ScleraBlank_sk1_color: no list swaps it); vanilla's bloodshot / jaundiced eyes are eye parts on their
+    own materials. Built: scripts/npc/eye_sclera.py - a Skyrim eye whose white is beyond 25% of a human Skyrim eye's
+    gets the sclera texture recoloured by that ratio, eye materials on it and copies of the NPC's eye parts and models
+    (shared per eye). Offline (Irileth, Athis, Elrindir, Jenassa, Ysolda): 4 coloured whites (DarkElfDeepRed dark red,
+    DarkElf red, WoodElf near-black olive), Ysolda's human eye left alone; 4 painted tones; 2 glove outfits. The whites
+    are as dark as Skyrim's own eye textures (Skyrim's eye shader may light them brighter). Unverified in game.
+  New flags: --no-painted-tones, --no-glove-tones, --no-eye-whites. A change to adult_own_head refits the own-head
+  adults and the children (fit_code_hash's child group), not the other NPCs.
+- 2026-11-30 owner's look at the painted tones: hands now coloured but not the face's colour, the face "looked exactly
+  the same as before" with no paint (Jenassa), and "only one eye is right". Found: (1) with the Dermaesthetic layer
+  kept the game draws the NPC's baked face texture (Jenassa's 0000082f_color.dds was the race-tone recolour, median
+  (82, 93, 82)), not STON's face entry - the hands, from STON, did change. The painted face is now also written as the
+  NPC's baked face colour (add_painted_tones). (2) right_eye.mat names no sclera: its layer-2 texture set takes
+  left_eye.mat's through Parent; eye_sclera.eye_material gives such a set the sclera as its own texture. Both tried
+  first as loose files on the installed build (no plugin rebuild), owner to check after a game restart.
+- 2026-11-30 owner: "why we ALWAYS cant match the face to the hands" (Jenassa's hands bluer than her face; Athis'
+  shade changes at the hands) and "is there a way for us to look OUT of game at the textures". Cause (verified): the
+  body / hands tone textures were turned to the face's hue by their whole-texture median, mostly background around
+  the skin - Jenassa's hands skin (98, 101, 123) against her face's (91, 100, 106); a saturation test for "skin" fails
+  on grey elf skin. Now adult_paint measures each part where its Starfield mesh draws skin (skin_uvs: the face's upper
+  60%, the arms past the shoulders, the hands; UVs of the NPC's own head and the game's naked body / hands meshes) and
+  gives body and hands the painted face's skin colour as drawn. Out of game: scripts/npc/skin_preview.py draws face,
+  body and hands on those meshes under one light with their skin swatches (--compare: another folder as a second
+  row). Before / after on the six own-head elves (installed vs regenerated): face / body / hands now within 4 sRGB
+  steps (Irileth (89, 99, 105) / (90, 97, 106) / (90, 97, 106); was hands (90, 97, 115)). Not shown by it: Starfield's
+  skin shader and lighting. Left: the painted underwear on the body texture takes the skin's hue shift (blue on the
+  Dunmer; hidden under clothes).
+- 2026-11-30 owner: "does it look like these are kindve painted onto a human skin?" and Athis' body bluer than his face
+  and hands. Measured (verified): the race tone keeps the human texture's own colour pattern - Jenassa's hands' warmest
+  5% of skin (90, 79, 70) against the coolest (123, 155, 172); Athis' chest (156, 165, 180) against his arms (156, 157,
+  164). adult_paint.flattened: body / hands keep their light-and-dark detail but only KEEP_HUMAN_HUE (0.1) of the human
+  hue variation, the rest the skin's one colour: Jenassa's warmest skin (75, 71, 72) and Athis' chest (164, 165, 172)
+  against his arms (156, 157, 164). Not changeable in a texture: Starfield's body / hands shader (BodySkin2Layer,
+  UseSSS true) scatters light through thin skin with its own warm colour.
+- 2026-12-01 owner on Elrindir: "his hair is bumping around his elf ears". Cause (verified, faces.json and the
+  frame file): an own head's hair (face_fit.own_hair_files) moved each point like its nearest vanilla head vertex,
+  ears included: 825 of his hair's 4,012 points took more than 12 mm of the ears' up-and-back move (177 more than
+  25 mm, the ear tip 5.6 cm), so the hair tented around the ears. Now (headbake.without_ears) the hair follows the
+  head with the ears' own move taken out: ear vertices take the move of the nearest vertex off the ear. The ear mask
+  is how far the vanilla Ears phenotype keys of the head morph.dat move a vertex (face_fit.ear_weight_from_morph);
+  race_heads.region_weights' Ears share was tried first and covered the whole back of the scalp (rendered), letting
+  the scalp through the hair there. Renders before / after (Elrindir, Jenassa): the hair hangs as before, the elf ears
+  come through it, as Skyrim's elf hairstyles (HairMaleElf02, HairFemaleElf05) are made around them.
+- 2026-12-01 owner: "why is janessas hair like light brown when its black in game". Cause (verified): HirelingJenassa
+  has no hair colour (HCLF) of her own and the fallback table (npc_records.RACE_HAIR_COLOR) knew only four human
+  races, so she kept the template's colour. Skyrim's RACE records carry the default (HCLF: one 8-byte field, male and
+  female CLFM; Skyrim.esm: DarkElfRace / OrcRace / RedguardRace / ImperialRace HairColor11Black, NordRace / HighElfRace
+  HairColor04HoneyBlond, WoodElfRace HairColor08MediumBrown, BretonRace HairColor09DarkBrown). npc_dress now uses it;
+  the table stays as the last fallback. Changes besides Jenassa: Lucan, Caius, Ria (Imperial) BlackBrown -> the match
+  for HairColor11Black; Danica (Nord) Brown -> the match for HairColor04HoneyBlond; Redguards unchanged (Black).
+- 2026-12-01 owner: NPCs should get "their respective Skyrim weight slider"; Starfield's heavy corner is fat, Skyrim's
+  heavy end "is always muscular (not modernly overweight)", so either thin -> default -> muscular, or default -> muscular.
+  face_fit now writes MWGT (thin, muscular, fat; verified on Starfield.esm: Constellation_VladimirSall 0/1/0,
+  ECS_AbeLevitz 0/0/0.9; body morph.dat keys Thin / Strong / Overweight) from the Skyrim NPC's NAM7 (its traits
+  template's when it has one): weight 0 at the thin end, 50 the default body, 100 at the muscular end, never fat
+  (--weight-map path; 'muscular' is the other option, 'none' the old fixed body). Ends at 0.82 (male) / 0.66 (female)
+  of the corner: Skyrim's whole 0 -> 100 body change is 2.27 cm (male) / 1.39 cm (female) mean vertex move
+  (malebody_0 -> _1), Starfield's Thin -> Strong 2.76 / 2.11 cm (verified, vanilla meshes). MRSV stays the fixed
+  body's. Converted outfits carry the Thin / Strong / Overweight morphs (gear_fit), so they follow. In game unverified.

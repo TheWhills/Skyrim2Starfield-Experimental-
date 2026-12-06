@@ -311,20 +311,8 @@ class Source:
         lt = cell_lighting(fields, self.plugin_name)
         ltmp = next((struct.unpack_from("<I", d)[0] for sig, d in fields if sig == b"LTMP" and len(d) >= 4), 0)
         tpl = self.lighting_templates().get(ltmp) if ltmp else None
-        if not tpl:
-            return lt
-        lt = dict(lt or {})
-        inherits = lt.get("inherits")
-        # 0x1 / 0x2 / 0x20 / 0x40: xEdit's XCLL Inherits flags; the directional ambient follows the ambient flag
-        # (supported hypothesis: the CK shows them together as "Ambient Colors")
-        for bit, key in ((0x1, "ambient"), (0x2, "directional"), (0x1, "directional_ambient"),
-                         (0x20, "directional_rotation"), (0x40, "directional_fade")):
-            if key in tpl and (key not in lt or (inherits is not None and inherits & bit)):
-                v = tpl[key]
-                lt[key] = {k: list(c) for k, c in v.items()} if isinstance(v, dict) else \
-                    (list(v) if isinstance(v, list) else v)
-                lt.setdefault("from_template", []).append(key)
-        return lt
+        from . import lightoverlay
+        return lightoverlay.merge_template(lt, tpl)
 
     def doors(self) -> dict:
         """{door fid: (cell fid, or None for a worldspace door, (dest fid, pos, rot, flags))} of every persistent
@@ -467,6 +455,14 @@ class Source:
                 xl = _xlig(data)
                 if xl:
                     light["ref_fade_delta"] = xl["fade_delta"]     # recorded only; the build does not use it yet
+                # 2026-12-04 (owner, Sven and Hilde's house washed out): a shadow spotlight (LIGH flag 0x400) is a cone,
+                # as a lighting mod's already were (lightoverlay.spot_data). Without "spot", Sven's FarmSpotlight01
+                # (45 degrees, 80 m, fade 1 + 2) passed lightmodel.fill_split as a light over the whole room and became
+                # a near-white environment ambient of 1.36 (other houses 0 - 0.013): the room went flat and grey-white.
+                from . import lightoverlay
+                sp = lightoverlay.spot_data(light, r["rot"], xl["fov_delta"] if xl else None)
+                if sp:
+                    light["spot"] = sp
                 entry["light"] = light
             x = _xtel(data)
             if x:
@@ -612,7 +608,9 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
     return out
 
 
-def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometry=None) -> dict:
+def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometry=None, light_rig=False,
+               rig_light_scale=None, rig_fill=False, rig_shadow_clear_m=0.0,
+               rig_tone_exp=None, rig_fill_without_daylight=False) -> dict:
     """The cell JSON PluginSpike reads (`cell`, `refs` with formkey / type / base_editor_id / model / pos / rot / scale /
     disabled): the references selected for conversion, every light (with its Skyrim "light" data: PluginSpike makes a
     Starfield light per distinct Skyrim light), the cell's "skyrim_lighting", and one COCMarkerHeading at the arrival
@@ -654,6 +652,16 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
     pts = lightmodel.sample_points(export["refs"])
     # 2026-11-29: lights right against a surface move into open space (lightmodel.clear_of_surfaces; geometry =
     # collision_geometry of the cell), before their lumens are fitted where their light lands
+    # 2026-12-01: Starfield's own rig (lightmodel.starfield_rig) from the Skyrim lights as exported, before anything
+    # below moves or splits them; PluginSpike places it in place of the converted lights when LIGHT_RIG is "starfield"
+    if light_rig and geometry is not None:
+        mean0 = lightmodel.room_mean_linear(export.get("lighting") or {}, export["refs"])
+        scale0 = rig_light_scale if rig_light_scale is not None else (
+            lightmodel.adaptation_scale(mean0) if mean0 is not None else 1.0)
+        out["sf_rig"] = lightmodel.starfield_rig(export["refs"], export.get("lighting") or {}, *geometry,
+                                                  light_scale=scale0, fill=rig_fill,
+                                                  shadow_clear_m=rig_shadow_clear_m, tone_exp=rig_tone_exp,
+                                                  fill_without_daylight=rig_fill_without_daylight)
     if geometry is not None:
         for r in refs:
             if r.get("type") == "Light" and isinstance(r.get("light"), dict):
@@ -662,6 +670,14 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
                 if moved > 0:
                     r["light"] = dict(r["light"], moved_m=moved, clearance_m=[c0, c1], skyrim_pos=r["pos"])
                     r["pos"] = [round(v, 2) for v in new]
+        # 2026-11-30: Skyrim's shadow-casting lights as Starfield shadow spotlights, aimed away from the nearer of
+        # floor and ceiling (lightmodel.shadow_aim; PluginSpike places them)
+        for r in refs:
+            if r.get("type") == "Light" and isinstance(r.get("light"), dict) and not r.get("disabled"):
+                aim = lightmodel.shadow_aim(r["pos"], r["light"], *geometry)
+                if aim:
+                    r["light"] = dict(r["light"], shadow_spot=aim["aim"], floor_m=aim["floor_m"],
+                                      ceiling_m=aim["ceiling_m"])
     # 2026-11-29: a light that lights the whole room (lightmodel.fill_split) leaves its even part to the cell's
     # environment cube ("fill_ambient", make_skyrim_interior.write_ambient_cube) and stays a smaller light; not for
     # lights the game switches (initially disabled), whose ambient could not follow them
@@ -686,6 +702,15 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
             # fit stays in the JSON for LIGHT_RULE "area"
             r["light"] = dict(r["light"], fit_scale=round(f, 2), fit_distance_m=None if dm is None else round(dm, 2),
                               match_scale=round(lightmodel.match_scale(r["light"], dm), 4))
+            # 2026-12-01: window daylight / hearth (lightmodel.light_role; PluginSpike DAYLIGHT_*, HEARTH_POWER)
+            role = lightmodel.light_role(r)
+            if role:
+                r["light"]["role"] = role
+            # 2026-12-01: a window light's tilted shadow spot (lightmodel.window_aim; PluginSpike WINDOW_SPOTS)
+            if role == "daylight" and geometry is not None:
+                aim = lightmodel.window_aim(r["pos"], *geometry)
+                if aim:
+                    r["light"]["window_aim"] = aim
     mean = lightmodel.room_mean_linear(export.get("lighting") or {}, export["refs"])
     if mean is not None:
         out["skyrim_mean_light"] = round(mean, 4)
