@@ -121,3 +121,16 @@ the lists left non-empty (LVLI 50 -> 170 in Riverwood, 106 -> 206 in Whiterun).
 Caution: step 5 of the build hides the replaced outdoor statics in the exterior plugins in place. A later town build
 from a branch without this change places no outdoor containers, and the statics stay hidden: the outdoor barrels and
 sacks would be gone until the exterior is reinstalled. Build the towns from a branch that has it.
+
+## In game (owner's screenshots, 2026-12-06)
+
+**Verified**:
+- Riverwood, outdoors: a barrel shows the quick-look panel "BARREL" with "Red Apple (3)" (Skyrim's
+  LItemBarrelFoodSame70 rebuilt) and Take (E) / Transfer (R). So the outdoor container is placed and activates, and
+  the converted model's collision is enough to activate it (no activate node).
+- The Riverwood Trader: a chest owned by the Riverwood Trader's household shows "CHEST" with Credits (2), Deer Hide,
+  Roll of Paper and Wooden Plate, each marked as owned (red), and Steal (E) / Transfer (R). Skyrim's XOWN and its gold
+  (as credits) carry over.
+
+Still to check: storing an item and finding it again after leaving, the strongboxes' locks (Whiterun), the open /
+close sounds, and Whiterun's containers.

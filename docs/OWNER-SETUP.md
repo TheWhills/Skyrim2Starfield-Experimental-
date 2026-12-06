@@ -485,7 +485,7 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    Riverwood command. Whiterun by day: Ysolda / Nazeem / Carlotta in the market, Hulda at the Bannered Mare, Adrianne
    and Ulfberth at Warmaiden's, the Companions in Jorrvaskr; at night in their own beds. Send the names of anyone
    standing still, walking into walls, or missing.
-7e. C (2026-12-06): **containers you can open** (docs/interior/containers.md). Claude rebuilt and installed
+7e. C (2026-12-06): **containers you can open** (docs/interior/containers.md). Verified 2026-12-06: Riverwood's outdoor barrel and the Trader's owned chest open with their contents; still to check: storing, locks, sounds, Whiterun. Claude rebuilt and installed
    Riverwood (FO4Port.esm) and Whiterun (SkyrimWhiterun.esm) with Starfield closed, from branch claude/containers
    (it includes the interior names). Nothing to run; MO2 refresh (F5). In game, Riverwood: the Sleeping Giant Inn's
    barrels, chests and end tables, Alvor's / Gerdur's wardrobes and dressers, the barrels and sacks outside. Whiterun:

@@ -575,3 +575,6 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   (converted doors and furniture activate).
 - **Unresolved**: Skyrim's leveled-lock bit (xEdit 0x4, Mutagen 0x1); animated lids; how the borrowed sounds sound.
   docs/interior/containers.md.
+- **Verified in game** (owner's screenshots, 2026-12-06): an outdoor Riverwood barrel opens (Red Apple x3, Take /
+  Transfer) and the Riverwood Trader's chest shows its owned contents (credits, deer hide, paper, plate) with Steal.
+  No activate node needed. Locks, sounds and persistence are not checked yet.
