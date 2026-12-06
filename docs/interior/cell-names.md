@@ -65,3 +65,5 @@ In game (owner's load screen, 2026-12-06 13:21, after the 13:10 install): **veri
 "Jorrvaskr" as cell and location alike, so the cell-or-location question is still **unresolved**: a save in
 Dragonsreach's dungeon (`Dragonsreach Dungeon` = cell, `Whiterun Jail` = location) or Jorrvaskr's living quarters
 (`Jorrvaskr Living Quarters` = cell, `Jorrvaskr` = location) settles it.
+Also **verified** (owner's screenshot): the load door from Whiterun's street shows `HEIMSKR'S HOUSE` as its prompt,
+the name of the room it leads into (cell and location are both "Heimskr's House").
