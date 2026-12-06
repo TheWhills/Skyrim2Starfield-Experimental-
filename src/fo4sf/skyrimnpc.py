@@ -24,7 +24,13 @@ from . import fo4land, nif as nifmod
 FEMALE = 0x1
 # ACBS template flags (wbTemplateFlags): which data an NPC with a template (TPLT) takes from it
 TEMPLATE_TRAITS = 0x0001          # race, sex, face, height / weight ... ("Use Traits")
-TEMPLATE_AI_PACKAGES = 0x0010
+TEMPLATE_FACTIONS = 0x0004
+TEMPLATE_AI_DATA = 0x0010
+# 2026-12-06 corrected from 0x0010 (that bit is AI Data; the order is Traits, Stats, Factions, Spell List, AI Data, AI
+# Packages, ...). Verified on Skyrim.esm: GuardWhiterunImperialPatrolDay1 has template flags 0x0FDF (0x10 set, 0x20
+# clear) and its own patrol / sleep packages, while its template only has the civil war's
+# CWPatrolAndGuardWhileHoldContested: with 0x10 the guard would have run its template's package, not its own.
+TEMPLATE_AI_PACKAGES = 0x0020
 TEMPLATE_INVENTORY = 0x0100
 HEAD_PART_TYPES = {0: "misc", 1: "face", 2: "eyes", 3: "hair", 4: "facial hair", 5: "scar", 6: "eyebrows"}
 FACE_MORPHS = ("nose long/short", "nose up/down", "jaw up/down", "jaw narrow/wide", "jaw forward/back",

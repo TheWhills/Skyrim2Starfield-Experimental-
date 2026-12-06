@@ -37,6 +37,91 @@ from fo4sf import packages, skyrimnpc  # noqa: E402
 UNIQUE = 0x20                         # ACBS flags (xEdit TES5: Unique)
 INITIALLY_DISABLED = 0x800            # placed reference record flag
 IDS = "S2SClothes_ids.json"
+# 2026-12-06 (owner: "get guards working", docs/npc/guards.md): every Skyrim guard is in IsGuardFaction (on the guard
+# record or through its template's factions); Starfield's own marker is GuardFaction, set by guard_convert.py
+GUARD_FACTION = "IsGuardFaction"
+XESP_OPPOSITE = 0x1                   # enable parent flag: "set enable state to opposite of parent"
+MAX_CHAIN = 8                         # template / leveled-list depth: Skyrim's chains are 2-4 deep; loops end here
+
+
+def shown_at_start(disabled: bool, parent_disabled=None, opposite: bool = False) -> bool:
+    """Whether a placed reference is there in a new game: not initially disabled, and its enable parent (if any) in the
+    state that shows it (parent enabled, or parent disabled with "opposite of parent"). Whiterun's guards (verified,
+    Skyrim.esm): the Imperial set's parents CWGarrisonEnableMarkerImperialWhiterun(Exterior) start enabled (record flags
+    0x400), the Sons set's CWGarrisonEnableMarkerSonsWhiterun(Exterior) start disabled (0xC00); none uses opposite.
+    One level only (a parent's own parent is not followed)."""
+    if disabled:
+        return False
+    if parent_disabled is None:
+        return True
+    return bool(parent_disabled) == bool(opposite)
+
+
+def enable_state(sky, subs, flags):
+    """(shown at start, has an enable parent) of a placed reference."""
+    xesp = next((d for s, d in subs if s == b"XESP" and len(d) >= 4), None)
+    if xesp is None:
+        return shown_at_start(bool(flags & INITIALLY_DISABLED)), False
+    parent, = struct.unpack_from("<I", xesp, 0)
+    opp = len(xesp) >= 5 and bool(xesp[4] & XESP_OPPOSITE)
+    prec = sky.records.get(parent)
+    pdis = bool(prec[2] & INITIALLY_DISABLED) if prec else False
+    return shown_at_start(bool(flags & INITIALLY_DISABLED), pdis, opp), True
+
+
+def template_chain(sky, fid, flag):
+    """[parsed NPC] from fid down its templates while each uses `flag` from its template (an NPC_ template only)."""
+    out = []
+    seen = set()
+    while fid is not None and fid not in seen and len(out) < MAX_CHAIN and sky.kind(fid) == "NPC_":
+        seen.add(fid)
+        n = skyrimnpc.parse_npc(sky.subs(fid), fid)
+        out.append(n)
+        fid = n["template"] if n["template"] and n["template_flags"] & flag else None
+    return out
+
+
+def own_factions(sky, fid):
+    """[(faction FormID, rank)] an NPC really has: its template's when it uses the template's factions."""
+    chain = template_chain(sky, fid, skyrimnpc.TEMPLATE_FACTIONS)
+    return chain[-1]["factions"] if chain else []
+
+
+def leveled_npcs(sky, fid, depth=0):
+    """EditorIDs of the NPCs a leveled character list (LVLN) can give, nested lists followed, in list order."""
+    out = []
+    if depth > MAX_CHAIN:
+        return out
+    for s, d in sky.subs(fid):
+        if s != b"LVLO" or len(d) < 8:
+            continue
+        ref, = struct.unpack_from("<I", d, 4)                # level u16, pad u16, reference u32, count u16, pad
+        k = sky.kind(ref)
+        if k == "NPC_":
+            e = sky.edid(ref)
+            if e and e not in out:
+                out.append(e)
+        elif k == "LVLN":
+            out += [e for e in leveled_npcs(sky, ref, depth + 1) if e not in out]
+    return out
+
+
+def face_npcs(sky, fid):
+    """EditorIDs of the NPCs whose face a templated NPC shows: down its traits templates to an NPC with its own face
+    (one), or to a leveled list (each it can give; Whiterun's Imperial guards: LCharGuardImperial, 9 faces)."""
+    seen = set()
+    while fid is not None and fid not in seen and len(seen) < MAX_CHAIN:
+        seen.add(fid)
+        k = sky.kind(fid)
+        if k == "LVLN":
+            return leveled_npcs(sky, fid)
+        if k != "NPC_":
+            return []
+        n = skyrimnpc.parse_npc(sky.subs(fid), fid)
+        if not (n["template"] and n["template_flags"] & skyrimnpc.TEMPLATE_TRAITS):
+            return [n["edid"]] if n["edid"] else []
+        fid = n["template"]
+    return []
 
 
 def batch_cell_names(work):
@@ -74,9 +159,15 @@ def is_child_race(race_edid):
 def classify(row):
     """'place' (a unique NPC of its own), 'child' (placed after the children's outfits / faces), or why it waits:
     'leveled' (a leveled-list base: guards, no face of their own), 'quest' (initially disabled or enable-parented:
-    appears with a quest), 'not unique' (a generic NPC: several references share one record)."""
+    appears with a quest), 'not unique' (a generic NPC: several references share one record). A guard (in
+    IsGuardFaction) that a new game shows is 'guard' (guard_convert.py builds it; enable-parented or not); one the
+    game hides (Whiterun's Sons set until the civil war) stays 'quest'."""
     if row["leveled"]:
         return "leveled"
+    # unique NPCs in IsGuardFaction (verified, Whiterun: the Companions - Aela, Kodlak, Vilkas, Farkas, Skjor -, Commander
+    # Caius) keep their own face and are placed as themselves
+    if row.get("guard") and row.get("shown_at_start") and not row.get("unique"):
+        return "guard"
     if row["disabled"] or row["enable_parent"]:
         return "quest"
     if not row["unique"]:
@@ -96,7 +187,8 @@ def plan(rows, faces_order):
     """The command arguments that do only what is missing: {"item_convert_npcs", "item_convert_child_npcs" {race:
     [npc]}, "new_items" [ARMO], "reused_items" [ARMO], "face_fit_npcs", "actors"}."""
     placed = [r for r in rows if r["status"] in ("place", "child")]
-    need_outfit = [r for r in placed if r["outfit"] and r["outfit_converted"] is False]
+    guards = [r for r in rows if r["status"] == "guard"]
+    need_outfit = [r for r in placed + guards if r["outfit"] and r["outfit_converted"] is False]
     adults = [r["edid"] for r in need_outfit if not r["child"]]
     kids = {}
     for r in need_outfit:
@@ -108,9 +200,16 @@ def plan(rows, faces_order):
             (reused if it["converted"] else new_items).append(it["edid"])
     known = {e.lower() for e in faces_order}
     face = list(faces_order) + [r["edid"] for r in placed if r["edid"].lower() not in known]
+    # guards have no face of their own: the faces their leveled list gives are fitted (once each), after the rest
+    guard_faces = []
+    for r in guards:
+        guard_faces += [e for e in r.get("guard_faces") or [] if e not in guard_faces]
+    have = {e.lower() for e in face}
+    face += [e for e in guard_faces if e.lower() not in have]
     return {"item_convert_npcs": adults, "item_convert_child_npcs": kids,
             "new_items": sorted(set(new_items)), "reused_items": sorted(set(reused) - set(new_items)),
-            "face_fit_npcs": face, "actors": [r["edid"] for r in placed]}
+            "face_fit_npcs": face, "actors": [r["edid"] for r in placed + guards],
+            "guards": [r["edid"] for r in guards], "guard_faces": guard_faces}
 
 
 def report_md(rows, p, notes):
@@ -130,6 +229,8 @@ def report_md(rows, p, notes):
               f"Adults whose outfit item_convert makes: {', '.join(p['item_convert_npcs']) or 'none'}",
               f"Children per race: {json.dumps(p['item_convert_child_npcs'])}",
               f"face_fit --npc ({len(p['face_fit_npcs'])}): {', '.join(p['face_fit_npcs'])}",
+              f"Guards, guard_convert.py ({len(p.get('guards', []))}): {', '.join(p.get('guards', [])) or 'none'}; "
+              f"their faces: {', '.join(p.get('guard_faces', [])) or 'none'}",
               f"-Actors ({len(p['actors'])}): {','.join(p['actors'])}"]
     return "\n".join(lines) + "\n"
 
@@ -186,9 +287,10 @@ def main(argv=None):
             if row is not None:                    # placed more than once: keep the first, count the rest
                 row["references"] += 1
                 continue
+            shown, parented = enable_state(sky, subs, flags)
             row = {"base": f"{base:08X}", "references": 1, "cell": where, "ref": f"{r:06X}",
-                   "disabled": bool(flags & INITIALLY_DISABLED), "enable_parent": any(s == b"XESP" for s, _d in subs),
-                   "leveled": sky.kind(base) != "NPC_"}
+                   "disabled": bool(flags & INITIALLY_DISABLED), "enable_parent": parented,
+                   "shown_at_start": shown, "leveled": sky.kind(base) != "NPC_"}
             if row["leveled"]:
                 row.update(edid=sky.edid(base) or row["base"], female=None, unique=False, race=None, child=False,
                            templated=False, outfit_fid=None)
@@ -199,6 +301,9 @@ def main(argv=None):
                            templated=bool(n["template"] and n["template_flags"] & skyrimnpc.TEMPLATE_TRAITS),
                            outfit_fid=n["outfit"])
                 row["child"] = is_child_race(row["race"])
+                row["guard"] = any(sky.edid(f) == GUARD_FACTION for f, _r in own_factions(sky, base))
+                if row["guard"]:
+                    row["guard_faces"] = face_npcs(sky, base)
             found[base] = row
     finally:
         sky.close()

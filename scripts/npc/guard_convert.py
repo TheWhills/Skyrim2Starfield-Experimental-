@@ -1,0 +1,390 @@
+"""Skyrim's town guards as Starfield guards (stage 1 of docs/npc/guards.md: guards stand in the town in their Skyrim
+armour, with Starfield's guard machinery). Writes S2SGuards.esm and guards.json into --out (an MO2 mod folder).
+
+    python -I scripts\\npc\\guard_convert.py --skyrim-data "$sky" --starfield "$sf" ^
+        --town-npcs C:\\Modding\\work\\s2s\\whiterun_npcs\\town_npcs.json --faces "$mods\\S2S Face Test\\faces.json" ^
+        --clothes "$mods\\S2S Clothes" --weapons-plugin "$mods\\S2S Iron Weapons\\S2SWeapons.esm" --out "$mods\\S2S Guards"
+
+2026-12-06 (owner: "get guards working for our converter", then "start stage 1"). Input: town_npcs.py's guards (status
+'guard': a non-unique NPC in IsGuardFaction that a new game shows; Whiterun: the Imperial set, 17 posts and an
+officer). Skyrim guards have no face of their own (their traits come from a leveled list of faces, LCharGuardImperial),
+so each guard takes one of the faces its list gives, fitted by face_fit.py like any NPC (town_npcs' plan lists them),
+spread over the guards in EditorID order.
+
+Per guard, an NPC record = the face's face-test NPC (S2SFaceTest.esm: face, hair, race, body) with Starfield's guard
+parts from a vanilla guard (--guard-template, UC_NA_GuardMale01, verified on Starfield.esm): factions GuardFaction and
+the guard's own converted crime faction, class (CNAM), AI data (AIDT), combat style (ZNAM), actor values (PRPS), voice
+type (VTCK: Starfield's crime dialogue is voiced for it), plus the keyword GuardKeyword (on EncSecurity01Template, the
+template every UC security NPC inherits from). Starfield's arrest dialogue, quest DialogueCrimeGuards, asks IsGuard (the
+condition's function 125) and GetInFaction GuardFaction; what IsGuard reads is unresolved, so the guard carries both
+markers. Its Skyrim outfit (S2S_<outfit> from item_convert.py's S2SClothes.esm) and, with --weapons-plugin, a converted
+sword. EditorID S2SGuard_<Skyrim EditorID>; its name is the Skyrim one ("Whiterun Guard").
+
+Per Skyrim crime faction the guards use (CrimeFactionWhiterun): S2S_<EditorID>, a copy of Starfield's CrimeFactionUC
+with Skyrim's name and bounties (CRVA: Skyrim's 20 bytes + Starfield's last float; --bounty starfield keeps UC's). Its
+relations (XNAM), faction type (DNAM), crime group (CRGR) and prisons (PRIS: prison / companion-wait markers, contraband
+containers, landing pads) are New Atlantis' and are dropped: the jail is stage 2.
+
+Masters: S2SFaceTest.esm's own, S2SFaceTest.esm, then S2SClothes / S2SWeapons when used. guards.json is in faces.json's
+form (npcs[].test_npc.form_id / template_form_id, "plugin"), so make_schedule.py --faces <guards.json> places them
+(PluginSpike overrides each record with its packages). The face's baked textures are copied under each guard's FormID.
+"""
+import argparse
+import json
+import os
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(REPO, "src"))
+sys.path.insert(0, HERE)
+
+from fo4sf import bsa, packages, sfplugin, skyrimnpc  # noqa: E402
+import npc_records  # noqa: E402
+
+PLUGIN = "S2SGuards.esm"
+FACE_PLUGIN = "S2SFaceTest.esm"
+CLOTHES_PLUGIN = "S2SClothes.esm"
+CLOTHES_IDS = "S2SClothes_ids.json"
+GUARD_TEMPLATE = "UC_NA_GuardMale01"
+CRIME_TEMPLATE = "CrimeFactionUC"
+GUARD_FACTIONS = ("GuardFaction",)
+GUARD_KEYWORD = "GuardKeyword"
+WEAPON = "S2S_IronSword"
+# Starfield NPC_ subrecord order (vanilla guards UC_NA_GuardMale01 / UC_NA_GuardFemale02, EncSecurity01Template): new
+# subrecords go after the last one that comes before them here, so Mutagen reads them where it expects them
+ORDER = [b"EDID", b"OBND", b"ODTY", b"ACBS", b"SNAM", b"INAM", b"VTCK", b"TPLT", b"TPTA", b"RNAM", b"ECOR", b"ATKR",
+         b"PRPS", b"COCT", b"CNTO", b"AIDT", b"PKID", b"KSIZ", b"KWDA", b"STOP", b"CNAM", b"FULL", b"SHRT", b"LNAM",
+         b"DATA", b"DNAM", b"PNAM", b"ZNAM", b"NAM5", b"NAM6", b"NAM4", b"MWGT", b"DOFT", b"SOFT", b"DPLT", b"CRIF",
+         b"EDCT"]
+FROM_TEMPLATE = (b"CNAM", b"AIDT", b"ZNAM", b"PRPS", b"VTCK")
+CRIME_DROP = (b"XNAM", b"DNAM", b"CRGR", b"PRIS")
+SKYRIM_CRVA = 20                                  # Skyrim's CRVA; Starfield's is 24 (one float more)
+
+
+def put(subs, sig: bytes, values, order=ORDER) -> list:
+    """subs with every `sig` subrecord replaced by [(sig, v) for v in values]: where the first one was, else after the
+    last subrecord that comes before `sig` in `order` (subrecords not in `order` are skipped over), else at the end."""
+    values = list(values)
+    first = next((i for i, (s, _d) in enumerate(subs) if s == sig), None)
+    out = [(s, d) for s, d in subs if s != sig]
+    if first is None:
+        rank = order.index(sig) if sig in order else len(order)
+        at = len(out)
+        for i, (s, _d) in enumerate(out):
+            if s in order and order.index(s) < rank:
+                at = i + 1
+        first = at
+    return out[:first] + [(sig, v) for v in values] + out[first:]
+
+
+def with_keyword(subs, kw: int) -> list:
+    """subs with kw in KWDA (KSIZ kept in step)."""
+    have = sfplugin.keywords(subs)
+    if kw in have:
+        return subs
+    have = have + [kw]
+    subs = put(subs, b"KSIZ", [struct.pack("<I", len(have))])
+    return put(subs, b"KWDA", [struct.pack(f"<{len(have)}I", *have)])
+
+
+def guard_subs(face_subs, tpl_subs, edid: str, name: str, factions, crime_faction, outfit=None, weapon=None,
+               keyword=None) -> list:
+    """The guard NPC record: the face NPC's subrecords with the guard's EditorID and name, the template guard's
+    FROM_TEMPLATE subrecords, factions [(FormID, rank)] (SNAM: FormID + rank s8), CRIF, outfit (DOFT), a weapon in its
+    inventory (COCT / CNTO) and the guard keyword. TPLT / TPTA are dropped (the face NPC's own traits are kept)."""
+    subs = [(s, d) for s, d in face_subs if s not in (b"TPLT", b"TPTA")]
+    subs = put(subs, b"EDID", [sfplugin.zs(edid)])
+    subs = put(subs, b"FULL", [sfplugin.zs(name)])
+    for sig in FROM_TEMPLATE:
+        vals = [d for s, d in tpl_subs if s == sig]
+        if vals:
+            subs = put(subs, sig, vals)
+    subs = put(subs, b"SNAM", [struct.pack("<Ib", f, r) for f, r in factions])
+    if crime_faction is not None:
+        subs = put(subs, b"CRIF", [struct.pack("<I", crime_faction)])
+    if outfit is not None:
+        subs = put(subs, b"DOFT", [struct.pack("<I", outfit)])
+    if weapon is not None:
+        items = [d for s, d in subs if s == b"CNTO"]
+        items = [d for d in items if struct.unpack_from("<I", d)[0] != weapon] + [struct.pack("<Ii", weapon, 1)]
+        subs = put(subs, b"COCT", [struct.pack("<I", len(items))])
+        subs = put(subs, b"CNTO", items)
+    if keyword is not None:
+        subs = with_keyword(subs, keyword)
+    return subs
+
+
+def crime_crva(skyrim: bytes, starfield: bytes, bounty: str = "skyrim") -> bytes:
+    """Starfield's CRVA (24 bytes) with Skyrim's bounties: Skyrim's 20 bytes (arrest, attack on sight, murder, assault,
+    trespass, pickpocket, unused, steal multiplier, escape, werewolf) then Starfield's last 4 (a float, 0.0045 on
+    CrimeFactionUC: not in Skyrim). bounty 'starfield': Starfield's unchanged (its bounties are about 15x Skyrim's)."""
+    if bounty == "starfield" or len(skyrim) < SKYRIM_CRVA or len(starfield) <= SKYRIM_CRVA:
+        return starfield
+    return skyrim[:SKYRIM_CRVA] + starfield[SKYRIM_CRVA:]
+
+
+def crime_subs(tpl_subs, edid: str, name: str, skyrim_crva: bytes, bounty: str = "skyrim") -> list:
+    """A crime faction: Starfield's template faction with our EditorID, name and bounties, New Atlantis' relations,
+    type, crime group and prisons dropped."""
+    out = []
+    for s, d in tpl_subs:
+        if s in CRIME_DROP:
+            continue
+        if s == b"EDID":
+            d = sfplugin.zs(edid)
+        elif s == b"FULL":
+            d = sfplugin.zs(name)
+        elif s == b"CRVA":
+            d = crime_crva(skyrim_crva, d, bounty)
+        out.append((s, d))
+    return out
+
+
+def assign_faces(guards) -> dict:
+    """{guard EditorID: face EditorID}: per list of faces, its guards in EditorID order take them in turn (Skyrim picks
+    one at random; this gives the same variety, the same every run)."""
+    out, used = {}, {}
+    for g in sorted(guards, key=lambda r: r["edid"].lower()):
+        faces = g.get("guard_faces") or []
+        if not faces:
+            continue
+        key = tuple(faces)
+        n = used.get(key, 0)
+        out[g["edid"]] = faces[n % len(faces)]
+        used[key] = n + 1
+    return out
+
+
+def masters_for(face_masters, extra) -> list:
+    """The plugin's masters: the face plugin's, the face plugin, then each extra one not already there."""
+    out = list(face_masters) + [FACE_PLUGIN]
+    for m in extra:
+        if m and m.lower() not in [x.lower() for x in out]:
+            out.append(m)
+    return out
+
+
+def index_of(masters, name) -> int:
+    return [m.lower() for m in masters].index(name.lower())
+
+
+def chain_value(sky, fid, keys, flag):
+    """(value, parsed NPC) of the first non-empty parsed NPC field of `keys` down fid's templates that use `flag`."""
+    seen = set()
+    while fid is not None and fid not in seen and len(seen) < 8 and sky.kind(fid) == "NPC_":
+        seen.add(fid)
+        n = skyrimnpc.parse_npc(sky.subs(fid), fid)
+        for key in keys:
+            if n.get(key) is not None:
+                return n[key], n
+        fid = n["template"] if n["template"] and n["template_flags"] & flag else None
+    return None, None
+
+
+def crime_faction_of(sky, fid):
+    """A Skyrim NPC's crime faction (CRIF), down its factions templates."""
+    seen = set()
+    while fid is not None and fid not in seen and len(seen) < 8 and sky.kind(fid) == "NPC_":
+        seen.add(fid)
+        subs = sky.subs(fid)
+        crif = next((struct.unpack_from("<I", d)[0] for s, d in subs if s == b"CRIF" and len(d) >= 4), None)
+        if crif:
+            return crif
+        n = skyrimnpc.parse_npc(subs, fid)
+        fid = n["template"] if n["template"] and n["template_flags"] & skyrimnpc.TEMPLATE_FACTIONS else None
+    return None
+
+
+def baked_textures(face_dir, fid: int, plugin: str = FACE_PLUGIN) -> dict:
+    """{kind: bytes} of a face-test NPC's baked face textures: loose in the face mod, else in its textures archive."""
+    rel = f"textures/actors/character/facecustomization/{plugin}"
+    out = {}
+    arc = None
+    for kind in ("color", "normal", "rough", "ao"):
+        name = f"{fid & 0xFFFFFF:08x}_{kind}.dds"
+        p = os.path.join(face_dir, *rel.split("/"), name)
+        if os.path.isfile(p):
+            with open(p, "rb") as fh:
+                out[kind] = fh.read()
+            continue
+        if arc is None:
+            from fo4sf import ba2
+            ap = os.path.join(face_dir, plugin[:-4] + " - Textures.ba2")
+            arc = ba2.Ba2(ap) if os.path.isfile(ap) else False
+        if arc:
+            i = arc.find(f"{rel}/{name}")
+            if i is not None:
+                out[kind] = arc.read(i)
+    return out
+
+
+def read_json(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--skyrim-data", required=True)
+    ap.add_argument("--starfield", required=True, help="Starfield install folder")
+    ap.add_argument("--town-npcs", required=True, help="town_npcs.py's town_npcs.json (status 'guard')")
+    ap.add_argument("--faces", required=True, help="face_fit.py's faces.json (S2SFaceTest.esm beside it)")
+    ap.add_argument("--clothes", default="", help="the S2S Clothes mod folder (S2SClothes.esm, S2SClothes_ids.json)")
+    ap.add_argument("--weapons-plugin", default="", help=f"S2SWeapons.esm: each guard carries its {WEAPON}")
+    ap.add_argument("--weapon", default=WEAPON)
+    ap.add_argument("--guard-template", default=GUARD_TEMPLATE, help="the vanilla Starfield guard whose parts are used")
+    ap.add_argument("--crime-template", default=CRIME_TEMPLATE)
+    ap.add_argument("--guard-faction", action="append", default=[],
+                    help=f"Starfield factions every guard joins (default {', '.join(GUARD_FACTIONS)})")
+    ap.add_argument("--bounty", choices=("skyrim", "starfield"), default="skyrim")
+    ap.add_argument("--strings-language", default="english")
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    notes = []
+    town = read_json(a.town_npcs)
+    guards = [r for r in town.get("npcs", []) if r.get("status") == "guard"]
+    if not guards:
+        sys.exit(f"no guards in {a.town_npcs} (town_npcs.py: status 'guard')")
+    faces = read_json(a.faces)
+    face_dir = os.path.dirname(os.path.abspath(a.faces))
+    face_plugin = os.path.join(face_dir, FACE_PLUGIN)
+    face_rows = {r["edid"].lower(): r for r in faces.get("npcs", []) if isinstance(r.get("test_npc"), dict)}
+
+    sf_esm = os.path.join(a.starfield, "Data", "Starfield.esm")
+    info = sfplugin.header_info(sf_esm)
+    sf = sfplugin.records(sf_esm, [b"NPC_", b"FACT", b"KYWD"])
+    sf_by = {(t, sfplugin.edid(s).lower()): (t, h, s, f) for t, h, s, f in sf}
+    tpl = sf_by.get((b"NPC_", a.guard_template.lower()))
+    ctpl = sf_by.get((b"FACT", a.crime_template.lower()))
+    if tpl is None or ctpl is None:
+        sys.exit(f"Starfield.esm has no {a.guard_template if tpl is None else a.crime_template}")
+    joins = []
+    for e in a.guard_faction or GUARD_FACTIONS:
+        f = sf_by.get((b"FACT", e.lower()))
+        if f is None:
+            notes.append(f"no Starfield faction {e}")
+        else:
+            joins.append(f[3])
+    kw = sf_by.get((b"KYWD", GUARD_KEYWORD.lower()))
+    kw = kw[3] if kw else None
+
+    face_masters = npc_records.plugin_masters(face_plugin)
+    if not face_masters or face_masters[0].lower() != "starfield.esm":
+        sys.exit(f"{face_plugin}: Starfield.esm is not its first master ({face_masters})")
+    clothes_ids = {}
+    if a.clothes and os.path.exists(os.path.join(a.clothes, CLOTHES_IDS)):
+        clothes_ids = {k.lower(): int(v, 16) for k, v in read_json(os.path.join(a.clothes, CLOTHES_IDS))["ids"].items()}
+    else:
+        notes.append("no S2SClothes_ids.json: guards keep their face NPC's outfit")
+    weapon_oid = None
+    if a.weapons_plugin:
+        wn = len(npc_records.plugin_masters(a.weapons_plugin))
+        weapon_oid = next((f & 0xFFFFFF for _t, _h, s, f in sfplugin.records(a.weapons_plugin, [b"WEAP"])
+                           if sfplugin.edid(s).lower() == a.weapon.lower() and f >> 24 == wn), None)
+        if weapon_oid is None:
+            notes.append(f"{a.weapons_plugin}: no {a.weapon}; guards unarmed")
+    masters = masters_for(face_masters, [CLOTHES_PLUGIN if clothes_ids else None,
+                                         os.path.basename(a.weapons_plugin) if weapon_oid is not None else None])
+    own = len(masters)
+    face_fids = {f: s for _t, _h, s, f in sfplugin.records(face_plugin, [b"NPC_"])}
+
+    sky_bsa = bsa.SkyrimArchives(a.skyrim_data)
+    strings = npc_records.skyrim_names(sky_bsa, a.strings_language)
+    sky = packages.Index(os.path.join(a.skyrim_data, "Skyrim.esm"))
+    recs, rows, crimes = [], [], {}
+    picked = assign_faces(guards)
+    nxt = [0]
+
+    def new_fid():
+        f = sfplugin.new_form_id(nxt[0], own)
+        nxt[0] += 1
+        return f
+    try:
+        for g in sorted(guards, key=lambda r: r["edid"].lower()):
+            base = int(g["base"], 16)
+            face = picked.get(g["edid"])
+            fr = face_rows.get((face or "").lower())
+            if fr is None:
+                notes.append(f"{g['edid']}: face {face} not fitted (face_fit.py --npc {face}); left out")
+                continue
+            ffid = int(fr["test_npc"]["form_id"], 16)
+            fsubs = face_fids.get(ffid)
+            if fsubs is None:
+                notes.append(f"{g['edid']}: {face}'s face NPC {ffid:08X} not in {FACE_PLUGIN}; left out")
+                continue
+            crif = crime_faction_of(sky, base)
+            crime = None
+            if crif:
+                if crif not in crimes:
+                    csubs = sky.subs(crif)
+                    cedid = sky.edid(crif) or f"{crif:08X}"
+                    full = next((d for s, d in csubs if s == b"FULL"), None)
+                    if full is not None and len(full) == 4:                  # localized: a string id
+                        cname = strings.get(struct.unpack_from("<I", full)[0], cedid)
+                    else:
+                        cname = full.rstrip(b"\0").decode("utf-8", "replace") if full else cedid
+                    crva = next((d for s, d in csubs if s == b"CRVA"), b"")
+                    cf = new_fid()
+                    recs.append((b"FACT", ctpl[1], crime_subs(ctpl[2], "S2S_" + cedid, cname, crva, a.bounty), cf))
+                    crimes[crif] = {"edid": "S2S_" + cedid, "skyrim": cedid, "name": cname, "form_id": f"{cf:08X}"}
+                crime = int(crimes[crif]["form_id"], 16)
+            else:
+                notes.append(f"{g['edid']}: no Skyrim crime faction")
+            _f, named = chain_value(sky, base, ("full_name", "full_name_id"), 0x80)   # "Use Base Data": the name
+            name = npc_records.npc_name(named, strings) if named else g["edid"]
+            outfit = None
+            oe = (g.get("outfit") or {}).get("edid")
+            if oe and clothes_ids:
+                oid = clothes_ids.get(f"s2s_{oe}".lower())
+                if oid is None:
+                    notes.append(f"{g['edid']}: outfit S2S_{oe} not in S2SClothes yet (item_convert.py --npc "
+                                 f"{g['edid']}); wears its face NPC's")
+                else:
+                    outfit = (index_of(masters, CLOTHES_PLUGIN) << 24) | oid
+            weapon = None if weapon_oid is None else \
+                (index_of(masters, os.path.basename(a.weapons_plugin)) << 24) | weapon_oid
+            fid = new_fid()
+            edid = "S2SGuard_" + g["edid"]
+            factions = [(f, 0) for f in joins] + ([(crime, 0)] if crime is not None else [])
+            recs.append((b"NPC_", tpl[1], guard_subs(fsubs, tpl[2], edid, name, factions, crime, outfit, weapon, kw),
+                         fid))
+            tex = baked_textures(face_dir, ffid)
+            folder = os.path.join(a.out, "textures", "actors", "character", "facecustomization", PLUGIN)
+            for kind, data in tex.items():
+                os.makedirs(folder, exist_ok=True)
+                with open(os.path.join(folder, f"{fid & 0xFFFFFF:08x}_{kind}.dds"), "wb") as fh:
+                    fh.write(data)
+            if not tex:
+                notes.append(f"{g['edid']}: no baked face textures for {face}'s face NPC")
+            rows.append({"edid": g["edid"], "female": bool(fr.get("female")), "face": face, "name": name,
+                         "crime_faction": crimes.get(crif, {}).get("edid"), "outfit": f"S2S_{oe}" if outfit else None,
+                         "weapon": a.weapon if weapon else None,
+                         "test_npc": {"form_id": f"{fid:08X}", "edid": edid, "template": a.guard_template,
+                                      "template_form_id": f"{tpl[3]:08X}", "face_npc": fr["test_npc"]["form_id"],
+                                      "baked_face_textures": sorted(tex)}})
+    finally:
+        sky.close()
+    if not rows:
+        sys.exit("no guard written: " + "; ".join(notes))
+    os.makedirs(a.out, exist_ok=True)
+    with open(os.path.join(a.out, PLUGIN), "wb") as fh:
+        fh.write(sfplugin.build(recs, info, masters=masters))
+    out = {"plugin": PLUGIN, "masters": masters, "bounty": a.bounty, "guard_template": a.guard_template,
+           "crime_factions": list(crimes.values()), "npcs": rows, "notes": notes}
+    with open(os.path.join(a.out, "guards.json"), "w", encoding="utf-8") as fh:
+        json.dump(out, fh, indent=1)
+    for r in rows:
+        print(f"{r['test_npc']['edid']} {r['test_npc']['form_id']}: face {r['face']}, {r['name']}, "
+              f"{r['crime_faction']}, outfit {r['outfit']}, weapon {r['weapon']}")
+    for c in crimes.values():
+        print(f"{c['edid']} {c['form_id']}: {c['name']} (bounties: {a.bounty})")
+    for n in notes:
+        print("  note: " + n)
+    print(f"-> {os.path.join(a.out, PLUGIN)} (masters {', '.join(masters)})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

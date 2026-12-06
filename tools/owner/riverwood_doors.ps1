@@ -51,6 +51,8 @@ param(
     [switch]$NoOutdoorItems,      # with -Items: leave the outdoor food / drink / clutter around -NavAround as statics
     [switch]$NoOutdoorFurniture,  # with -Furniture: leave the outdoor benches / chairs / forge around -NavAround as they are
     [string]$Faces = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods\S2S Face Test\faces.json",
+    # guard_convert.py's guards.json (2026-12-06, docs/npc/guards.md): the town's guards, their records in S2SGuards.esm
+    [string]$GuardFaces = "",
     # with -Furniture: chairs / benches carry this plugin's Skyrim-animation keyword (stance_plugin.py; the clips:
     # furniture_anim_pack.py); "" or a missing file = Starfield's animations
     [string]$AnimPlugin = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods\S2S Stances\S2SStances.esm",
@@ -265,6 +267,9 @@ if ($Actors.Count -gt 0) {
     # puts a marker there in the exterior's persistent cell), so the NPCs walk out of their houses and around town
     $sa += @("--exterior", $Exterior)
     if (Test-Path $Faces) { $sa += @("--faces", $Faces) } else { Write-Host "no faces.json at $Faces" -ForegroundColor Yellow }
+    if ($GuardFaces) {
+        if (Test-Path $GuardFaces) { $sa += @("--faces", $GuardFaces) } else { Write-Host "no guards.json at $GuardFaces" -ForegroundColor Yellow }
+    }
     foreach ($st in $SitAt) { if ($st.Trim()) { $sa += @("--sit-at", $st.Trim()) } }
     Run python -I scripts\npc\make_schedule.py @sa
     if ($LASTEXITCODE -ne 0) { Fail "make_schedule" }

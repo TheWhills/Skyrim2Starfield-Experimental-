@@ -30,12 +30,18 @@ param(
         # town_npcs.py "child"
         "Braith", "Dagny", "Frothar", "LarsBattleBorn", "MilaValentia", "Nelkir"),
     [switch]$NoActors,
-    [switch]$NoCityNavmesh
+    [switch]$NoCityNavmesh,
+    # guard_convert.py's guards.json (2026-12-06, docs/npc/guards.md): with the guards in -Actors (whiterun_npcs.ps1
+    # passes both)
+    [string]$GuardFaces = ""
 )
 $ErrorActionPreference = "Stop"
 # by name (a hashtable splat binds switches; strings like "-Navmesh" in an array would arrive as plain arguments)
 $extra = @{}
-if ($NoActors) { $extra.NoActors = $true } else { $extra.Actors = $Actors }
+if ($NoActors) { $extra.NoActors = $true } else {
+    $extra.Actors = $Actors
+    if ($GuardFaces) { $extra.GuardFaces = $GuardFaces }
+}
 # Skyrim's WhiterunWorld navmesh: 44 records in cells x 4..7, y -3..0 (verified 2026-11-30: 60 Starfield navmeshes,
 # 37 door links, nothing unreadable)
 # the city's outdoor furniture too (2026-11-30, owner: the market NPCs don't use their stalls): Warmaiden's forge,

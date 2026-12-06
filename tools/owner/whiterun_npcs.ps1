@@ -10,6 +10,11 @@
 #     Children through the children mods (as Riverwood's, docs/OWNER-SETUP.md 7o).
 #  3. face_fit.py: Riverwood's NPCs first, in their order (their record ids stay), then Whiterun's; children with
 #     their child shape (as Dorthe / Frodnar). Each NPC's fit is cached: unchanged ones are not fitted again.
+#     With the faces Whiterun's guards take (2026-12-06: the 9 of Skyrim's LCharGuardImperial, the gate guards' own).
+# 3b. scripts\npc\guard_convert.py (2026-12-06, owner: "get guards working", docs/npc/guards.md stage 1): the guards a
+#     new game shows (Whiterun's Imperial set) as S2SGuards.esm in "S2S Guards" (enable it in MO2, after S2S Face
+#     Test): each with a face from its Skyrim face list, its Skyrim outfit (step 2), a converted iron sword (S2S Iron
+#     Weapons), Starfield's guard faction / keyword / voice, and the town's crime faction with Skyrim's bounties.
 #  4. The Riverwood build (FO4Port.esm masters S2SFaceTest.esm: rebuilt after every face_fit run; it also takes the
 #     new bed layout), then the Whiterun build with its people (tools\owner\whiterun_interiors.ps1).
 # -NoRiverwood / -NoWhiterun skip a build; -ListOnly stops after step 1.
@@ -87,6 +92,18 @@ foreach ($n in (($ShapeNpcs -join ",").Split(",") | Where-Object { $_.Trim() }))
     --texconv C:\Modding\tools\texconv.exe @skyargs
 if ($LASTEXITCODE -ne 0) { Fail "face_fit" }
 
+$guardFaces = ""
+if (@($plan.guards).Count -gt 0) {
+    Write-Host "3b. guards ($(@($plan.guards).Count)): $(@($plan.guards) -join ', ')" -ForegroundColor Cyan
+    $ga = @("--skyrim-data", $SKY, "--starfield", $SF, "--town-npcs", (Join-Path $Work "town_npcs.json"),
+            "--faces", "$face\faces.json", "--clothes", "$mods\S2S Clothes", "--out", "$mods\S2S Guards")
+    $weapons = "$mods\S2S Iron Weapons\S2SWeapons.esm"
+    if (Test-Path $weapons) { $ga += @("--weapons-plugin", $weapons) } else { Write-Host "no $weapons`: guards unarmed" -ForegroundColor Yellow }
+    & python -I scripts\npc\guard_convert.py @ga
+    if ($LASTEXITCODE -ne 0) { Fail "guard_convert" }
+    $guardFaces = "$mods\S2S Guards\guards.json"
+}
+
 if (-not $NoRiverwood) {
     Write-Host "4a. Riverwood (after face_fit; beds now along x)" -ForegroundColor Cyan
     & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") -Find "^Riverwood" -Navmesh -Furniture -Items
@@ -94,7 +111,10 @@ if (-not $NoRiverwood) {
 }
 if (-not $NoWhiterun) {
     Write-Host "4b. Whiterun with its people" -ForegroundColor Cyan
-    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "whiterun_interiors.ps1") -Actors (@($plan.actors) -join ",")
+    $wa = @("-Actors", (@($plan.actors) -join ","))
+    if ($guardFaces) { $wa += @("-GuardFaces", $guardFaces) }
+    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "whiterun_interiors.ps1") @wa
     if ($LASTEXITCODE -ne 0) { Fail "Whiterun build" }
 }
 Write-Host "`nDone. In game (MO2 refresh first): coc SKY_TamrielRiverwoodSpawn for Riverwood's beds; Whiterun through its gate." -ForegroundColor Green
+if ($guardFaces) { Write-Host "Guards: enable 'S2S Guards' in MO2 (after S2S Face Test); Whiterun's guards stand at their posts, two at the gate." -ForegroundColor Green }

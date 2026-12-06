@@ -366,9 +366,28 @@ def face_npc(faces, edid, faces_path, plugin=""):
     for r in (faces or {}).get("npcs", []):
         t = r.get("test_npc")
         if r.get("edid", "").lower() == edid.lower() and isinstance(t, dict) and t.get("form_id"):
-            path = plugin or os.path.join(os.path.dirname(os.path.abspath(faces_path)), FACE_PLUGIN)
+            path = r.get("_plugin_path") or plugin or                 os.path.join(os.path.dirname(os.path.abspath(faces_path)), FACE_PLUGIN)
             return {"plugin": os.path.basename(path), "path": path, "form_id": t["form_id"]}
     return None
+
+
+def load_faces(paths, face_plugin=""):
+    """Several faces.json-style files as one ({"npcs": [...]}): face_fit.py's faces.json and guard_convert.py's
+    guards.json (2026-12-06). Each row remembers its plugin ("_plugin_path"): the file's own "plugin" next to it, else
+    face_plugin for the first file, else S2SFaceTest.esm next to it. An NPC in an earlier file wins."""
+    out, seen = {"npcs": []}, set()
+    for i, path in enumerate(p for p in paths if p):
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        folder = os.path.dirname(os.path.abspath(path))
+        plugin = os.path.join(folder, d["plugin"]) if d.get("plugin") else             (face_plugin if i == 0 and face_plugin else os.path.join(folder, FACE_PLUGIN))
+        for r in d.get("npcs", []):
+            key = (r.get("edid") or "").lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            out["npcs"].append(dict(r, _plugin_path=plugin))
+    return out
 
 
 def main(argv=None):
@@ -377,7 +396,9 @@ def main(argv=None):
     ap.add_argument("--starfield", required=True)
     ap.add_argument("--npc", action="append", required=True)
     ap.add_argument("--work", required=True, help="the interior batch work folder (cells.txt; actors.json is written there)")
-    ap.add_argument("--faces", default="", help="face_fit.py's faces.json (vanilla template NPC per test NPC)")
+    ap.add_argument("--faces", action="append", default=[],
+                    help="face_fit.py's faces.json (vanilla template NPC per test NPC); repeatable: guard_convert.py's "
+                         "guards.json too (its own plugin, S2SGuards.esm)")
     ap.add_argument("--moment", choices=("settled", "start", "none"), default="settled",
                     help="which moment of Skyrim conditioned packages are read at: settled (default: the Riverwood "
                          "arrival done, other quests not started), start (a new game), none (leave them all out)")
@@ -406,10 +427,7 @@ def main(argv=None):
                 if line:
                     with open(line, encoding="utf-8") as c:
                         cell_names.add(json.load(c)["cell"])
-    faces = None
-    if a.faces:
-        with open(a.faces, encoding="utf-8") as fh:
-            faces = json.load(fh)
+    faces = load_faces(a.faces, a.face_plugin) if a.faces else None
     sf_tpls, xmarker = load_sf_templates(a.starfield)
     if xmarker is None:
         notes.append("Starfield.esm has no STAT XMarker: package locations near Skyrim markers will not work")
@@ -508,7 +526,7 @@ def main(argv=None):
                   # 2026-11-30: its Skyrim factions, so furniture a faction owns (the throne: JobJarlFaction; household
                   # beds) is its own as in Skyrim (PluginSpike adds those that own furniture)
                   "factions": [{"skyrim": sky.edid(f), "rank": r} for f, r in npc["factions"] if sky.edid(f)]}
-            fn = face_npc(faces, edid, a.faces, a.face_plugin) if a.faces else None
+            fn = face_npc(faces, edid, a.faces[0], a.face_plugin) if a.faces else None
             if fn:
                 ac["face_npc"] = fn
             else:

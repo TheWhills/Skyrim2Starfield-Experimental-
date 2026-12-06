@@ -96,6 +96,31 @@ Whatever makes it a guard is then kept. The first in-game test settles it (below
 4. **Fighting.** Guards fight with Starfield's melee AI and the converted weapons until the combat plugin
    (docs/armor/combat-plugin-spec.md) gives them Skyrim's.
 
+## Stage 1, built (2026-12-06)
+Owner: "Yes, start stage 1". One command does it, after the faces and outfits it needs:
+`powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1` (Starfield closed; then enable "S2S Guards"
+in MO2 after S2S Face Test).
+- town_npcs.py: a guard is a non-unique NPC in IsGuardFaction (its own factions or its template's) whose reference a
+  new game shows (`shown_at_start`: the enable parent's initial state; verified, Whiterun: the Imperial set's markers
+  CWGarrisonEnableMarkerImperialWhiterun(Exterior) start enabled, flags 0x400, the Sons set's disabled, 0xC00). Unique
+  NPCs in IsGuardFaction (the Companions, Commander Caius) stay as themselves. Whiterun (verified on the owner's files):
+  18 guards, the 16 Imperial posts and patrols, the jail guard and the Imperial field officer outside the city; their
+  faces: the 9 of LCharGuardImperial plus the gate guards' and the officer's own (12 face_fit fits); their outfit
+  GuardWhiterunOutfit needs 2 new items (the Whiterun shield and helmet; cuirass and boots are converted).
+- guard_convert.py writes S2SGuards.esm: S2S_CrimeFactionWhiterun (and S2S_CrimeFactionImperial for the officer) and
+  one S2SGuard_<post> per guard. Verified offline with stand-in faces: Mutagen reads every record, factions /
+  crime faction / GuardKeyword / sword / outfit / voice resolve to the right plugins.
+- make_schedule.py takes several --faces (faces.json, guards.json): verified offline, all 18 placed; patrols and posts
+  keep their own Skyrim packages (Patrol, Travel to their post, Sleep), the rest a sandbox at their spot (their packages
+  are the civil war's or point outside the converted area).
+- Fixed on the way: skyrimnpc.TEMPLATE_AI_PACKAGES was 0x10 (that is AI Data); 0x20. With 0x10 every templated guard
+  took its template's civil-war package. No NPC placed before is affected (77 checked).
+
+Open in stage 1 (unresolved until the owner's run): whether the game treats our guards as guards (test: pickpocket or
+steal in sight of one and watch for the bounty and the force-greet); patrol routes (Patrol Start is kept vanilla: no
+linked patrol markers yet); the jail (stage 2: PRIS empty, so "go to jail" has nowhere to send the player).
+
 ### Decisions for the owner
 - Bounty amounts: Skyrim's numbers (steal a 10-gold item = 5 bounty) or scaled to Starfield's credits (x15)?
+  Stage 1 uses Skyrim's (guard_convert --bounty starfield keeps CrimeFactionUC's).
 - Stage 2 before stage 3, i.e. crime with Starfield's security voices first?

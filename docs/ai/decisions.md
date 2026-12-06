@@ -3059,3 +3059,17 @@ exposure per room (next if the exposure still pumps).
 - Alternatives: keep turning markers (no effect seen); an invisible marker-only bed beside a static bed (the player
   could no longer sleep in it); turning the NIF root (the game sets a placed model's root to the reference's
   transform). --bed-layout marker_turn keeps the old rule for an A/B.
+
+## 2026-12-06: guards are their face NPC plus Starfield's guard parts (Claude)
+- Decision: guard_convert.py builds each Skyrim town guard (a non-unique NPC in IsGuardFaction that a new game shows)
+  from the face-test NPC of one of the faces its leveled list gives, with GuardFaction, GuardKeyword, the class / AI
+  data / combat style / actor values / voice type of a vanilla UC guard (UC_NA_GuardMale01), and a copy of
+  CrimeFactionUC per Skyrim crime faction with Skyrim's bounties, its New Atlantis prisons and relations dropped. The
+  records go in their own plugin, S2SGuards.esm, which make_schedule / PluginSpike place like the face-test NPCs.
+- Why: Starfield's arrest dialogue (DialogueCrimeGuards) asks IsGuard and GetInFaction GuardFaction; what IsGuard reads
+  is unresolved (not the class, not crime-faction membership, no flag only guards have; GuardKeyword is the candidate),
+  so the guard carries every marker a vanilla guard has. Faces come through face_fit as for any NPC, so guards look as
+  the rest of the town does.
+- Alternatives: copying the vanilla guard and grafting the face onto it (its TPLT / TPTA template traits from a
+  leveled list would fight the face); guards in S2SFaceTest.esm itself (face_fit would need to know about crime
+  factions); Starfield's own security NPCs in Skyrim armour (no Skyrim faces).
