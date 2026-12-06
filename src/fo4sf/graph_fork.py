@@ -132,7 +132,42 @@ def set_prop(node: str, prop: str, value: str) -> str:
     return node
 
 
-def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep_wrapped: bool = True) -> bytes:
+def event_switch(name: str, inputs, guid: str, nl: str = "\n") -> str:
+    """An NT_SWITCH_NODE (text) that picks its input by event, as vanilla's 174 event switches (1stPerson_Movement's
+    OnGround / Jumping: Variable Type Event, no variable, Tag Alteration Do Nothing, a second sheet with one row per
+    input: name, Def. (the input active at start), SM Evt, Param, Tag, Event List). inputs: [(input name, linked node
+    index, default, comma-separated events that select it)]."""
+    ins = "".join(f"\t<input> <name>{n}</name> <id>{i + 1}</id> <idx>{i}</idx>{nl}{nl}\t\t<link>{nl}"
+                  f"\t\t\t<node>{node}</node> <output>0</output> <hidden>False</hidden>{nl}\t\t</link>{nl} </input>{nl}"
+                  for i, (n, node, _d, _e) in enumerate(inputs))
+
+    def row(*cells):
+        return (f"\t\t<row>{nl}" + "".join(f"\t\t\t<prop> <type>{t}</type> <value>{v}</value>{li} </prop>{nl}"
+                                         for t, v, li in cells) + f"\t\t</row>{nl}")
+
+    sheet1 = (row((2, "Name", ""), (2, name, "")) + row((2, "Variable Name", ""), (0, "", ""))
+              + row((2, "Variable Type", ""), (2, "Event", " <listindex>0</listindex>"))
+              + row((2, "Max Blend Time", ""), (1, "0", "")) + row((2, "Randomize If Invalid", ""), (3, "False", ""))
+              + row((2, "Tag Alteration", ""), (2, "Do Nothing", " <listindex>0</listindex>")))
+    cols2 = "".join(f"\t\t<column> <header>{h}</header> <types>{t}</types> </column>{nl}"
+                    for h, t in (("", 2), ("Def.", 3), ("SM Evt", 3), ("Param", 0), ("Tag", 2), ("Event List", 2)))
+    sheet2 = "".join(row((2, n, ""), (3, str(bool(d)), ""), (3, "False", ""), (0, str(i), ""), (2, "", ""), (2, ev, ""))
+                     for i, (n, _node, d, ev) in enumerate(inputs))
+    head = "".join(f"\t<{k}>{v}</{k}>{nl}" for k, v in (
+        ("node_type", "NT_SWITCH_NODE"), ("noninstanced", "False"), ("name", "Switch"), ("pos_x", 400), ("pos_y", 300),
+        ("expanded_pos_x", 400), ("expanded_pos_y", 300), ("use_color_2", "False"), ("user_id", 0),
+        ("collapsed", "True"), ("guid", guid)))
+    out = f"\t<output> <name>Out</name> <id>{len(inputs) + 1}</id> <idx>0</idx>{nl} </output>{nl}"
+    return (f"<node>{nl}{head}{ins}{out}"
+            f"\t<property_sheet>{nl}\t\t<num_columns>2</num_columns>{nl}"
+            f"\t\t<column> <header>Property</header> <types>5</types> </column>{nl}"
+            f"\t\t<column> <header>Value</header> <types>5</types> </column>{nl}{sheet1}\t</property_sheet>{nl}"
+            f"\t<property_sheet>{nl}\t\t<num_columns>6</num_columns>{nl}{cols2}{sheet2}\t</property_sheet>{nl}"
+            f"</node>{nl}")
+
+
+def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep_wrapped: bool = True,
+            switch: bool = False) -> bytes:
     """A wrapping graph of ours from a vanilla one (Critter_Wrapping_FloaterA): <Name> set to new_stem, the graph ref
     marked "Wrapped Graph" True pointed at `wrapped` (a stem), the blend tree named new_stem.
 
@@ -148,8 +183,11 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep
     additive state machine and blend tree beside it; verified, SFBGS050 - Main.ba2); our first form left it unlinked and
     both test chickens froze (2026-12-03), but with stale / missing CK tables, so that is unresolved. Our ref first
     with the wrapped ref after it: our copy's gaits drive the chicken, the wrapped graph still blended in (supported,
-    2026-12-06). keep_wrapped False leaves the wrapped ref out of the merge (take-over test). Used for gate 1's
-    inline / reference tests (docs/spikes/dragon-flight.md)."""
+    2026-12-06). keep_wrapped False leaves the wrapped ref out of the merge (take-over test): the chicken then walks
+    like vanilla, our copy unseen (2026-12-06). switch: our node and the wrapped ref go into an event switch
+    (event_switch) whose default input is ours and whose other input waits on an event nothing sends; the switch
+    takes the merge's Input1 (the wrapped ref stays on the output path at zero weight). Used for gate 1's inline /
+    reference tests (docs/spikes/dragon-flight.md)."""
     text = template.decode("utf-8")
     if output:
         spans = top_nodes(text)
@@ -161,8 +199,9 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep
         if ref is None or "NT_MERGE_NODE" not in text[ms:me]:
             raise ValueError("the template is not a wrapped graph ref merged in a last merge node")
         new_index = len(spans)                     # 1-based index of the inserted node: right before the merge
+        first = new_index + 1 if switch else new_index      # what the merge's Input1 links: the switch, or our node
         merge, n = re.subn(r"(<link>\s*<node>)" + str(ref) + r"(</node>)",
-                           lambda m: m.group(1) + str(new_index) + m.group(2), text[ms:me], count=1)
+                           lambda m: m.group(1) + str(first) + m.group(2), text[ms:me], count=1)
         if n != 1:
             raise ValueError(f"the merge does not link node {ref}")
         ids = [int(x) for x in re.findall(r"<(?:input|output)> <name>[^<]*</name> <id>(\d+)</id>", merge)]
@@ -172,12 +211,17 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep
         extra = (f"{nl}\t<input> <name>input{count + 1}</name> <id>{max(ids) + 1}</id> <idx>{count}</idx>{nl}{nl}"
                  f"\t\t<link>{nl}\t\t\t<node>{ref}</node> <output>0</output> <hidden>False</hidden>{nl}"
                  f"\t\t</link>{nl} </input>")
-        if keep_wrapped:
+        if keep_wrapped and not switch:
             merge = merge[:last] + extra + merge[last:]
         guid = str(uuid.uuid5(uuid.NAMESPACE_URL, "s2s/" + new_stem + "/output"))
         node = re.sub(r"<guid>[^<]*</guid>", f"<guid>{guid}</guid>", output, count=1)
         if not node.endswith("\n"):
             node += "\r\n"
+        if switch:
+            node += event_switch("S2SOwnGraphSwitch",
+                                 [("S2SOwn", new_index, True, "S2S_OwnGraphStart"),
+                                  ("S2SVanilla", ref, False, "S2S_VanillaGraphStart")],
+                                 str(uuid.uuid5(uuid.NAMESPACE_URL, "s2s/" + new_stem + "/switch")), nl)
         text = text[:ms] + node + merge + text[me:]
     rx = re.compile(r"(<value>Graph Ref</value> </prop>\s*<prop> <type>\d+</type> <value>)([^<]*)(</value> </prop>\s*"
                     r"</row>\s*<row>\s*<prop> <type>\d+</type> <value>Wrapped Graph</value> </prop>\s*"

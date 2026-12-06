@@ -215,6 +215,17 @@ class names, plain names). Output read from the owner's install; labels per docs
 * **Next:** keep the wrapped ref on the output path but at zero weight, so our graph makes the whole pose: find a
   vanilla node that selects or weights its inputs by a value we can fix (MiniBot's NT_SWITCH_NODE on a variable, a
   blend node's weight), from the vanilla graphs' node types and properties, then build it.
+* **Vanilla switch nodes (verified, all .agx in Starfield - Animations.ba2 + DLC archives):** 433 NT_SWITCH_NODE,
+  Variable Type Event (174) / Variable (172) / Event and Variable (87); Tag Alteration Do Nothing / Prefix / Suffix
+  (Prefix renames the tags below it: MiniBot's ReadyRelaxSneakSwitch). A second sheet has one row per input: name,
+  Def. (the input active at start, e.g. 1stPerson_Movement's OnGround True / Jumping False), SM Evt, Param, Tag,
+  Event List (the events that select it: JumpStart,JumpFall). 190 NT_BLEND_NODE (Parametric / Layer / Standard,
+  weight from a variable).
+* **Zero-weight test (built, gate1i; `--own-graph X=wrap-switch`, graph_fork.event_switch):** wrapped ref (1),
+  assigns (2, 3), our ref (4), an event switch S2SOwnGraphSwitch (5: input S2SOwn -> 4, Def. True; S2SVanilla -> 1,
+  on event S2S_VanillaGraphStart, which nothing sends; Do Nothing, blend 0), merge (6: switch, assigns). B's copy:
+  death gaits (scratch edit); C's: as vanilla. B lying / falling when moving = our graph makes the whole pose; C
+  moving normally = the form works for a normal graph; walking like vanilla = the switch is not used either.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
