@@ -1,0 +1,101 @@
+# Guards: how Skyrim's and Starfield's work, and how we convert them
+
+Owner (2026-12-06): "get guards working for our converter ... analyze how Starfield's guards work and how Skyrim's work
+and see if we can get guards in our game". Labels: **verified** (seen in the files, command given), **supported**
+(strong evidence), **unresolved** (to test in game). Offline reading only so far, nothing tested in game yet.
+
+Probe (read-only): `python -I scripts\npc\guard_probe.py --plugin <esm> --match <regex> [--types FACT,...] [--full]`,
+or `--fid <hex,...>` for records in nested groups (placed references, quests).
+
+## Where we are
+`town_npcs.py` holds back all 34 of Whiterun's guard references (C:\Modding\work\s2s\whiterun_npcs\town_npcs.json,
+**verified**): every one is enable-parented (status "quest"), because the civil war swaps an Imperial set for a Sons set.
+Each base is also templated onto a leveled list, so it has no face of its own.
+
+## Skyrim (Skyrim.esm, verified)
+A guard is built from four layers of records:
+
+| Layer | Example (Whiterun) | What it carries |
+|---|---|---|
+| Placed base, one per post | `GuardWhiterunImperialPatrolDay1` [000D314C], `...PostDay2`, `...Gate`, `...Jail`, `...GuardhouseSleep` | own packages (PKID: `GuardWhiterunPatrolDayPatrolA` + `GuardWhiterunDaySleepA`; gate: `WhiterunGateGuardForcegreet` / `...Travel`), outfit `GuardWhiterunOutfit`, sleep outfit `GuardSleepOutfit`, CRIF `CrimeFactionWhiterun`, TPLT -> hold template |
+| Hold template | `GuardWhiterunImperialTemplate` [000EA0A2] | factions, outfit, TPLT -> `LvlGuardImperial` |
+| Side template | `LvlGuardImperial` [0001FC62] | TPLT -> leveled list `LCharGuardImperial` |
+| Leveled faces | `LCharGuardImperial` [000E7B2C]: 9 NPCs `EncGuardImperialM01MaleNordCommander` ... `M09MaleGuard` | face (head parts, hair colour), voice (MaleNordCommander / MaleGuard; FLST `GuardVoiceTypes` adds FemaleNord), class, combat style `csHumanMeleeLvl2`, default packages `DefaultGuardPackages` (patrol linked ref, sandbox 512) |
+
+Factions on every Whiterun guard: `CrimeFactionWhiterun`, `CrimeFactionImperial`, `GuardFactionWhiterun`,
+`IsGuardFaction`, `GuardDialogueFaction`, the civil-war ones (`CWImperialFaction`, `CWImperialFactionNPC`,
+`CWWhiterunGuardNeutralFaction`). Gear: `GuardWhiterunOutfit` -> LVLI `OutfitListGuardWhiterun` = Whiterun cuirass,
+Stormcloak boots, Whiterun shield, a helmet list.
+
+The crime faction, `CrimeFactionWhiterun` [000267EA]:
+- DATA flags 0x9040 (0x40 = track crime, xEdit TES5).
+- CRVA (20 bytes): arrest 1, attack on sight 1, murder 1000, assault 40, trespass 5, pickpocket 25, steal x0.5,
+  escape 100, werewolf 1000.
+- JAIL = an XMarkerHeading ref [000267E5] (the cell the player is put in), WAIT = `WhiterunJailFollowerWaitMarker`,
+  STOL = the stolen-goods chest [0009DC64], PLCN = `WhiterunJailEvidenceChest` (owned by the crime faction), JOUT =
+  `BeggarOutfit` (jail clothes), CRGR = FLST `CrimeFactionsList` (every hold).
+- Arrest / pay / jail dialogue: topics `DGCrimeForcegreetTopic`, `DGCrimePayFine`, `DGCrimeGoToJail`,
+  `DGCrimeResistArrest`, `DGCrimeWantedTopic`; jail time and escape: quests `JailQuest`, `EscapeJailQuest`.
+- Global thresholds: `CrimePettyCrimeThreshold`, `CrimeArrestOnSight(Non)ViolentThreshold`.
+
+## Starfield (Starfield.esm, verified)
+Same engine shape, sci-fi content. A New Atlantis guard, `UC_NA_Guard_Patrol` [0019D1D7] / `UC_NA_GuardMale01`
+[00052C14]:
+- Factions (SNAM, 5 bytes: FormID + rank): `CrimeFactionUC`, `GuardFaction` [000A179C], `NewAtlantisFaction`,
+  `UCSecurityFaction`. CRIF `CrimeFactionUC`.
+- Template: TPLT `LvlSecurity_UC_*` plus TPTA (per-trait template actors; Skyrim has only one TPLT).
+- Voice `UCSecurityMale01` / `Female01`, class `CrimsonFleetClass` (yes, on a UC guard; `SecurityGuardClass` exists
+  but the guards checked don't use it), combat style `csHuman_Ranged`, outfit `Outfit_UCPolice_with_Helmet`, packages
+  `default_PatrolLinkedRef_weaponDrawn` or a hold-position package.
+
+The crime faction, `CrimeFactionUC` [0005BD93]:
+- DATA 0x9041 (Skyrim's flags plus 0x1). DNAM `FactionTypeUnitedColonies`. CRGR `FactionSharedCrimeList`.
+- CRVA (24 bytes): Skyrim's layout plus one float at the end (0.0045). Values: murder 15000, assault 650, trespass 350,
+  pickpocket 500, steal x0.5, escape 1500, then 1500 (Skyrim's werewolf slot). Bounties are about 15x Skyrim's.
+- No JAIL / WAIT / STOL / PLCN / JOUT. Instead **PRIS**, a list of references: `PrisonMarkerNewAtlantis` (an
+  XMarkerHeading, NAME 0x04, like Skyrim's JAIL), `PrisonMarker_Companion_NewAtlantis` (an XMarker, NAME 0x34, like
+  Skyrim's WAIT), `NewAtlantisContrabandContainerRef` / `...CargoContainerRef` (owned by `NewAtlantisFaction`), the
+  landing marker `NewAtlantisShipLandingMarker`, and the same set for other cities (Cydonia, Gagarin, ...). The
+  Skyrim -> Starfield mapping is one to one apart from the ship and contraband entries (Starfield-only).
+- Arrest dialogue: quest `DialogueCrimeGuards` [00269BC0] with stages "Try to arrest", "Resist arrest", "Go to jail",
+  a script (`DialogueCrimeGuardsQuestScript`), and globals `CrimeBountyAmount`, `CrimeBribeAmount`. Its two quest
+  conditions are condition function 125 (IsGuard in the TES5 / FO4 function table) == 1 and GetInFaction
+  `GuardFaction` [000A179C] == 1.
+
+## What that means for the converter
+Supported: a converted guard gets Starfield's arrest dialogue and crime handling for free if it (1) is in
+`GuardFaction`, (2) passes IsGuard, (3) has a crime faction (CRIF and SNAM) that tracks crime and has a PRIS list.
+Skyrim's per-hold factions (`GuardFactionWhiterun`, `IsGuardFaction`, `GuardDialogueFaction`) only matter to Skyrim's
+own quests and dialogue conditions.
+
+Unresolved: what makes IsGuard true in Starfield. It is not the class: CLAS DATA is FFFC0000 on both
+`SecurityGuardClass` and `CrimsonFleetClass`, and Skyrim's `GuardImperial` and `SoldierImperialNotGuard` have the same
+first word too. Likely membership in the crime faction you sit in as a guard, or something the engine sets from the
+NPC record. The safe way round it: **copy a vanilla Starfield guard record** (`UC_NA_Guard_Patrol`) as the template,
+as face_fit already copies a Starfield NPC, and change only face, name, outfit, voice, packages and crime faction.
+Whatever makes it a guard is then kept. The first in-game test settles it (below).
+
+### Proposed stages
+1. **Guards stand in Whiterun.** New converter step `guard_convert` (or a mode of town_npcs / face_fit):
+   - `S2S_CrimeFactionWhiterun`: copy `CrimeFactionUC`, CRVA from Skyrim's values (bounty scale to decide, below),
+     relations (XNAM) mapped where the target faction is converted, else dropped.
+   - The 9 leveled faces (`EncGuardImperialM01..M09`) fitted by face_fit like any NPC, in an S2S leveled list that
+     replaces Skyrim's `LCharGuardImperial`.
+   - One NPC per placed Skyrim base, copied from `UC_NA_Guard_Patrol`: factions = S2S crime faction + `GuardFaction`,
+     CRIF = S2S crime faction, TPLT = the S2S leveled list (trait flags as the vanilla guard uses them), outfit from
+     item_convert (`OutfitListGuardWhiterun`; sword and shield from the weapon pack), packages from make_schedule
+     (posts are sandbox / hold-position, patrols are the open "patrol routes" item in RIVERWOOD-COMPLETE.md).
+   - Civil war: place the Imperial set (Skyrim's starting state), leave the Sons set out.
+2. **Crime works.** PRIS for the S2S crime faction: Skyrim's JAIL / WAIT markers and the evidence chest of
+   `WhiterunDragonsreachBasement` (already in Whiterun's interior batch) through the converted references' FormIDs.
+   In-game test: pickpocket or steal in sight of a converted guard -> bounty in the Starfield UI -> the guard
+   force-greets with pay / jail / resist -> "go to jail" puts the player at the converted jail marker.
+3. **Skyrim's guard voices.** `DialogueCrimeGuards`' lines are spoken in Starfield's security voices. Skyrim's DGCrime
+   and `DialogueGuardsGeneral` lines (MaleGuard / MaleNordCommander / FemaleNord) go through the voice pipeline
+   (docs/npc/voice-pipeline.md) as new responses on the same quest, conditioned on our voice types.
+4. **Fighting.** Guards fight with Starfield's melee AI and the converted weapons until the combat plugin
+   (docs/armor/combat-plugin-spec.md) gives them Skyrim's.
+
+### Decisions for the owner
+- Bounty amounts: Skyrim's numbers (steal a 10-gold item = 5 bounty) or scaled to Starfield's credits (x15)?
+- Stage 2 before stage 3, i.e. crime with Starfield's security voices first?
