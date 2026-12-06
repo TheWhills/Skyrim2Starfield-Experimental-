@@ -60,6 +60,8 @@ question above.
   SkyrimTerrainWhiterunWorld.esm:000802.
 - Backup of both installed plugins before this change: C:\Modding\work\s2s\interior_names\backup_2026-12-06.
 
-In game (not checked yet): save inside the Sleeping Giant Inn and inside Dragonsreach's dungeon. `Nirn - Sleeping
-Giant Inn` either way; `Nirn - Dragonsreach Dungeon` means the save takes the cell's name, `Nirn - Whiterun Jail` the
-location's.
+In game (owner's load screen, 2026-12-06 13:21, after the 13:10 install): **verified** the save names the interior:
+`[C] Nirn - Jorrvaskr` (save and autosave), where the build before saved as `Nirn` (12:57). Jorrvaskr's main hall is
+"Jorrvaskr" as cell and location alike, so the cell-or-location question is still **unresolved**: a save in
+Dragonsreach's dungeon (`Dragonsreach Dungeon` = cell, `Whiterun Jail` = location) or Jorrvaskr's living quarters
+(`Jorrvaskr Living Quarters` = cell, `Jorrvaskr` = location) settles it.

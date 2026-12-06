@@ -562,3 +562,5 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
 - **Verified** (owner's Skyrim.esm): localized (TES4 0x80), CELL FULL is a string id; 583 of 590 interiors named.
 - **Unresolved**: whether the save's `<place>` is the cell's FULL or its location's; the converter writes both.
   docs/interior/cell-names.md.
+- **Verified in game** (owner's load screen, 13:21): the installed build saves as `Nirn - Jorrvaskr` (was `Nirn`).
+  Cell or location name: still unresolved (Jorrvaskr's hall has the same name for both).
