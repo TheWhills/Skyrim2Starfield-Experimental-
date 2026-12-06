@@ -3116,3 +3116,13 @@ exposure per room (next if the exposure still pumps).
   test pack (both sexes); the outfit fit failed on helmets (2026-11-08). **Alternatives:** S2SHelmets.esm items
   referenced from S2SClothes (two plugins every NPC depends on); a separate head-gear outfit (Starfield outfits hold
   one list). Unresolved: NPCs wearing them in game, hair hiding with the converted Skyrim hairs.
+- 2026-12-06 Claude: hoods on robes, head gear in NPC inventories. Owner, in game: Balgruuf wears his circlet
+  (**verified**: head gear through the outfits works); Farengar and Heimskr have no hoods. Heimskr's MonkOutfit holds
+  ClothesMonkRobesHooded, a body item (slot 32) that came out as skin + robe only: gear_fit fits one addon per armor
+  (os_convert.worn_meshes, the race's first) and Skyrim draws every addon that fits the race (supported, not checked
+  on the record). **Decision:** a body item's head-only addon for the race (item_convert.head_addons) is converted as
+  head gear (HeadGear.convert with that addon) and added to the item's own ARMO as S2S_<ARMO>_Head_AA (os_export
+  extra_addons, the ARMO's slots gain Hat + Hide Hair). Farengar's CourtWizardOutfit holds the robe and boots only;
+  unresolved whether his hood is a robe addon (then fixed the same way) or an inventory item: item_convert now names
+  head gear a --npc carries in its inventory (CNTO, skyrimnpc.parse_npc "inventory"), which an outfit does not
+  convert. **Alternatives:** fitting every addon in gear_fit (changes every outfit's fit and cache).

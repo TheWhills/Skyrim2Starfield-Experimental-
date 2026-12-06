@@ -578,7 +578,9 @@ SEX_FIELDS = {"male": (b"MOD2", b"NAM4", "M"), "female": (b"MOD3", b"NAM6", "F")
 def item_records(sf_esm: str, items, outfits=(), fid_of=None, template_vertices=None, race=None, extra_armo=None):
     """ARMA (+ one MRPH per sex) per part pair, one ARMO per Skyrim armor, one OTFT per Skyrim outfit.
     items: [{"edid": Skyrim ARMO EditorID, "full", "pairs": [{"key", "skin": bool, "slots": list or None,
-    "male": row or None, "female": row or None}]}], row = {"shape", "nif", "vertices"} (gear_fit --stage);
+    "male": row or None, "female": row or None}], "extra_addons" (optional): [{"ARMA": FormID, "slots": Starfield
+    slots, "male": model, "female": model}] made elsewhere (a hooded robe's hood, item_convert.head_gear)}],
+    row = {"shape", "nif", "vertices"} (gear_fit --stage);
     outfits: [{"edid": Skyrim OTFT EditorID, "items": [Skyrim ARMO EditorIDs]}]; fid_of(EditorID) -> FormID (kept
     across runs by the caller). A pair with one sex only gets that sex's model and morph and no field for the other
     (in-game behaviour unchecked). EditorIDs: S2S_<ARMO>, S2S_<ARMO>_<key>_AA, S2S_<ARMO>_<key>_<M|F>_Morph,
@@ -650,6 +652,11 @@ def item_records(sf_esm: str, items, outfits=(), fid_of=None, template_vertices=
             out.append((b"ARMA", ah, subs, a_fid))
             addons.append(a_fid)
             rows.append(row)
+        for x in it.get("extra_addons") or ():
+            addons.append(x["ARMA"])
+            rows.append({"key": x.get("key", "Head"), "ARMA": f"{x['ARMA']:08X}", "template": "head apparel",
+                         "slots": list(x["slots"]), "one_sex": None,
+                         **{sx: ({"model": x[sx], "MRPH": None} if x.get(sx) else None) for sx in ("male", "female")}})
         if not addons:
             rep["items"].append({"edid": it["edid"], "ARMO": None, "parts": [], "note": "no parts"})
             continue

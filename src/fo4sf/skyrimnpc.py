@@ -42,7 +42,8 @@ def parse_npc(subs, form_id: int) -> Dict:
     out = {"form_id": form_id, "edid": "", "female": False, "race": None, "template": None, "template_flags": 0,
            "head_parts": [], "hair_color": None, "height": 1.0, "weight": 50.0, "packages": [], "factions": [],
            "outfit": None, "sleep_outfit": None, "class": None, "voice": None, "skin": None, "head_texture": None,
-           "texture_lighting": None, "face_morph": None, "face_parts": None, "tints": [], "full_name_id": None}
+           "texture_lighting": None, "face_morph": None, "face_parts": None, "tints": [], "full_name_id": None,
+           "inventory": []}
     tint = None
     for sig, d in subs:
         d = bytes(d)
@@ -63,6 +64,8 @@ def parse_npc(subs, form_id: int) -> Dict:
             key = {b"VTCK": "voice", b"TPLT": "template", b"RNAM": "race", b"WNAM": "skin", b"CNAM": "class",
                    b"HCLF": "hair_color", b"DOFT": "outfit", b"SOFT": "sleep_outfit", b"FTST": "head_texture"}[sig]
             out[key] = _u32(d)
+        elif sig == b"CNTO" and len(d) >= 8:
+            out["inventory"].append((_u32(d), struct.unpack_from("<i", d, 4)[0]))     # (item FormID, count)
         elif sig == b"PKID" and len(d) >= 4:
             out["packages"].append(_u32(d))
         elif sig == b"PNAM" and len(d) >= 4:

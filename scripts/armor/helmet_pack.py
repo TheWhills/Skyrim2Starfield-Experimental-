@@ -239,20 +239,24 @@ class HeadGear:
                      "named NPCs of that sex (the game draws that file on actors with face bones)")
             self.heads[female] = (ctx, fb)
 
-    def convert(self, inv: dict, fid: int) -> tuple:
-        """(report row, {female: model path}) of one Skyrim head item (its ARMO FormID in `inv`), built per sex."""
+    def convert(self, inv: dict, fid: int, addon: int = None) -> tuple:
+        """(report row, {female: model path}) of one Skyrim head item (its ARMO FormID in `inv`), built per sex;
+        addon: one ARMA of it to build instead of the race's first (a hooded robe's hood, whose own slots count)."""
         from fo4sf import bsa
         import os_convert
         item = inv["armo"][fid]
-        row = {"skyrim": item["edid"], "slots": item["slots"], "hair": helmetfit.hair_mode(item["slots"]),
-               "sexes": {}}
-        if not helmetfit.is_head_gear(item["slots"]):
+        slots = inv["arma"][addon]["slots"] if addon is not None else item["slots"]
+        row = {"skyrim": item["edid"], "slots": slots, "hair": helmetfit.hair_mode(slots), "sexes": {}}
+        if addon is not None:
+            row["addon"] = inv["arma"][addon]["edid"]
+        elif not helmetfit.is_head_gear(item["slots"]):
             row["note"] = "not head-only gear (on the body slot or no head slot): converted all the same"
         models = {}
         for female in self.sexes:
             sex = "female" if female else "male"
             ctx, fb = self.heads[female]
-            meshes = os_convert.worn_meshes(inv, [fid], self.race, female)
+            meshes = (addon_meshes(inv["arma"][addon], female) if addon is not None
+                      else os_convert.worn_meshes(inv, [fid], self.race, female))
             if not meshes:
                 row["sexes"][sex] = {"ok": False, "reason": f"no addon with a {sex} model"}
                 continue
@@ -261,7 +265,8 @@ class HeadGear:
             if raw is None:
                 row["sexes"][sex] = {"ok": False, "reason": f"not in Skyrim's archives: {path}", "mesh": path}
                 continue
-            out_name = f"{self.out_dir}/{re.sub(r'[^a-z0-9_]+', '_', item['edid'].lower())}_{'f' if female else 'm'}"
+            stem = item["edid"] + (f"_{inv['arma'][addon]['edid']}" if addon is not None else "")
+            out_name = f"{self.out_dir}/{re.sub(r'[^a-z0-9_]+', '_', stem.lower())}_{'f' if female else 'm'}"
             try:
                 r = build_one(raw, self.conv, self.sf_world, ctx, fb, self.staging, out_name, self.gap,
                               self.face_gap)
@@ -280,6 +285,16 @@ class HeadGear:
         aa, ao = helmet_records(self.armo_t, self.arma_t, first_index, edid, name, models.get(False, ""),
                                 models.get(True, ""), sky_slots)
         return reid(aa, ao, arma_fid, armo_fid, arma_edid)
+
+
+def addon_meshes(m: dict, female: bool) -> list:
+    """os_convert.worn_meshes' row for one given ARMA (its sex's model, else the other's; the _1 weight file)."""
+    path = (m["female"] if female and m["female"] else m["male"]) or m["female"]
+    if not path:
+        return []
+    if path.lower().endswith("_0.nif"):
+        path = path[:-6] + "_1.nif"
+    return [{"armor": "", "addon": m["edid"], "slots": m["slots"], "mesh": "meshes\\" + path}]
 
 
 def reid(aa, ao, arma_fid: int = None, armo_fid: int = None, arma_edid: str = None) -> tuple:

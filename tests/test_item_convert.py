@@ -544,10 +544,36 @@ def esm_with_helmet(path):
         fh.write(sfplugin.build(recs, {"hedr_version": 1.7, "form_version": 44}))
 
 
+def esm_with_hood(path):
+    """test_os_convert's Skyrim.esm with a Nord hood addon (slots 30 + 31) on the cuirass (a hooded robe's two
+    addons) and an iron helmet in Ralof's inventory only (CNTO), not his outfit."""
+    test_os_convert.esm(path)
+    recs = [(t, HDR(t), list(s), fid) for t, _h, s, fid in sfplugin.records(path, [b"RACE", b"ARMA", b"ARMO", b"LVLI",
+                                                                                    b"OTFT", b"NPC_"])]
+    out = []
+    for t, h, s_, fid in recs:
+        if sfplugin.edid(s_) == "Cuirass":
+            s_ = s_ + [(b"MODL", u32(0x904))]
+        if sfplugin.edid(s_) == "Ralof":
+            s_ = s_ + [(b"CNTO", u32(0x913) + struct.pack("<i", 1))]
+        out.append((t, h, s_, fid))
+    out += [(b"ARMA", HDR(b"ARMA"), [(b"EDID", z("HoodAA")), (b"BODT", u32(0b11) + bytes(4) + u32(0)),
+                                     (b"RNAM", u32(0x13746)), (b"MOD2", z("clothes\\hood_m.nif")),
+                                     (b"MOD3", z("clothes\\hood_f.nif"))], 0x904),
+            (b"ARMA", HDR(b"ARMA"), [(b"EDID", z("HelmetAA")), (b"BODT", u32(0b11) + bytes(4) + u32(0)),
+                                     (b"RNAM", u32(0x13746)), (b"MOD2", z("armor\\helmet_m.nif"))], 0x903),
+            (b"ARMO", HDR(b"ARMO"), [(b"EDID", z("IronHelmet")), (b"BODT", u32(0b11) + bytes(4) + u32(0)),
+                                     (b"MODL", u32(0x903))], 0x913)]
+    with open(path, "wb") as fh:
+        fh.write(sfplugin.build(out, {"hedr_version": 1.7, "form_version": 44}))
+
+
 class HeadGearTests(unittest.TestCase):
     """Owner 2026-12-06: "give the converted NPCs their helmets and hats, if they have one in their Skyrim outfit"."""
 
-    def run_main(self, d, argv, rows_by, made):
+    skyrim_esm = staticmethod(esm_with_helmet)
+
+    def run_main(self, d, argv, rows_by, made, printed=None):
         import helmet_pack
         import test_helmet_pack
 
@@ -556,23 +582,26 @@ class HeadGearTests(unittest.TestCase):
                 self.armo_t, self.arma_t = test_helmet_pack.template_records()
                 made.append(k.get("out_dir"))
 
-            def convert(self, inv, fid):
+            def convert(self, inv, fid, addon=None):
                 item = inv["armo"][fid]
                 return ({"skyrim": item["edid"], "slots": item["slots"], "hair": "hide",
+                         **({"addon": inv["arma"][addon]["edid"]} if addon is not None else {}),
                          "sexes": {"male": {"ok": True}, "female": {"ok": True}}},
                         {False: f"{IC.HEAD_DIR}\\x_m.nif", True: f"{IC.HEAD_DIR}\\x_f.nif"})
         sky, sf = os.path.join(d, "Skyrim"), os.path.join(d, "SF")
         os.makedirs(os.path.join(sf, "Data"), exist_ok=True)
         os.makedirs(sky, exist_ok=True)
         if not os.path.isfile(os.path.join(sky, "Skyrim.esm")):
-            esm_with_helmet(os.path.join(sky, "Skyrim.esm"))
+            self.skyrim_esm(os.path.join(sky, "Skyrim.esm"))
             sf_esm(os.path.join(sf, "Data", "Starfield.esm"))
         out = os.path.join(d, "out")
         with mock.patch.object(IC, "fit_item", stub_fit(rows_by)), \
                 mock.patch.object(helmet_pack, "HeadGear", FakeHeadGear), \
                 mock.patch.object(E, "template_model", lambda sf_data: ("mat", 2792)), \
                 mock.patch.object(IC.bsa, "SkyrimArchives", lambda p: object()), \
-                mock.patch("npc_records.skyrim_names", lambda sky: {}), mock.patch("builtins.print"):
+                mock.patch("npc_records.skyrim_names", lambda sky: {}), \
+                mock.patch("builtins.print", lambda *x, **k: (printed if printed is not None else []).append(
+                    " ".join(map(str, x)))):
             self.assertEqual(IC.main(["--skyrim-data", sky, "--starfield", sf, "--out", out, "--jobs", "1"] + argv),
                              0)
         recs = sfplugin.records(os.path.join(out, IC.PLUGIN), [b"ARMA", b"ARMO", b"OTFT"])
@@ -621,3 +650,29 @@ class HeadGearTests(unittest.TestCase):
             self.assertEqual(IC.converted_outfits(p, sf, child=False), ["GuardOutfit"])
             self.assertEqual(IC.converted_outfits(p, sf, child=True), ["KidOutfit"])
             self.assertEqual(IC.converted_outfits(os.path.join(d, "none.esm"), sf, child=False), [])
+
+
+class HoodTests(HeadGearTests):
+    """Owner 2026-12-06: "farengar and heimskr arent wearing their hoods" (Balgruuf's circlet was there)."""
+    skyrim_esm = staticmethod(esm_with_hood)
+    test_outfits_get_their_helmet = None
+    test_converted_outfits_adults_and_children_apart = None
+
+    def test_hooded_robe_keeps_its_hood_and_inventory_head_gear_is_named(self):
+        rows_by = {("Cuirass", s): [row("Cuirass", s)] for s in IC.SEXES}
+        rows_by.update({("Boots", s): [row("Boots", s, (7,), item="Boots")] for s in IC.SEXES})
+        made, printed = [], []
+        with tempfile.TemporaryDirectory() as d:
+            by = self.run_main(d, ["--npc", "Ralof"], rows_by, made, printed)
+        hood = by["S2S_Cuirass_Head_AA"]
+        a = dict(hood[2])
+        self.assertEqual((a[b"MOD2"], a[b"MOD3"]), (z(f"{IC.HEAD_DIR}\\x_m.nif"), z(f"{IC.HEAD_DIR}\\x_f.nif")))
+        self.assertEqual(struct.unpack_from("<Q", bytes(a[b"BO64"]))[0], 0x11)
+        armo = by["S2S_Cuirass"]
+        modl = [bytes(v)[:4] for s_, v in armo[2] if s_ == b"MODL"]
+        self.assertIn(u32(hood[3]), modl)                                   # the robe's own item carries its hood
+        self.assertIn(u32(by["S2S_Cuirass_Cuirass_AA"][3]), modl)           # and its fitted part
+        bits = struct.unpack_from("<Q", bytes(dict(armo[2])[b"BO64"]))[0]
+        self.assertTrue(bits & 0x11 == 0x11 and bits & (1 << 3))            # hat + hide hair + its body slot
+        self.assertNotIn("S2S_IronHelmet", by)                              # not in the outfit: not converted...
+        self.assertTrue(any("Ralof: carries head gear IronHelmet" in p for p in printed))     # ...but named

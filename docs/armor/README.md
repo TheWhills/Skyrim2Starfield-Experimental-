@@ -131,6 +131,10 @@ for both sexes (ClothesFarmHat02, ClothesBeggarHat, ArmorIronHelmet, ClothesCirc
 their outfits (the farm "WithHat" outfits, BeggarWithHatOutfit, ArmorBandedIronAllOutfit, ArmorHideAllOutfit,
 JarlClothesBalgruuf); 41 outfits kept their ids. The converted guards wear Skyrim's GuardWhiterunOutfitNoHelmet
 (NoShield), so no guard helmet: that is Skyrim's own outfit, not a conversion gap.
+In game (owner): Balgruuf wears his circlet; Farengar and Heimskr had no hoods. A hooded robe is a body item with a
+second, head-only addon (Heimskr's ClothesMonkRobesHooded came out as skin + robe): that addon is now converted as
+head gear onto the robe's own item (`S2S_<ARMO>_Head_AA`). Head gear an NPC carries in its inventory instead of its
+outfit is named in the run's output with `--npc` ("carries head gear ... in its inventory"), not converted yet.
 
 Not yet: hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.

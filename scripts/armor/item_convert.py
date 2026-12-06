@@ -484,18 +484,64 @@ def converted_outfits(plugin_path: str, sf_esm: str, child: bool) -> list:
     return out
 
 
-def head_gear(a, inv, edids, by_edid, sexes, staging, sky, strings, ids, rep) -> tuple:
-    """({Skyrim ARMO EditorID (lower case): ARMO FormID}, records) of the head items among `edids`, converted as the
-    helmet pack does (helmet_pack.HeadGear: worn the way Starfield's hats are, owner 2026-12-06: "give the converted
-    NPCs their helmets and hats"), with ids kept in the id file (S2S_<ARMO>, S2S_<ARMO>_Head_AA)."""
-    if not edids:
-        return {}, []
+def head_addons(inv: dict, fid: int, race: str) -> list:
+    """ARMA FormIDs (at most one) of a body item's head-only addon for the race: a hooded robe's hood (owner
+    2026-12-06: Heimskr's hood missing; the hooded monk robes came out as skin + robe). Skyrim draws every addon of an
+    armor that fits the race (supported); gear_fit fits only the first (os_convert.worn_meshes)."""
+    a = inv["armo"].get(fid) or {}
+    adds = [x for x in a.get("addons", ()) if x in inv["arma"]]
+    fit = [x for x in adds if race and (inv["arma"][x]["race"] == race or race in inv["arma"][x]["extra_races"])]
+    pool = fit or adds
+    return [x for x in pool[1:] if helmetfit.is_head_gear(inv["arma"][x]["slots"])][:1]
+
+
+def npc_head_items(source, npc_edids, inv: dict) -> list:
+    """Notes on head gear the named NPCs carry in their inventory (CNTO) rather than their outfit: Skyrim equips
+    that too, an outfit conversion does not see it (owner 2026-12-06: Farengar's hood missing)."""
+    if not npc_edids:
+        return []
+    from fo4sf import skyrimload
+    want = {e.lower() for e in npc_edids}
+    out = []
+    for _t, _h, s_, fid in skyrimload.records(source, [b"NPC_"]):
+        n = skyrimnpc.parse_npc(s_, fid)
+        if n["edid"].lower() not in want:
+            continue
+        heads = [inv["armo"][i] for i, _c in n.get("inventory", ()) if i in inv["armo"]
+                 and helmetfit.is_head_gear(inv["armo"][i].get("slots") or [])]
+        for h in heads:
+            out.append(f"{n['edid']}: carries head gear {h['edid']} (slots {h['slots']}) in its inventory, not its "
+                       "outfit: not converted with the outfit")
+    return out
+
+
+def head_gear(a, inv, edids, by_edid, sexes, staging, sky, strings, ids, rep, hoods=()) -> tuple:
+    """({Skyrim ARMO EditorID (lower case): ARMO FormID}, records, {item EditorID: [extra addon]}) of the head items
+    among `edids`, converted as the helmet pack does (helmet_pack.HeadGear: worn the way Starfield's hats are, owner
+    2026-12-06: "give the converted NPCs their helmets and hats"), with ids kept in the id file (S2S_<ARMO>,
+    S2S_<ARMO>_Head_AA); hoods: [(item EditorID, ARMO FormID, ARMA FormID)] head addons of body items, each made an
+    ARMA (S2S_<ARMO>_Head_AA) for that item's ARMO (os_export.item_records extra_addons)."""
+    if not edids and not hoods:
+        return {}, [], {}
     import gear_fit
     import helmet_pack
     hrep = rep.setdefault("head_gear", {"items": []})
     hg = helmet_pack.HeadGear(a.skyrim_data, a.starfield, gear_fit.find_texconv(a.texconv), staging, hrep,
                               [s == "female" for s in sexes], a.race, sky=sky, out_dir=HEAD_DIR)
-    fids, recs = {}, []
+    fids, recs, extra = {}, [], {}
+    for ed, fid, addon in hoods:
+        row, models = hg.convert(inv, fid, addon)
+        hrep["items"].append(row)
+        if not models:
+            continue
+        slots = inv["arma"][addon]["slots"]
+        aa, _ao = hg.records(f"S2S_{ed}", item_name(inv["armo"][fid], strings), models, slots,
+                             arma_fid=ids(f"S2S_{ed}_Head_AA"), arma_edid=f"S2S_{ed}_Head_AA")
+        recs.append(aa)
+        bits = helmetfit.head_bits(slots)
+        extra.setdefault(ed, []).append({"ARMA": aa[3], "slots": [i for i in range(64) if bits >> i & 1],
+                                         "male": models.get(False), "female": models.get(True), "key": "Head"})
+        row.update(ARMA=f"{aa[3]:08X}", on_item=ed, bits=f"0x{bits:X}")
     for e in edids:
         fid = by_edid[e.lower()]
         armo = inv["armo"][fid]
@@ -509,7 +555,7 @@ def head_gear(a, inv, edids, by_edid, sexes, staging, sky, strings, ids, rep) ->
         recs += [aa, ao]
         fids[armo["edid"].lower()] = ao[3]
         row.update(ARMO=f"{ao[3]:08X}", bits=f"0x{helmetfit.head_bits(armo['slots']):X}")
-    return fids, recs
+    return fids, recs, extra
 
 
 def main(argv=None):
@@ -595,10 +641,19 @@ def main(argv=None):
         notes += [f"{e}: head gear left out (--no-head-gear)" for e in edids
                   if helmetfit.is_head_gear(inv["armo"][by_edid[e.lower()]].get("slots") or [])]
     fitted = [e for e in edids if e not in head]
+    hoods = [] if a.helmets or a.no_head_gear or gear_fit_child(a.race) else \
+        [(inv["armo"][by_edid[e.lower()]]["edid"], by_edid[e.lower()], x) for e in fitted
+         for x in head_addons(inv, by_edid[e.lower()], a.race)]
+    for n in npc_head_items(source, a.npc, inv):
+        print("  " + n)
+        notes.append(n)
     import os_convert
     if a.dry_run:
         for e in head:
             print(f"{e}: head gear, converted as helmet_pack.py (head fit, worn like Starfield's hats)")
+        for ed, _f, x in hoods:
+            m = inv["arma"][x]
+            print(f"{ed}: head addon {m['edid']} (slots {m['slots']}) converted as head gear onto the item")
         for e in fitted:
             for sex in sexes:
                 m = os_convert.worn_meshes(inv, [by_edid[e.lower()]], a.race, sex == "female")
@@ -668,7 +723,10 @@ def main(argv=None):
                            if sfplugin.edid(s_) == "ChildRace"), None)
         print(f"children's clothes: addons on ChildRace {child_race:08X}" if child_race is not None
               else "children's clothes: no ChildRace in Starfield.esm (addons keep the template's race)")
-    head_fids, head_recs = head_gear(a, inv, head, by_edid, sexes, staging, sky, strings, ids, rep)
+    head_fids, head_recs, extra = head_gear(a, inv, head, by_edid, sexes, staging, sky, strings, ids, rep, hoods)
+    for it in items:
+        if extra.get(it["edid"]):
+            it["extra_addons"] = extra[it["edid"]]
     recs, prep = os_export.item_records(sf_esm, items, [{"edid": o["edid"], "items": [
         inv["armo"][f]["edid"] for f in o["armor"] if f in inv["armo"]]} for o in outfits], ids, tpl_vertices,
         race=child_race, extra_armo=head_fids)
@@ -729,6 +787,10 @@ def main(argv=None):
     for h in rep.get("head_gear", {}).get("items", []):
         sx = "; ".join(f"{sx_[0]}: " + ("ok" if x.get("ok") else f"not converted ({x.get('reason')})")
                        for sx_, x in h["sexes"].items())
+        if h.get("addon"):
+            print(f"{h['skyrim']}: its head addon {h['addon']} (hair {h['hair']}) " +
+                  (f"as ARMA {h['ARMA']} on the item ({sx})" if h.get("ARMA") else f"not converted ({sx})"))
+            continue
         print(f"{h['skyrim']} (head gear, hair {h['hair']}): "
               + (f"ARMO {h['ARMO']}  player.additem xx{int(h['ARMO'], 16) & 0xFFFFFF:06X} 1  ({sx})"
                  if h.get("ARMO") else f"not converted ({sx})"))
