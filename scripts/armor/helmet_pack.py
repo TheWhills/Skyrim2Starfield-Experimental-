@@ -201,7 +201,7 @@ def main(argv=None):
     ap.add_argument("--gap", type=float, default=1000 * helmetfit.GAP,
                     help="mm the helmet is kept off Starfield's head where it would sink in (default %(default)s)")
     ap.add_argument("--face-gap", type=float, default=1000 * helmetfit.FACE_ROOM,
-                    help="mm face plates (visors, masks) are kept off the face, brow down: room for the wearer's face "
+                    help="mm face plates (visors, masks) are kept off the face, hairline down: room for the wearer's face "
                          "sliders, which the default head the fit uses does not have (default %(default)s)")
     ap.add_argument("--uniform-fit", action="store_true",
                     help="one scale for the head fit instead of one per axis (as hair_pack --uniform-fit)")

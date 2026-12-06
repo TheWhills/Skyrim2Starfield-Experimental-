@@ -3102,3 +3102,6 @@ exposure per room (next if the exposure still pumps).
   from the head morph.dat and the face-dial bones (an envelope per vertex; next if 5 mm is not enough or stands off
   visibly); a helmet morph.dat / face-bone weights so the plate follows the face (would also bend it with
   expressions). Unresolved: whether 5 mm covers the owner's character.
+- 2026-12-06 Claude: owner, male, with the 5 mm face room: the nose is clear of Krosis; the forehead still shows
+  slightly at the top of the mask. The room reached 25 mm above the eyes; now 70 mm (to the hairline), still only on
+  forward-facing skin (FACE_BROW). Helmet brims over the forehead may stand up to 3 mm further off there.

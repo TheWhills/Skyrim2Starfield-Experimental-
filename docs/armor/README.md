@@ -115,7 +115,8 @@ adds per sex "skin through N -> M [where] (plate moved X mm), lining under skin 
 should show 0 and no move; [where] names the regions (forehead, eyes, nose/cheeks/mouth, sides, top, back).
 Male character after that (owner): female fixed, but the male nose still showed through Krosis and the guard visor
 although the check read 0 after on the default face. The fit cannot see the wearer's face sliders, so face plates
-are now kept `--face-gap` mm (default 5) off the face, brow down; the rest of the helmet keeps 2 mm.
+are now kept `--face-gap` mm (default 5) off the face, from the hairline down (the nose then cleared; 25 mm above
+the eyes had left the forehead through the top of Krosis); the rest of the helmet keeps 2 mm.
 
 Not yet: helmets in item_convert's outfits (guards), hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.

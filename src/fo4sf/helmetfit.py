@@ -133,10 +133,11 @@ def _points(hair: skyrimhair.Hair) -> np.ndarray:
 FACE_DEPTH = 0.010         # m: a face up to this far behind the skin counts as one the skin came through
 FACE_COVER = 0.04          # m: a helmet face this far in front of the skin covers it (the skin is not seen)
 FACE_GAP = 0.002           # m: the clearance a plate is moved out to over skin that came through it
-FACE_ROOM = 0.005          # m: ... over the face (front, brow down): room for the wearer's face sliders, which the
+FACE_ROOM = 0.005          # m: ... over the face (front, hairline down): room for the wearer's face sliders, which the
 #                            default head the fit sees does not have (owner, male character 2026-12-06: the nose
 #                            still through Krosis and the guard visor after both read 0 through on the default face)
-FACE_BROW = 0.025          # m: the face for FACE_ROOM reaches this far above the eyes' height
+FACE_BROW = 0.07           # m: the face for FACE_ROOM reaches this far above the eyes' height, up to the hairline
+#                            (25 mm left the male forehead through Krosis' brow, owner 2026-12-06)
 FACE_BLEND = 0.03          # m: the move eases off over this distance (only the plate round the spot moves)
 FACE_MAX = 0.012           # m: the most any face moves, all rounds together (a larger need is reported, not followed)
 FACE_ROUNDS = 4            # rounds at most (each corner moves along its own head normal)

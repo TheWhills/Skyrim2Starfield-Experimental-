@@ -150,6 +150,7 @@ class FitTests(unittest.TestCase):
         self.assertGreater(room["skin_through"], 0)
         self.assertLessEqual(set(room["where"]), {"forehead", "eyes", "nose/cheeks/mouth"})
         self.assertGreater(room["where"].get("nose/cheeks/mouth", 0), 0)
+        self.assertGreater(room["where"].get("forehead", 0), 0)          # up to the hairline (Krosis' brow, male)
 
     def test_hidden_parts_under_a_covering_shell_do_not_count(self):
         """eeee340's fault (owner: "that ruined all of them"): parts Skyrim keeps inside the head under a shell that
