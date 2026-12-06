@@ -183,6 +183,14 @@ class names, plain names). Output read from the owner's install; labels per docs
   wrap-ref to copies of their own whose six gait tags (walk / jog / run, forward / backward) all play Death_Left01;
   B merges our ref first (Input1), C last (hand-edited: Input1 = wrapped ref, input4 = ours). A chicken that lies
   over or slumps while moving = our copy plays; which of B / C shows it more = which merge input wins.
+* **Result (owner, 2026-12-06, screenshots):** A and C walk around normally; **B stays in place, upright, animating**
+  (not frozen, never lies over). C (ours last) = no visible effect. B (ours first) differs from A and C, and from
+  gate1f's ours-first chicken, which still walked (smaller steps) when its copy's gaits were Idle_Flavor01: the only
+  change between the two is the clip our copy's gait nodes name. **Supported:** with our ref as the merge's first
+  input, our renamed copy's gait nodes play and drive the chicken (a death clip has no forward motion, so it never
+  gets going); the wrapped graph is still blended in (no full death pose seen). **Unresolved:** blend vs take-over,
+  and what B's in-place motion is exactly (the owner's view; next time Claude captures a shot burst with
+  scripts/game/shot.ps1 while the owner keeps B in view).
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
