@@ -1396,6 +1396,13 @@ CaveSmoothSnow01 (searched Meshes01 / 02 / Patch by path), so there is no vanill
 hypothesis: a distance shading path reads vertex alpha (or colour) where the near path reads only the blend weight.
 Test 1: `snow_bake.ps1 -Model "Landscape\Rocks\RockL02.nif" -VertexAlpha opaque` (568 references, 96 variants):
 weight in red only, alpha 255 as plain meshes. Undo: the same without -VertexAlpha.
+Test 1 result (owner, 2026-12-06): dark lumps with white glints still on the far snowy slope; snowy rocks fine near
+(the lumps may be other meshes than RockL02, so alpha is not fully ruled out, but it is not the main cause).
+Measured: all 626 snow materials carry `LevelOfDetailSettings` MostSignificantLayer MATERIAL_LAYER_1 from the
+CaveSmoothSnow01 template (layer 1 = the snow layer; layer 0 = our object's own maps). Supported hypothesis: at
+distance the engine drops the blend and draws only that layer, which comes out black. Test 2:
+`tools/owner/snow_lod_layer.ps1 -Layer 0` (scripts/terrain/snow_lod_layer.py, text edit of that one setting in the
+staged snow materials); `-Layer 1` undoes it. Expected if right: rock-coloured from afar (no snow far away).
 * Expected (supported, not seen in game): Skyrim's snow statics draw their own LOD meshes (plain textures), not the
   two-layer snow material, so no black objects from afar; far less memory than full models. Unverified: whether the
   engine reads the model through the base FormID or the hashes (both point at the LOD mesh here), how 40 k full
