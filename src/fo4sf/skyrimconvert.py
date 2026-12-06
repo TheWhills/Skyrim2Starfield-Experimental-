@@ -918,8 +918,7 @@ class SkyrimConverter(FlameMixin, pipeline.Converter):
             rel = f"materials/{self.prefix}/{vstem}.mat"
             p = os.path.join(self.staging, *rel.split("/"))
             os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(cm.dump_mat(m))
+            pipeline.publish_text(p, cm.dump_mat(m))           # shared by parallel fits: whole files only
             self._materials[key] = rel.replace("/", "\\")
         return self._materials[key]
 

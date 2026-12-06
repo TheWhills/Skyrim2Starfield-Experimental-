@@ -187,7 +187,7 @@ class MainTests(unittest.TestCase):
                 mock.patch.object(E, "template_model", lambda sf_data: ("mat", 2792)), \
                 mock.patch.object(IC.bsa, "SkyrimArchives", lambda p: object()), \
                 mock.patch("npc_records.skyrim_names", lambda sky: {}), mock.patch("builtins.print"):
-            code = IC.main(["--skyrim-data", sky, "--starfield", sf, "--out", out] + argv)
+            code = IC.main(["--skyrim-data", sky, "--starfield", sf, "--out", out, "--jobs", "1"] + argv)
         self.assertEqual(code, 0)
         recs = sfplugin.records(os.path.join(out, IC.PLUGIN), [b"ARMA", b"MRPH", b"ARMO", b"OTFT", b"NPC_"])
         return {sfplugin.edid(r[2]): r for r in recs}, out
@@ -327,9 +327,105 @@ class ReuseTests(unittest.TestCase):
                 mock.patch.object(IC.bsa, "SkyrimArchives", lambda p: object()), \
                 mock.patch("npc_records.skyrim_names", lambda sky: {}), mock.patch("builtins.print"), \
                 mock.patch("hair_pack.pack", lambda *x, **k: None):
+            if "--jobs" not in argv:
+                argv = ["--jobs", "1"] + list(argv)        # the stubs here live in this process only
             self.assertEqual(IC.main(["--skyrim-data", sky, "--starfield", sf, "--out", out] + argv), 0)
         recs = sfplugin.records(os.path.join(out, IC.PLUGIN), [b"ARMA", b"MRPH", b"ARMO", b"OTFT", b"NPC_"])
         return {sfplugin.edid(r[2]): r for r in recs}, out
+
+
+def parallel_fit(a, edid, sex, fit_args):
+    """A fit stub child processes can import (ParallelTests): rows from _stub_rows.json in --out, a stage report and
+    a staged texture every fit of the item writes (the male and female versions share their textures)."""
+    import time
+    with open(os.path.join(a.out, "_stub_rows.json"), encoding="utf-8") as fh:
+        rows = json.load(fh).get(f"{edid}|{sex}")
+    if rows is None:
+        return {"error": "no worn armor meshes"}
+    print(f"fitting {edid} ({sex})")                    # into the fit's own log
+    from fo4sf import pipeline
+    tex = os.path.join(a.out, "_staging", "textures", "s2s", f"{edid}_color.dds")
+    os.makedirs(os.path.dirname(tex), exist_ok=True)
+    for _ in range(20):
+        pipeline.publish(tex, edid.encode() * 1000)
+    time.sleep(0.05)
+    with open(IC.stage_report(a.out, f"Items\\{edid}_{IC.TAG[sex]}"), "w", encoding="utf-8") as fh:
+        json.dump({"records": {"stage": rows}, "meshes": []}, fh)
+    return {"rows": rows}
+
+
+class ParallelTests(unittest.TestCase):
+    """2026-11-30 (owner: a city's outfits took 1.5 hours, one fit after another): --jobs fits in separate processes;
+    the plugin, ids and cache come out the same as one after another."""
+
+    def run_jobs(self, d, jobs, extra=()):
+        rows_by = {f"Cuirass|{s}": [row("Cuirass", s), row("S2S_Skin", s, skin=True)] for s in IC.SEXES}
+        rows_by.update({f"Boots|{s}": [row("Boots", s, (7,), item="Boots")] for s in IC.SEXES})
+        out = os.path.join(d, "out")
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "_stub_rows.json"), "w", encoding="utf-8") as fh:
+            json.dump(rows_by, fh)
+        with mock.patch.object(IC, "fit_item", parallel_fit):
+            by, out = ReuseTests.run_plain(self, d, ["--npc", "Ralof", "--jobs", str(jobs)] + list(extra))
+        with open(os.path.join(out, IC.PLUGIN), "rb") as fh:
+            plugin = fh.read()
+        with open(os.path.join(out, IC.FIT_CACHE), encoding="utf-8") as fh:
+            cache = json.load(fh)
+        return by, plugin, cache, out
+
+    def test_parallel_same_as_one_after_another(self):
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            by1, plugin1, cache1, _o = self.run_jobs(d1, 1)
+            by2, plugin2, cache2, out2 = self.run_jobs(d2, 2)
+            self.assertEqual(plugin1, plugin2)                       # same records, same ids, same order
+            self.assertEqual(cache1, cache2)
+            self.assertEqual(sorted(os.listdir(os.path.join(out2, "_logs"))),
+                             sorted(f"{e}_{t}.log" for e in ("Cuirass", "Boots") for t in "MF"))
+            with open(os.path.join(out2, "_logs", "Boots_F.log"), encoding="utf-8") as fh:
+                self.assertIn("fitting Boots (female)", fh.read())
+            tex = os.path.join(out2, "_staging", "textures", "s2s", "Cuirass_color.dds")
+            with open(tex, "rb") as fh:
+                self.assertEqual(fh.read(), b"Cuirass" * 1000)      # written whole by both sexes' fits
+            self.assertEqual([f for f in os.listdir(os.path.dirname(tex)) if f.endswith(".tmp")], [])
+            # a second parallel run reuses all four
+            calls = []
+            with mock.patch.object(IC, "fit_parallel", lambda *x, **k: calls.append(x) or {}):
+                self.run_jobs(d2, 2)
+            self.assertEqual(calls, [])
+
+    def test_auto_jobs(self):
+        self.assertEqual(IC.auto_jobs(1), 1)
+        self.assertEqual(IC.auto_jobs(4), 1)
+        self.assertEqual(IC.auto_jobs(12), 3)
+        self.assertEqual(IC.auto_jobs(32), IC.JOBS_MAX)
+
+
+class PublishTests(unittest.TestCase):
+    def test_whole_files_and_retry(self):
+        from fo4sf import pipeline
+        with tempfile.TemporaryDirectory() as d:
+            dst = os.path.join(d, "a.dds")
+            pipeline.publish(dst, b"one")
+            src = os.path.join(d, "src.dds")
+            with open(src, "wb") as fh:
+                fh.write(b"two")
+            os.utime(src, (1_000_000_000, 1_000_000_000))
+            pipeline.publish(dst, src=src)                             # as shutil.copy2: times kept
+            with open(dst, "rb") as fh:
+                self.assertEqual(fh.read(), b"two")
+            self.assertEqual(int(os.path.getmtime(dst)), 1_000_000_000)
+            real, fails = os.replace, [2]
+
+            def flaky(a_, b_):
+                if fails[0]:
+                    fails[0] -= 1
+                    raise PermissionError("in use")
+                real(a_, b_)
+            with mock.patch("os.replace", flaky):
+                pipeline.publish_text(dst, "three\n")
+            with open(dst, "rb") as fh:
+                self.assertEqual(fh.read(), b"three\n")
+            self.assertEqual(sorted(os.listdir(d)), ["a.dds", "src.dds"])
 
 
 class FaceFitLookupTests(unittest.TestCase):
@@ -430,3 +526,212 @@ class FemaleOnlyVersionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def esm_with_helmet(path):
+    """test_os_convert's Skyrim.esm with an iron helmet (slots 30 + 31, both sexes' models) in Ralof's outfit."""
+    test_os_convert.esm(path)
+    recs = [(t, HDR(t), list(s), fid) for t, _h, s, fid in sfplugin.records(path, [b"RACE", b"ARMA", b"ARMO", b"LVLI",
+                                                                                    b"OTFT", b"NPC_"])]
+    recs = [(t, h, sfplugin.edit(s, {b"INAM": u32(0x910) + u32(0x920) + u32(0x913)}) if sfplugin.edid(s) ==
+             "RalofOutfit" else s, fid) for t, h, s, fid in recs]
+    recs += [(b"ARMA", HDR(b"ARMA"), [(b"EDID", z("HelmetAA")), (b"BODT", u32(0b11) + bytes(4) + u32(0)),
+                                      (b"RNAM", u32(0x13746)), (b"MOD2", z("armor\\helmet_m.nif")),
+                                      (b"MOD3", z("armor\\helmet_f.nif"))], 0x903),
+             (b"ARMO", HDR(b"ARMO"), [(b"EDID", z("IronHelmet")), (b"BODT", u32(0b11) + bytes(4) + u32(0)),
+                                      (b"MODL", u32(0x903))], 0x913)]
+    with open(path, "wb") as fh:
+        fh.write(sfplugin.build(recs, {"hedr_version": 1.7, "form_version": 44}))
+
+
+def esm_with_hood(path):
+    """test_os_convert's Skyrim.esm with a Nord hood addon (slots 30 + 31) on the cuirass (a hooded robe's two
+    addons) and an iron helmet in Ralof's inventory only (CNTO), not his outfit."""
+    test_os_convert.esm(path)
+    recs = [(t, HDR(t), list(s), fid) for t, _h, s, fid in sfplugin.records(path, [b"RACE", b"ARMA", b"ARMO", b"LVLI",
+                                                                                    b"OTFT", b"NPC_"])]
+    out = []
+    for t, h, s_, fid in recs:
+        if sfplugin.edid(s_) == "Cuirass":
+            s_ = s_ + [(b"MODL", u32(0x904))]
+        if sfplugin.edid(s_) == "Ralof":
+            s_ = s_ + [(b"CNTO", u32(0x913) + struct.pack("<i", 1))]
+        out.append((t, h, s_, fid))
+    out += [(b"ARMA", HDR(b"ARMA"), [(b"EDID", z("HoodAA")), (b"BODT", u32(0b11) + bytes(4) + u32(0)),
+                                     (b"RNAM", u32(0x13746)), (b"MOD2", z("clothes\\hood_m.nif")),
+                                     (b"MOD3", z("clothes\\hood_f.nif"))], 0x904),
+            (b"ARMA", HDR(b"ARMA"), [(b"EDID", z("HelmetAA")), (b"BODT", u32(0b11) + bytes(4) + u32(0)),
+                                     (b"RNAM", u32(0x13746)), (b"MOD2", z("armor\\helmet_m.nif"))], 0x903),
+            (b"ARMO", HDR(b"ARMO"), [(b"EDID", z("IronHelmet")), (b"BODT", u32(0b11) + bytes(4) + u32(0)),
+                                     (b"MODL", u32(0x903))], 0x913)]
+    with open(path, "wb") as fh:
+        fh.write(sfplugin.build(out, {"hedr_version": 1.7, "form_version": 44}))
+
+
+class HeadGearTests(unittest.TestCase):
+    """Owner 2026-12-06: "give the converted NPCs their helmets and hats, if they have one in their Skyrim outfit"."""
+
+    skyrim_esm = staticmethod(esm_with_helmet)
+
+    def run_main(self, d, argv, rows_by, made, printed=None):
+        import helmet_pack
+        import test_helmet_pack
+
+        class FakeHeadGear(helmet_pack.HeadGear):           # the records are real, the models stand-ins
+            def __init__(self, *a_, **k):
+                self.armo_t, self.arma_t = test_helmet_pack.template_records()
+                made.append(k.get("out_dir"))
+
+            def convert(self, inv, fid, addon=None):
+                item = inv["armo"][fid]
+                return ({"skyrim": item["edid"], "slots": item["slots"], "hair": "hide",
+                         **({"addon": inv["arma"][addon]["edid"]} if addon is not None else {}),
+                         "sexes": {"male": {"ok": True}, "female": {"ok": True}}},
+                        {False: f"{IC.HEAD_DIR}\\x_m.nif", True: f"{IC.HEAD_DIR}\\x_f.nif"})
+        sky, sf = os.path.join(d, "Skyrim"), os.path.join(d, "SF")
+        os.makedirs(os.path.join(sf, "Data"), exist_ok=True)
+        os.makedirs(sky, exist_ok=True)
+        if not os.path.isfile(os.path.join(sky, "Skyrim.esm")):
+            self.skyrim_esm(os.path.join(sky, "Skyrim.esm"))
+            sf_esm(os.path.join(sf, "Data", "Starfield.esm"))
+        out = os.path.join(d, "out")
+        with mock.patch.object(IC, "fit_item", stub_fit(rows_by)), \
+                mock.patch.object(helmet_pack, "HeadGear", FakeHeadGear), \
+                mock.patch.object(E, "template_model", lambda sf_data: ("mat", 2792)), \
+                mock.patch.object(IC.bsa, "SkyrimArchives", lambda p: object()), \
+                mock.patch("npc_records.skyrim_names", lambda sky: {}), \
+                mock.patch("builtins.print", lambda *x, **k: (printed if printed is not None else []).append(
+                    " ".join(map(str, x)))):
+            self.assertEqual(IC.main(["--skyrim-data", sky, "--starfield", sf, "--out", out, "--jobs", "1"] + argv),
+                             0)
+        recs = sfplugin.records(os.path.join(out, IC.PLUGIN), [b"ARMA", b"ARMO", b"OTFT"])
+        return {sfplugin.edid(r[2]): r for r in recs}
+
+    def test_outfits_get_their_helmet(self):
+        rows_by = {("Cuirass", s): [row("Cuirass", s)] for s in IC.SEXES}
+        rows_by.update({("Boots", s): [row("Boots", s, (7,), item="Boots")] for s in IC.SEXES})
+        made = []
+        with tempfile.TemporaryDirectory() as d:
+            before = self.run_main(d, ["--npc", "Ralof", "--no-head-gear"], rows_by, made)
+            self.assertNotIn("S2S_IronHelmet", before)              # as the outfits so far: no head gear
+            self.assertEqual(made, [])
+            # the owner's next run: every outfit already converted, rebuilt with its head gear
+            after = self.run_main(d, ["--all-outfits"], rows_by, made)
+            self.assertEqual(made, [IC.HEAD_DIR])
+            otft = after["S2S_RalofOutfit"]
+            self.assertEqual(otft[3], before["S2S_RalofOutfit"][3])                     # the NPCs' outfit id kept
+            helmet, addon = after["S2S_IronHelmet"], after["S2S_IronHelmet_Head_AA"]
+            inam = dict(otft[2])[b"INAM"]
+            self.assertIn(u32(helmet[3]), [inam[i:i + 4] for i in range(0, len(inam), 4)])
+            self.assertIn((b"MODL", u32(addon[3])), [(s_, bytes(v)) for s_, v in helmet[2]])
+            a = dict(addon[2])
+            self.assertEqual((a[b"MOD2"], a[b"MOD3"]), (z(f"{IC.HEAD_DIR}\\x_m.nif"), z(f"{IC.HEAD_DIR}\\x_f.nif")))
+            self.assertEqual(struct.unpack_from("<Q", bytes(a[b"BO64"]))[0], 0x11)       # Hat + Hide Hair
+            again = self.run_main(d, ["--all-outfits"], rows_by, made)
+            self.assertEqual({k: r[3] for k, r in again.items()}, {k: r[3] for k, r in after.items()})
+
+    def test_converted_outfits_adults_and_children_apart(self):
+        child_race = 0x2AABCD
+        with tempfile.TemporaryDirectory() as d:
+            sf = os.path.join(d, "Starfield.esm")
+            with open(sf, "wb") as fh:
+                fh.write(sfplugin.build([(b"RACE", HDR(b"RACE"), [(b"EDID", z("ChildRace"))], child_race)],
+                                        {"hedr_version": 0.96, "form_version": 555}))
+            p = os.path.join(d, IC.PLUGIN)
+            recs = [(b"ARMA", HDR(b"ARMA"), [(b"EDID", z("S2S_Kid_AA")), (b"RNAM", u32(child_race))], 0x1000800),
+                    (b"ARMO", HDR(b"ARMO"), [(b"EDID", z("S2S_Kid")), (b"MODL", u32(0x1000800))], 0x1000801),
+                    (b"ARMO", HDR(b"ARMO"), [(b"EDID", z("S2S_Coat")), (b"RNAM", u32(0x13746))], 0x1000802),
+                    (b"OTFT", HDR(b"OTFT"), [(b"EDID", z("S2S_KidOutfit")), (b"INAM", u32(0x1000801))], 0x1000803),
+                    (b"OTFT", HDR(b"OTFT"), [(b"EDID", z("S2S_GuardOutfit")), (b"INAM", u32(0x1000802))], 0x1000804),
+                    (b"OTFT", HDR(b"OTFT"), [(b"EDID", z(f"{IC.TEST_NPC}_Outfit")), (b"INAM", u32(0x1000802))],
+                     0x1000805)]
+            with open(p, "wb") as fh:
+                fh.write(sfplugin.build(recs, {"hedr_version": 0.96, "form_version": 555}, masters=["Starfield.esm"]))
+            self.assertEqual(IC.converted_outfits(p, sf, child=False), ["GuardOutfit"])
+            self.assertEqual(IC.converted_outfits(p, sf, child=True), ["KidOutfit"])
+            self.assertEqual(IC.converted_outfits(os.path.join(d, "none.esm"), sf, child=False), [])
+
+
+class HoodTests(HeadGearTests):
+    """Owner 2026-12-06: "farengar and heimskr arent wearing their hoods" (Balgruuf's circlet was there)."""
+    skyrim_esm = staticmethod(esm_with_hood)
+    test_outfits_get_their_helmet = None
+    test_converted_outfits_adults_and_children_apart = None
+
+    def test_hooded_robe_keeps_its_hood_and_inventory_head_gear_is_named(self):
+        rows_by = {("Cuirass", s): [row("Cuirass", s)] for s in IC.SEXES}
+        rows_by.update({("Boots", s): [row("Boots", s, (7,), item="Boots")] for s in IC.SEXES})
+        made, printed = [], []
+        with tempfile.TemporaryDirectory() as d:
+            by = self.run_main(d, ["--npc", "Ralof"], rows_by, made, printed)
+        hood = by["S2S_Cuirass_Head_AA"]
+        a = dict(hood[2])
+        self.assertEqual((a[b"MOD2"], a[b"MOD3"]), (z(f"{IC.HEAD_DIR}\\x_m.nif"), z(f"{IC.HEAD_DIR}\\x_f.nif")))
+        self.assertEqual(struct.unpack_from("<Q", bytes(a[b"BO64"]))[0], 0x11)
+        armo = by["S2S_Cuirass"]
+        modl = [bytes(v)[:4] for s_, v in armo[2] if s_ == b"MODL"]
+        self.assertIn(u32(hood[3]), modl)                                   # the robe's own item carries its hood
+        self.assertIn(u32(by["S2S_Cuirass_Cuirass_AA"][3]), modl)           # and its fitted part
+        bits = struct.unpack_from("<Q", bytes(dict(armo[2])[b"BO64"]))[0]
+        self.assertTrue(bits & 0x11 == 0x11 and bits & (1 << 3))            # hat + hide hair + its body slot
+        self.assertNotIn("S2S_IronHelmet", by)                              # not in the outfit: not converted...
+        self.assertTrue(any("Ralof: carries head gear IronHelmet" in p for p in printed))     # ...but named
+
+
+def esm_with_hidden_hats(path):
+    """test_os_convert's Skyrim.esm with a hat (slot 31) that no outfit gives directly: Hadvar's outfit gets a list
+    of boots-or-hat (boots taken), Ralof carries a list holding the hat in his inventory (CNTO)."""
+    test_os_convert.esm(path)
+    recs = [(t, HDR(t), list(s), fid) for t, _h, s, fid in sfplugin.records(path, [b"RACE", b"ARMA", b"ARMO", b"LVLI",
+                                                                                    b"OTFT", b"NPC_"])]
+    out = []
+    for t, h, s_, fid in recs:
+        if sfplugin.edid(s_) == "HadvarOutfit":
+            s_ = sfplugin.edit(s_, {b"INAM": u32(0x910) + u32(0x922)})
+        if sfplugin.edid(s_) == "Ralof":
+            s_ = s_ + [(b"CNTO", u32(0x923) + struct.pack("<i", 1))]
+        out.append((t, h, s_, fid))
+    out += [(b"ARMA", HDR(b"ARMA"), [(b"EDID", z("HatAA")), (b"BODT", u32(1 << 1) + bytes(4) + u32(0)),
+                                     (b"RNAM", u32(0x13746)), (b"MOD2", z("clothes\\hat.nif"))], 0x905),
+            (b"ARMO", HDR(b"ARMO"), [(b"EDID", z("FarmHat")), (b"BODT", u32(1 << 1) + bytes(4) + u32(0)),
+                                     (b"MODL", u32(0x905))], 0x914),
+            (b"LVLI", HDR(b"LVLI"), [(b"EDID", z("LItemBootsOrHat")),
+                                     (b"LVLO", struct.pack("<HHIHH", 1, 0, 0x911, 1, 0)),
+                                     (b"LVLO", struct.pack("<HHIHH", 1, 0, 0x914, 1, 0))], 0x922),
+            (b"LVLI", HDR(b"LVLI"), [(b"EDID", z("LItemHat")),
+                                     (b"LVLO", struct.pack("<HHIHH", 1, 0, 0x914, 1, 0))], 0x923)]
+    with open(path, "wb") as fh:
+        fh.write(sfplugin.build(out, {"hedr_version": 1.7, "form_version": 44}))
+
+
+class HiddenHeadGearTests(unittest.TestCase):
+    """Owner 2026-12-06: "i know olava and Fralia wear something on their head that isn't showing": the run names
+    head gear an outfit conversion leaves out, and suggests EditorIDs for a mistyped --npc."""
+
+    def test_dry_run_names_the_hats_it_leaves_out(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            sky = os.path.join(d, "sky")
+            os.makedirs(sky)
+            esm_with_hidden_hats(os.path.join(sky, "Skyrim.esm"))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                IC.main(["--skyrim-data", sky, "--starfield", os.path.join(d, "sf"), "--out", os.path.join(d, "out"),
+                         "--npc", "Hadvar", "--npc", "Ralof", "--npc", "Hadvr", "--dry-run"])
+        text = buf.getvalue()
+        self.assertIn("Hadvr: no NPC with this EditorID (like it: Hadvar)", text)
+        self.assertIn("Ralof: carries head gear FarmHat (slots [31]) in its inventory", text)       # through a list
+        self.assertIn("outfit HadvarOutfit: its leveled list LItemBootsOrHat may also give head gear FarmHat", text)
+        self.assertNotIn("outfit RalofOutfit: its leveled list", text)
+        self.assertIn("outfit HadvarOutfit: 2 items, worn by Hadvar: Cuirass (slots [32]), Boots (slots [37])", text)
+        self.assertIn("Ralof: 1 armor items in its inventory, head gear: FarmHat (slots [31])", text)
+        self.assertFalse(os.path.exists(os.path.join(d, "out")))
+
+    def test_near_edids(self):
+        import os_convert
+        names = ["FarengarSecretFire", "Farkas", "OlavaTheFeeble", "FraliaGrayMane", "Hadvar"]
+        self.assertEqual(os_convert.near_edids(names, "Farengar"), ["FarengarSecretFire"])
+        self.assertEqual(os_convert.near_edids(names, "olava"), ["OlavaTheFeeble"])
+        self.assertIn("FraliaGrayMane", os_convert.near_edids(names, "FraliaGreyMane"))     # a close spelling
+        self.assertEqual(os_convert.near_edids(names, "Nobody"), [])

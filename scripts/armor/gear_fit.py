@@ -187,15 +187,14 @@ def child_skin_material(conv, content_resources: str, sf_data: str, body_mat: st
     tex_rel = f"s2s/children/skin/child_skin_{sex}_color.dds"
     path = os.path.join(conv.staging, "textures", *tex_rel.split("/"))
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "wb") as fh:
-        fh.write(skintone.raw_dds(img))
+    from fo4sf import pipeline
+    pipeline.publish(path, skintone.raw_dds(img))           # every child item writes it: whole files (parallel fits)
     new_tex = prefix + (tex_rel.replace("/", "\\") if "\\" in old else tex_rel)
     mat = cm.build_from_template(tpl, f"S2S_ChildSkin_{sex.upper()}", {slot: new_tex})
     mat_rel = f"materials/s2s/children/child_skin_{sex}.mat"
     mp = os.path.join(conv.staging, *mat_rel.split("/"))
     os.makedirs(os.path.dirname(mp), exist_ok=True)
-    with open(mp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(cm.dump_mat(mat))
+    pipeline.publish_text(mp, cm.dump_mat(mat))
     return {"material": mat_rel.replace("/", "\\"), "template": body_mat, "slot": slot, "texture": new_tex,
             "colour": list(colour)}
 
@@ -1470,6 +1469,9 @@ def main(argv=None):
                     help="the old layout: all gear in one NIF and addon (its morph record is the nightwear's)")
     ap.add_argument("--gap", type=float, default=gearfit.GAP, help="metres outside the body (default %(default)s)")
     a = ap.parse_args(argv)
+    note = gearfit.scipy_note()
+    if note:
+        print(note)
     if not a.npc and not (a.sex and a.armor):
         ap.error("--npc, or --sex with --armor")
     if a.stage and (a.one_nif or a.morph_test or a.test_variants):

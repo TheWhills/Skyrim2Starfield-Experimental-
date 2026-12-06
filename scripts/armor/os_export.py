@@ -575,16 +575,20 @@ def armor_records_parts(sf_esm: str, name: str, masters: int, full: str, parts, 
 SEX_FIELDS = {"male": (b"MOD2", b"NAM4", "M"), "female": (b"MOD3", b"NAM6", "F")}
 
 
-def item_records(sf_esm: str, items, outfits=(), fid_of=None, template_vertices=None, race=None):
+def item_records(sf_esm: str, items, outfits=(), fid_of=None, template_vertices=None, race=None, extra_armo=None):
     """ARMA (+ one MRPH per sex) per part pair, one ARMO per Skyrim armor, one OTFT per Skyrim outfit.
     items: [{"edid": Skyrim ARMO EditorID, "full", "pairs": [{"key", "skin": bool, "slots": list or None,
-    "male": row or None, "female": row or None}]}], row = {"shape", "nif", "vertices"} (gear_fit --stage);
+    "male": row or None, "female": row or None}], "extra_addons" (optional): [{"ARMA": FormID, "slots": Starfield
+    slots, "male": model, "female": model}] made elsewhere (a hooded robe's hood, item_convert.head_gear)}],
+    row = {"shape", "nif", "vertices"} (gear_fit --stage);
     outfits: [{"edid": Skyrim OTFT EditorID, "items": [Skyrim ARMO EditorIDs]}]; fid_of(EditorID) -> FormID (kept
     across runs by the caller). A pair with one sex only gets that sex's model and morph and no field for the other
     (in-game behaviour unchecked). EditorIDs: S2S_<ARMO>, S2S_<ARMO>_<key>_AA, S2S_<ARMO>_<key>_<M|F>_Morph,
     S2S_<OTFT>. race: a RACE FormID for the addons' and armors' RNAM (children's clothes: ChildRace, as Starfield's
     child outfits, AA_Clothes_Child_CoraCoe_NOTPLAYABLE RNAM 002AABCD; else the templates'); those addons also have no
-    morph records and no additional races, as the vanilla child addons. Returns (records, report)."""
+    morph records and no additional races, as the vanilla child addons. extra_armo: {Skyrim ARMO EditorID: FormID} of
+    items made elsewhere that the outfits list too (item_convert's head gear, helmet_pack.HeadGear). Returns (records,
+    report)."""
     t = part_templates(sf_esm, child=race is not None)
     race_edit = {b"RNAM": struct.pack("<I", race)} if race is not None else {}
     recs = t["recs"]
@@ -648,6 +652,11 @@ def item_records(sf_esm: str, items, outfits=(), fid_of=None, template_vertices=
             out.append((b"ARMA", ah, subs, a_fid))
             addons.append(a_fid)
             rows.append(row)
+        for x in it.get("extra_addons") or ():
+            addons.append(x["ARMA"])
+            rows.append({"key": x.get("key", "Head"), "ARMA": f"{x['ARMA']:08X}", "template": "head apparel",
+                         "slots": list(x["slots"]), "one_sex": None,
+                         **{sx: ({"model": x[sx], "MRPH": None} if x.get(sx) else None) for sx in ("male", "female")}})
         if not addons:
             rep["items"].append({"edid": it["edid"], "ARMO": None, "parts": [], "note": "no parts"})
             continue
@@ -660,6 +669,7 @@ def item_records(sf_esm: str, items, outfits=(), fid_of=None, template_vertices=
         armo_fid[it["edid"].lower()] = o_fid
         rep["items"].append({"edid": it["edid"], "ARMO": f"{o_fid:08X}", "full": it.get("full"), "slots": union,
                              "parts": rows})
+    armo_fid.update({k.lower(): v for k, v in (extra_armo or {}).items()})
     otfts = []
     for o in outfits:
         have = [armo_fid[e.lower()] for e in o["items"] if e.lower() in armo_fid]

@@ -3046,3 +3046,101 @@ concentrated", "so bright right on the food", corners dark, exposure pumping; Sk
 (colour x fade x (1 - (d/r)^2)); near a source the inverse square put 8x the light at 0.3 m against 3 m where Skyrim
 has 1.4x. **Alternatives:** sphere area lights (unmeasured, the calibration rows never read); splitting lights; a fixed
 exposure per room (next if the exposure still pumps).
+- 2026-12-04 Claude: Skyrim head gear as its own test pack (owner: "try our hand at helmets"). **Decision:** helmets,
+  hoods and circlets are converted like the vanilla Skyrim hairs / KS wig head-bone copies (fo4sf.helmetfit,
+  scripts/armor/helmet_pack.py, S2SHelmets.esm): measured head fit per sex, push-out of Starfield's head by 3 mm,
+  untextured shapes left out, `_facebones` twin, records copied from a vanilla hat with Hat + Hide Hair (Skyrim slot 31
+  / 41), Hat + Morph Hair (slot 30 only) or Hat alone (circlets). **Why:** the owner asked for helmets worn the way
+  Starfield's hats are (2026-11-08); every part of that path except the records' hair bits is verified in game on the
+  wigs / hairs; a test pack gets the fit judged in game before item_convert's outfits carry helmets. **Alternatives:**
+  the outfit's body fit with --helmets (failed on the iron helmet, 2026-11-08); a rigid helmet scaled up until clear
+  of the head instead of the smooth push (keeps the shape exactly but stands off where the skulls differ most; next
+  if the push dents rims). Unresolved: everything in game, the male face-bone twin, hair bits per item kind.
+- 2026-12-06 Claude: helmet pack first run (owner, in game, female): six items drawn and seated, eye band gone, hair
+  hidden / shown as intended for helmets, hoods, hat, circlet (**verified**). Fixed: (1) the Whiterun guard helmet's
+  visor clipped the eyes: the push now also clears the eyeballs, each a 12 mm ball behind its lid opening found on
+  the head mesh (childshape.starfield_eyes_mouth), front 2 mm ahead of the opening (supported, not measured on the
+  eye meshes); (2) the dragon priest mask showed the hair under Morph Hair + Hat: Skyrim slot 30 items hide the hair
+  too, Morph Hair is no longer used. **Alternatives:** reading the eye head parts' meshes for the exact eyeballs
+  (next if the ball model is off); a wider gap only around the eyes. Male helmets still unchecked in game.
+- 2026-12-06 Claude: **correction**, the skin-through push (eeee340) is reverted. Owner, in game: it "ruined all of
+  them" (the hood and guard helmet stood far off the head). Its own numbers showed it: thousands of head points
+  counted "through" on helmets that looked right (iron: 3169 / 1818), the iron helmet moved 12 mm off the eyes. It
+  counted helmet faces up to 15 mm under the skin as coming through; Skyrim helmets keep parts hidden inside the head
+  by design, and the smooth push dragged the whole shell out after them. Back to the eye-guard build (60ca305), whose
+  only fault was a little skin at the guard visor's slit corners (unresolved; a narrower check is the next try).
+- 2026-12-06 Claude: helmets, second try at skin through a face plate, narrower (owner, male character: the nose
+  through the Krosis mask and the guard visor, skin at the visor's slit edges and the cheek). **Decision:**
+  helmetfit.face_through counts only skin that would be *seen*: a helmet face at most 10 mm behind the skin point
+  (it came through that plate) and no helmet face within 4 cm in front of it (nothing covers it). Only the plate round
+  each such spot moves (eased over 3 cm, at most 12 mm per round, 4 rounds), each corner along its own head normal,
+  to 2 mm clear; the console table prints "skin through N -> M (plate moved X mm)". **Why:** the head fit matches
+  the cranium only, so a male face can stand past a mask whose vertices are all clear (large flat plate triangles);
+  the reverted try (eeee340) also counted Skyrim's hidden inner parts, which a covering shell keeps out of sight; the
+  new rule leaves those alone (test: a clear shell over a liner sunk in the head moves nothing). Ray tests count a
+  hit on a shared edge (barycentric slack 1e-6): without it, rays through the faceted shell's edges slipped between
+  both faces and read as bare skin. **Alternatives:** a per-sex face fit (scale the mask to the face, not the cranium;
+  next if plates still have to move far); a wider gap round the eyes only. Unresolved: in game.
+- 2026-12-06 Claude: **correction** to the entry above, from the owner's first run of it (iron helmet only): "skin
+  through 169 -> 0 (plate moved 26.7 mm)" male, 30 -> 2 (35.8 mm) female, on a helmet that looked right in game, so
+  the rule still counts something that is not seen. Supported hypothesis (not yet checked on the mesh): the iron
+  helmet's lining, drawn facing the head, sits under the forehead skin at the face opening; skin in front of a
+  face seen only from inside the helmet is not "through". **Decision:** only faces whose stored normals face away from
+  the head count (the rest reported as lining_under_skin); the face rounds together move any vertex at most 12 mm
+  (four 12 mm rounds had added up); the table prints where the counted skin is (forehead / eyes /
+  nose-cheeks-mouth / sides / top / back, by the head normal and the eyes' height). The next run's numbers check the
+  hypothesis: iron should read 0 with its lining count instead. **Alternatives:** counting only bare spots surrounded
+  by covered skin (would also drop the guard's slit edges, the case being fixed).
+- 2026-12-06 Claude: helmets, room for the face sliders. Owner's run (male): the check found the skin and cleared it
+  on the default face (guard: 34 points at the eyes, plate moved 1.6 mm; Krosis: 62 at nose / cheeks, 7.3 mm; both
+  0 after), yet in game the male nose still shows through both and skin at the guard's slits (female: fixed, so the
+  lining rule held). Supported reading: the fit sees Starfield's default male head, the wearer's face is moved by
+  chargen face bones (facefit: dials move bones between Minima / Maxima) and head morph keys, and a rigid helmet does
+  not follow them (one face bone, spread=False, no morph.dat). **Decision:** face plates keep 5 mm (--face-gap) off
+  the face (skin facing forward, from 25 mm above the eyes down) instead of 2 mm; the rest of the helmet keeps 2 mm
+  (a wider gap everywhere had inflated whole helmets, eeee340). **Alternatives:** the face sliders' reach measured
+  from the head morph.dat and the face-dial bones (an envelope per vertex; next if 5 mm is not enough or stands off
+  visibly); a helmet morph.dat / face-bone weights so the plate follows the face (would also bend it with
+  expressions). Unresolved: whether 5 mm covers the owner's character.
+- 2026-12-06 Claude: owner, male, with the 5 mm face room: the nose is clear of Krosis; the forehead still shows
+  slightly at the top of the mask. The room reached 25 mm above the eyes; now 70 mm (to the hairline), still only on
+  forward-facing skin (FACE_BROW). Helmet brims over the forehead may stand up to 3 mm further off there.
+- 2026-12-06 Claude: head gear in the NPCs' outfits (owner: "give the converted NPCs their helmets and hats, if they
+  have one in their skyrim outfit"). **Decision:** item_convert converts an outfit's head items with helmet_pack's
+  path (helmet_pack.HeadGear, shared with the test pack: head fit per sex, face room, eye guard, `_facebones` twin,
+  ARMA / ARMO copied from the vanilla hat) and lists them in the outfit (os_export.item_records extra_armo); ids in
+  S2SClothes_ids.json (S2S_<ARMO>, S2S_<ARMO>_Head_AA); models under s2s/clothes/head (apart from S2S Helmets'
+  files, so both mods can be enabled). `--all-outfits` rebuilds every outfit already in the plugin (children's told
+  apart by their ChildRace addons), so one run gives all converted NPCs their head gear with the outfit ids kept.
+  Head gear is rebuilt each run (no fit cache: a few items, seconds each). **Why:** the fit was judged in game on the
+  test pack (both sexes); the outfit fit failed on helmets (2026-11-08). **Alternatives:** S2SHelmets.esm items
+  referenced from S2SClothes (two plugins every NPC depends on); a separate head-gear outfit (Starfield outfits hold
+  one list). Unresolved: NPCs wearing them in game, hair hiding with the converted Skyrim hairs.
+- 2026-12-06 Claude: hoods on robes, head gear in NPC inventories. Owner, in game: Balgruuf wears his circlet
+  (**verified**: head gear through the outfits works); Farengar and Heimskr have no hoods. Heimskr's MonkOutfit holds
+  ClothesMonkRobesHooded, a body item (slot 32) that came out as skin + robe only: gear_fit fits one addon per armor
+  (os_convert.worn_meshes, the race's first) and Skyrim draws every addon that fits the race (supported, not checked
+  on the record). **Decision:** a body item's head-only addon for the race (item_convert.head_addons) is converted as
+  head gear (HeadGear.convert with that addon) and added to the item's own ARMO as S2S_<ARMO>_Head_AA (os_export
+  extra_addons, the ARMO's slots gain Hat + Hide Hair). Farengar's CourtWizardOutfit holds the robe and boots only;
+  unresolved whether his hood is a robe addon (then fixed the same way) or an inventory item: item_convert now names
+  head gear a --npc carries in its inventory (CNTO, skyrimnpc.parse_npc "inventory"), which an outfit does not
+  convert. **Alternatives:** fitting every addon in gear_fit (changes every outfit's fit and cache).
+- 2026-12-06 Claude: owner's run of the hood fix: Heimskr's ClothesMonkRobesHooded has MonkHoodAA, Farengar's Blue
+  Mage Robes MageHoodAA, each a head-only second addon for NordRace (**verified** on the records, item_convert's
+  output); neither NPC carries head gear in its inventory. In game unverified (the hood against the robe's collar).
+- 2026-12-06 Claude: owner (in game): Heimskr's and Farengar's hoods show (**verified**); Olava's and Fralia's head
+  gear does not. Unresolved which case they are. Two ways a Skyrim NPC wears head gear its converted outfit lacks:
+  in its inventory (CNTO, also through leveled lists; Skyrim equips it, supported) or as another entry of a leveled
+  list in its outfit (outfit_items takes the first entry giving armor). **Decision:** diagnose before converting:
+  item_convert names both (head_gear_notes; os_convert.reachable_armor / outfit_items others), --dry-run lists each
+  outfit's items and each --npc's inventory armor, and a mistyped --npc gets close EditorIDs (os_convert.near_edids:
+  containing it, then difflib). The fix (per-NPC outfits, or another list entry) waits for the owner's dry run.
+  **Alternatives:** adding inventory head gear to the shared outfit (every NPC with that outfit would wear it).
+- 2026-12-06 Claude: owner's dry run: OlavatheFeeble and FraliaGrayMane both wear FarmClothesOutfit01WithHat, which
+  holds ClothesFarmHat02 (slots 31 + 42) directly (**verified**, item_convert --dry-run); their inventories hold
+  rings and necklaces only. The --all-outfits run made it ARMO 01000A14 in OTFT 010009F7 (3 items, m: ok; f: ok), and
+  the farm clothes' parts are on Starfield slots 3, 5, 7 (gear_fit SKY_TO_SF_SLOTS), apart from the hat's 0 and 4.
+  So the records hold the hat; unresolved why it is not drawn: the female hat model (every in-game NPC check so far
+  was male), or the save keeping their earlier outfit items. Next: the owner equips 01000A14 on the player and checks
+  Olava's inventory in the console.
