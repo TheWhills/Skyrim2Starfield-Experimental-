@@ -3063,10 +3063,9 @@ exposure per room (next if the exposure still pumps).
   eye meshes); (2) the dragon priest mask showed the hair under Morph Hair + Hat: Skyrim slot 30 items hide the hair
   too, Morph Hair is no longer used. **Alternatives:** reading the eye head parts' meshes for the exact eyeballs
   (next if the ball model is off); a wider gap only around the eyes. Male helmets still unchecked in game.
-- 2026-12-06 Claude: the guard visor still showed skin at the eye slits' outer corners after the eye guard (owner's
-  close-up); the visor already cleared the modelled eyes by 4.9 mm, so the eyeballs were not the cause. Decision:
-  test the head against the helmet's faces, not only the helmet's vertices against the head (helmetfit.skin_through:
-  a ray inward from each head / eyeball point, the corners of any face it meets under the gap pushed out with the same
-  smooth field, rounds until none). **Why:** large flat faces let the curved face through between clear vertices (as
-  the toes through the boots, 2026-11-08). **Alternatives:** flat-subdividing the helmet before the push (more
-  vertices in every model, still misses faces larger than the subdivision); a bigger gap (stands the whole helmet off).
+- 2026-12-06 Claude: **correction**, the skin-through push (eeee340) is reverted. Owner, in game: it "ruined all of
+  them" (the hood and guard helmet stood far off the head). Its own numbers showed it: thousands of head points
+  counted "through" on helmets that looked right (iron: 3169 / 1818), the iron helmet moved 12 mm off the eyes. It
+  counted helmet faces up to 15 mm under the skin as coming through; Skyrim helmets keep parts hidden inside the head
+  by design, and the smooth push dragged the whole shell out after them. Back to the eye-guard build (60ca305), whose
+  only fault was a little skin at the guard visor's slit corners (unresolved; a narrower check is the next try).

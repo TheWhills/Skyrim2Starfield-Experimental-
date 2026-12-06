@@ -103,13 +103,6 @@ visor clipped the eyes (the eyeballs are their own head parts, not in the head m
 12 mm ball behind its lid opening, cleared by the same gap; the console table prints the closest visor point to the
 eyes before -> after), and the mask (slot 30 only, Morph Hair + Hat) showed the hair (slot 30 now hides it).
 
-Owner's close-up after that rebuild (2026-12-06): skin still at the outer corners of the guard visor's eye slits; the
-eyeballs were never the cause (the visor was 4.9 mm off the modelled eyes before the eye guard). Supported reading:
-the visor's faces are large and the face bulges through their middles while every helmet vertex is clear (3 inside
--> 0). helmetfit.skin_through now casts a ray inward from every head and eyeball point near the helmet and pushes out
-the corners of each face it meets (same smooth field, up to 4 rounds); the console table prints "skin through
-before -> after" (head points). In game unverified.
-
 Not yet: helmets in item_convert's outfits (guards), hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.
 
