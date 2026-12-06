@@ -254,6 +254,18 @@ class names, plain names). Output read from the owner's install; labels per docs
   S2S_ChickenB_Critter_NonStrafing.agx (originals in C:\Modding\work\s2s\animinfo_stale\2026-12-06_gate1j_tables).
   B lying as dead = the tables decide which graph makes the pose (we can write them ourselves); unchanged = not the
   tables either.
+* **Result (owner, screenshot, 2026-12-06):** **B upright and stiff (frozen)**, where gate1j's B idled. So the set's
+  table does decide which graph makes the pose, and a table naming our renamed copy freezes the creature, like
+  every renamed graph so far. Tables restored to the CK's after the test.
+* **How the DLC adds graphs (verified, SFBGS050 - Main.ba2):** every set table and AnimEventInfo names only vanilla
+  graphs (NPC_Gun, Player_Gun, 1stPerson_Gun, Furniture, Creature_Strafing); the wrappers' own content is inline
+  (MiniBot: embedded state machine + blend tree) or a plain ref merged after the wrapped graph:
+  SFBGS050_Player_Revolver_Wrapping = Player_Gun (wrapped) + merge (1, plain ref SFBGS050_RevolverAssembly), the
+  new graph (switch, cumulative animation, embedded state machine; tags Idle / FireSingle / BoltCharge) never named
+  in a table. That is our gate1g C form; there our copy showed nothing over the full-body wrapped graph (the
+  revolver's graph presumably moves bones Player_Gun leaves alone).
+* **Next candidate:** content inline in the wrapper as embedded state machines (MiniBot's form), so the CK indexes
+  its clip generators under the wrapper's own set; then make it the pose source over the wrapped graph.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
