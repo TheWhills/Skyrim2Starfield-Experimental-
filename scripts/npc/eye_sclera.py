@@ -77,6 +77,33 @@ def eye_material(template: dict, label: str, side: str, sclera_texture: str, inh
     return mat
 
 
+def iris_sets(mat: dict) -> set:
+    """IDs of a .mat's objects that name an iris texture themselves (left_eye.mat: its layer-1 texture set,
+    Iris_Brown_color)."""
+    return {o["ID"] for o in mat.get("Objects", []) if "ID" in o and any(
+        "\\iris_" in str((c.get("Data") or {}).get("FileName", "")).lower() for c in o.get("Components", []))}
+
+
+def eye_iris_material(template: dict, label: str, side: str, iris_texture: str, inherited=()) -> dict:
+    """The eye material with its iris texture fixed to iris_texture (2026-12-07, owner on Skjor: "we'd need to convert
+    the one eye first for his look": his blind eye). As eye_material, for the iris (layer 1) instead of the sclera;
+    inherited: IDs of vanilla texture sets the template takes its iris from."""
+    from fo4sf import convert_material
+    rel = iris_texture.replace("/", "\\")
+    new = "Data\\Textures\\" + rel.split("\\", 1)[1] if rel.lower().startswith("textures\\") else rel
+    inherited = set(inherited)
+    takes = any(o.get("Parent") in inherited for o in template.get("Objects", []))
+    mat = convert_material.retextured(template, f"s2s_eye_{label}_{side}",
+                                      lambda x: new if "\\iris_" in x.lower() else None, require=not takes)
+    for o in mat.get("Objects", []):
+        if o.get("Parent") in inherited:
+            comps = [c for c in o.setdefault("Components", []) if not (
+                c.get("Type") == "BSMaterial::MRTextureFile" and c.get("Index") == 0)]
+            comps.append({"Data": {"FileName": new}, "Index": 0, "Type": "BSMaterial::MRTextureFile", "Version": 1})
+            o["Components"] = comps
+    return mat
+
+
 def material_path(label: str, side: str) -> str:
     return f"Materials\\S2S\\Eyes\\{label.lower()}_{side}_eye.mat"
 

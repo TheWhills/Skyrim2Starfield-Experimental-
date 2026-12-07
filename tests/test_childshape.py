@@ -247,8 +247,6 @@ class FaceFitTests(unittest.TestCase):
                          S.npc_fit_key("c", {}, b"f", "NordRace", False, None))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 def _sheet_with_holes(tilt_deg=0.0, y=0.09, half=(0.012, 0.005), sep=0.032):
@@ -359,3 +357,45 @@ class EyeTiltTests(unittest.TestCase):
         v, t, eyes = _sheet_with_holes(-0.5)
         mv, rep = CS.tilt_moves(v, t, eyes, [-0.6, -0.6])
         self.assertLess(float(np.linalg.norm(mv, axis=1).max()), 0.0002)
+
+
+class SingleEyeShapeTests(unittest.TestCase):
+    """Skyrim's one-eye parts (2026-12-07, Skjor: MaleEyesHumanLeftBlindSingle + MaleEyesHumanBrownBlindRight, a
+    shape per eye): the eye centres and the eye slant come from the two together."""
+
+    @staticmethod
+    def _shapes():
+        from types import SimpleNamespace as NS
+        tri = [[0, 1, 2], [1, 2, 3]]
+        def eye(name, x):
+            pts = [[x - 1, 0, 0], [x + 1, 0, 0], [x, 0, 1], [x, 1, 0]]
+            return NS(name=name, bones=["NPC Head [Head]"], positions=pts, triangles=tri)
+        head = NS(name=b"MaleHeadNord", bones=["NPC Head [Head]"], positions=[[0, 0, 0], [1, 0, 0], [0, 0, 1]],
+                  triangles=[[0, 1, 2]])
+        return [head, eye(b"EyesMaleLeftBlindSingle", -3.0), eye(b"EyesMaleRight", 3.0)]
+
+    def test_split_eyes_give_both_centres(self):
+        from unittest import mock
+        from fo4sf import nif as nifmod, skyrimhair, skyrimskin
+        with mock.patch.object(nifmod, "parse", return_value=None),                 mock.patch.object(skyrimhair, "node_worlds", return_value=({}, {})),                 mock.patch.object(skyrimhair, "head_anchor", return_value=np.eye(4)),                 mock.patch.object(skyrimhair, "_bind_world", return_value=np.eye(4)),                 mock.patch.object(skyrimskin, "skinned_shapes", return_value=self._shapes()):
+            eyes = CS.facegen_eyes(b"")
+        self.assertIsNotNone(eyes)
+        self.assertAlmostEqual(float(eyes[0][0]), -3.0)
+        self.assertAlmostEqual(float(eyes[1][0]), 3.0)
+
+    def test_split_eyes_tilt_as_one_shape(self):
+        from unittest import mock
+        from fo4sf import facefit, nif as nifmod, skyrimskin
+        seen = {}
+        def tilt(hv, ht, ev, et):
+            seen["v"], seen["t"] = np.asarray(ev), np.asarray(et)
+            return {"tilt_deg": [0.0, 0.0]}
+        with mock.patch.object(nifmod, "parse", return_value=None),                 mock.patch.object(facefit, "skyrim_model_matrix", return_value=np.eye(4)),                 mock.patch.object(skyrimskin, "skinned_shapes", return_value=self._shapes()),                 mock.patch.object(CS, "visible_eye_tilt", side_effect=tilt):
+            rep = CS.facegen_eye_tilt(b"")
+        self.assertEqual(rep["eyes"], "EyesMaleLeftBlindSingle + EyesMaleRight")
+        self.assertEqual(len(seen["v"]), 8)
+        self.assertEqual(int(seen["t"].max()), 7)          # the second eye's triangles moved past the first's points
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -147,6 +147,7 @@ def facegen_eyes(nif_bytes, head_points=None) -> Optional[np.ndarray]:
     n = nifmod.parse(nif_bytes)
     nodes, _p = skyrimhair.node_worlds(n)
     anchor = skyrimhair.head_anchor(n, nodes)
+    halves = []
     for s in skyrimskin.skinned_shapes(n):
         nm = (s.name or b"").decode("latin-1")
         if not is_eye_shape(nm):
@@ -162,7 +163,13 @@ def facegen_eyes(nif_bytes, head_points=None) -> Optional[np.ndarray]:
             cands.sort(key=lambda p: float(np.linalg.norm(p.mean(0) - mid)))
         p = cands[0]
         if not (p[:, 0] < 0).any() or not (p[:, 0] > 0).any():
+            halves.append(p)          # one eye only (2026-12-07: Skjor's blind eye is a shape of its own)
             continue
+        return np.array([p[p[:, 0] < 0].mean(0), p[p[:, 0] > 0].mean(0)])
+    # no shape with both eyes: Skyrim's one-eye parts (MaleEyesHumanLeftBlindSingle + MaleEyesHumanBrownBlindRight,
+    # verified in Skyrim.esm 2026-12-07: the eyes part names the blind single as its extra part), one per side
+    p = np.concatenate(halves) if halves else np.zeros((0, 3))
+    if len(p) and (p[:, 0] < 0).any() and (p[:, 0] > 0).any():
         return np.array([p[p[:, 0] < 0].mean(0), p[p[:, 0] > 0].mean(0)])
     return None
 
@@ -247,14 +254,22 @@ def facegen_eye_tilt(nif_bytes) -> Optional[Dict]:
     from . import facefit, nif as nifmod, skyrimskin
     n = nifmod.parse(nif_bytes)
     head = eye = None
+    singles = []
     for s in skyrimskin.skinned_shapes(n):
         nm = (s.name or b"").decode("latin-1")
         placed = (nm, facefit.apply4(facefit.skyrim_model_matrix(n, s), np.asarray(s.positions, float)),
                   np.asarray(s.triangles, int))
         if is_eye_shape(nm):
-            eye = eye or placed
+            if (placed[1][:, 0] < 0).any() and (placed[1][:, 0] > 0).any():
+                eye = eye or placed
+            else:
+                singles.append(placed)          # a one-eye part (Skjor's blind eye and his other eye)
         elif "head" in nm.lower():
             head = head or placed
+    if eye is None and len(singles) >= 2:        # the one-eye parts together as one eyes shape
+        off = np.cumsum([0] + [len(x[1]) for x in singles[:-1]])
+        eye = (" + ".join(x[0] for x in singles), np.concatenate([x[1] for x in singles]),
+               np.concatenate([x[2] + o for x, o in zip(singles, off)]))
     if head is None or eye is None:
         return None
     rep = visible_eye_tilt(head[1], head[2], eye[1], eye[2])

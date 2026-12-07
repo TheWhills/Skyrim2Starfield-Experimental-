@@ -71,5 +71,24 @@ class RightEyeTests(unittest.TestCase):
             E.eye_material(right, "x", "right", "textures/a.dds")
 
 
+
+class IrisMaterialTests(unittest.TestCase):
+    def test_iris_fixed_sclera_kept(self):
+        """2026-12-07 (owner on Skjor: "we'd need to convert the one eye first for his look"): the blind eye's material
+        names its own iris; the sclera stays vanilla's; the right eye's inherited iris set gets the texture too."""
+        iris = r"Data\Textures\Actors\human\faces\Eyes\Iris_Brown_color.dds"
+        sclera = r"Data\Textures\Actors\human\faces\Eyes\ScleraBlank_sk1_color.dds"
+        left = {"Objects": [{"ID": "res:00000001:AAAA:BBBB", "Components": [{"Type": "BSMaterial::MRTextureFile",
+                "Index": 0, "Data": {"FileName": iris}}]},
+                            {"ID": "res:00000002:AAAA:BBBB", "Components": [{"Type": "BSMaterial::MRTextureFile",
+                             "Index": 0, "Data": {"FileName": sclera}}]}]}
+        self.assertEqual(E.iris_sets(left), {"res:00000001:AAAA:BBBB"})
+        m = E.eye_iris_material(left, "S2S_EyeBlind_Single", "left", "textures/s2s/eyes/s2s_eyeblind_single_color.dds")
+        names = [o["Components"][0]["Data"]["FileName"] for o in m["Objects"]]
+        self.assertEqual(names, [r"Data\Textures\s2s\eyes\s2s_eyeblind_single_color.dds", sclera])
+        right = {"Objects": [{"ID": "res:00000020:AAAA:BBBB", "Parent": "res:00000001:AAAA:BBBB", "Components": []}]}
+        r = E.eye_iris_material(right, "S2S_EyeBlind_Single", "right", "textures/s2s/eyes/b.dds", E.iris_sets(left))
+        self.assertEqual(r["Objects"][0]["Components"][0]["Data"]["FileName"], r"Data\Textures\s2s\eyes\b.dds")
+
 if __name__ == "__main__":
     unittest.main()

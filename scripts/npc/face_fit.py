@@ -1981,6 +1981,165 @@ def add_coloured_sclera(a, out, sky, sf_esm, sf_data, rows, recs, test_subs, mas
     return rep
 
 
+def single_eyes(part, hdpt, txst):
+    """[(side, texture, edid)] of a Skyrim eyes head part's extra eyes parts that wear a texture of their own: Skyrim's
+    one-blind-eye sets (verified in Skyrim.esm 2026-12-07: MaleEyesHumanBrownBlindRight, EyeBrown.dds on
+    EyesMaleRight.nif, names MaleEyesHumanLeftBlindSingle, EyeBlind.dds on EyesMaleLeft.nif, as its extra part - Skjor's).
+    side from the model's name (Left / Right)."""
+    out = []
+    if not part:
+        return out
+    main = (txst.get(part.get("texture_set")) or "").lower()
+    for x in part.get("extra_parts", []):
+        ep = hdpt.get(x)
+        # its type is Misc (0), not Eyes (2): MaleEyesHumanLeftBlindSingle's PNAM is 0 (Skyrim.esm, 2026-12-07); an
+        # eye part by its model (Actors\Character\Character Assets\FaceParts\EyesMaleLeft.nif)
+        if not ep or ep.get("type") not in (0, 2) or "eye" not in os.path.basename(
+                (ep.get("model") or "").replace("\\", "/")).lower():
+            continue
+        tex = txst.get(ep.get("texture_set"))
+        model = (ep.get("model") or "").lower()
+        side = "left" if "left" in model else "right" if "right" in model else None
+        if tex and side and tex.lower() != main:
+            out.append((side, tex, ep.get("edid")))
+    return out
+
+
+def add_single_eyes(a, out, sky, esm, sf_esm, sf_data, real, rows, by_edid, recs, test_subs, masters) -> dict:
+    """2026-12-07 (owner on Skjor: "we'd need to convert the one eye first for his look"): an NPC whose Skyrim eyes
+    name a one-eye part with a texture of its own (single_eyes: a blind eye) wears, on that side, a copy of its eye
+    head part on an eye material whose iris is that texture (eye_sclera.eye_iris_material); the other eye keeps its
+    eye colour (ECOL). The texture is converted with a human eye's layout and no iris detail (EyeBlind.dds has a milky
+    iris and no pupil: measured on its own its middle came out 18 px off). Unverified: whether the game's eye colour
+    leaves a material's own iris alone. Runs after add_coloured_sclera. Returns the report."""
+    import zipfile
+    import eye_sclera as E
+    import glove_tones
+    import skin_tone_probe
+    from fo4sf import eyeconvert
+    tc = getattr(a, "texconv", "") or ""
+    txst = {fid: next((fo4land_zstring(d) for sg, d in subs if sg == b"TX00"), None)
+            for _t, _h, subs, fid in skyrimload.records(esm, [b"TXST"])}
+    wanted = {}
+    for row in rows:
+        if row.get("edid", "").lower() in by_edid and row["edid"] in test_subs:
+            got = single_eyes(skyrim_eyes_part(by_edid[row["edid"].lower()], real), real["hdpt"], txst)
+            if got:
+                wanted[row["edid"]] = got
+    rep = {"eyes": {}, "npcs": 0, "parts": 0}
+    if not wanted:
+        return rep
+    sfa = skin_tone_probe.TextureArchives(sf_data)
+    try:
+        tpl = eyeconvert.decode_raw(sfa.read(EYE_TEMPLATE), tc)
+        human = eyeconvert.decode_raw(sky.texture(EYE_HUMAN_SKY), tc)
+        gain = eyeconvert.colour_gain(human, eyeconvert.decode_raw(sfa.read(EYE_HUMAN_SF), tc))
+        layout = eyeconvert.sky_geometry(human)
+        cr = getattr(a, "content_resources", None) or os.path.join(a.starfield, "Tools", "ContentResources.zip")
+        with zipfile.ZipFile(cr) as z:
+            names = {n.lower(): n for n in z.namelist()}
+            mats = {side: json.loads(z.read(names[p.lower()])) for side, p in E.EYE_MATS.items()}
+    except (KeyError, ValueError, OSError, TypeError, AttributeError) as e:
+        return dict(rep, error=f"references: {type(e).__name__}: {e}")
+    race_index = None
+    hdpts = {r[3]: (r, True) for r in sfplugin.records(sf_esm, [b"HDPT"])}
+    if getattr(a, "races_plugin", None) and os.path.basename(a.races_plugin) in masters:
+        race_index = masters.index(os.path.basename(a.races_plugin))
+        for r in sfplugin.records(a.races_plugin, [b"HDPT"]):
+            if r[3] >> 24 == 1:
+                hdpts[(race_index << 24) | (r[3] & 0xFFFFFF)] = (r, False)
+    own = {r[3]: r for r in recs if r and r[0] == b"HDPT"}      # this plugin's eye copies (coloured whites)
+    readers = [folder_reader(os.path.dirname(os.path.abspath(a.races_plugin)), sf_data)] if race_index is not None else []
+    readers.append(folder_reader(out, sf_data))
+
+    def read_model(rel):
+        for rd in readers:
+            try:
+                return rd(rel)
+            except (KeyError, OSError):
+                continue
+        raise KeyError(rel)
+    taken = {r[3] for r in recs if r}
+    k = [len(recs)]
+
+    def new_fid():
+        while sfplugin.new_form_id(k[0], masters=len(masters)) in taken:
+            k[0] += 1
+        fid = sfplugin.new_form_id(k[0], masters=len(masters))
+        taken.add(fid)
+        k[0] += 1
+        return fid
+    textures, part_copy = {}, {}
+    for edid, singles in wanted.items():
+        i = test_subs[edid]
+        t_, h, subs, fid = recs[i]
+        done = []
+        for side, tex, sky_edid in singles:
+            label = eye_label(tex) + "_Single"
+            if label not in textures:
+                try:
+                    rgb, info = eyeconvert.convert(eyeconvert.decode_raw(sky.texture(tex.replace("\\", "/").lower()), tc),
+                                                   tpl, gain, geometry=layout, iris_detail=False)
+                    rel = f"{EYE_DIR}/{label.lower()}_color.dds"
+                    info["format"] = eyeconvert.encode(rgb, os.path.join(out, *rel.split("/")), tc)
+                    textures[label] = rel
+                    rep["eyes"][label] = dict(info, skyrim=tex, texture=rel)
+                except (KeyError, ValueError, OSError, TypeError, AttributeError) as e:
+                    textures[label] = None
+                    rep["eyes"][label] = f"not converted: {type(e).__name__}: {e}"
+            if not textures[label]:
+                continue
+            mp = E.material_path(label, side)
+            path = os.path.join(out, "materials", *[x.lower() for x in mp.split("\\")[1:]])
+            if not os.path.isfile(path):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(E.eye_iris_material(mats[side], label, side, textures[label], E.iris_sets(mats["left"])),
+                              fh, indent=2)
+            new_subs, swapped = [], False
+            for s, d in subs:
+                if s == b"PNAM" and len(d) == 4 and not swapped:
+                    pf = glove_tones.u32(d)
+                    hit = hdpts.get(pf) or ((own[pf], None) if pf in own else None)
+                    if hit is not None and hdpt_type(hit[0]) in E.EYE_TYPES:
+                        src, vanilla = hit
+                        model = next((bytes(x).split(bytes(1), 1)[0].decode("latin-1") for ss, x in src[2]
+                                      if ss == b"MODL"), "")
+                        if (E.side_of(model) or ("left" if hdpt_type(src) == 12 else "right")) == side:
+                            key = (pf, label)
+                            if key not in part_copy:
+                                new_model = E.model_path(label, model)
+                                try:
+                                    data = glove_tones.with_material(read_model("meshes/" + model.replace("\\", "/")),
+                                                                     mp)
+                                except (KeyError, ValueError, OSError, SystemExit, nifmod.NifError) as e:
+                                    rep["eyes"][label] = dict(rep["eyes"][label], error=f"{model}: {type(e).__name__}: {e}")
+                                    part_copy[key] = None
+                                else:
+                                    mpath = os.path.join(out, "meshes", *[x.lower() for x in new_model.split("\\")])
+                                    os.makedirs(os.path.dirname(mpath), exist_ok=True)
+                                    with open(mpath, "wb") as fh:
+                                        fh.write(data)
+                                    nf = new_fid()
+                                    own_index = race_index if vanilla is False else None
+                                    recs.append((b"HDPT", src[1], E.hdpt_copy(src, label, new_model, own_index,
+                                                                               bool(vanilla)), nf))
+                                    part_copy[key] = nf
+                            if part_copy[key] is not None:
+                                d, swapped = struct.pack("<I", part_copy[key]), True
+                new_subs.append((s, d))
+            if swapped:
+                subs = new_subs
+                done.append({"side": side, "skyrim": sky_edid, "texture": textures[label]})
+        if done:
+            recs[i] = (t_, h, subs, fid)
+            row = next(r for r in rows if r.get("edid") == edid)
+            row.setdefault("eyes", {})["single"] = done
+            rep["npcs"] += 1
+    rep["parts"] = sum(1 for v in part_copy.values() if v is not None)
+    return rep
+
+
 def add_glove_tones(a, out, sf_esm, sf_data, rows, recs, test_subs, late_recs, masters) -> dict:
     """Converted gloves whose bare-hand piece wears the NPC's own skin tone (scripts/npc/glove_tones.py): per tone
     worn, copies of the hand piece (its model on a hands material with that tone's texture), its glove and outfit,
@@ -2674,6 +2833,8 @@ def main(argv=None):
     ap.add_argument("--dial-faces", action="store_true",
                     help="adults on Starfield's face dials, as before 2026-12-07 (own heads only for --shape-npc); "
                          "default: every adult gets its own head")
+    ap.add_argument("--no-single-eyes", action="store_true",
+                    help="no own eye part for a Skyrim one-eye part (Skjor's blind eye, 2026-12-07)")
     ap.add_argument("--dial-npc", action="append", default=[],
                     help="this adult (repeatable) keeps Starfield's face dials instead of its own head")
     ap.add_argument("--hair-compare-npc", action="append", default=[],
@@ -3227,6 +3388,12 @@ def main(argv=None):
                 ew = report["eye_whites"]
                 print(f"Coloured eye whites: {len(ew.get('eyes', {}))} Skyrim eyes, {ew.get('npcs', 0)} NPCs"
                       + (f" ({ew['error']})" if ew.get("error") else ""))
+            if not getattr(a, "no_single_eyes", False):
+                report["single_eyes"] = add_single_eyes(a, out, sky, esm, sf_esm, sf_data, real, report["npcs"],
+                                                       by_edid, recs, test_subs, masters)
+                se1 = report["single_eyes"]
+                print(f"One-eye parts (blind eyes): {se1.get('npcs', 0)} NPCs, {se1.get('parts', 0)} eye parts"
+                      + (f" ({se1['error']})" if se1.get("error") else ""))
         if recs and conv_races and not getattr(a, "no_painted_tones", False):
             report["painted_tones"] = add_painted_tones(a, out, sky, report["npcs"], recs, test_subs, late_recs,
                                                         conv_races, sf_data)
