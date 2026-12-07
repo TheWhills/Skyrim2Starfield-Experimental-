@@ -336,13 +336,14 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    Undo (back to the LOD you had before the test, byte for byte):
    powershell -ExecutionPolicy Bypass -File tools\owner\lod_snow_test.ps1 -Restore
    Look from far away at snowy mountains and rocks; send whether they show snow, look plain, or go black.
-8s. (2026-12-04) NOT YET: distant objects exactly as Skyrim's LOD (Skyrim's own LOD models, its trees). It drops the
-   rocks, cliffs, drifts and roads the current LOD shows (owner: the current LOD looks good), so it waits. Starfield closed:
+8s. (2026-12-07) TEST: distant objects exactly as Skyrim's LOD (owner: "trees aren't a part of the LOD list", Bleak
+   Falls' bridges missing from afar, "mountain rocks, cities, but not necsarrily everythinggggg"). Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\object_lod.ps1
-   (Skyrim's flagged statics drawn through Skyrim's LOD meshes, converted once into C:\Modding\work\sky_lod; Visible
-   When Distant references; the 40,751 trees of Skyrim's tree LOD in the two nearest levels, -TreeLevels "1,2,4,8" for
-   all, "" for none; ordinary rocks, drifts and roads leave LOD as in Skyrim. Rerun after snow_bake.ps1 /
-   alt_textures.ps1. Backups: *.before_object_lod in the staging.)
+   (Skyrim's flagged statics drawn through Skyrim's LOD meshes, 665 converted into C:\Modding\work\sky_lod; Visible
+   When Distant references with their own (snow) model; the 40,751 trees of Skyrim's tree LOD in the two nearest levels,
+   -TreeLevels "1,2,4,8" for all, "" for none; ordinary rocks, RockCliffs, drifts and roads leave LOD as in Skyrim.)
+   Look at: trees from afar, Bleak Falls Barrow's bridges, Whiterun from the plains, frame rate.
+   Undo (back to today's LOD exactly): the same with -Restore.
 8r. (2026-11-25) Snow on rocks, baked into the objects (verified in game on the RockL02 boulders). Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_bake.ps1
    (all 4,880 snowy variants; Claude staged it on 2026-11-25; rerunning is safe: existing variants are kept,

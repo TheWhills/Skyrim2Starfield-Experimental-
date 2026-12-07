@@ -1426,6 +1426,18 @@ up as black anymore"). build_snow_mat now calls add_lod_material, so a new snow_
 all 626 staged materials = their pre-test backup + the far material). Black-from-afar cause: the missing far material.
 Tests 1 (vertex alpha, RockL02 only) and 2 (layer 0, undone) were not it; test 1's RockL02 rebake can stay or be
 redone without -VertexAlpha.
+
+**Skyrim-rule object LOD, test (2026-12-07; owner: no trees in LOD, Bleak Falls Barrow partly missing from afar).**
+Measured around Bleak Falls Barrow (60 m of the NorTempleExterior pieces in cell (-1, -7)): the current LOD (size
+rule) lacks 9 of 10 NorTmpExtPlatTowerBridgeFree01, all 6 NorTmpExtPlatTowerBridge01 and both NorTmpExtPlatMid02
+(the bridges between the towers, the owner's gap); Skyrim's rule has all of them and every other platform / tower /
+temple piece the current LOD has, and leaves out debris, dragon statues and a RockL02. Dry run (4.6 s): 13,184
+statics through 665 Skyrim LOD meshes (all converted), 404 Visible When Distant, 40,751 trees (levels 1, 2),
+163,820 references left out. object_lod_skyrim.py now backs up the installed object LOD once
+(<staging>\lod_backup_before_skyrim_rule) and --restore puts it, the plugin, objects.json and formids.json back;
+Visible When Distant snow variants draw their own snow model (the far material fix), no longer the plain one. The
+snow-LOD retarget test (object_lod_snow_test.py) is replaced by this; its backup stays. Unverified: frame rate with
+40 k full tree models in LOD (Skyrim draws billboards).
 * Expected (supported, not seen in game): Skyrim's snow statics draw their own LOD meshes (plain textures), not the
   two-layer snow material, so no black objects from afar; far less memory than full models. Unverified: whether the
   engine reads the model through the base FormID or the hashes (both point at the LOD mesh here), how 40 k full

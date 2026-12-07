@@ -8,7 +8,7 @@ Which references (Skyrim's own rule, read from the official masters and Skyrim's
     own low-poly LOD model, converted (one LOD-only STAT each in the plugin; never placed). Skyrim's snow versions
     (_HeavySN, _LightSN) have LOD models of their own, so nothing draws the two-layer snow material from afar;
   * references marked Visible When Distant (REFR flag 0x8000) whose base has no LOD model: their own model (a
-    snow_bake variant falls back to its plain model);
+    snow_bake variant draws its snow model: its materials carry the far material since 2026-12-07);
   * trees in Skyrim's tree LOD (meshes\terrain\tamriel\trees\*.btt, by reference): their own converted model, in the
     levels of --tree-levels (Skyrim draws them as billboards; we have none yet);
   * our own additions without a Skyrim source (distant sea, river meshes): every level, as before.
@@ -19,7 +19,9 @@ Level mapping: our levels 1 / 2 / 4 / 8 cells use Skyrim MNAM level 0 / 0 / 1 / 
     python -I scripts\terrain\object_lod_skyrim.py --staging C:\Modding\staging\skyrim_all --out C:\Modding\work\sky_lod ^
         --skyrim-data <Skyrim Data> --content-resources <zip> --texconv <exe> --starfield-data <Starfield Data> ^
         [--tree-levels 1,2] [--dry-run]
-Reinstall afterwards (tools/owner/object_lod.ps1 does both). Rerun after anything that adds or repoints bases
+Reinstall afterwards (tools/owner/object_lod.ps1 does both). The first run backs up the object LOD as installed
+(<staging>\lod_backup_before_skyrim_rule) and the plugin / objects.json / formids.json (*.before_object_lod);
+--restore puts all of them back (a snow_bake / alt_textures run after the first run is undone with them). Rerun after anything that adds or repoints bases
 (snow_bake.ps1, alt_textures.ps1): converted LOD models are reused from --out.
 """
 import argparse
@@ -44,6 +46,44 @@ LEVEL_MNAM = {1: 0, 2: 0, 4: 1, 8: 2}
 LOD_SRC = "lod:"                               # objects.json source of a LOD-only base: "lod:" + Skyrim LOD mesh
 LOD_EDID = "SKY_LOD_"
 BACKUP = ".before_object_lod"
+SNAPSHOT_DIR = "lod_backup_before_skyrim_rule"   # the object LOD files as they were, for --restore
+
+
+def snapshot(staging: str, world: str) -> int:
+    """Copy the installed object LOD (its manifest and every file it lists) to <staging>\\SNAPSHOT_DIR, once.
+    Returns the number of files copied (0 when a snapshot exists)."""
+    data, snap = os.path.join(staging, "Data"), os.path.join(staging, SNAPSHOT_DIR)
+    if os.path.isdir(snap):
+        return 0
+    manifest = f"{world.lower()}.objectlod.json"
+    rels = atp.load(os.path.join(data, manifest))
+    for rel in rels + [manifest]:
+        dst = os.path.join(snap, *rel.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(os.path.join(data, *rel.split("/")), dst)
+    return len(rels) + 1
+
+
+def restore(staging: str, world: str, plugin: str) -> int:
+    """Put back the object LOD of snapshot() and the plugin / objects.json / formids.json of BACKUP: the files this
+    script wrote are removed first. Returns the number of LOD files put back."""
+    data, snap = os.path.join(staging, "Data"), os.path.join(staging, SNAPSHOT_DIR)
+    manifest = f"{world.lower()}.objectlod.json"
+    if not os.path.isfile(os.path.join(snap, manifest)):
+        sys.exit(f"no snapshot {snap}: nothing to restore")
+    objectlod.remove(data, os.path.join(data, manifest))
+    rels = atp.load(os.path.join(snap, manifest))
+    for rel in rels + [manifest]:
+        dst = os.path.join(data, *rel.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.exists(dst):                # staging files may be hard links: never write through one
+            os.remove(dst)
+        shutil.copy2(os.path.join(snap, *rel.split("/")), dst)
+    for path in (os.path.join(staging, n) for n in (plugin, "objects.json", "formids.json")):
+        if os.path.isfile(path + BACKUP):
+            os.remove(path)
+            shutil.copy2(path + BACKUP, path)
+    return len(rels)
 
 
 def read_skyrim(skyrim_data: str, world: str = "Tamriel"):
@@ -87,23 +127,10 @@ def lod_models(mnam) -> dict:
     return out
 
 
-def plain_base(objects: dict, bi: int) -> int:
-    """The base a snow_bake variant was made from (same source before '|snow:'), else bi itself."""
-    src = objects["bases"][bi].get("source") or ""
-    if "|snow:" not in src:
-        return bi
-    want = src.split("|snow:", 1)[0].lower()
-    for i, b in enumerate(objects["bases"]):
-        if (b.get("source") or "").lower() == want:
-            return i
-    return bi
-
-
 def select(objects: dict, bases: dict, refs: dict, trees: set, tree_levels) -> tuple:
     """([(ref index, {level: ("lod", Skyrim LOD mesh) or ("base", base index)})], Counter of kinds). Skyrim's rule
     (module docstring); references with a Skyrim source that Skyrim leaves out are not listed."""
     out, kinds = [], Counter()
-    plains = {}
     for ri, r in enumerate(objects["refs"]):
         src = r.get("src") or ""
         sky = refs.get(src)
@@ -126,9 +153,7 @@ def select(objects: dict, bases: dict, refs: dict, trees: set, tree_levels) -> t
             out.append((ri, {lv: ("lod", m) for lv, m in models.items()}))
             kinds["static with Skyrim LOD model"] += 1
         elif sky["flags"] & survey.VISIBLE_DISTANT:
-            if r["base"] not in plains:
-                plains[r["base"]] = plain_base(objects, r["base"])
-            out.append((ri, {lv: ("base", plains[r["base"]]) for lv in objectlod.LEVELS}))
+            out.append((ri, {lv: ("base", r["base"]) for lv in objectlod.LEVELS}))
             kinds["visible when distant, own model"] += 1
         else:
             kinds["not in Skyrim's LOD (left out)"] += 1
@@ -243,6 +268,8 @@ def main(argv=None):
     ap.add_argument("--lod-rotation", default="zyx+")
     ap.add_argument("--dry-run", action="store_true", help="only count what goes in")
     ap.add_argument("--no-apply", action="store_true", help="convert the LOD meshes only; the staging is left as it is")
+    ap.add_argument("--restore", action="store_true",
+                    help="put back the object LOD, plugin, objects.json and formids.json from before the first run")
     a = ap.parse_args(argv)
     tree_levels = [int(v) for v in a.tree_levels.split(",") if v.strip()]
     if any(v not in objectlod.LEVELS for v in tree_levels):
@@ -251,6 +278,10 @@ def main(argv=None):
     obj_path, fid_path = (os.path.join(a.staging, n) for n in ("objects.json", "formids.json"))
     prm = atp.load(os.path.join(a.staging, "overlays_params.json"))
     world = prm["overlays"][0]["world"]
+    if a.restore:
+        n = restore(a.staging, world, prm["plugin"])
+        print(f"restored {n:,} object LOD files and the plugin / objects.json / formids.json from before the first run")
+        return 0
     objects, formids = atp.load(obj_path), atp.load(fid_path)
 
     bases, refs, trees = read_skyrim(a.skyrim_data, a.world)
@@ -287,6 +318,9 @@ def main(argv=None):
                                              {m: done[m] for m in meshes if m in done}, template_base)
     n = atp.copy_new(os.path.join(a.out, "convert"), os.path.join(a.staging, "Data"),
                      os.path.join(a.out, "copied.txt"))
+    n_snap = snapshot(a.staging, world)
+    if n_snap:
+        print(f"object LOD as installed backed up ({n_snap:,} files) to {os.path.join(a.staging, SNAPSHOT_DIR)}")
     for path in (plugin_path, obj_path, fid_path):
         if not os.path.exists(path + BACKUP):
             shutil.copy2(path, path + BACKUP)

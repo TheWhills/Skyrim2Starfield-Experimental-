@@ -3,6 +3,7 @@
 # written into the staged exterior in place; then reinstalls it. Starfield must be closed.
 # Rerun after anything that adds or repoints objects (snow_bake.ps1, alt_textures.ps1): converted LOD meshes are reused.
 #   powershell -ExecutionPolicy Bypass -File tools\owner\object_lod.ps1 [-TreeLevels "1,2"] [-NoInstall]
+#   Undo (the object LOD as it was before the first run): the same with -Restore.
 param(
     [string]$TreeLevels = "1,2",
     [string]$Out = "C:\Modding\work\sky_lod",
@@ -10,7 +11,8 @@ param(
     [string]$SKY = "C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data",
     [string]$SF = "D:\SteamLibrary\steamapps\common\Starfield",
     [string]$Texconv = "C:\Modding\tools\texconv.exe",
-    [switch]$NoInstall
+    [switch]$NoInstall,
+    [switch]$Restore
 )
 $ErrorActionPreference = "Stop"
 $Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -19,6 +21,7 @@ function Fail($t) { Write-Host "FAILED: $t" -ForegroundColor Red; exit 1 }
 if (-not $NoInstall -and (Get-Process Starfield -ErrorAction SilentlyContinue)) { Fail "Starfield is running: close it first" }
 $a = @("--staging", $Staging, "--out", $Out, "--skyrim-data", $SKY, "--content-resources",
        "$SF\Tools\ContentResources.zip", "--texconv", $Texconv, "--starfield-data", "$SF\Data", "--tree-levels", $TreeLevels)
+if ($Restore) { $a += "--restore" }
 python -I scripts\terrain\object_lod_skyrim.py @a
 if ($LASTEXITCODE -ne 0) { Fail "object_lod_skyrim" }
 if ($NoInstall) { exit 0 }

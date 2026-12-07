@@ -1,5 +1,7 @@
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -58,7 +60,7 @@ class Select(unittest.TestCase):
         self.assertEqual(got[0][8], ("lod", "meshes\\lod\\m_lod_1.nif"))
         self.assertNotIn(1, got)                                   # rock without LOD: left out
         self.assertEqual(got[2], {1: ("base", 2), 2: ("base", 2)})  # tree: own model, tree levels only
-        self.assertEqual(got[3][4], ("base", 4))                   # visible when distant snow variant -> plain model
+        self.assertEqual(got[3][4], ("base", 3))                   # visible when distant snow variant: its own model
         self.assertEqual(set(got[4]), set(objectlod.LEVELS))        # our own sea piece: every level
         self.assertNotIn(5, got)                                   # Skyrim reference not in the records
         self.assertEqual(kinds["not in Skyrim's LOD (left out)"], 1)
@@ -88,6 +90,32 @@ class BuildItems(unittest.TestCase):
         self.assertEqual(st, {1: 1, 2: 1, 4: 0, 8: 1})
         self.assertEqual(list(levels[1]), [(0, 0)])
         self.assertEqual(list(levels[8][(8, 0)]), [0x01000002])
+
+
+class SnapshotRestore(unittest.TestCase):
+    def test_round_trip(self):
+        with tempfile.TemporaryDirectory() as st:
+            data = os.path.join(st, "Data")
+            os.makedirs(os.path.join(data, "lodsettings"))
+            files = {"lodsettings/w.lod": b"old", "w.objectlod.json": json.dumps(["lodsettings/w.lod"]).encode(),
+                     "../P.esm": b"plugin", "../objects.json": b"{}", "../formids.json": b"{}"}
+            for rel, b in files.items():
+                with open(os.path.join(data, *rel.split("/")), "wb") as f:
+                    f.write(b)
+            self.assertEqual(ols.snapshot(st, "W"), 2)
+            self.assertEqual(ols.snapshot(st, "W"), 0)                 # once only
+            for n in ("P.esm", "objects.json", "formids.json"):        # what main() backs up, then changes
+                p = os.path.join(st, n)
+                os.replace(p, p + ols.BACKUP)
+                with open(p, "wb") as f:
+                    f.write(b"new")
+            objectlod.write(data, ["W"], (0, 0, 10), {}, os.path.join(data, "w.objectlod.json"))
+            with open(os.path.join(data, "lodsettings", "w.lod"), "rb") as f:
+                self.assertNotEqual(f.read(), b"old")
+            self.assertEqual(ols.restore(st, "W", "P.esm"), 1)
+            for rel, b in files.items():
+                with open(os.path.join(data, *rel.split("/")), "rb") as f:
+                    self.assertEqual(f.read(), b, rel)
 
 
 if __name__ == "__main__":
