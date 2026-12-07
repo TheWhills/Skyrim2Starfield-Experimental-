@@ -158,19 +158,54 @@ def crime_subs(tpl_subs, edid: str, name: str, skyrim_crva: bytes, bounty: str =
     return out
 
 
-def assign_faces(guards) -> dict:
+def assign_faces(guards, keep=None) -> dict:
     """{guard EditorID: face EditorID}: per list of faces, its guards in EditorID order take them in turn (Skyrim picks
-    one at random; this gives the same variety, the same every run)."""
+    one at random; this gives the same variety, the same every run). keep {guard: face}: the last run's faces
+    (guards.json), kept where still in the guard's list (2026-12-07: new guards outside the city took faces in turn
+    and shifted every city guard's); the others take the least used face of their list, in list order."""
+    keep = keep or {}
     out, used = {}, {}
-    for g in sorted(guards, key=lambda r: r["edid"].lower()):
-        faces = g.get("guard_faces") or []
-        if not faces:
+    gs = [g for g in sorted(guards, key=lambda r: r["edid"].lower()) if g.get("guard_faces")]
+    for g in gs:
+        f = keep.get(g["edid"])
+        if f in g["guard_faces"]:
+            out[g["edid"]] = f
+            cnt = used.setdefault(tuple(g["guard_faces"]), {})
+            cnt[f] = cnt.get(f, 0) + 1
+    for g in gs:
+        if g["edid"] in out:
             continue
-        key = tuple(faces)
-        n = used.get(key, 0)
-        out[g["edid"]] = faces[n % len(faces)]
-        used[key] = n + 1
+        faces = g["guard_faces"]
+        cnt = used.setdefault(tuple(faces), {})
+        f = min(faces, key=lambda x: (cnt.get(x, 0), faces.index(x)))
+        out[g["edid"]] = f
+        cnt[f] = cnt.get(f, 0) + 1
     return out
+
+
+def previous_run(out_dir):
+    """({guard EditorID: face}, {guard EditorID: FormID low 24 bits}, {crime faction EditorID: low 24 bits}) of the
+    guards.json already in out_dir (empty without one): records keep their ids and faces when guards are added."""
+    try:
+        with open(os.path.join(out_dir, "guards.json"), encoding="utf-8") as fh:
+            prev = json.load(fh)
+    except (OSError, ValueError):
+        return {}, {}, {}
+    faces, ids = {}, {}
+    for r in prev.get("npcs", []):
+        if r.get("edid") and r.get("face"):
+            faces[r["edid"]] = r["face"]
+        try:
+            ids[r["edid"]] = int(r["test_npc"]["form_id"], 16) & 0xFFFFFF
+        except (KeyError, TypeError, ValueError):
+            pass
+    crimes = {}
+    for c in prev.get("crime_factions", []):
+        try:
+            crimes[c["edid"]] = int(c["form_id"], 16) & 0xFFFFFF
+        except (KeyError, TypeError, ValueError):
+            pass
+    return faces, ids, crimes
 
 
 def masters_for(face_masters, extra) -> list:
@@ -242,6 +277,15 @@ def add_greetings(rows, voice_dir, out_dir, quest_tpl, new_fid, notes):
     import npc_voice
     with open(os.path.join(voice_dir, "lines.json"), encoding="utf-8") as fh:
         rep = json.load(fh)
+    # guard_voice.py's per-guard pick (--guards-from): {Skyrim voice type lower: {guard EditorID: {INFO hex}}}; a guard
+    # without one says every line
+    said = {}
+    try:
+        with open(os.path.join(voice_dir, "guard_lines.json"), encoding="utf-8") as fh:
+            for vt, v in (json.load(fh).get("voices") or {}).items():
+                said[vt.lower()] = {g: set(i) for g, i in (v.get("by_guard") or {}).items()}
+    except (OSError, ValueError):
+        pass
     by_voice = {}
     for n in rep.get("npcs", []):
         if n.get("voice_type") and n.get("lines"):
@@ -259,15 +303,29 @@ def add_greetings(rows, voice_dir, out_dir, quest_tpl, new_fid, notes):
         return [], {}
     qfid, dfid = new_fid(), new_fid()
     infos = []
+    cleared = set()
     for (sv, fv), members in sorted(groups.items()):
         entry = by_voice[sv]
         src = os.path.join(voice_dir, "lines", entry["voice_type"])
         folder = os.path.join(out_dir, "Sound", "Voice", PLUGIN, fv)
-        who = [int(m["test_npc"]["form_id"], 16) for m in members]
+        if folder not in cleared and os.path.isdir(folder):
+            # our own folder: last run's lines go (their ids change when guards are added), this run's are copied
+            for n in os.listdir(folder):
+                if n.lower().endswith((".wem", ".ffxanim")):
+                    os.remove(os.path.join(folder, n))
+        cleared.add(folder)
         first = len(infos)
+        heard = {}
         for ln in entry["lines"]:
             if ln.get("result") != "wem":
                 continue
+            per = said.get(sv, {})
+            speakers = [m for m in members if m["edid"] not in per or ln["info"] in per[m["edid"]]]
+            if not speakers:
+                continue
+            who = [int(m["test_npc"]["form_id"], 16) for m in speakers]
+            for m in speakers:
+                heard[m["edid"]] = heard.get(m["edid"], 0) + 1
             stem = f"{ln['info']}_{ln['number']}"
             ifid = new_fid()
             name = f"{ifid & 0xFFFFFF:08x}"
@@ -287,7 +345,7 @@ def add_greetings(rows, voice_dir, out_dir, quest_tpl, new_fid, notes):
             infos[-1] = (t, h, sfplugin.edit(subs, {b"ENAM": struct.pack("<HH", npc_voice.RANDOM |
                                                                          npc_voice.RANDOM_END, 0)}), f)
         for m in members:
-            m["greetings"] = {"skyrim_voice": entry["voice_type"], "lines": len(infos) - first, "folder": fv}
+            m["greetings"] = {"skyrim_voice": entry["voice_type"], "lines": heard.get(m["edid"], 0), "folder": fv}
     if not infos:
         notes.append(f"{voice_dir}: no converted (.wem) lines")
         return [], {}
@@ -382,13 +440,20 @@ def main(argv=None):
     strings = npc_records.skyrim_names(sky_bsa, a.strings_language)
     sky = packages.Index(os.path.join(a.skyrim_data, "Skyrim.esm"))
     recs, rows, crimes = [], [], {}
-    picked = assign_faces(guards)
+    prev_faces, prev_ids, prev_crimes = previous_run(a.out)
+    picked = assign_faces(guards, prev_faces)
     nxt = [0]
+    reserved = set(prev_ids.values()) | set(prev_crimes.values())
 
     def new_fid():
-        f = sfplugin.new_form_id(nxt[0], own)
-        nxt[0] += 1
-        return f
+        while True:
+            f = sfplugin.new_form_id(nxt[0], own)
+            nxt[0] += 1
+            if f & 0xFFFFFF not in reserved:
+                return f
+
+    def kept_fid(low):
+        return (own << 24) | low if low is not None else new_fid()
     try:
         for g in sorted(guards, key=lambda r: r["edid"].lower()):
             base = int(g["base"], 16)
@@ -414,7 +479,7 @@ def main(argv=None):
                     else:
                         cname = full.rstrip(b"\0").decode("utf-8", "replace") if full else cedid
                     crva = next((d for s, d in csubs if s == b"CRVA"), b"")
-                    cf = new_fid()
+                    cf = kept_fid(prev_crimes.get("S2S_" + cedid))
                     recs.append((b"FACT", ctpl[1], crime_subs(ctpl[2], "S2S_" + cedid, cname, crva, a.bounty), cf))
                     crimes[crif] = {"edid": "S2S_" + cedid, "skyrim": cedid, "name": cname, "form_id": f"{cf:08X}"}
                 crime = int(crimes[crif]["form_id"], 16)
@@ -433,7 +498,7 @@ def main(argv=None):
                     outfit = (index_of(masters, CLOTHES_PLUGIN) << 24) | oid
             weapon = None if weapon_oid is None else \
                 (index_of(masters, os.path.basename(a.weapons_plugin)) << 24) | weapon_oid
-            fid = new_fid()
+            fid = kept_fid(prev_ids.get(g["edid"]))
             edid = "S2SGuard_" + g["edid"]
             factions = [(f, 0) for f in joins] + ([(crime, 0)] if crime is not None else [])
             voice = voices["female" if fr.get("female") else "male"]

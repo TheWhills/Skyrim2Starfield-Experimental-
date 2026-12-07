@@ -40,7 +40,8 @@ $ErrorActionPreference = "Stop"
 $extra = @{}
 if ($NoActors) { $extra.NoActors = $true } else {
     $extra.Actors = $Actors
-    if ($GuardFaces) { $extra.GuardFaces = $GuardFaces }
+    # 2026-12-07: guards whose post is in Tamriel (the gate guards, outside the gate) are the Riverwood build's
+    if ($GuardFaces) { $extra.GuardFaces = $GuardFaces; $extra.PostsElsewhere = @("Tamriel") }
 }
 # Skyrim's WhiterunWorld navmesh: 44 records in cells x 4..7, y -3..0 (verified 2026-11-30: 60 Starfield navmeshes,
 # 37 door links, nothing unreadable)

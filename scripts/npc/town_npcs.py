@@ -18,6 +18,12 @@ Writes town_npcs.json and town_npcs.md, and the command lines that do only what 
 outfits not converted yet (items converted before are reused there: "fitted before, reused"), face_fit with the NPCs
 it has plus the new ones (existing first: face_fit numbers its records in order, so the old ids stay), and the
 -Actors list for the town build.
+
+2026-12-07 (owner: "theyre contained to whiterun, i know theres other ones by that exterior gate, riverwood, etc."):
+with --outside-guards WORLD --hold LOCATION, also the guards Skyrim places in WORLD (Tamriel) at the start of a game
+in LOCATION (WhiterunHoldLocation: Riverwood's, the farms', the watchtowers', Rorikstead's; not the civil war's camps),
+status "guard" with "world": WORLD. guard_convert builds them with the town's guards; plan "outside_actors" lists them
+and the town's guards for the build of WORLD (whose make_schedule places those whose post is there).
 """
 import argparse
 import json
@@ -33,6 +39,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "scripts", "armor"))
 
 from fo4sf import packages, skyrimnpc  # noqa: E402
+import ref_links  # noqa: E402
 
 UNIQUE = 0x20                         # ACBS flags (xEdit TES5: Unique)
 INITIALLY_DISABLED = 0x800            # placed reference record flag
@@ -65,8 +72,54 @@ def enable_state(sky, subs, flags):
     parent, = struct.unpack_from("<I", xesp, 0)
     opp = len(xesp) >= 5 and bool(xesp[4] & XESP_OPPOSITE)
     prec = sky.records.get(parent)
-    pdis = bool(prec[2] & INITIALLY_DISABLED) if prec else False
+    # the parent's state at the start, its own parents followed (ref_links.shown_at_start, 2026-12-07)
+    pdis = (not ref_links.shown_at_start(sky, parent)) if prec else False
     return shown_at_start(bool(flags & INITIALLY_DISABLED), pdis, opp), True
+
+
+def in_location(sky, loc, want, parents):
+    """Whether location `loc` is `want` or inside it (LCTN parents {FormID: parent})."""
+    seen = set()
+    while loc and loc not in seen:
+        if loc == want:
+            return True
+        seen.add(loc)
+        loc = parents.get(loc)
+    return False
+
+
+def outside_guard_refs(sky, world, hold, skip_prefix=("MilitaryCamp",)):
+    """{ACHR FormID} of the guards Skyrim places in `world` (WRLD FormID) inside location `hold` (LCTN FormID): the
+    reference's own location (XLCN), else its cell's; non-unique NPCs in IsGuardFaction; a location whose EditorID
+    starts with skip_prefix (the civil war's camps) left out. Whether a new game shows them is the row's
+    shown_at_start."""
+    parents = {}
+    for f in sky.by_type.get(b"LCTN", []):
+        pn = next((struct.unpack_from("<I", d)[0] for sg, d in sky.subs(f) if sg == b"PNAM" and len(d) >= 4), None)
+        if pn:
+            parents[f] = pn
+    xlcn = lambda f: next((struct.unpack_from("<I", d)[0] for sg, d in sky.subs(f)   # noqa: E731
+                           if sg == b"XLCN" and len(d) >= 4), None)
+    out, guard = set(), {}
+    for r in sky.by_type.get(b"ACHR", []):
+        if sky.world_of(r) != world:
+            continue
+        base = next((struct.unpack_from("<I", d)[0] for sg, d in sky.subs(r) if sg == b"NAME" and len(d) == 4), None)
+        if base is None or sky.kind(base) != "NPC_":
+            continue
+        if base not in guard:
+            n = skyrimnpc.parse_npc(sky.subs(base), base)
+            guard[base] = not n.get("flags", 0) & UNIQUE and any(
+                sky.edid(f) == GUARD_FACTION for f, _r in own_factions(sky, base))
+        if not guard[base]:
+            continue
+        loc = xlcn(r) or xlcn(sky.cell_of.get(r, 0))
+        if not loc or not in_location(sky, loc, hold, parents):
+            continue
+        if (sky.edid(loc) or "").startswith(tuple(skip_prefix)):
+            continue
+        out.add(r)
+    return out
 
 
 def template_chain(sky, fid, flag):
@@ -206,10 +259,13 @@ def plan(rows, faces_order):
         guard_faces += [e for e in r.get("guard_faces") or [] if e not in guard_faces]
     have = {e.lower() for e in face}
     face += [e for e in guard_faces if e.lower() not in have]
+    # 2026-12-07: guards only placed in another world (town_npcs --outside-guards) go to that world's build, with the
+    # town's guards (its make_schedule places those whose post is there: Whiterun's gate guards, outside the gate)
     return {"item_convert_npcs": adults, "item_convert_child_npcs": kids,
             "new_items": sorted(set(new_items)), "reused_items": sorted(set(reused) - set(new_items)),
-            "face_fit_npcs": face, "actors": [r["edid"] for r in placed + guards],
-            "guards": [r["edid"] for r in guards], "guard_faces": guard_faces}
+            "face_fit_npcs": face, "actors": [r["edid"] for r in placed + guards if not r.get("world")],
+            "guards": [r["edid"] for r in guards], "guard_faces": guard_faces,
+            "outside_actors": [r["edid"] for r in guards if not r.get("unpicked_outside_references")]}
 
 
 def report_md(rows, p, notes):
@@ -245,6 +301,9 @@ def main(argv=None):
     ap.add_argument("--skyrim-mods-dir", default="", help="as item_convert.py: Skyrim mods whose outfits / NPC "
                                                           "overrides win (the children mods)")
     ap.add_argument("--skyrim-mod", action="append", default=[], help="as item_convert.py (repeatable)")
+    ap.add_argument("--outside-guards", default="", metavar="WORLD",
+                    help="also the guards Skyrim places in this worldspace (Tamriel) inside --hold")
+    ap.add_argument("--hold", default="WhiterunHoldLocation", help="with --outside-guards: the location they are in")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     import make_schedule as MS
@@ -272,10 +331,19 @@ def main(argv=None):
             else:
                 notes.append(f"no {fp}: outdoor NPCs left out")
         cell_ids = {f for f in (sky.find_edid(b"CELL", c) for c in cells) if f is not None}
+        outside, oworld = set(), None
+        if a.outside_guards:
+            oworld = sky.find_edid(b"WRLD", a.outside_guards)
+            hold = sky.find_edid(b"LCTN", a.hold)
+            if oworld is None or hold is None:
+                ap.error(f"no worldspace {a.outside_guards} or location {a.hold} in Skyrim.esm")
+            outside = outside_guard_refs(sky, oworld, hold)
         found = {}
-        for r in sky.by_type.get(b"ACHR", []):
+        # the town's own first, then the outside ones a new game shows (a base's row is its first reference's)
+        for r in sorted(sky.by_type.get(b"ACHR", []),
+                        key=lambda r: (r in outside, r in outside and not ref_links.shown_at_start(sky, r))):
             c = sky.cell_of.get(r)
-            if c not in cell_ids and c not in ext:
+            if c not in cell_ids and c not in ext and r not in outside:
                 continue
             subs = sky.subs(r)
             base = next((struct.unpack_from("<I", d)[0] for s, d in subs if s == b"NAME" and len(d) == 4), None)
@@ -283,12 +351,17 @@ def main(argv=None):
                 continue
             flags = sky.records[r][2]
             where = sky.edid(c) if c in cell_ids else f"exterior {sky.edid(c) or f'{c:08X}'}"
+            if r in outside:
+                where = f"{a.outside_guards} {sky.edid(c) or f'{c:08X}'}"
             row = found.get(base)
             if row is not None:                    # placed more than once: keep the first, count the rest
                 row["references"] += 1
+                if r in outside:
+                    row["outside_references"] = row.get("outside_references", 0) + 1
                 continue
             shown, parented = enable_state(sky, subs, flags)
             row = {"base": f"{base:08X}", "references": 1, "cell": where, "ref": f"{r:06X}",
+                   **({"world": a.outside_guards, "outside_references": 1} if r in outside else {}),
                    "disabled": bool(flags & INITIALLY_DISABLED), "enable_parent": parented,
                    "shown_at_start": shown, "leveled": sky.kind(base) != "NPC_"}
             if row["leveled"]:
@@ -305,6 +378,16 @@ def main(argv=None):
                 if row["guard"]:
                     row["guard_faces"] = face_npcs(sky, base)
             found[base] = row
+        if outside:
+            # bases with a reference in that world that was not picked (Legate Quentin Cipius's war camp): its build
+            # would place that one too, so they stay with the town's build only (plan "outside_actors")
+            for r in sky.by_type.get(b"ACHR", []):
+                if r in outside or sky.world_of(r) != oworld:
+                    continue
+                base = next((struct.unpack_from("<I", d)[0] for sg, d in sky.subs(r) if sg == b"NAME" and len(d) == 4),
+                            None)
+                if base in found:
+                    found[base]["unpicked_outside_references"] = found[base].get("unpicked_outside_references", 0) + 1
     finally:
         sky.close()
     rows = list(found.values())
@@ -315,7 +398,7 @@ def main(argv=None):
         from fo4sf import skyrimload
         source = skyrimload.LoadOrder(a.skyrim_data, skyrimload.mod_folders(a.skyrim_mods_dir, a.skyrim_mod))
         notes.append("Skyrim load order: " + ", ".join(source.loaded()))
-    outfits, onotes = IC.skyrim_outfits(source, (), named) if named else ([], [])
+    outfits, onotes, _carried = IC.skyrim_outfits(source, (), named) if named else ([], [], {})
     notes += [n for n in onotes if "no default outfit" not in n]
     arm = {}
     if outfits:

@@ -157,3 +157,6 @@ Owner: "none of them have voicelines" (docs/npc/guards.md stage 3).
 - The guards share vanilla GenericMaleEvenToned (Starfield's arrest lines need it), so their files go under
   `Sound\Voice\S2SGuards.esm\GenericMaleEvenToned\` and each INFO names its guards by GetIsID, OR'd. Unlike the
   townsfolk, this is a vanilla voice type in our plugin's folder: a supported hypothesis until heard in game.
+- 2026-12-07: per guard (`guard_voice.py --guards-from town_npcs.json`, guard_lines.json `by_guard`): each guard says the lines
+  its own factions allow (Riverwood's and Rorikstead's are not in GuardFactionWhiterun: no town tips); guard_convert
+  names on each INFO only the guards that say it. A guard uses its template's factions only with Use Factions (0x4).

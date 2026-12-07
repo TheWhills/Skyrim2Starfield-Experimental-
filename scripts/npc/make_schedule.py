@@ -187,10 +187,12 @@ def condition_verdict(sky, pack_fid, world, speaker):
 
 
 def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=False, keep_furniture_only=False,
-                    ext_cells=None, world=None, speaker=None, links=None, guard=False):
+                    ext_cells=None, world=None, speaker=None, links=None, guard=False, editor_here=True):
     """A Skyrim package as a Starfield one (actors.json row), or None (noted). links: a ref_links.Links, for patrol
     starts naming a marker (its chain) and, for a guard (guard=True), stand-ins at the load door for posts outside the
-    converted area."""
+    converted area. A guard's package to a place in a world another build places (links.elsewhere) is left out (that
+    build places the guard there), and so is any package that would fall back to the NPC's editor location when that
+    location is not in this build (editor_here=False: a guard placed here from another world, at its post)."""
     p = packages.parse_pack(sky.subs(pack_fid))
     if not keep_conditioned and p["owner_quest"]:
         notes.append(f"{p['edid']}: left out (quest / conditions decide when Skyrim runs it: owned by a quest)")
@@ -239,6 +241,11 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             # copied vanilla package kept its own target - a chair in Neon (CF06_Chair01Ref) - and they walked there
             ref = inp["value"]["value"]
             why = furniture_ref_missing(sky, ref, cell_names, ext_cells)
+            other = links.placed_elsewhere(ref) if why and guard and links is not None else None
+            if other:
+                notes.append(f"{p['edid']}: left out: its furniture {sky.edid(ref) or f'{ref:08X}'} is in {other}, "
+                             "whose build places the guard there")
+                return None
             door = (links.stand_in(ref) if why and guard and links is not None and links.area(ref) is None
                     else None)
             if door and "travel" in sf_tpls:
@@ -250,6 +257,15 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             if why:
                 drop = f"its furniture {sky.edid(ref) or f'{ref:08X}'} {why}"
                 continue
+            if guard and not editor_here and links is not None and links.area(ref) == "exterior" and "travel" in sf_tpls:
+                # 2026-12-07: a guard placed here from another world (Whiterun's gate guard, outside the gate) at a post
+                # that is outdoor furniture (SoldierWallIdle 000F50D5): this build places outdoor furniture only around
+                # its own town, so a Travel to the spot (no wall lean), as the other gate guard's
+                fpos, frot = ref_place(sky, ref)
+                notes.append(f"{p['edid']}: its furniture {sky.edid(ref) or f'{ref:08X}'} is outdoors, away from this "
+                             "build's furniture: a Travel to its spot instead")
+                return stand_in_travel(p, sf_tpls["travel"], {"pos": fpos, "rot": frot, "base": None},
+                                       skyrimrefs.formkey(ref, "Skyrim.esm"), "(its post: outdoor furniture)")
             inputs[str(furn_idx)] = {"kind": "ref", "source": skyrimrefs.formkey(ref, "Skyrim.esm"), "skyrim": name}
             continue
         if furn_idx is not None and str(furn_idx) not in inputs and is_linked_ref(inp):
@@ -317,6 +333,12 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
                                    pos=pos, rot=rot, base=(info.get("base") or {}).get("edid"), cell="exterior")
                         inputs[str(target)] = loc
                         continue
+                    other = (links.placed_elsewhere(v["value"]) if guard and links is not None
+                             and v["value"] != PLAYER_REF else None)
+                    if other:
+                        notes.append(f"{p['edid']}: left out: its location {name} is in {other}, whose build places "
+                                     "the guard there")
+                        return None
                     door = (links.stand_in(v["value"]) if guard and links is not None and v["value"] != PLAYER_REF
                             else None)
                     if door:
@@ -331,6 +353,10 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
                                      f"load door {node['door']} instead")
                         inputs[str(target)] = loc
                         continue
+                    if not editor_here:
+                        notes.append(f"{p['edid']}: left out: its location {name} is in {where or 'another world'}, "
+                                     "and the NPC's editor location is not in this build either")
+                        return None
                     loc.update(type="near_editor_location", radius_m=min(loc["radius_m"], STAND_IN_RADIUS_M) or STAND_IN_RADIUS_M,
                                stand_in=f"near a reference in {where or 'the exterior'}, outside the batch")
                     notes.append(f"{p['edid']}: its location {name} is near a reference in {where or 'the exterior'}, "
@@ -342,6 +368,10 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
                            cell=(info.get("cell") or {}).get("edid"))
             elif v["type"] == 1 and v["value"]:
                 e = sky.edid(v["value"])
+                if e not in cell_names and not editor_here:
+                    notes.append(f"{p['edid']}: left out: its location {name} is the cell {e}, outside the batch, and "
+                                 "the NPC's editor location is not in this build either")
+                    return None
                 if e not in cell_names:
                     loc.update(type="near_editor_location", radius_m=min(loc["radius_m"], STAND_IN_RADIUS_M) or
                                STAND_IN_RADIUS_M, stand_in=f"the cell {e}, outside the batch")
@@ -351,6 +381,10 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
                     continue
                 loc.update(type="in_cell", cell=e)
             elif v["type"] in (2, 3, 12):
+                if v["type"] == 3 and not editor_here:
+                    notes.append(f"{p['edid']}: left out: its location {name} is the NPC's editor location, not in "
+                                 "this build")
+                    return None
                 loc.update(type={2: "near_package_start", 3: "near_editor_location", 12: "near_self"}[v["type"]])
             else:
                 notes.append(f"{p['edid']}: location type {v['type_name']} not translated yet; vanilla value kept")
@@ -417,11 +451,12 @@ def link_keywords(pk):
             if v.get("kind") == "linked_ref" and v.get("keyword")}
 
 
-def start_of(own_links, pk, nodes):
+def start_of(own_links, pk, nodes, place=None):
     """{"cell", "pos", "rot", "why"} of where a guard starts (2026-12-06, owner: "When i start the game they all start
     in the same spot and walk over to where theyre going but in skyrim they all already are usually at their spots"):
     its post, the first node its links reach (a post, a round's first marker, its bed / chair, a stand-in), else the
-    place its first package goes to; None if neither is in the converted area."""
+    place its first package goes to (a location near a reference; with place(source) -> (cell, pos, rot) | None also
+    the furniture it uses: the gate guard's wall idle); None if neither is in the converted area."""
     for l in own_links:
         n = nodes.get(l["target"])
         if n and n.get("pos") and n.get("cell"):
@@ -433,7 +468,47 @@ def start_of(own_links, pk, nodes):
                     and v.get("pos") and v.get("cell"):
                 return {"cell": v["cell"], "pos": list(v["pos"]), "rot": list(v.get("rot") or [0.0, 0.0, 0.0]),
                         "why": f"{p['edid']}'s {v.get('skyrim')}"}
+            got = place(v["source"]) if place and v.get("kind") == "ref" and v.get("source") else None
+            if got:
+                return {"cell": got[0], "pos": list(got[1]), "rot": list(got[2] or [0.0, 0.0, 0.0]),
+                        "why": f"{p['edid']}'s {v.get('skyrim')}"}
     return None
+
+
+def post_of(sky, achr, packs, runs=None):
+    """The Skyrim reference a guard's day starts at (2026-12-07): the place the first of its packages that runs at the
+    start of a game goes to (runs(package FormID) -> bool; all run without it), in priority order: its linked
+    reference (of the input's keyword, if any), a reference it names (furniture, a location near a reference; not the
+    player); else its first keyword-less link; None. Whiterun's upper porch guard: his porch round (a keyworded link
+    into WhiterunDragonsreachWorld), not his plain link to the exterior patrol outside the walls."""
+    links = ref_links.links_of(sky, achr)
+    for pf in packs:
+        if runs is not None and not runs(pf):
+            continue
+        pp = packages.parse_pack(sky.subs(pf))
+        if pp["owner_quest"]:                                   # a quest's (convert_package leaves them out)
+            continue
+        for inp in pp["inputs"]:
+            v = inp.get("value")
+            if is_linked_ref(inp) or is_keyworded_link(inp):
+                kw = v.get("value") or 0
+                ref = next((r for k, r in links if k == kw), None)
+                if ref is not None:
+                    return ref
+                continue
+            if is_specific_ref(inp) and v["value"] != PLAYER_REF:
+                return v["value"]
+            if (inp.get("type") or "").lower() == "location" and isinstance(v, dict) and v.get("value")                     and v.get("type") == 0 and v["value"] != PLAYER_REF:
+                return v["value"]
+    return next((r for k, r in links if k == 0), None)
+
+
+def runs_at_start(sky, world, speaker):
+    """runs(package FormID) for post_of: a package whose conditions do not leave it out at the moment read
+    (condition_verdict 'drop'); every package runs without a world."""
+    if world is None:
+        return None
+    return lambda pf: not package_ctda(sky, pf) or condition_verdict(sky, pf, world, speaker)[0] != "drop"
 
 
 def is_specific_ref(inp) -> bool:
@@ -519,14 +594,15 @@ def fallback_sandbox(edid, sf_tpl):
             "sf_template_form": f"{sf_tpl['form']:08X}", "conditions_dropped": 0, "inputs": inputs}
 
 
-def stand_in_travel(p, sf_tpl, node, door):
-    """A Starfield Travel package to a stand-in node (ref_links: inside a load door), in the Skyrim package's hours."""
+def stand_in_travel(p, sf_tpl, node, door, why="(stand-in: its post is outside the converted area)"):
+    """A Starfield Travel package to a stand-in node (ref_links: inside a load door), or to an outdoor spot (door: its
+    Skyrim reference key), in the Skyrim package's hours."""
     locs = location_indexes(sf_tpl)
     inputs = {}
     if locs:
         inputs[str(locs[0])] = {"kind": "location", "radius_m": 1.0, "type": "near_exterior_reference", "source": door,
                                 "pos": node["pos"], "rot": node["rot"], "base": node["base"], "cell": "exterior",
-                                "skyrim": "(stand-in: its post is outside the converted area)"}
+                                "skyrim": why}
     return {"edid": "S2S_" + p["edid"], "skyrim": p["edid"], "schedule": sf_schedule(p["schedule"]),
             "skyrim_schedule": p["schedule"], "speed": p["speed"], "skyrim_template": "(stand-in)",
             "sf_template": "Travel", "sf_template_form": f"{sf_tpl['form']:08X}",
@@ -660,11 +736,16 @@ def face_npc(faces, edid, faces_path, plugin=""):
 def load_faces(paths, face_plugin=""):
     """Several faces.json-style files as one ({"npcs": [...]}): face_fit.py's faces.json and guard_convert.py's
     guards.json (2026-12-06). Each row remembers its plugin ("_plugin_path"): the file's own "plugin" next to it, else
-    face_plugin for the first file, else S2SFaceTest.esm next to it. An NPC in an earlier file wins."""
+    face_plugin for the first file, else S2SFaceTest.esm next to it. An NPC in an earlier file wins, except that a file
+    naming its own plugin (guards.json) wins over face_fit's: 2026-12-07, Whiterun's two gate guards have faces of their
+    own, so faces.json has them too, and they were placed as their face NPCs, without the guard's faction, crime faction
+    or greetings (S2SGuards.esm's records)."""
     out, seen = {"npcs": []}, set()
+    files = []
     for i, path in enumerate(p for p in paths if p):
         with open(path, encoding="utf-8") as fh:
-            d = json.load(fh)
+            files.append((i, path, json.load(fh)))
+    for i, path, d in sorted(files, key=lambda f: (not f[2].get("plugin"), f[0])):
         folder = os.path.dirname(os.path.abspath(path))
         plugin = os.path.join(folder, d["plugin"]) if d.get("plugin") else             (face_plugin if i == 0 and face_plugin else os.path.join(folder, FACE_PLUGIN))
         for r in d.get("npcs", []):
@@ -697,6 +778,10 @@ def main(argv=None):
     ap.add_argument("--exterior", default="", help="the installed exterior's staging folder (formids.json): package "
                                                    "locations near references in its converted cells are kept (NPCs "
                                                    "go outdoors); without it they are left out as before")
+    ap.add_argument("--posts-elsewhere", action="append", default=[], metavar="WORLD",
+                    help="a Skyrim worldspace another build places (2026-12-07: Tamriel for Whiterun's build, "
+                         "WhiterunWorld for Riverwood's): a guard whose post is there is left out here (no stand-in), "
+                         "and a guard Skyrim stores there whose post is here is placed here, at its post")
     ap.add_argument("--sit-at", action="append", default=[], metavar="NPC=SKYRIMREF:HOUR:MINUTES",
                     help="also give the NPC a Starfield Sit package into this Skyrim furniture reference for that time, "
                          "ahead of its own packages (A/B, 2026-11-16: does Alvor walk into his forge when a package "
@@ -738,7 +823,14 @@ def main(argv=None):
         else:
             notes.append(f"exterior: no {fp}; outdoor package locations left out")
     actors = []
-    links = ref_links.Links(sky, cell_names, ext_cells)
+    elsewhere = set()
+    for w in a.posts_elsewhere:
+        wf = sky.find_edid(b"WRLD", w)
+        if wf is None:
+            notes.append(f"--posts-elsewhere {w}: no such Skyrim worldspace")
+        else:
+            elsewhere.add(wf)
+    links = ref_links.Links(sky, cell_names, ext_cells, elsewhere)
     starts_used = {}
     try:
         for edid in [e.strip() for n in a.npc for e in n.split(",") if e.strip()]:
@@ -776,6 +868,19 @@ def main(argv=None):
                             spot = {"cell": "exterior", "pos": pos, "rot": rot,
                                     "source": skyrimrefs.formkey(r, "Skyrim.esm")}
                             break
+            from_elsewhere = None
+            if spot is None and elsewhere and is_guard(sky, fid) and not npc.get("flags", 0) & UNIQUE:
+                # 2026-12-07 (owner: "theyre contained to whiterun, i know theres other ones by that exterior gate"):
+                # Skyrim stores Whiterun's gate guards in WhiterunWorld and sends them to posts in Tamriel; the build
+                # of the world the post is in places the guard there (start_of below)
+                for r in placed:
+                    post = (post_of(sky, r, src["packages"], runs_at_start(sky, world, npc))
+                            if ref_links.shown_at_start(sky, r) else None)
+                    if post is not None and links.reaches(post):
+                        pos, rot = ref_place(sky, r)
+                        from_elsewhere = sky.edid(sky.world_of(r) or 0) or sky.edid(sky.cell_of.get(r, 0) or 0) or "?"
+                        spot = {"cell": None, "pos": pos, "rot": rot, "source": skyrimrefs.formkey(r, "Skyrim.esm")}
+                        break
             if spot is not None:
                 spot_ref = int(spot["source"].split(":")[0], 16)
             if spot is None:
@@ -791,8 +896,16 @@ def main(argv=None):
             # a guard Skyrim sends from its holding spot to a post (non-unique: the Companions and Commander Caius are
             # in IsGuardFaction too, and start where Skyrim places them)
             post_guard = guard and not npc.get("flags", 0) & UNIQUE
+            if post_guard and elsewhere and not from_elsewhere:
+                post = post_of(sky, spot_ref, src["packages"], runs_at_start(sky, world, npc))
+                other = links.placed_elsewhere(post) if post is not None and not links.reaches(post) else None
+                if other:
+                    notes.append(f"{edid}: left out here: its post {sky.edid(post) or f'{post:06X}'} is in {other}, "
+                                 "whose build places it")
+                    continue
             pk = [convert_package(sky, sf_tpls, p, cell_names, notes, a.keep_conditioned,
-                                  a.keep_furniture_only, ext_cells, world, npc, links, guard) for p in src["packages"]]
+                                  a.keep_furniture_only, ext_cells, world, npc, links, guard, not from_elsewhere)
+                  for p in src["packages"]]
             # 2026-12-06 (owner: Whiterun's guards "all congrogate in one area"): Skyrim's guards are stored at a holding
             # spot and sent to their post / round by the placed reference's linked reference; the ACHR keeps its links
             # (keyword-less ones, and those of a keyword a converted package reads)
@@ -814,7 +927,7 @@ def main(argv=None):
                     if r == spot_ref or not ref_links.shown_at_start(sky, r) or links.area(r) != links.area(spot_ref):
                         continue
                     rl = links.actor_links(r, f"{edid} {r:06X}", kws)
-                    if not rl and (own_links or (post_guard and links_of_any(sky, r))):
+                    if not rl and (own_links or from_elsewhere or (post_guard and links_of_any(sky, r))):
                         notes.append(f"{edid}: its copy {r:06X} has no link inside the converted area; left out")
                         continue
                     rpos, rrot = ref_place(sky, r)
@@ -834,7 +947,18 @@ def main(argv=None):
                                  f"{ref_links.STAND_IN_MAX:.0f} units of a load door) and its packages follow it")
                     continue
             if post_guard:
-                st = start_of(own_links, pk, links.nodes)
+                def furniture_place(source):
+                    r = int(source.split(":")[0], 16)
+                    fpos, frot = ref_place(sky, r)
+                    where = links.area(r)
+                    return (where, fpos, frot) if where and fpos is not None else None
+                st = start_of(own_links, pk, links.nodes, furniture_place)
+                if from_elsewhere and not st:
+                    notes.append(f"{edid}: left out: stored in {from_elsewhere}, and none of its converted packages or "
+                                 "links starts in this build")
+                    continue
+                if from_elsewhere:
+                    notes.append(f"{edid}: Skyrim stores it in {from_elsewhere}; its post is here")
                 if st:
                     spot["editor"] = {k: spot[k] for k in ("cell", "pos", "rot")}
                     spot.update(cell=st["cell"], pos=side_by_side(starts_used, st), rot=st["rot"])

@@ -511,6 +511,9 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    Riverwood command. Whiterun by day: Ysolda / Nazeem / Carlotta in the market, Hulda at the Bannered Mare, Adrianne
    and Ulfberth at Warmaiden's, the Companions in Jorrvaskr; at night in their own beds. Send the names of anyone
    standing still, walking into walls, or missing.
+   2026-12-07: it also places the hold's guards outside the walls (gate, stables, farms, Riverwood, the
+   watchtowers) through the Riverwood build. FO4Port.esm then needs S2SWeapons.esm and S2SGuards.esm above it in
+   MO2's load order: the script names any profile where they are below it (drag both above FO4Port.esm).
 8. Done 2026-11-23 (verified: the new tag played): SAM one-tag test (docs/armor/animation-port.md, "SAM"). Needs SAM (Nexus 18674) and Address Library for
    SFSE Plugins enabled in MO2, the game started with sfse_loader.exe:
    ```powershell

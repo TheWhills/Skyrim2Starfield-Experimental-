@@ -100,9 +100,10 @@ class PickTests(unittest.TestCase):
 
     def test_guard_speaker_takes_template_factions(self):
         npcs = {0x1: {"edid": "GuardTemplate", "factions": [(GUARD_FACTION, 0)], "template": None},
-                0x2: {"edid": "GuardPatrol", "factions": [(0x901, 1)], "template": 0x1}}
+                0x2: {"edid": "GuardPatrol", "factions": [(0x901, 1)], "template": 0x1, "template_flags": 0x4}}
         sp = GV.guard_speaker(npcs, {n["edid"].lower(): n for n in npcs.values()}, "GuardPatrol")
-        self.assertEqual(dict(sp["factions"]), {0x901: 1, GUARD_FACTION: 0})
+        # 2026-12-07: Use Factions (0x4) means the template's factions, not its own (Skyrim ignores those)
+        self.assertEqual(dict(sp["factions"]), {GUARD_FACTION: 0})
         self.assertEqual(npcs[0x2]["factions"], [(0x901, 1)])            # the record itself unchanged
 
 
@@ -157,6 +158,35 @@ class AddGreetingsTests(unittest.TestCase):
             self.assertEqual(rows[0]["greetings"]["lines"], 2)
             self.assertNotIn("greetings", rows[2])
             self.assertTrue(any("S2SGuard_C: no greetings" in n for n in notes))
+
+    def test_add_greetings_per_guard(self):
+        # 2026-12-07: guard_voice --guards-from's pick per guard (guard_lines.json by_guard): Riverwood's guards are
+        # not in GuardFactionWhiterun, so the town's tips are not theirs; a guard the pick does not name says them all
+        with tempfile.TemporaryDirectory() as d:
+            voice, out = os.path.join(d, "voice"), os.path.join(d, "out")
+            os.makedirs(os.path.join(voice, "lines", "MaleGuard"))
+            lines = []
+            for info in ("00000A01", "00000A02"):
+                stem = os.path.join(voice, "lines", "MaleGuard", info + "_1")
+                with open(stem + ".wem", "wb") as fh:
+                    fh.write(b"RIFF")
+                lines.append({"info": info, "number": 1, "text": "Line " + info, "result": "wem"})
+            with open(os.path.join(voice, "lines.json"), "w", encoding="utf-8") as fh:
+                json.dump({"npcs": [{"npc": "EncGuardM05", "voice_type": "MaleGuard", "lines": lines}]}, fh)
+            with open(os.path.join(voice, "guard_lines.json"), "w", encoding="utf-8") as fh:
+                json.dump({"voices": {"MaleGuard": {"by_guard": {"GuardCity": ["00000A01", "00000A02"],
+                                                                 "GuardRiverwood": ["00000A01"]}}}}, fh)
+            rows = [{"edid": e, "skyrim_voice": "MaleGuard", "voice": "GenericMaleEvenToned",
+                     "test_npc": {"form_id": f}}
+                    for e, f in (("GuardCity", "08000803"), ("GuardRiverwood", "08000804"), ("GuardNew", "08000805"))]
+            tpl = (b"QUST", bytes(24), [(b"EDID", b"DialogueGeneric\0"), (b"DNAM", bytes(4))], 0x1)
+            fids = iter(range(0x08000900, 0x08000A00))
+            quests, children = G.add_greetings(rows, voice, out, tpl, lambda: next(fids), [])
+            _gq, [topic] = children[quests[0][3]]
+            _gd, infos = children[topic[3]]
+            said = [[struct.unpack_from("<I", d, 12)[0] for s, d in subs if s == b"CTDA"] for _t, _h, subs, _f in infos]
+            self.assertEqual(said, [[0x08000803, 0x08000804, 0x08000805], [0x08000803, 0x08000805]])
+            self.assertEqual([r["greetings"]["lines"] for r in rows], [2, 1, 2])
 
 
 if __name__ == "__main__":

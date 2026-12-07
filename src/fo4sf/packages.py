@@ -124,7 +124,8 @@ def parse_pack(subs, starfield: bool = False) -> Dict:
 
 class Index:
     """Every record of a plugin: FormID -> (type, file offset, record flags), with the cell each placed reference is in
-    (interior cells: the CELL whose children group holds it; exterior: its CELL too)."""
+    (interior cells: the CELL whose children group holds it; exterior: its CELL too), and the worldspace of each
+    exterior CELL (world_of_cell; 2026-12-07: which world a guard's post is in, make_schedule --posts-elsewhere)."""
 
     def __init__(self, path: str, types: Optional[set] = None):
         self.path = path
@@ -132,25 +133,34 @@ class Index:
         self.p.__enter__()
         self.records: Dict[int, tuple] = {}
         self.cell_of: Dict[int, int] = {}
+        self.world_of_cell: Dict[int, int] = {}
         self.by_type: Dict[bytes, List[int]] = {}
-        stack = [(self.p.body, len(self.p.buf), None)]
+        stack = [(self.p.body, len(self.p.buf), None, None)]
         while stack:
-            start, end, cell = stack.pop()
+            start, end, cell, world = stack.pop()
             for it in fo4land.iter_items(self.p.buf, start, end):
                 if it[0] == "GRUP":
                     _g, off, gend, label, gtype = it
                     lab = struct.unpack("<I", label)[0]
-                    stack.append((off + 24, gend, lab if gtype == 6 else (cell if gtype in (8, 9, 10) else None)))
+                    stack.append((off + 24, gend, lab if gtype == 6 else (cell if gtype in (8, 9, 10) else None),
+                                  lab if gtype == 1 else (world if gtype != 0 else None)))
                     continue
                 typ, off, flags, fid = it
                 self.records[fid] = (typ, off, flags)
                 self.by_type.setdefault(typ, []).append(fid)
+                if typ == b"CELL" and world is not None:
+                    self.world_of_cell[fid] = world
                 if typ != b"CELL" and cell is not None:
                     self.cell_of[fid] = cell
         self._edid: Dict[int, Optional[str]] = {}
 
     def close(self):
         self.p.__exit__(None, None, None)
+
+    def world_of(self, ref: int) -> Optional[int]:
+        """The worldspace (WRLD FormID) a placed reference is in; None indoors or unknown."""
+        c = self.cell_of.get(ref)
+        return self.world_of_cell.get(c) if c is not None else None
 
     def subs(self, fid: int):
         rec = self.records.get(fid)

@@ -70,6 +70,11 @@ param(
     [string]$Faces = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods\S2S Face Test\faces.json",
     # guard_convert.py's guards.json (2026-12-06, docs/npc/guards.md): the town's guards, their records in S2SGuards.esm
     [string]$GuardFaces = "",
+    # 2026-12-07 (owner: guards "contained to whiterun, i know theres other ones by that exterior gate, riverwood"):
+    # NPCs placed besides -Actors (whiterun_npcs.ps1: the guards; make_schedule places those whose post is here), and
+    # the worlds another build places (make_schedule --posts-elsewhere: WhiterunWorld here, Tamriel in Whiterun's)
+    [string[]]$MoreActors = @(),
+    [string[]]$PostsElsewhere = @(),
     # with -Furniture: chairs / benches carry this plugin's Skyrim-animation keyword (stance_plugin.py; the clips:
     # furniture_anim_pack.py); "" or a missing file = Starfield's animations
     [string]$AnimPlugin = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods\S2S Stances\S2SStances.esm",
@@ -322,7 +327,9 @@ if ($Navmesh) {
     if ($LASTEXITCODE -ne 0) { Fail "navmesh export" }
 }
 
-if ($NoActors) { $Actors = @() }
+if ($NoActors) { $Actors = @() } elseif ($MoreActors.Count -gt 0) {
+    $Actors = @(($Actors -join ",").Split(",") | Where-Object { $_.Trim() }) + @(($MoreActors -join ",").Split(",") | Where-Object { $_.Trim() })
+}
 if ($Actors.Count -gt 0) {
     Step "2c. NPCs with their schedules: $($Actors -join ', ')"
     $sa = @("--skyrim", "$SKY\Skyrim.esm", "--starfield", "$SF\Data\Starfield.esm", "--work", $Work)
@@ -339,6 +346,7 @@ if ($Actors.Count -gt 0) {
         if (Test-Path $GuardFaces) { $sa += @("--faces", $GuardFaces) } else { Write-Host "no guards.json at $GuardFaces" -ForegroundColor Yellow }
     }
     foreach ($st in $SitAt) { if ($st.Trim()) { $sa += @("--sit-at", $st.Trim()) } }
+    foreach ($w in ($PostsElsewhere -join ",").Split(",")) { if ($w.Trim()) { $sa += @("--posts-elsewhere", $w.Trim()) } }
     Run python -I scripts\npc\make_schedule.py @sa
     if ($LASTEXITCODE -ne 0) { Fail "make_schedule" }
 }
