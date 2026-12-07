@@ -348,6 +348,33 @@ later records win; field names from xEdit TES5, so **supported**; counts **verif
   splash / rapids / mist / waterfalls), 337 water planes (149 Water1024) and the water sound markers
   (skipped.json). Of Skyrim's flowing look we have none.
 
+## Flowing water in Starfield: what the engine offers (research, 2026-12-07)
+Read from Starfield.esm (raw subrecords), ContentResources.zip (48,459 .mat), all 50 `Starfield - *.ba2` name lists
+and Starfield.exe strings. **Verified** unless labelled.
+* **No per-cell flow maps.** No `textures\water\<plugin>\flow.*` in any archive; no water type names a texture.
+  Starfield's 15 WATR have EDID FULL ANAM FNAM WASH YNAM DATA DNAM (152 bytes) GNAM NAM0 NAM1 + curve refs
+  (ENAM HNAM JNAM LNAM MNAM QNAM UNAM); the only motion field is NAM0 (linear velocity, a fixed vector per type):
+  WaterOceanClear (0.25, -0.15), WaterOceanDark / Algae / Nitrogen (+-0.26, -0.15), WaterSilt (0.13, -0.10),
+  WaterClearLake and WaterClear (0, 0). So in Starfield a water type moves one way everywhere, as Skyrim's own
+  RiverWaterFlowNE / SE types do.
+* **Water materials** (`Materials\Water\*.mat`, 18): WaterSettingsComponent (edge falloff, depth blur, refraction,
+  LowLOD), WaterFoamSettingsComponent (shore foam mask, noise, WaveAmplitude / WaveDistortionAmount ...),
+  WaterGrimeSettingsComponent; none has a flow component. A placed water activator can name its own WaterMaterial
+  (Water16m1mDepthFountain -> watersmooth.mat).
+* **Generic material flow:** BSMaterial::FlowSettingsComponent (FlowMap texture, FlowSpeed, FlowExtent, FlowUVScale,
+  target UV stream / layer) in 661 materials (lava puddles, effects, fountain streams use
+  textures\effects\waterflowgentle_*). That the water shader honours it on a water material: **unresolved**.
+* **Unreferenced:** `textures\water\defaultflow_normal.dds` (Textures10.ba2), named by no .mat and no exe string:
+  purpose **unresolved** (a leftover of Skyrim's flow system, supported hypothesis).
+* **Physics currents survive:** Starfield.esm statics CellWaterCurrentMarker 000061, WaterCurrentMarker 000062,
+  WaterCurrentZoneMarker 0000C4; exe ExtraWaterCurrentZoneData, console ToggleWaterCurrentGeometry ("Displays or hides
+  water current geometry"), fDefaultWaterfallCurrentVelocity:HAVOK. They push actors / objects; no visual link known.
+* **Ways to flowing rivers:** (A) river water types of our own, cloned with NAM0 set per direction (e.g. 8 compass
+  directions), each 16 m water piece using the one its river runs along (direction from Skyrim's flow map or the
+  current markers); needs NAM0 to move the surface visibly in game (untested; the ocean types' 0.25 is slow).
+  (B) a river water material with a FlowSettingsComponent and flow maps converted from Skyrim's (untested, may draw
+  nothing). (C) Skyrim's rapids / splash / mist effects on top, independent of A / B.
+
 **Landing on Nirn (2026-10-18):** from the owner's survey_markers.py run of NewAtlantis (landing pads =
 ShipLandingMarker_80m_Large FURN 00007145; map markers = MapMarker STAT 00000010 with XMRK, FNAM 0x13 on the
 spaceport's, FULL, TNAM, VNAM, UNAM, VISI, XLKR to the pad; chain CityNewAtlantisLocation -> PJemison_Surface ->

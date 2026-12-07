@@ -560,3 +560,8 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   placements; white water / waterfalls are ~4,100 separate effect placements. **Supported:** the field names
   (xEdit TES5), that the markers feed the CK's flow maps. **Unresolved:** the flow map's channel encoding; whether
   Starfield water types can take a flow map or only a fixed LinearVelocity.
+- Starfield flowing water (2026-12-07, Claude; docs/terrain/skyrim-tamriel.md "Flowing water in Starfield").
+  **Verified:** no per-cell flow maps in any Starfield archive; WATR has no texture field, motion only NAM0 (fixed
+  vector per type); water .mat files have no flow component; BSMaterial::FlowSettingsComponent exists (661 .mat,
+  lava / effects); current markers and ExtraWaterCurrentZoneData remain in esm / exe. **Unresolved:** whether NAM0
+  visibly moves the surface, whether a water material honours FlowSettingsComponent, what defaultflow_normal.dds is for.
