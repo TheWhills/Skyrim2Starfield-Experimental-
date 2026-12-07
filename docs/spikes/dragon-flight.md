@@ -285,6 +285,20 @@ class names, plain names). Output read from the owner's install; labels per docs
   Not yet excluded: the graph breaking into a ragdoll. Next, without a rebuild: on B, `sae S2S_VanillaGraphStart`
   (the switch's other input) should stand it back up and walk it, which a broken graph would not; then embed a
   non-death clip (WalkForward: walking in place upright) to settle it.
+  **Correction (same day, verified by console):** `sae S2S_VanillaGraphStart` on B: "The anim event
+  'S2S_VanillaGraphStart' was not processed by the graph." Control `sae StaggerStart` (an Event List entry of
+  Critter_NonStrafing's Idle/Stagger switch): processed on A, **not processed on B nor on C**. C runs the wrapped
+  graph first, so its vanilla part should have taken it. Read as: the embedded tree stops the whole graph in both
+  forms and the lying chickens are a broken graph (supported hypothesis; the clip reading above is withdrawn).
+  **Open confound:** a dead actor's root sits in Critter_Root's Dead branch, which would leave Stagger and our
+  wrapper inactive too, and the owner had punched B and C before (a chicken dies of one punch). Next: a fresh,
+  untouched C, `getdead`, then `sae StaggerStart`.
+  Diff against MiniBot's (Creature_Strafing_MinibotG_Wrapping, the smallest top-level embedded tree in a shipped
+  wrapper; verified, scratch embed_diff.py): container identical (header, Out id 1, Blend Tree Name sheet, `<graph>`,
+  Link_Style 0, empty Blend Tree Name and Swap Graph Events sheets, CRLF throughout); inner animation node identical
+  but for TagName and Speed Multiplier (theirs `Speed`, ours empty as in Critter_NonStrafing's node); theirs ends in
+  a one-input switch after the animation node. MiniBot's wrapper ships AnimEventInfo / ClipGeneratorData
+  (4049124629) naming only the wrapped graph's event clips, not Spin: the inline clip is not looked up there.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
