@@ -553,3 +553,10 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   VendorInfoScript, which calls ShowBarterMenu on the player's dialogue target when the line ends.
 - **Unresolved**: whether a topic-based player choice shows in Starfield's dialogue menu, or only scene player
   actions do. Details: docs/npc/vendors.md.
+- Skyrim water survey (2026-12-07, Claude; scripts/terrain/skyrim_water_survey.py, docs/terrain/skyrim-tamriel.md
+  "Skyrim's water survey"). **Verified** (Skyrim.esm + Update / DLC, archives): Tamriel's sea = WRLD NAM2 / NAM3
+  DefaultWater at -14,000 units; rivers = per-cell XCWT RiverWaterFlow (604 cells) with a per-cell 64 x 64 BGRA flow
+  map `textures\water\skyrim.esm\flow.<x>.<y>.dds` (641 files, 594 of the river cells); 573 CellWaterCurrentMarker
+  placements; white water / waterfalls are ~4,100 separate effect placements. **Supported:** the field names
+  (xEdit TES5), that the markers feed the CK's flow maps. **Unresolved:** the flow map's channel encoding; whether
+  Starfield water types can take a flow map or only a fixed LinearVelocity.

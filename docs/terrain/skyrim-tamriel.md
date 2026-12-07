@@ -316,6 +316,38 @@ now also writes `water.pieces`: 16 m squares where >= 15 % of Skyrim's LAND vert
 level, at the level most of them share (skyrimwater.water_pieces); `lod --river-water` places Water16mClearLake
 (039FD6) on each (`--river-water-cells` for the old 50 m per cell).
 
+## Skyrim's water survey: sea vs rivers (2026-12-07)
+`scripts/terrain/skyrim_water_survey.py --skyrim-data <Skyrim SE Data> --out <json>` (read-only, ~5 s; official masters,
+later records win; field names from xEdit TES5, so **supported**; counts **verified**).
+* **Sea:** the world's default water. Tamriel WRLD NAM2 (water) and NAM3 (LOD water) = DefaultWater 000018, DNAM
+  default water height and NAM4 LOD water height -14,000 units (-200 m). 10,432 of Tamriel's 11,187 cells use it (no
+  XCWT, XCLW 0x7F7FFFFF = the default level). Every cell has DATA flag 0x2 (has water).
+* **Rivers are their own water types, per cell (XCWT):** RiverWaterFlow (Update.esm 001232) 604 cells (424 at their
+  own level, 180 at sea level: the lower courses and mouths); fixed-direction variants RiverWaterFlowNE 9 / SE 1;
+  DefaultWaterFlowBlend (Update.esm 001235) 14 cells, mostly at sea level (river meets sea); DefaultVolcanicWater
+  39 (Eastmarch hot springs, -145 .. -169 m); DefaultCreekWater, MurkyWater, marsh, a dungeon camp: 1 - 2 each.
+  81 cells hold DefaultWater at their own level (still lakes and pools).
+* **Flow maps (verified files):** `textures\water\skyrim.esm\flow.<x>.<y>.dds`, 641 of them, one per cell, 64 x 64,
+  6 mips, uncompressed 32-bit BGRA. 594 of the 604 RiverWaterFlow cells have one (and all 14 FlowBlend cells, 24
+  default-type cells). Texels without water hold B 255, G 0, R 120, A 255; on the water G and R vary (G 24 .. 172,
+  R 203 .. 255 in flow.-16.11): the flow direction / speed, exact encoding **unresolved**. 573 placed
+  CellWaterCurrentMarker statics (marker_current01.nif) along the rivers: the Creation Kit's input for those maps,
+  **supported hypothesis**. Only one cell has XWCN / XWCU (cell water currents).
+* **Water types:** RiverWaterFlow FNAM 0x08, DefaultWaterFlowBlend 0x18, DefaultWater 0x00 (flag meaning: flow
+  related, **supported**); RiverWaterFlow and FlowBlend name `textures\water\RiverFlow.dds` besides DefaultWater.dds.
+  NAM0 (linear velocity): DefaultWater (0.22, 0.22), RiverWaterFlow (0, 0) (its motion comes from the flow map),
+  RiverWaterFlowNE (2.54, 1.35), RiverWaterFlowSE (1.8, -2.2), creeks / marsh / volcanic small values.
+* **Placed water (Tamriel):** 178 water activators: Water1024 planes with a type (RiverFlowNE 39, Creek 29,
+  Volcanic 19, DefaultWater 15, CreekFlowSW 9 ...), tundra stream water meshes with CreekWaterFlow (27), horse
+  troughs 29. The white water is separate effects: 4,143 water-ish placements: splash particles (578), rapids
+  (FXrapidsFallsLine01 212, FXrapidsBig01 126, FxRapidsRingHeavy 114, FXRapids / 02 128, FXrapidsRocks01 71),
+  waterfalls (body / skirt / thin / spray ~400), mist (~450), salmon jumping (89); plus riverbed rocks and trims
+  (RockPile*RiverBottom / RiverbedEdge, MountainTrim*Riverbed).
+* **Ours today (staged exterior):** every river / lake cell is WaterClearLake (a still lake type), then 16 m vanilla
+  water squares on all-ocean Nirn; the exterior build skipped 6,776 effect placements (about 3,500 of them river
+  splash / rapids / mist / waterfalls), 337 water planes (149 Water1024) and the water sound markers
+  (skipped.json). Of Skyrim's flowing look we have none.
+
 **Landing on Nirn (2026-10-18):** from the owner's survey_markers.py run of NewAtlantis (landing pads =
 ShipLandingMarker_80m_Large FURN 00007145; map markers = MapMarker STAT 00000010 with XMRK, FNAM 0x13 on the
 spaceport's, FULL, TNAM, VNAM, UNAM, VISI, XLKR to the pad; chain CityNewAtlantisLocation -> PJemison_Surface ->
