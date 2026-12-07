@@ -225,11 +225,37 @@ plugin read back; not yet in game):
   which Skyrim runs from the start.
 - Not changed: nobody stands right at Dragonsreach's front doors in Skyrim's data either (no post there; the nearest is
   PostMarker1, 1100 units down the stairs).
-- **Voices** (open): the guards have Starfield's GenericMaleEvenToned / FemaleEvenToned for the arrest lines only
-  (above), so they have no greetings or barks; Skyrim's guard lines are stage 3.
+- **Voices**: stage 3 below (greetings); combat barks and Skyrim's arrest lines are still Starfield's.
 - **Helmet** (open): head gear has never had a fitting step of its own (decisions.md 2026-11-08: helmets "a separate
   step, worn the way Starfield's hats are"); --helmets fits it like body armour, so the full helmet's face guard sits
   on Skyrim's head shape and Starfield's face shows through it.
+
+## Stage 3, built: Skyrim's greetings (2026-12-07, owner: "none of them have voicelines")
+- **Why the voice pipeline found none** (verified, Skyrim.esm): guards' greetings are chosen by GetInFaction
+  GuardDialogueFaction, not by GetIsID or voice type ("I used to be an adventurer like you..." is INFO 00020954, that
+  condition only), so skyrim_voice.py's own pick, made for the townsfolk, takes none of them.
+- **scripts/npc/guard_voice.py** picks the HELO lines of DialogueGuardsGeneral, DialogueWhiterun and
+  DialogueGuardsHBlocker that a placed Whiterun guard (GuardWhiterunImperialPatrolDay1 with its template's factions)
+  says at the start of a game (skyrimdialog.verdict, as for the townsfolk). Where the guard stands is now a rule
+  (World.place): GetInCurrentLoc is true in WhiterunLocation and its parents and false elsewhere, so Dawnstar's and
+  Windhelm's lines are out; a place inside the town (Dragonsreach), time of day, and the rest of what stays undecided
+  are left out until they are Starfield conditions. Only GetRandomPercent is kept. Result per voice (MaleGuard,
+  MaleNordCommander; the same 24 INFOs, all with audio): 11 of DialogueWhiterun (the shops, the Bannered Mare,
+  Breezehome's tip is General's, "Cause trouble in Whiterun..."), 11 of DialogueGuardsGeneral (the arrow in the knee,
+  the sweetroll, "No lollygaggin'."), 2 of DialogueGuardsHBlocker. Left out, e.g.: 6 GetCurrentTime lines, 8
+  GetInCurrentLoc ones elsewhere, quest-stage and civil-war lines (verdict).
+  skyrim_voice.py --info converts exactly those (ffmpeg, Wwise, lips) into C:\Modding\work\voice_guards.
+- **guard_convert.py --voice-lines** writes them into S2SGuards.esm: quest S2S_SkyrimGuardGreetings, topic
+  S2S_SkyrimGuardGreetings_Hellos (HELO, as npc_voice's), one INFO per line and Skyrim voice, its condition GetIsID
+  of every guard with that Skyrim voice, OR'd (each face's own Skyrim voice: M01-M04 MaleNordCommander, M05-M09 and
+  the gate guards MaleGuard). The audio is copied to `Sound\Voice\S2SGuards.esm\<Starfield voice>\<id>.wem` /
+  `.ffxanim`. The guards keep Starfield's GenericMaleEvenToned for the arrest lines, so the folder is that voice's.
+  Verified offline (the owner's inputs into a scratch folder, read back): 48 INFOs, 9 + 8 GetIsID OR chains, 96 files.
+  The Legate (MaleCommander) gets none.
+- **Supported hypothesis, not yet in game:** Starfield finds a plugin's voice files under its own plugin folder for a
+  vanilla voice type (the townsfolk's lines use S2S voice types of their own). If the guards stay silent, that is the
+  first thing to check.
+- tools/owner/whiterun_npcs.ps1 runs guard_voice.py before guard_convert (converted lines reused).
 
 ### Decisions for the owner
 - Bounty amounts: Skyrim's numbers (steal a 10-gold item = 5 bounty) or scaled to Starfield's credits (x15)?

@@ -144,3 +144,16 @@ Owner: "Should sigrid have dialogue", then "can we identinfy sex in game for tho
   fight only. Skjor, Torvar and Tilma had them already. They play as plain greetings until the fight converts.
 - Not modelled: Sigrid's GetDead on Alvor's reference is decided at the start (alive), not in game; her lines about him
   stay if he dies, and "I miss him" stays out.
+
+## Guards' greetings (2026-12-07)
+
+Owner: "none of them have voicelines" (docs/npc/guards.md stage 3).
+
+- Skyrim's guard greetings go by GetInFaction GuardDialogueFaction, not by NPC or voice type, so the pick above finds
+  none. scripts/npc/guard_voice.py picks them per guard voice type, then runs skyrim_voice.py --info on exactly those.
+- skyrimdialog.World has a `place` hook: guard_voice decides GetInCurrentLoc / GetInCell for a speaker standing in a
+  town (true there and in its parents, false elsewhere, undecided inside it). Without the hook (every other caller)
+  nothing changes.
+- The guards share vanilla GenericMaleEvenToned (Starfield's arrest lines need it), so their files go under
+  `Sound\Voice\S2SGuards.esm\GenericMaleEvenToned\` and each INFO names its guards by GetIsID, OR'd. Unlike the
+  townsfolk, this is a vanilla voice type in our plugin's folder: a supported hypothesis until heard in game.

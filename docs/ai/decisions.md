@@ -3250,3 +3250,16 @@ texture (drops Skyrim's albedo factor).
 - Alternatives: keep the holding spot (what Skyrim stores; wrong on first sight); one arrival spot per door (the
   previous rule: both gate guards on one spot); placing guards whose posts are far outside at the gate (not Skyrim's
   town).
+
+## 2026-12-07: guards greet with Skyrim's lines, keeping Starfield's voice type (Claude)
+- **Decision:** guard_voice.py picks the guard greetings of DialogueGuardsGeneral / DialogueWhiterun /
+  DialogueGuardsHBlocker a Whiterun guard says at the start of a game, per Skyrim voice (MaleGuard,
+  MaleNordCommander); guard_convert --voice-lines writes them as one quest in S2SGuards.esm, each line conditioned on
+  GetIsID of the guards with that Skyrim voice (OR'd), the audio under the guards' Starfield voice type's folder.
+- **Why:** the owner's second guard run had no guard speaking. Skyrim picks these lines by guard faction, so the
+  townsfolk's per-NPC pick found none. The guards keep GenericMaleEvenToned, the only tie to Starfield's arrest lines
+  (stage 2).
+- **Alternatives:** a voice type of our own per Skyrim voice (as the townsfolk have): cleaner file layout, but the
+  guards would lose Starfield's arrest dialogue until Skyrim's DGCrime lines are converted. Conditioning on Starfield's
+  guard faction instead of GetIsID: would make every UC guard speak Skyrim's lines.
+- Lines inside the town (Dragonsreach only), by time of day, weather ... stay out until written as Starfield conditions.

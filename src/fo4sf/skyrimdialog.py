@@ -288,6 +288,9 @@ class World:
         # 2026-12-06: fid -> whether a placed reference is enabled at the start of a game (None: unknown), for
         # GetDisabled run on a reference (make_schedule sets it: Whiterun's porch round needs MQDisableClutter enabled)
         self.ref_shown = None
+        # 2026-12-07: (function, param 1) -> True / False / None for GetInCurrentLoc / GetInCell where the speaker is
+        # known to be (guard_voice.py: Whiterun's guards are in Whiterun, so Dawnstar's lines are out); None: ambient
+        self.place = None
 
     def running(self, quest_fid) -> bool:
         return bool(self.quests.get(quest_fid, 0) & QUEST_START_ENABLED)
@@ -345,6 +348,11 @@ def evaluate(c: Dict, speaker: Dict, world: World) -> Tuple[Optional[bool], str]
         if want is None:
             return None, "unknown"
     p1 = c.get("param1")
+    place = getattr(world, "place", None)
+    if place is not None and f in (F["GetInCurrentLoc"], F["GetInCell"]):
+        v = place(f, p1)
+        if v is not None:
+            return op(1.0 if v else 0.0, want), "place"
     if f in AMBIENT:
         return None, "ambient"
     if f == F["GetPCIsSex"]:

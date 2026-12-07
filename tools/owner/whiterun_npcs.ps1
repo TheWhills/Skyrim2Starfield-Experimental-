@@ -15,6 +15,8 @@
 #     new game shows (Whiterun's Imperial set) as S2SGuards.esm in "S2S Guards" (enable it in MO2, after S2S Face
 #     Test): each with a face from its Skyrim face list, its Skyrim outfit (step 2), a converted iron sword (S2S Iron
 #     Weapons), Starfield's guard faction / keyword / voice, and the town's crime faction with Skyrim's bounties.
+#     Before it, scripts\npc\guard_voice.py (2026-12-07): Skyrim's guard greetings ("arrow in the knee" ...) in their
+#     own Skyrim voices, written into S2SGuards.esm with their audio (Sound\Voice\S2SGuards.esm\...).
 #  4. The Riverwood build (FO4Port.esm masters S2SFaceTest.esm: rebuilt after every face_fit run; it also takes the
 #     new bed layout), then the Whiterun build with its people (tools\owner\whiterun_interiors.ps1).
 # -NoRiverwood / -NoWhiterun skip a build; -ListOnly stops after step 1.
@@ -28,6 +30,8 @@ param(
     # grey-blue ...); the copy in MO2's "S2S Race Test" is from the build before tones (Nov 11), so face_fit read none
     # and gave Irileth, Jenassa, Athis a human tone. The plugin is the same file in both places (verified, md5)
     [string]$Races = "C:\Modding\work\races\heads\S2SRaceTest.esm",
+    # the guards' converted greetings (scripts\npc\guard_voice.py --out)
+    [string]$GuardVoice = "C:\Modding\work\voice_guards",
     # NPCs with a head of their own (face_fit --shape-npc, docs/npc/races.md "Own heads for adults": their Skyrim face
     # fitted, the eye openings at their own Skyrim slant, their own hair): Faendal since 2026-11-19; 2026-11-30 (owner:
     # "elves for now") Whiterun's elves - Irileth, Athis, Jenassa (Dunmer), Elrindir, Anoriath (Bosmer)
@@ -109,6 +113,22 @@ if (@($plan.guards).Count -gt 0) {
             "--faces", "$face\faces.json", "--clothes", "$mods\S2S Clothes", "--out", "$mods\S2S Guards")
     $weapons = "$mods\S2S Iron Weapons\S2SWeapons.esm"
     if (Test-Path $weapons) { $ga += @("--weapons-plugin", $weapons) } else { Write-Host "no $weapons`: guards unarmed" -ForegroundColor Yellow }
+    # their Skyrim greetings (2026-12-07, owner: "none of them have voicelines"; docs/npc/guards.md stage 3): the lines
+    # of DialogueGuardsGeneral / DialogueWhiterun a Whiterun guard says at the start of a game, per guard voice,
+    # converted as the townsfolk's (ffmpeg, Wwise, lips; reused when already there)
+    $ffmpegG = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+    if (-not $ffmpegG) {
+        $ffmpegG = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+    }
+    $wwiseG = "C:\Audiokinetic\Wwise_2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe"
+    if ($ffmpegG -and (Test-Path $wwiseG)) {
+        & python -I scripts\npc\guard_voice.py --skyrim-data $SKY --out $GuardVoice --ffmpeg $ffmpegG --starfield $SF --wwise $wwiseG --lips
+        if ($LASTEXITCODE -ne 0) { Fail "guard_voice" }
+    } else {
+        Write-Host "guards: no ffmpeg / Wwise found: they greet only if $GuardVoice already has their lines" -ForegroundColor Yellow
+    }
+    if (Test-Path (Join-Path $GuardVoice "lines.json")) { $ga += @("--voice-lines", $GuardVoice) }
     & python -I scripts\npc\guard_convert.py @ga
     if ($LASTEXITCODE -ne 0) { Fail "guard_convert" }
     $guardFaces = "$mods\S2S Guards\guards.json"

@@ -25,6 +25,13 @@ with Skyrim's name and bounties (CRVA: Skyrim's 20 bytes + Starfield's last floa
 relations (XNAM), faction type (DNAM), crime group (CRGR) and prisons (PRIS: prison / companion-wait markers, contraband
 containers, landing pads) are New Atlantis' and are dropped: the jail is stage 2.
 
+Stage 3 (2026-12-07, owner's second run: "none of them have voicelines"), with --voice-lines (guard_voice.py's --out):
+Skyrim's guard greetings in the guards' Skyrim voices. A quest S2S_SkyrimGuardGreetings (a copy of Starfield's
+DialogueGeneric, as npc_voice.py's) with one greeting topic; one response per Skyrim line and voice, said by every guard
+whose face has that Skyrim voice (GetIsID ... OR ...). The guards keep their Starfield voice type (VTCK: the arrest
+lines need it), so the audio goes where the game looks for it: Sound\\Voice\\S2SGuards.esm\\<that voice type>\\
+<response's audio ID>.wem (+ .ffxanim), the ID the response's FormID without its load-order byte (npc_voice.py).
+
 Masters: S2SFaceTest.esm's own, S2SFaceTest.esm, then S2SClothes / S2SWeapons when used. guards.json is in faces.json's
 form (npcs[].test_npc.form_id / template_form_id, "plugin"), so make_schedule.py --faces <guards.json> places them
 (PluginSpike overrides each record with its packages). The face's baked textures are copied under each guard's FormID.
@@ -32,6 +39,7 @@ form (npcs[].test_npc.form_id / template_form_id, "plugin"), so make_schedule.py
 import argparse
 import json
 import os
+import shutil
 import struct
 import sys
 
@@ -228,6 +236,68 @@ def baked_textures(face_dir, fid: int, plugin: str = FACE_PLUGIN) -> dict:
     return out
 
 
+def add_greetings(rows, voice_dir, out_dir, quest_tpl, new_fid, notes):
+    """Stage 3 (module doc): ([the quest], {quest: its topic, topic: its responses}) of the guards' Skyrim greetings
+    from guard_voice.py's --out; copies each line's .wem / .ffxanim under out_dir. Sets row["greetings"]."""
+    import npc_voice
+    with open(os.path.join(voice_dir, "lines.json"), encoding="utf-8") as fh:
+        rep = json.load(fh)
+    by_voice = {}
+    for n in rep.get("npcs", []):
+        if n.get("voice_type") and n.get("lines"):
+            by_voice.setdefault(n["voice_type"].lower(), n)
+    header = quest_tpl[1]
+    groups = {}
+    for r in rows:
+        sv, fv = (r.get("skyrim_voice") or "").lower(), r.get("voice")
+        if not sv or not fv or sv not in by_voice:
+            notes.append(f"{r['edid']}: no greetings (Skyrim voice {r.get('skyrim_voice')}, Starfield voice {fv}; "
+                         f"{voice_dir} has {sorted(by_voice)})")
+            continue
+        groups.setdefault((sv, fv), []).append(r)
+    if not groups:
+        return [], {}
+    qfid, dfid = new_fid(), new_fid()
+    infos = []
+    for (sv, fv), members in sorted(groups.items()):
+        entry = by_voice[sv]
+        src = os.path.join(voice_dir, "lines", entry["voice_type"])
+        folder = os.path.join(out_dir, "Sound", "Voice", PLUGIN, fv)
+        who = [int(m["test_npc"]["form_id"], 16) for m in members]
+        first = len(infos)
+        for ln in entry["lines"]:
+            if ln.get("result") != "wem":
+                continue
+            stem = f"{ln['info']}_{ln['number']}"
+            ifid = new_fid()
+            name = f"{ifid & 0xFFFFFF:08x}"
+            os.makedirs(folder, exist_ok=True)
+            shutil.copyfile(os.path.join(src, stem + ".wem"), os.path.join(folder, name + ".wem"))
+            lip = os.path.join(src, stem + ".ffxanim")
+            if os.path.isfile(lip):
+                shutil.copyfile(lip, os.path.join(folder, name + ".ffxanim"))
+            t, h, subs, f = npc_voice.response(header, ifid, ln["text"], who[0], sound_id=int(name, 16))
+            ctdas = [(b"CTDA", bytes([1 if k + 1 < len(who) else 0]) + npc_voice.ctda_get_is_id(g)[1:])
+                     for k, g in enumerate(who)]                   # GetIsID a OR GetIsID b ... (OR flag: bit 0)
+            subs = [x for x in subs if x[0] != b"CTDA"]
+            at = next(i for i, x in enumerate(subs) if x[0] == b"NAM0")
+            infos.append((t, h, subs[:at] + ctdas + subs[at:], f))
+        if len(infos) > first:                                     # the group's last random line: Random End
+            t, h, subs, f = infos[-1]
+            infos[-1] = (t, h, sfplugin.edit(subs, {b"ENAM": struct.pack("<HH", npc_voice.RANDOM |
+                                                                         npc_voice.RANDOM_END, 0)}), f)
+        for m in members:
+            m["greetings"] = {"skyrim_voice": entry["voice_type"], "lines": len(infos) - first, "folder": fv}
+    if not infos:
+        notes.append(f"{voice_dir}: no converted (.wem) lines")
+        return [], {}
+    quest = npc_voice.quest(quest_tpl, qfid, "S2S_SkyrimGuardGreetings", "S2S Skyrim guard greetings")
+    children = {qfid: (10, [npc_voice.topic(header, dfid, "S2S_SkyrimGuardGreetings_Hellos", qfid,
+                                            [i[3] for i in infos])]),
+                dfid: (7, infos)}
+    return [quest], children
+
+
 def read_json(path):
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
@@ -250,6 +320,8 @@ def main(argv=None):
     ap.add_argument("--voice-male", default=VOICES["male"], help="Starfield voice type of male guards")
     ap.add_argument("--voice-female", default=VOICES["female"], help="Starfield voice type of female guards")
     ap.add_argument("--strings-language", default="english")
+    ap.add_argument("--voice-lines", default="", help="guard_voice.py's --out (lines.json + converted .wem): the "
+                                                     "guards' Skyrim greetings")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     notes = []
@@ -264,7 +336,7 @@ def main(argv=None):
 
     sf_esm = os.path.join(a.starfield, "Data", "Starfield.esm")
     info = sfplugin.header_info(sf_esm)
-    sf = sfplugin.records(sf_esm, [b"NPC_", b"FACT", b"KYWD", b"VTYP"])
+    sf = sfplugin.records(sf_esm, [b"NPC_", b"FACT", b"KYWD", b"VTYP"] + ([b"QUST"] if a.voice_lines else []))
     sf_by = {(t, sfplugin.edid(s).lower()): (t, h, s, f) for t, h, s, f in sf}
     tpl = sf_by.get((b"NPC_", a.guard_template.lower()))
     ctpl = sf_by.get((b"FACT", a.crime_template.lower()))
@@ -375,7 +447,13 @@ def main(argv=None):
                     fh.write(data)
             if not tex:
                 notes.append(f"{g['edid']}: no baked face textures for {face}'s face NPC")
+            sky_face = sky.find_edid(b"NPC_", face)
+            vt = next((struct.unpack_from("<I", d)[0] for s_, d in (sky.subs(sky_face) if sky_face else [])
+                       if s_ == b"VTCK" and len(d) == 4), None)
             rows.append({"edid": g["edid"], "female": bool(fr.get("female")), "face": face, "name": name,
+                         "skyrim_voice": sky.edid(vt) if vt else None,
+                         "voice": next((sfplugin.edid(x[2]) for x in sf_by.values() if x[3] == voice), None)
+                         if voice else None,
                          "crime_faction": crimes.get(crif, {}).get("edid"), "outfit": f"S2S_{oe}" if outfit else None,
                          "weapon": a.weapon if weapon else None,
                          "test_npc": {"form_id": f"{fid:08X}", "edid": edid, "template": a.guard_template,
@@ -386,8 +464,16 @@ def main(argv=None):
     if not rows:
         sys.exit("no guard written: " + "; ".join(notes))
     os.makedirs(a.out, exist_ok=True)
+    children = {}
+    if a.voice_lines:
+        qt = sf_by.get((b"QUST", "dialoguegeneric"))
+        if qt is None:
+            notes.append("Starfield.esm has no DialogueGeneric quest: no greetings")
+        else:
+            greetings, children = add_greetings(rows, a.voice_lines, a.out, qt, new_fid, notes)
+            recs += greetings
     with open(os.path.join(a.out, PLUGIN), "wb") as fh:
-        fh.write(sfplugin.build(recs, info, masters=masters))
+        fh.write(sfplugin.build(recs, info, masters=masters, children=children))
     out = {"plugin": PLUGIN, "masters": masters, "bounty": a.bounty, "guard_template": a.guard_template,
            "crime_factions": list(crimes.values()), "npcs": rows, "notes": notes}
     with open(os.path.join(a.out, "guards.json"), "w", encoding="utf-8") as fh:
