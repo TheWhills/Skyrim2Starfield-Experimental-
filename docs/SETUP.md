@@ -13,6 +13,7 @@ You need legitimate copies of **both** games. Nothing here downloads or distribu
 | .NET SDK | 9.x | For the Mutagen plugin translator |
 | Blender | 5.x | Optional, for artist-in-the-loop steps |
 | numpy (+ Pillow for previews) | any recent | Texture conversion and `scripts/render_preview.py`; `pip install numpy pillow` (a venv outside the repo is fine) |
+| scipy | any recent | Optional but strongly advised for outfits and hair: nearest-point searches by k-d tree (an outfit fit ~4x faster, same result; docs/ai/optimization.md 2026-11-30); `pip install scipy` |
 | `texconv` | the copy in xEdit's `Edit Scripts` | BC1/BC4/BC5/BC7 compression |
 
 ## Tools

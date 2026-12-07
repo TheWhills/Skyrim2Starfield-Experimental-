@@ -79,6 +79,73 @@ data yet, owner queue step 9):
 - Open: skin pieces of two items in one outfit both sit on the skin template's slot (13), so only one may show;
   leveled outfit entries resolve as gear_fit does (first entry giving armor, all with Use All).
 
+### Helmets, hoods and circlets (2026-12-04; offline only, in game unverified)
+
+Owner: "it might be time to try our hand at helmets". Head gear stays out of the outfit fit (2026-11-08, the iron
+helmet: the neck steps wrapped it like a collar, its eye-shadow shape drew as a band); it is converted the way
+Starfield's hats are worn, by `scripts/armor/helmet_pack.py` (steps in `src/fo4sf/helmetfit.py`), into its own test
+plugin S2SHelmets.esm:
+
+- placed on Starfield's head of each sex by the measured head fit the Skyrim hairs and KS wigs use (verified on the
+  head in game for those), its weights moved to the Starfield bones they map to (C_Head; neck bones for neck guards);
+- pushed out of Starfield's head by `--gap` (3 mm) where the skulls differ (skyrimhair.push_out, one smooth field);
+  `helmet_pack.json` gives per item and sex the points inside the head before and after;
+- shapes with no texture (falling back to the neutral material) are left out: the iron helmet's eye-shadow band;
+- the model and its `_facebones.nif` twin (what the player and named NPCs draw; the wigs were invisible without it);
+  female face bones read as for the verified wigs, the male ones from the vanilla hat's own male file (unverified);
+- one ARMO / ARMA per item copied from a vanilla hat (ArmorTypeApparelHead), male and female models, on the Hat
+  slot; the hair hidden under helmets, hoods and masks (Skyrim slots 30 / 31 / 41), shown under circlets.
+
+First run in game (owner, 2026-12-06, female; iron, Whiterun guard, college hood, farm hat, circlet, bronze dragon
+priest mask): **verified** drawn and seated on the head, eye band gone, hair hidden under the helmets / hoods and shown
+under the circlet; "mostly came out right". Two faults, fixed the same day (in game unverified): the guard helmet's
+visor clipped the eyes (the eyeballs are their own head parts, not in the head mesh the push clears: now each is a
+12 mm ball behind its lid opening, cleared by the same gap; the console table prints the closest visor point to the
+eyes before -> after), and the mask (slot 30 only, Morph Hair + Hat) showed the hair (slot 30 now hides it).
+
+Male character (owner, 2026-12-06): the nose came through the Krosis mask and the guard visor, and skin showed at
+the visor's slit edges and the cheek. The head fit matches the cranium, so a face can stand past a plate whose
+corners are all clear. Now (in game unverified) a skin point counts as through when a helmet face lies at most 10 mm
+behind it and nothing of the helmet lies within 4 cm in front of it (seen skin, not the hidden inner parts Skyrim
+helmets keep inside the head); only the plate round such spots moves out, to 2 mm clear, eased over 3 cm, at most
+12 mm in all. Only plates whose outer side faces away from the head count: the owner's first run of this counted
+169 points on the iron helmet (which looked right) and moved its plates 27 mm, most likely its lining under the
+forehead skin; faces drawn facing the head are now left alone and reported as "lining under skin". The console table
+adds per sex "skin through N -> M [where] (plate moved X mm), lining under skin L": helmets that looked right
+should show 0 and no move; [where] names the regions (forehead, eyes, nose/cheeks/mouth, sides, top, back).
+Male character after that (owner): female fixed, but the male nose still showed through Krosis and the guard visor
+although the check read 0 after on the default face. The fit cannot see the wearer's face sliders, so face plates
+are now kept `--face-gap` mm (default 5) off the face, from the hairline down (the nose then cleared; 25 mm above
+the eyes had left the forehead through the top of Krosis); the rest of the helmet keeps 2 mm.
+
+Helmets in the NPCs' outfits (2026-12-06, owner: "give the converted NPCs their helmets and hats, if they have one
+in their skyrim outfit"): item_convert sends a Skyrim outfit's head items (helmetfit.is_head_gear) through the same
+path (helmet_pack.HeadGear: head fit, face room, eye guard, `_facebones` twin, records copied from the vanilla hat)
+instead of the body fit, with ids kept in S2SClothes_ids.json (S2S_<ARMO>, S2S_<ARMO>_Head_AA) and the item listed in
+the outfit. `--all-outfits` rebuilds every outfit an earlier run wrote (adults' or children's by --race; a children's
+outfit is known by its ChildRace addons); `--no-head-gear` keeps the old behaviour; `--helmets` still means the
+outfit fit for head gear. Children's clothes get no head gear. In game unverified: NPCs wearing them (hair hidden
+under the converted Skyrim hairs too?).
+First run (owner's PC, `--all-outfits --reuse-staged`, 2026-12-06): 134 clothing fits reused, 5 head items converted
+for both sexes (ClothesFarmHat02, ClothesBeggarHat, ArmorIronHelmet, ClothesCirclet03, ArmorHideHelmet) and listed in
+their outfits (the farm "WithHat" outfits, BeggarWithHatOutfit, ArmorBandedIronAllOutfit, ArmorHideAllOutfit,
+JarlClothesBalgruuf); 41 outfits kept their ids. The converted guards wear Skyrim's GuardWhiterunOutfitNoHelmet
+(NoShield), so no guard helmet: that is Skyrim's own outfit, not a conversion gap.
+In game (owner): Balgruuf wears his circlet; Farengar and Heimskr had no hoods. A hooded robe is a body item with a
+second, head-only addon (Heimskr's ClothesMonkRobesHooded came out as skin + robe): that addon is now converted as
+head gear onto the robe's own item (`S2S_<ARMO>_Head_AA`). Head gear an NPC carries in its inventory instead of its
+outfit is named in the run's output with `--npc` ("carries head gear ... in its inventory"), not converted yet.
+Owner's run (2026-12-06): both hoods are a robe's second addon (**verified** on the records): ClothesMonkRobesHooded
+-> MonkHoodAA (Heimskr), EnchClothesMageRobesAppMagickaRate01 "Blue Mage Robes" -> MageHoodAA (Farengar, EditorID
+FarengarSecretFire); both converted for both sexes, neither NPC carries head gear in its inventory. In game: both hoods
+show (**verified**, owner). Olava's and Fralia's head gear does not (unresolved which case): the run now also
+names head gear a leveled list in an outfit may give instead of the entry taken, follows inventory leveled lists,
+`--dry-run` lists each outfit's items and each `--npc`'s inventory armor, and a mistyped `--npc` suggests EditorIDs.
+
+
+Not yet: hoods and neck guards against the body (only the head is pushed
+out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.
+
 ### Clothing as items, first run (owner, 2026-11-09; verified in game)
 item_convert on Ysolda: FarmClothesOutfit04 -> ClothesFarmClothes04 (S2S_Skin slot 13 + dress slots 3 / 5) and
 ClothesFarmBoots04 (slot 7), male and female meshes per part, one OTFT. The male and female test NPCs each wear their
@@ -121,3 +188,16 @@ uses scipy's k-d tree when installed, numpy otherwise): 15 s, and the fit's outp
 largest: skyrimhair.nearest_surface (5 s, full distance matrix). item_convert's fit key now uses FIT_VERSION numbers
 (gearfit.py, gear_fit.py, item_convert.py) instead of the source, so a change like this does not refit everything; a
 change to what a fit produces must bump one.
+
+Speed (2026-11-30, owner: "why the outfit converter takes so long ... without losing the shape or quality"). Profiled
+on scripts/armor/fit_bench.py (real-size synthetic fit + slider morphs, neck steps included): the time was spread over
+repeated work, not one costly step: the same meshes' seam links rebuilt 27 times per fit, per-vertex Python loops
+(smoothing, arm shares of the whole body that were then dropped), full distance matrices for nearest points. Without
+scipy, 55 % was the nearest-vertex search alone. Fixed without changing the result (docs/ai/optimization.md
+2026-11-30): 97 s -> 73 s numpy-only, 40 s -> 18 s with scipy. Install scipy (`python -m pip install scipy`; the tools
+print a note when it is missing).
+Parallel (2026-11-30, owner: "both"): item_convert fits several item / sex versions at once, each in its own process
+(`--jobs`, default auto: a quarter of the CPUs, at most 4; `--jobs 1` as before). Each fit's own output goes to
+`--out/_logs/<item>_<M|F>.log`; the window shows one "fitted in N s  [k/n]" line per finished fit. Same plugin, ids
+and cache as one after another (tests/test_item_convert.py ParallelTests); 4 fits ran in the time of one on a 4-core
+test machine (docs/ai/optimization.md).

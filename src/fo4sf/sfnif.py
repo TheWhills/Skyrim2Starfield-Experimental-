@@ -122,7 +122,7 @@ def build_static_nif(node_name: bytes, shapes: List[StaticShape], bs_version: in
     animated_node: the root's children move under one child node of that name carrying NiStringExtraData "sgoKeep",
     the node a record's animation graph turns (verified layout 2026-11-18: Starfield's AK_Fan_Yard_03_Blade.nif is
     root -> NiNode "Rotate_Y01" (sgoKeep; its local Y is the fan's axis) -> the blade shapes, for its graph
-    SimpleIdleLoop01 + genericrig + genericbehaviors\idlebehaviors\rotate_y01; a model without that node stands
+    SimpleIdleLoop01 + genericrig + genericbehaviors\\idlebehaviors\\rotate_y01; a model without that node stands
     still in game, the mill wheel 2026-11-18)."""
     f = nifmod.NifFile(endian=1, user_version=12, bs_version=bs_version, author=b"\x00", unknown_int=0,
                        export_script=b"\x00", sf_data=b"\x7a\x00")

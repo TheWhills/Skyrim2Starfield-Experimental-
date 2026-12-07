@@ -19,6 +19,34 @@ from . import ba2 as ba2mod
 from . import convert_material as cm
 from . import convert_static, nif, sfcollision, sfnif, textures
 
+
+def publish(dst: str, data: bytes = None, src: str = None, tries: int = 20) -> None:
+    """dst written whole or not at all: to a file of this process's own next to it, then renamed over dst (2026-11-30:
+    item_convert fits items in parallel processes, and the male and female fits of an item convert the same textures
+    into the same _staging files; the contents are the same, the last rename wins). src: copied as shutil.copy2 did
+    (its times kept); else data. Retries while another process's rename holds the file (Windows)."""
+    import time
+    tmp = f"{dst}.{os.getpid()}.tmp"
+    if src is not None:
+        shutil.copy2(src, tmp)
+    else:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+    for i in range(tries):
+        try:
+            os.replace(tmp, dst)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                os.remove(tmp)
+                raise
+            time.sleep(0.05 * (i + 1))
+
+
+def publish_text(dst: str, text: str) -> None:
+    """publish() of text written as open(dst, "w", encoding="utf-8", newline="\n") did."""
+    publish(dst, text.encode("utf-8"))
+
 DOOR_RE = re.compile(r"[\\/]doors?[\\/]|door[^\\/]*\.nif$", re.I)
 NOT_HINGED_RE = re.compile(r"vault|elevator|garage|gate|hatch|slid", re.I)   # sliding / lifting doors animate differently
 # FO4 load doors never swing open into the next space: activating one teleports. Destinations are not ported yet, so a
@@ -384,7 +412,7 @@ class Converter:
         mat_rel = f"materials/{self.prefix}/{stem}.mat"
         p = os.path.join(self.staging, *mat_rel.split("/"))
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        open(p, "w", encoding="utf-8", newline="\n").write(cm.dump_mat(mat))
+        publish_text(p, cm.dump_mat(mat))
         return mat_rel.replace("/", "\\")
 
     def _publish_texture(self, src_path: str, dst: str, kind: str):
@@ -392,13 +420,12 @@ class Converter:
         exceed it (the full size is logged either way while caps are on)."""
         cap = self.texture_caps.get(kind, 0)
         if not self.texture_caps:
-            shutil.copy2(src_path, dst)
+            publish(dst, src=src_path)
             return
         with open(src_path, "rb") as f:
             data = f.read()
         out, info = textures.cap_dds(data, cap)
-        with open(dst, "wb") as f:
-            f.write(out)
+        publish(dst, out)
         rel = os.path.relpath(dst, self.staging).replace("\\", "/").lower()
         self.texture_log[rel] = {"kind": kind, "cap": cap, **info}
 
@@ -667,7 +694,7 @@ class Converter:
         mat_rel = f"materials/{self.prefix}/{stem}.mat"
         p = os.path.join(self.staging, *mat_rel.split("/"))
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        open(p, "w", encoding="utf-8", newline="\n").write(cm.dump_mat(mat))
+        publish_text(p, cm.dump_mat(mat))
         return mat_rel.replace("/", "\\")
 
     @property
@@ -753,7 +780,7 @@ class Converter:
         mat_rel = f"materials/{self.prefix}/{stem}.mat"
         p = os.path.join(self.staging, *mat_rel.split("/"))
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        open(p, "w", encoding="utf-8", newline="\n").write(cm.dump_mat(mat))
+        publish_text(p, cm.dump_mat(mat))
         return mat_rel.replace("/", "\\")
 
     def _is_blended(self, bgsm_path: str) -> bool:

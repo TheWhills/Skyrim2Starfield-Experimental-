@@ -46,8 +46,8 @@ def outfit_armor(esm: str, npc_edid: str) -> dict:
     npcs = {fid: skyrimnpc.parse_npc(s, fid) for _t, _h, s, fid in sfplugin.records(esm, [b"NPC_"])}
     n = next((v for v in npcs.values() if v["edid"].lower() == npc_edid.lower()), None)
     if n is None:
-        near = sorted(v["edid"] for v in npcs.values() if npc_edid.lower() in v["edid"].lower())[:20]
-        hint = (" - EditorIDs containing it: " + ", ".join(near)) if near else ""
+        near = near_edids([v["edid"] for v in npcs.values()], npc_edid)
+        hint = (" - EditorIDs like it: " + ", ".join(near)) if near else ""
         raise SystemExit(f"no NPC {npc_edid} in {esm}{hint}")
     races = {fid: sfplugin.edid(s) for _t, _h, s, fid in sfplugin.records(esm, [b"RACE"])}
     recs = {fid: (t, s) for t, _h, s, fid in sfplugin.records(esm, [b"OTFT", b"LVLI", b"ARMO"])}
@@ -55,8 +55,40 @@ def outfit_armor(esm: str, npc_edid: str) -> dict:
     return {"npc": n, "race": races.get(n.get("race"), ""), "armor": armor, "skipped": skipped}
 
 
-def outfit_items(recs: dict, outfit_fid) -> tuple:
-    """([ARMO FormIDs], [skipped items]) an outfit gives. recs: {fid: (type, subrecords)} of OTFT / LVLI / ARMO."""
+def near_edids(edids, want: str, most: int = 20) -> list:
+    """EditorIDs like `want`, for a "no such EditorID" note: those containing it, then close spellings (difflib)."""
+    import difflib
+    w = want.lower()
+    have = sorted(set(e for e in edids if e))
+    out = [e for e in have if w in e.lower()][:most]
+    low = {e.lower(): e for e in have}
+    out += [low[x] for x in difflib.get_close_matches(w, list(low), n=5, cutoff=0.6) if low[x] not in out]
+    return out[:most]
+
+
+def reachable_armor(recs: dict, fid, depth=0, seen=None) -> list:
+    """Every ARMO FormID an item gives through leveled lists, all of their entries (not the one picked): what an
+    NPC's inventory or a list's other entries may hold."""
+    seen = set() if seen is None else seen
+    if fid in seen or depth > 8 or fid not in recs:
+        return []
+    seen.add(fid)
+    typ, subs = recs[fid]
+    if typ == b"ARMO":
+        return [fid]
+    if typ != b"LVLI":
+        return []
+    out = []
+    for s, d in subs:
+        if s == b"LVLO" and len(d) >= 8:
+            out += reachable_armor(recs, struct.unpack_from("<I", bytes(d), 4)[0], depth + 1, seen)
+    return out
+
+
+def outfit_items(recs: dict, outfit_fid, others=None) -> tuple:
+    """([ARMO FormIDs], [skipped items]) an outfit gives. recs: {fid: (type, subrecords)} of OTFT / LVLI / ARMO.
+    others: a list given gets (leveled list FormID, ARMO FormID) of the entries of a list after the one picked (the
+    armor Skyrim may give instead, e.g. a hat behind a list whose first entry is a cap)."""
     items = []
     if outfit_fid in recs:
         _t, subs = recs[outfit_fid]
@@ -81,10 +113,13 @@ def outfit_items(recs: dict, outfit_fid) -> tuple:
             flags = next((bytes(d)[0] for s, d in subs if s == b"LVLF" and len(d) >= 1), 0)
             entries = [struct.unpack_from("<I", bytes(d), 4)[0] for s, d in subs if s == b"LVLO" and len(d) >= 8]
             got = False
-            for e in entries:
+            for i, e in enumerate(entries):
                 if follow(e, depth + 1):
                     got = True
                     if not flags & 4:
+                        if others is not None:
+                            others.extend((fid, x) for r in entries[i + 1:]
+                                          for x in reachable_armor(recs, r, depth + 1) if x not in armor)
                         break
             return got
         return False

@@ -583,6 +583,23 @@ def _vertex_triangles(n: int, tris: np.ndarray) -> np.ndarray:
     return vt
 
 
+_SCIPY_NOTED = []
+
+
+def scipy_note() -> Optional[str]:
+    """A one-time line for the outfit tools when scipy is missing (2026-11-30, measured on scripts/armor/fit_bench.py:
+    a real-size fit 72.7 s numpy-only, 17.9 s with scipy, the same result; most of the difference is _k_nearest)."""
+    if _SCIPY_NOTED:
+        return None
+    _SCIPY_NOTED.append(True)
+    try:
+        import scipy.spatial  # noqa: F401
+        return None
+    except Exception:                                          # noqa: BLE001
+        return ("NOTE: scipy is not installed, so each outfit fit runs about 4x slower (same result). "
+                "Install it once: python -m pip install scipy")
+
+
 def _k_nearest(points: np.ndarray, verts: np.ndarray, k: int, chunk: int = 512) -> np.ndarray:
     """(len(points), k) indices of the k nearest vertices: scipy's k-d tree when it is installed, else numpy in
     chunks (2026-11-12: the full distance matrix against the ~20k-vertex body was a large part of each fit)."""
@@ -639,7 +656,8 @@ def closest_on_mesh(points: np.ndarray, verts: np.ndarray, tris: np.ndarray, vnr
             best_p[sl] = np.where(have[:, None], cp[rows, i], 0.0)
             best_d[sl] = np.where(have, dist[rows, i], np.inf)
             # the same arithmetic as a per-point (q - cp) @ n, so depths exactly on the surface keep their sign
-            s_ = np.array([float(x @ y) for x, y in zip(q - cp[rows, i], fn[t])]) if len(q) else np.zeros(0)
+            # (batched matmul: the same bits as x @ y per point, 2026-11-30; SpeedEquivalenceTests)
+            s_ = np.matmul((q - cp[rows, i])[:, None, :], fn[t][:, :, None])[:, 0, 0] if len(q) else np.zeros(0)
             best_s[sl] = np.where(have, s_, 0.0)
             best_n[sl] = np.where(have[:, None], fn[t], 0.0)
     if with_normals:
@@ -679,13 +697,69 @@ def _closest_on_triangles(p, a, b, c) -> np.ndarray:
     return out
 
 
+# Per-mesh results reused within a fit (2026-11-30, owner: "what the majority of time is spent doing"; profiled on a
+# synthetic real-size fit: seam_tris / part_links ran 30 times on the same few meshes and were a quarter of the fit,
+# _neighbours rebuilt in Python for every smooth_moves call). Keyed by the arrays' contents, so a changed mesh is never
+# served an old answer; results are read-only arrays (callers do not change them). Same numbers, to the bit.
+_MESH_CACHE: Dict[tuple, object] = {}
+_MESH_CACHE_MAX = 64
+
+
+def _key(*parts) -> tuple:
+    import hashlib
+    h = hashlib.blake2b(digest_size=16)
+    for x in parts:
+        if isinstance(x, np.ndarray):
+            a = np.ascontiguousarray(x)
+            h.update(str((a.dtype.str, a.shape)).encode())
+            h.update(a.tobytes())
+        else:
+            h.update(repr(x).encode())
+        h.update(b"|")
+    return (h.digest(),)
+
+
+def _cached(name: str, key: tuple, make):
+    k = (name,) + key
+    if k not in _MESH_CACHE:
+        if len(_MESH_CACHE) >= _MESH_CACHE_MAX:
+            _MESH_CACHE.pop(next(iter(_MESH_CACHE)))
+        _MESH_CACHE[k] = make()
+    return _MESH_CACHE[k]
+
+
+def _readonly(*arrs):
+    for a in arrs:
+        a.setflags(write=False)
+    return arrs if len(arrs) > 1 else arrs[0]
+
+
 def _neighbours(n: int, tris: np.ndarray) -> List[np.ndarray]:
+    t = np.asarray(tris, int).reshape(-1, 3)
+    return _cached("neighbours", _key(int(n), t), lambda: _neighbours_raw(n, t))
+
+
+def _neighbours_raw(n: int, tris: np.ndarray) -> List[np.ndarray]:
     nb = [set() for _ in range(n)]
     for a, b, c in tris:
         nb[a] |= {b, c}
         nb[b] |= {a, c}
         nb[c] |= {a, b}
-    return [np.array(sorted(x), int) for x in nb]
+    return [_readonly(np.array(sorted(x), int)) for x in nb]
+
+
+def _neighbour_table(n: int, tris: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """(n, most) neighbour ids per vertex in _neighbours' order, padded with n (a zero row), and the degrees."""
+    t = np.asarray(tris, int).reshape(-1, 3)
+
+    def make():
+        nb = _neighbours(n, t)
+        deg = np.array([len(x) for x in nb], int)
+        pad = np.full((n, max(1, int(deg.max()) if n else 1)), n, int)
+        for v, x in enumerate(nb):
+            pad[v, :len(x)] = x
+        return _readonly(pad, deg)
+    return _cached("neighbour_table", _key(int(n), t), make)
 
 
 def cover(gear: np.ndarray, gear_nrm: np.ndarray, gear_tris, body: np.ndarray, body_nrm: Optional[np.ndarray] = None,
@@ -1286,7 +1360,8 @@ def final_relax(sky_pts: np.ndarray, pts: np.ndarray, tris, body_pts: np.ndarray
     bt = np.asarray(body_tris, int).reshape(-1, 3)
     out = smooth_moves(sky, p, t, rounds=rounds)
     outside = np.asarray(outside, bool)
-    nb = _neighbours(len(out), t)
+    pad, deg = _neighbour_table(len(out), t)
+    rows_ = np.arange(len(out))
     for _ in range(4):
         pushed, n = push_out(out, body_pts, body_nrm, gap, tris=bt)
         lift = np.where(outside[:, None], pushed - out, 0.0)
@@ -1295,14 +1370,13 @@ def final_relax(sky_pts: np.ndarray, pts: np.ndarray, tris, body_pts: np.ndarray
         mag = np.linalg.norm(lift, axis=1)
         spread = lift.copy()
         for _r in range(2):                       # neighbours of a lifted vertex rise with it (a soft bump)
-            nxt = spread.copy()
-            for v in range(len(out)):
-                if len(nb[v]):
-                    m = np.linalg.norm(spread[nb[v]], axis=1)
-                    j = int(np.argmax(m))
-                    if m[j] * 0.6 > np.linalg.norm(nxt[v]):
-                        nxt[v] = spread[nb[v][j]] * 0.6
-            spread = nxt
+            # each vertex takes 0.6 of its largest neighbour's lift when that is longer than its own: all vertices
+            # at once, the same norms and first-largest choice as the per-vertex loop (2026-11-30; equivalence test)
+            nrm_ = np.vstack([np.linalg.norm(spread, axis=1)[:, None], [[0.0]]])[:, 0]
+            j = pad[rows_, np.argmax(nrm_[pad], axis=1)]
+            own = np.sqrt(np.matmul(spread[:, None, :], spread[:, :, None])[:, 0, 0])
+            up = (deg > 0) & (nrm_[j] * 0.6 > own)
+            spread = np.where(up[:, None], np.vstack([spread, np.zeros((1, 3))])[j] * 0.6, spread)
         spread = np.where((mag > 1e-5)[:, None], lift, spread)
         out = out + spread
     pushed, _n = push_out(out, body_pts, body_nrm, gap, tris=bt)
@@ -1790,7 +1864,15 @@ def keep_tucked(pts: np.ndarray, sky_gap: np.ndarray, tucked: np.ndarray, body_p
 def seam_tris(points: np.ndarray, tris, decimals: int = 5, join: bool = True) -> np.ndarray:
     """Triangles re-indexed to one vertex per Skyrim position (UV-seam copies joined), for smoothing across seams
     (2026-11-07, owner: the Skyrim-detail step opened gaps along Ysolda's sleeve seam and at the trim; each side of a
-    seam was smoothed on its own). The copies keep the result of the vertex they map to: use with_seams after."""
+    seam was smoothed on its own). The copies keep the result of the vertex they map to: use with_seams after.
+    Cached per mesh (the fit asks for the same shape's many times)."""
+    pts_ = np.asarray(points, float)
+    t_ = np.asarray(tris, int).reshape(-1, 3)
+    return _cached("seam_tris", _key(pts_, t_, int(decimals), bool(join)),
+                   lambda: _readonly(*_seam_tris_raw(pts_, t_, decimals, join)))
+
+
+def _seam_tris_raw(points: np.ndarray, tris, decimals: int, join: bool):
     key = np.round(np.asarray(points, float), decimals)
     _u, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
     canon = first[inv.reshape(-1)]
@@ -1854,32 +1936,64 @@ def part_links(points: np.ndarray, st: np.ndarray, canon: np.ndarray, reach: flo
     detail-transfer step alone from 11 to 20 mm; in game the sleeves stood clear of the tunic)."""
     p = np.asarray(points, float)
     n = len(p)
-    par = np.arange(n)
-
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-    for x, y, z in st:
-        for u, v in ((x, y), (y, z)):
-            ru, rv = find(u), find(v)
-            if ru != rv:
-                par[ru] = rv
+    st = np.asarray(st, int).reshape(-1, 3)
+    comp = _components(n, st)
     used = np.unique(st)
-    comp = np.array([find(i) for i in range(n)])
     if len(np.unique(comp[used])) < 2:
         return np.zeros((0, 2), int)
     q = p[used]
     cu = comp[used]
-    out = []
-    for c in range(0, len(used), chunk):
-        d2 = ((q[c:c + chunk, None, :] - q[None]) ** 2).sum(-1)
-        d2[cu[c:c + chunk, None] == cu[None, :]] = np.inf
-        j = d2.argmin(1)
-        ok = d2[np.arange(len(j)), j] < reach ** 2
-        out += [(used[c + i], used[j[i]]) for i in np.nonzero(ok)[0]]
-    return np.array(out, int).reshape(-1, 2)
+    # candidates from a grid of reach-sized cells (2026-11-30: the full distance matrix of every vertex against every
+    # other was a fifth of a fit): anything within reach lies in the 27 cells round a vertex's own. Per vertex the
+    # same squared distances, the same lowest-index choice among equals as the full matrix gave
+    cell = np.floor(q / reach).astype(np.int64)
+    cell -= cell.min(0)
+    dims = cell.max(0) + 3
+    code = ((cell[:, 0] + 1) * dims[1] + (cell[:, 1] + 1)) * dims[2] + (cell[:, 2] + 1)
+    order = np.argsort(code, kind="stable")
+    sc = code[order]
+    keys, start, count = np.unique(sc, return_index=True, return_counts=True)
+    m = len(q)
+    best = np.full(m, np.inf)
+    best_j = np.full(m, m, np.int64)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                nk = code + (dx * dims[1] + dy) * dims[2] + dz
+                pos = np.searchsorted(keys, nk)
+                hit = (pos < len(keys)) & (keys[np.minimum(pos, len(keys) - 1)] == nk)
+                i_ = np.nonzero(hit)[0]
+                st_, cn_ = start[pos[i_]], count[pos[i_]]
+                for r in range(int(cn_.max()) if len(cn_) else 0):
+                    have = cn_ > r
+                    ii = i_[have]
+                    jj = order[st_[have] + r]
+                    d2 = ((q[ii] - q[jj]) ** 2).sum(-1)
+                    d2 = np.where(cu[ii] == cu[jj], np.inf, d2)
+                    take = (d2 < best[ii]) | ((d2 == best[ii]) & (jj < best_j[ii]))
+                    best[ii[take]] = d2[take]
+                    best_j[ii[take]] = jj[take]
+    ok = np.nonzero(best < reach ** 2)[0]
+    return np.column_stack([used[ok], used[best_j[ok]]]).astype(int).reshape(-1, 2)
+
+
+def _components(n: int, st: np.ndarray) -> np.ndarray:
+    """Per vertex a label shared by exactly the vertices of its connected part (edges a-b, b-c of each triangle, as
+    part_links' union-find had them): the smallest vertex id in the part, by repeated min over the edges."""
+    lab = np.arange(n)
+    if not len(st):
+        return lab
+    a = np.concatenate([st[:, 0], st[:, 1]])
+    b = np.concatenate([st[:, 1], st[:, 2]])
+    while True:
+        m = np.minimum(lab[a], lab[b])
+        new = lab.copy()
+        np.minimum.at(new, a, m)
+        np.minimum.at(new, b, m)
+        new = new[new]                          # pointer jumping: labels point at their part's smallest id faster
+        if np.array_equal(new, lab):
+            return lab
+        lab = new
 
 
 def with_seams(arr: np.ndarray, canon: np.ndarray) -> np.ndarray:
@@ -1893,10 +2007,19 @@ def smooth_moves(base: np.ndarray, pts: np.ndarray, tris, rounds: int = 3) -> np
     t = np.asarray(tris, int).reshape(-1, 3)
     if not len(t):
         return pts
-    nb = _neighbours(len(pts), t)
+    n = len(pts)
+    pad, deg = _neighbour_table(n, t)
+    has = (deg > 0)[:, None]
+    div = (1 + deg)[:, None]
     d = pts - base
     for _ in range(rounds):
-        d = np.array([(d[v] + d[nb[v]].sum(0)) / (1 + len(nb[v])) if len(nb[v]) else d[v] for v in range(len(d))])
+        # the neighbours summed one column at a time in _neighbours' order, as the per-vertex loop did (2026-11-30:
+        # the same numbers to the bit, checked in tests/test_gearfit.py SpeedEquivalenceTests)
+        z = np.vstack([d, np.zeros((1, d.shape[1]))])
+        acc = z[pad[:, 0]]
+        for j in range(1, pad.shape[1]):
+            acc = acc + z[pad[:, j]]
+        d = np.where(has, (d + acc) / div, d)
     return base + d
 
 
@@ -2068,7 +2191,7 @@ def fit(gear: List[SkyShape], sky_body: List[SkyShape], sf_world: Dict[str, np.n
     bn = np.concatenate([n for _p, n in body_moved]) if body_moved else np.zeros((0, 3))
     # which Skyrim body points are arm (for limb-matched offsets, see the shift below)
     body_arm = np.concatenate([np.array([arm_share([(s_.bones[b], x) for b, x in vw]) > 0.5 for vw in s_.weights], bool)
-                               for s_ in sky_body]) if sky_body else np.zeros(0, bool)
+                               for s_ in sky_body]) if sky_body and LIMB_MATCH else np.zeros(0, bool)
     if len(bn):
         bn = outward(bp, bn)
     drop_field, drop_axis = None, None
@@ -2099,9 +2222,10 @@ def fit(gear: List[SkyShape], sky_body: List[SkyShape], sf_world: Dict[str, np.n
     # as a surface (2026-11-07: as a point cloud, the low-poly Skyrim skin pieces' vertices lay too far apart and
     # Ysolda's brown chest panel under hers no longer counted as hidden)
     dp, dt, base_ = [], [], 0
+    skin_test = {}                               # per gear shape: nearest_surface against Skyrim's body (used twice)
     if len(sky_bp):
         for s_ in gear:
-            d_, dist_, _i = nearest_surface(s_.points, sky_bp, sky_bn)
+            d_, dist_, _i = skin_test[id(s_)] = nearest_surface(s_.points, sky_bp, sky_bn)
             if np.median(np.abs(d_)) < SKIN_DEPTH and np.median(dist_) < 0.01 and len(s_.triangles):
                 dp.append(np.asarray(s_.points, float))
                 dt.append(np.asarray(s_.triangles, int).reshape(-1, 3) + base_)
@@ -2136,7 +2260,7 @@ def fit(gear: List[SkyShape], sky_body: List[SkyShape], sf_world: Dict[str, np.n
         skin = False
         sky_gap = None
         if len(sky_bp):
-            d, dist, _i = nearest_surface(s.points, sky_bp, sky_bn)
+            d, dist, _i = skin_test[id(s)] if id(s) in skin_test else nearest_surface(s.points, sky_bp, sky_bn)
             skin = bool(np.median(np.abs(d)) < SKIN_DEPTH and np.median(dist) < 0.01)
             if len(sky_bt):
                 _cp, sky_gap, sky_dist = closest_on_mesh(s.points, sky_bp, sky_bt, sky_bn)
@@ -2656,9 +2780,12 @@ def body_weights_near(pts: np.ndarray, own, body_pts: np.ndarray, body_nrm: np.n
     # had only the torso's): the nearest arm vertex and the nearest torso vertex, mixed by the gear's own arm share
     raw_s = np.array([arm_share(vw) for vw in own]) if arm_s is None else np.asarray(arm_s, float)
     own_s = np.clip((raw_s - ARM_MIX[0]) / (ARM_MIX[1] - ARM_MIX[0]), 0.0, 1.0)
-    body_arm = np.array([arm_share(bw) > 0.5 for bw in body_w])
-    if not (LIMB_MATCH if limb is None else limb):
-        body_arm = np.zeros(len(body_w), bool)      # off: the nearest skin vertex, whatever limb it is on
+    if LIMB_MATCH if limb is None else limb:
+        body_arm = np.array([arm_share(bw) > 0.5 for bw in body_w])
+    else:
+        # off: the nearest skin vertex, whatever limb it is on (not worked out per body vertex only to be dropped:
+        # 2026-11-30, a third of this function's time)
+        body_arm = np.zeros(len(body_w), bool)
     mix_idx = None
     if body_arm.any() and not body_arm.all():
         bpa, bna = np.asarray(body_pts, float), np.asarray(body_nrm, float)
@@ -2791,8 +2918,8 @@ def morph_deltas(points: np.ndarray, body_pts: np.ndarray, body_morph, k: int = 
         near = idx[np.arange(len(q)), np.argmin(d, axis=1)]
         for key in keys:
             blend = (w[:, :, None] * dense[key][idx]).sum(1)
-            for j in range(len(q)):
-                if np.abs(blend[j]).max() > 1e-5:
-                    out[key][c + j] = tuple(float(x) for x in blend[j])
-                    extra[key][c + j] = body_morph.extra[key].get(int(near[j]), sfmorph.NEUTRAL_EXTRA)
+            ex = body_morph.extra[key]
+            for j in np.nonzero(np.abs(blend).max(1) > 1e-5)[0].tolist():
+                out[key][c + j] = tuple(blend[j].tolist())
+                extra[key][c + j] = ex.get(int(near[j]), sfmorph.NEUTRAL_EXTRA)
     return out, extra
