@@ -150,6 +150,49 @@ paying works (credits removed). So **verified**: the game treats our guards as g
   and radius in make_schedule, nearest-Whiterun stand-ins for posts outside the converted area.
 - **"Go quietly" loops back into dialogue** (open, supported): stage 2, PRIS is empty so the arrest has no prison.
 
+### Posts, patrols and the jail (2026-12-06, owner: "Yes": merge, then patrols and the jail)
+Built on branch claude/guard-patrols; verified offline on the owner's files (make_schedule + PluginSpike into a scratch
+copy of whiterun_interiors), not yet in game.
+- **Linked references** (scripts/npc/ref_links.py): Skyrim sends each guard from the holding spot to its post or round
+  by the placed ACHR's keyword-less XLKR, and the markers chain on the same way (WhiterunGuardPatrolMarker1 > 5b > ... >
+  back to 1, 21 markers). Starfield reads it the same way (verified, Starfield.esm: Patrol [00002CE0] Path Start
+  defaults to Linked reference; Travel's Place to Travel to Near linked reference; 2069 of 2080 vanilla
+  PatrolIdleMarker [00002CE2] links have no keyword, XLKR = keyword u32 + reference u32). make_schedule writes each
+  actor's links and every marker on its chains (actors.json "links"); PluginSpike places them (LINKMARK: Starfield's
+  PatrolIdleMarker for an idle marker, XMarkerHeading [00000034] for a post, XMarker; furniture on a chain, e.g. the
+  Jarl's quarters' SoldierWallIdle, is the copy this build places, made persistent) with their links, and gives the
+  ACHRs theirs. Whiterun: 102 markers, 138 links, 41 linked ACHRs. Keyworded links (CWLinkGuardContested1,
+  DragonsreachPorchPatrol, the field officer's map / bed) are the civil war's and quests': left out.
+- **Templates:** CWPatrolAndGuardContestedHold (Skyrim's hold guards' package outside the civil war: PathStart =
+  linked reference, PointRadius 128) -> Starfield's Patrol; SitTarget (the guardhouse's bed and chair) -> Sit on the
+  linked reference. Patrol Start -> Path Start; Patrol Radius / PointRadius in metres (150 units = 2.14 m; it was
+  written as 150). A guard with no package left (the jail guards) patrols its linked reference. A post Skyrim gives as
+  a single marker is a Patrol along one point, as in Skyrim (supported hypothesis: Starfield holds a patrol at its
+  last point the way Skyrim does; check in game).
+- **All copies:** Skyrim places most guards more than once (Dragonsreach: six posts and the Jarl's quarters round from
+  one base). Every copy a new game shows, in the same cell, is placed with its own links (13 more: 30 guards in all);
+  one whose link is outside the converted area while the first has one is left out (GuardWhiterunImperialExterior's
+  post B and round B, by the stables).
+- **Outside the walls:** a guard's post in Tamriel gets a stand-in where one comes in through the nearest load door
+  (that door's destination's XTEL; within 4096 units): the gate guards and Exterior post A stand inside the main gate.
+  Townsfolk keep their own stand-in (near home).
+- **Force-greets left out:** a ForceGreet's Topic is not converted, so the copy kept its vanilla package's
+  (RI06_Sean_SceneInterruptedForceGreetPKG), and, always on and first, held the gate guard at the holding spot. Only he
+  had one.
+- **The jail:** Starfield's PRIS entry is five references (verified, CrimeFactionUC: prison marker, ship landing
+  marker, ship-cargo contraband, inventory contraband, companion wait marker; Mutagen FactionPrisons). Skyrim's
+  CrimeFactionWhiterun has JAIL = a PrisonMarker door [00000004] by Dragonsreach whose XTEL leads to
+  WhiterunPrisonMarker in WhiterunDragonsreachBasement; Starfield's PrisonMarkerNewAtlantis is the same base [00000004]
+  placed in the prison itself (verified both). So PluginSpike places Starfield's PrisonMarker at WhiterunPrisonMarker's
+  spot, an XMarkerHeading at WhiterunJailFollowerWaitMarker, and SkyrimWhiterun.esm overrides S2S_CrimeFactionWhiterun
+  (S2SGuards.esm cannot master SkyrimWhiterun.esm, which masters it) with one PRIS entry: those two and the stolen-goods
+  chest (STOL) for both contraband containers. No landing marker (Skyrim has none; unresolved what the engine does with
+  an empty one). The Imperial faction's prisons are outside the converted area: none.
+- **Townsfolk too:** Nazeem, Ysolda, Lars, Idolaf, Olfrid, Vignar, Brenuin, Amren, Belethor, Olfina, Mila, Adrianne and
+  Braith walk their Skyrim routes now (their Patrol Start was kept vanilla before, the radius 150 m).
+- In game: guards leave the holding spot for the gate, Dragonsreach's posts and the Jarl's quarters, the market, the
+  barracks; the day / night patrols walk their rounds; "go quietly" puts the player in Dragonsreach's jail.
+
 ### Decisions for the owner
 - Bounty amounts: Skyrim's numbers (steal a 10-gold item = 5 bounty) or scaled to Starfield's credits (x15)?
   Stage 1 uses Skyrim's (guard_convert --bounty starfield keeps CrimeFactionUC's).

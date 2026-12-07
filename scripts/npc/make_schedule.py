@@ -23,8 +23,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, "src"))
+sys.path.insert(0, HERE)
 
 from fo4sf import packages, skyrimnpc, skyrimrefs  # noqa: E402
+import ref_links  # noqa: E402
 
 U = 70.0
 FACE_PLUGIN = "S2SFaceTest.esm"           # face_fit.py --test-plugin's output, next to its faces.json
@@ -32,7 +34,12 @@ FACE_PLUGIN = "S2SFaceTest.esm"           # face_fit.py --test-plugin's output, 
 # Travel, Sit, Sleep, ...; Skyrim's SandboxWorking = travel, unlock doors, sandbox: Starfield's Sandbox procedure list)
 SKY_TO_SF = {"sandboxworking": "Sandbox", "sandbox": "Sandbox", "sleep": "Sleep", "travel": "Travel", "sit": "Sit",
              "eat": "Sandbox", "sandboxworkingmultilocation": "Sandbox", "carryanddropitem": "Sandbox",
-             "sandboxmultilocation": "Sandbox"}
+             "sandboxmultilocation": "Sandbox",
+             # 2026-12-06 (owner: Whiterun's guards bunched by Dragonsreach): Skyrim's hold guards' package outside the
+             # civil war is CWPatrolAndGuardContestedHold, a patrol along the guard's linked reference (a post: one
+             # marker); its contested-hold branch (CWLinkGuardContested*) has no counterpart and is not converted.
+             # SitTarget (the guardhouse's bed and chair, by linked reference) is Starfield's Sit
+             "cwpatrolandguardcontestedhold": "Patrol", "sittarget": "Sit"}
 # 2026-11-15 (owner: Faendal stays inside all day; his actors.json: FaendalWork7x12, SandboxWorkingMultiLocation, and
 # three CarryFirewood runs, CarryAndDropItem, left out for want of a Starfield template): Starfield has no
 # multi-location sandbox or carry procedure, so these become a Sandbox at their FIRST location input (the work spot /
@@ -51,8 +58,22 @@ FALLBACK_SANDBOX_RADIUS_M = 512 / 70.0
 # (the woodpile), CARRY_RADIUS_M around it (an assumption: Skyrim's carry has no radius).
 # Skyrim templates whose specific-reference input is the furniture / idle marker to use: Starfield's own template's
 # first single-reference input (Sit: Sit Target, UseIdleMarker: Marker) gets it
-FURNITURE_TARGET = ("sit", "useidlemarker")
-INPUT_ALIAS = {"eat": {"eatlocation": "location"}, "carryanddropitem": {"carrystart": "location"}}
+FURNITURE_TARGET = ("sit", "useidlemarker", "sittarget")
+# 2026-12-06: Skyrim's Patrol "Patrol Start" is Starfield's "Path Start" (verified, Starfield.esm Patrol [00002CE0]:
+# Path Start, Patrol Radius, Repeatable?, Start At Nearest?, ...); CWPatrolAndGuardContestedHold names them PathStart,
+# PointRadius, Repeatable, StartAtNearestPoint
+INPUT_ALIAS = {"eat": {"eatlocation": "location"}, "carryanddropitem": {"carrystart": "location"},
+               "patrol": {"patrolstart": "pathstart"},
+               "cwpatrolandguardcontestedhold": {"pointradius": "patrolradius", "startatnearestpoint": "startatnearest"}}
+# Skyrim templates left out whatever their inputs (2026-12-06, Whiterun's gate guard): a ForceGreet's Topic (what the NPC
+# says) is not converted, so the copy keeps its vanilla package's topic (RI06_Sean_SceneInterruptedForceGreetPKG), and,
+# always on and first, it held him at the holding spot (its wait location: where the package started) instead of the
+# gate (his next package)
+LEFT_OUT_TEMPLATES = {"forcegreet": "its Topic (what the NPC says) is not converted; the copy would play its vanilla "
+                                    "package's topic and hold the NPC where it started"}
+# float inputs that are distances: Skyrim units -> Starfield metres (Starfield's own Patrol Radius is 2.0; Skyrim's
+# guards' 150 units = 2.14 m; it was written as 150, i.e. 150 m)
+DISTANCE_FLOATS = {"patrolradius", "pointradius"}
 CARRY_RADIUS_M = 2.0
 # 2026-12-04 (owner: Severio Pelagia slept all day): a package whose place is outside the batch (his farm work, 8-20 at
 # Pelagia Farm outside Whiterun's walls) used to be left out, and in its hours the NPC had only "sleep any time" left.
@@ -77,6 +98,9 @@ NO_FURNITURE = {"allowwandering": True}
 # conditions not written yet) or on a script's state. Quest-driven packages come back when quests are converted.
 SETTLED_QUESTS = ("MQ102", "MQ102A", "DialogueRiverwoodIntroScene", "DialogueRiverwood_Revised")
 ENERGY_SCALE = 1.0
+PLAYER_REF = 0x14
+UNIQUE = 0x20                         # ACBS flags (xEdit TES5: Unique)
+GUARD_FACTION = "IsGuardFaction"      # every Skyrim guard's (town_npcs.py)
 ENERGY_MAX = 100.0
 
 
@@ -162,7 +186,10 @@ def condition_verdict(sky, pack_fid, world, speaker):
 
 
 def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=False, keep_furniture_only=False,
-                    ext_cells=None, world=None, speaker=None):
+                    ext_cells=None, world=None, speaker=None, links=None, guard=False):
+    """A Skyrim package as a Starfield one (actors.json row), or None (noted). links: a ref_links.Links, for patrol
+    starts naming a marker (its chain) and, for a guard (guard=True), stand-ins at the load door for posts outside the
+    converted area."""
     p = packages.parse_pack(sky.subs(pack_fid))
     if not keep_conditioned and p["owner_quest"]:
         notes.append(f"{p['edid']}: left out (quest / conditions decide when Skyrim runs it: owned by a quest)")
@@ -185,6 +212,9 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             return None
     tpl = packages.parse_pack(sky.subs(p["template"])) if p["template"] else None
     tname = (tpl or {}).get("edid") or ""
+    if tname.lower() in LEFT_OUT_TEMPLATES:
+        notes.append(f"{p['edid']}: left out: {LEFT_OUT_TEMPLATES[tname.lower()]}")
+        return None
     sf_name = SKY_TO_SF.get(tname.lower(), tname)
     sf = sf_tpls.get(sf_name.lower())
     if sf is None:
@@ -208,10 +238,23 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             # copied vanilla package kept its own target - a chair in Neon (CF06_Chair01Ref) - and they walked there
             ref = inp["value"]["value"]
             why = furniture_ref_missing(sky, ref, cell_names, ext_cells)
+            door = (links.stand_in(ref) if why and guard and links is not None and links.area(ref) is None
+                    else None)
+            if door and "travel" in sf_tpls:
+                # 2026-12-06: a guard's post outside the walls (Whiterun's gate guard: WhiterunGateGuardTravel, a
+                # SitTarget on a marker in Tamriel) -> a Travel to where one comes in through the nearest load door
+                notes.append(f"{p['edid']}: its furniture {sky.edid(ref) or f'{ref:08X}'} {why}: a Travel inside "
+                             f"the load door {links.nodes[door]['door']} instead")
+                return stand_in_travel(p, sf_tpls["travel"], links.nodes[door], door)
             if why:
                 drop = f"its furniture {sky.edid(ref) or f'{ref:08X}'} {why}"
                 continue
             inputs[str(furn_idx)] = {"kind": "ref", "source": skyrimrefs.formkey(ref, "Skyrim.esm"), "skyrim": name}
+            continue
+        if furn_idx is not None and str(furn_idx) not in inputs and is_linked_ref(inp):
+            # 2026-12-06: SitTarget by linked reference (Whiterun's guardhouse: the guard's bed / chair): the NPC's own
+            # link, which PluginSpike points at the furniture it places
+            inputs[str(furn_idx)] = {"kind": "linked_ref", "keyword": None, "skyrim": name}
             continue
         target = by_name.get(alias.get(norm(name), norm(name)))
         v = inp["value"]
@@ -229,12 +272,27 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             skipped.append(f"{name or idx} ({inp['type']})")
             continue
         t = inp["type"].lower()
+        if t in ("singleref", "targetselector") and is_linked_ref(inp):
+            # the NPC's own (keyword-less) linked reference: PluginSpike gives the ACHR Skyrim's links (ref_links)
+            inputs[str(target)] = {"kind": "linked_ref", "keyword": None, "skyrim": name}
+            continue
+        if (t in ("singleref", "targetselector") and is_specific_ref(inp) and links is not None
+                and norm(sf_names.get(target)) == "pathstart"):
+            # a patrol starting at a named marker (Nazeem's, Ysolda's walks): that marker and its chain
+            k = links.route(v["value"], p["edid"])
+            if k:
+                inputs[str(target)] = {"kind": "chain_ref", "source": k, "skyrim": name}
+            else:
+                skipped.append(f"{name or idx} (its start is outside the converted area)")
+            continue
         if t == "bool":
             inputs[str(target)] = {"kind": "bool", "value": bool(v), "skyrim": name}
         elif t == "float":
             f = float(v)
             if norm(name) == "energy":
                 f = round(min(max(f * ENERGY_SCALE, 0.0), ENERGY_MAX), 4)
+            elif norm(name) in DISTANCE_FLOATS:
+                f = round(f / U, 3)
             inputs[str(target)] = {"kind": "float", "value": f, "skyrim": name}
         elif t in ("int", "integer"):
             inputs[str(target)] = {"kind": "int", "value": int(v), "skyrim": name}
@@ -249,6 +307,20 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
                         # outdoors, in the converted exterior: PluginSpike places a persistent XMarker there (EXTERIOR_DIR)
                         loc.update(type="near_exterior_reference", source=skyrimrefs.formkey(v["value"], "Skyrim.esm"),
                                    pos=pos, rot=rot, base=(info.get("base") or {}).get("edid"), cell="exterior")
+                        inputs[str(target)] = loc
+                        continue
+                    door = (links.stand_in(v["value"]) if guard and links is not None and v["value"] != PLAYER_REF
+                            else None)
+                    if door:
+                        # 2026-12-06 (owner: the gate guards stood by Dragonsreach with the rest): a guard's post
+                        # outside the walls (Tamriel) -> where one comes in through the nearest load door
+                        node = links.nodes[door]
+                        loc.update(type="near_exterior_reference", source=door, pos=node["pos"], rot=node["rot"],
+                                   base="XMarker", cell="exterior",
+                                   stand_in=f"near a reference in {where or 'the exterior'}, outside the batch: "
+                                            f"inside the load door {node['door']}")
+                        notes.append(f"{p['edid']}: its location {name} is outside the converted area: inside the "
+                                     f"load door {node['door']} instead")
                         inputs[str(target)] = loc
                         continue
                     loc.update(type="near_editor_location", radius_m=min(loc["radius_m"], STAND_IN_RADIUS_M) or STAND_IN_RADIUS_M,
@@ -296,6 +368,13 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             "skyrim_schedule": p["schedule"], "speed": p["speed"],
             "skyrim_template": tname, "sf_template": sf_name, "sf_template_form": f"{sf['form']:08X}",
             "conditions_dropped": p["conditions"], "inputs": inputs}
+
+
+def is_linked_ref(inp) -> bool:
+    """A package input naming the NPC's own keyword-less linked reference (SingleRef 'Linked reference', no keyword)."""
+    v = inp.get("value")
+    return ((inp.get("type") or "").lower() in ("targetselector", "singleref") and isinstance(v, dict)
+            and v.get("type") == 3 and not v.get("value"))
 
 
 def is_specific_ref(inp) -> bool:
@@ -381,8 +460,39 @@ def fallback_sandbox(edid, sf_tpl):
             "sf_template_form": f"{sf_tpl['form']:08X}", "conditions_dropped": 0, "inputs": inputs}
 
 
-def load_sf_templates(path):
-    """({template EditorID lower: {form, pack}}, XMarker STAT FormID or None) of Starfield.esm."""
+def stand_in_travel(p, sf_tpl, node, door):
+    """A Starfield Travel package to a stand-in node (ref_links: inside a load door), in the Skyrim package's hours."""
+    locs = location_indexes(sf_tpl)
+    inputs = {}
+    if locs:
+        inputs[str(locs[0])] = {"kind": "location", "radius_m": 1.0, "type": "near_exterior_reference", "source": door,
+                                "pos": node["pos"], "rot": node["rot"], "base": "XMarker", "cell": "exterior",
+                                "skyrim": "(stand-in: its post is outside the converted area)"}
+    return {"edid": "S2S_" + p["edid"], "skyrim": p["edid"], "schedule": sf_schedule(p["schedule"]),
+            "skyrim_schedule": p["schedule"], "speed": p["speed"], "skyrim_template": "(stand-in)",
+            "sf_template": "Travel", "sf_template_form": f"{sf_tpl['form']:08X}",
+            "conditions_dropped": p["conditions"], "inputs": inputs}
+
+
+def fallback_patrol(edid, sf_tpl):
+    """A Starfield Patrol package along the NPC's own linked reference, any time, for an NPC none of whose Skyrim
+    packages converted but which Skyrim links to a post / patrol (2026-12-06: Whiterun's jail guards have no package
+    of their own and link to the jail's patrol markers and chair); None without a reference input on the template."""
+    idx = target_index(sf_tpl)
+    if idx is None:
+        return None
+    inputs = {str(idx): {"kind": "linked_ref", "keyword": None,
+                         "skyrim": "(fallback: none of its packages converted; its linked reference)"}}
+    return {"edid": f"S2S_{edid}FallbackPatrol", "skyrim": None,
+            "schedule": {"month": 0, "day_of_week": -1, "date": 0, "hour": -1, "minute": -1, "duration_min": 0},
+            "skyrim_schedule": None, "speed": 0, "skyrim_template": None, "sf_template": "Patrol",
+            "sf_template_form": f"{sf_tpl['form']:08X}", "conditions_dropped": 0, "inputs": inputs}
+
+
+def load_sf_templates(path, markers=None):
+    """({template EditorID lower: {form, pack}}, XMarker STAT FormID or None) of Starfield.esm. markers: a dict to fill
+    with the patrol / post marker bases PluginSpike places for linked chains ("patrol_marker": IDLM PatrolIdleMarker,
+    "xmarker_heading": STAT XMarkerHeading; FormID or None)."""
     ix = packages.Index(path)
     out, xmarker = {}, None
     try:
@@ -394,9 +504,75 @@ def load_sf_templates(path):
             xmarker = 0x3B
         else:
             xmarker = ix.find_edid(b"STAT", "XMarker")
+        if markers is not None:
+            markers["patrol_marker"] = ix.find_edid(b"IDLM", "PatrolIdleMarker")
+            markers["prison_marker"] = ix.find_edid(b"DOOR", "PrisonMarker")
+            markers["xmarker_heading"] = ix.find_edid(b"STAT", "XMarkerHeading")
     finally:
         ix.close()
     return out, xmarker
+
+
+def jails(sky, faces_paths, links, notes):
+    """The prison of each crime faction guard_convert.py made (its guards.json "crime_factions", among --faces), from
+    Skyrim's FACT (2026-12-06, owner: "i can pay a fine but when they try to take me to jail they just keep entering
+    dialogue"; docs/npc/guards.md stage 2): Starfield's PRIS entry is five references (verified, CrimeFactionUC: prison
+    marker, ship landing marker, ship-cargo contraband container, inventory contraband container, companion wait
+    marker); Skyrim's FACT has JAIL (a PrisonMarker door [00000004] whose XTEL leads into the cell, e.g.
+    WhiterunPrisonMarker in WhiterunDragonsreachBasement), WAIT (the followers' marker), STOL (the stolen-goods chest)
+    and PLCN (the player's belongings while jailed: no Starfield counterpart). Rows for prisons in the converted area:
+    {"faction": {plugin, path, form_id, edid}, "prison": {source, pos, rot, cell}, "wait": {...} or None,
+     "contraband": STOL's {...} or None}."""
+    out = []
+    for path in faces_paths or ():
+        try:
+            with open(path, encoding="utf-8") as fh:
+                g = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        for cf in g.get("crime_factions") or ():
+            fac = sky.find_edid(b"FACT", cf.get("skyrim") or "")
+            if fac is None:
+                continue
+            fields = {s: struct.unpack_from("<I", d)[0] for s, d in sky.subs(fac)
+                      if s in (b"JAIL", b"WAIT", b"STOL", b"PLCN") and len(d) >= 4}
+            jail = fields.get(b"JAIL")
+            if not jail:
+                continue
+            xtel = next((d for s, d in sky.subs(jail) if s == b"XTEL" and len(d) >= 4), None)
+            spot = struct.unpack_from("<I", xtel)[0] if xtel else jail
+            if links.area(spot) is None:
+                notes.append(f"{cf.get('edid')}: its prison {sky.edid(spot) or f'{spot:08X}'} is in "
+                             f"{links.where(spot)}, outside the converted area: no prison yet")
+                continue
+
+            def row(r):
+                pos, rot = ref_place(sky, r)
+                return {"source": skyrimrefs.formkey(r, "Skyrim.esm"), "pos": pos, "rot": rot, "cell": links.area(r),
+                        "skyrim": sky.edid(r)} if pos is not None and links.area(r) is not None else None
+            wait = fields.get(b"WAIT")
+            stol = fields.get(b"STOL")
+            out.append({"faction": {"plugin": g.get("plugin"), "path": os.path.join(os.path.dirname(path),
+                                                                                       g.get("plugin") or ""),
+                                    "form_id": cf.get("form_id"), "edid": cf.get("edid"), "skyrim": cf.get("skyrim")},
+                        "prison": row(spot), "wait": row(wait) if wait else None,
+                        "contraband": row(stol) if stol else None})
+            notes.append(f"{cf.get('edid')}: prison {sky.edid(spot) or f'{spot:08X}'} in {links.area(spot)}"
+                         + (f", followers wait at {sky.edid(wait) or f'{wait:08X}'}" if wait else "")
+                         + (f", contraband into {stol:08X}" if stol else ""))
+    return out
+
+
+def is_guard(sky, fid):
+    """Whether a Skyrim NPC is a guard: in IsGuardFaction, on its record or its factions template's."""
+    seen = set()
+    while fid and fid not in seen and sky.kind(fid) == "NPC_" and len(seen) < 8:
+        seen.add(fid)
+        n = skyrimnpc.parse_npc(sky.subs(fid), fid)
+        if not (n["template"] and n["template_flags"] & skyrimnpc.TEMPLATE_FACTIONS):
+            return any(sky.edid(f) == GUARD_FACTION for f, _r in n["factions"])
+        fid = n["template"]
+    return False
 
 
 def pick_template(faces, edid, female):
@@ -479,7 +655,8 @@ def main(argv=None):
                     with open(line, encoding="utf-8") as c:
                         cell_names.add(json.load(c)["cell"])
     faces = load_faces(a.faces, a.face_plugin) if a.faces else None
-    sf_tpls, xmarker = load_sf_templates(a.starfield)
+    sf_markers = {}
+    sf_tpls, xmarker = load_sf_templates(a.starfield, sf_markers)
     if xmarker is None:
         notes.append("Starfield.esm has no STAT XMarker: package locations near Skyrim markers will not work")
     sky = packages.Index(a.skyrim)
@@ -499,6 +676,7 @@ def main(argv=None):
         else:
             notes.append(f"exterior: no {fp}; outdoor package locations left out")
     actors = []
+    links = ref_links.Links(sky, cell_names, ext_cells)
     try:
         for edid in [e.strip() for n in a.npc for e in n.split(",") if e.strip()]:
             fid = sky.find_edid(b"NPC_", edid)
@@ -515,6 +693,8 @@ def main(argv=None):
                 if next((struct.unpack_from("<I", d)[0] for s, d in sky.subs(r) if s == b"NAME" and len(d) == 4),
                         None) == fid:
                     placed.append(r)
+            # 2026-12-06: a reference a new game shows first (Skyrim places some guards twice, once per civil war side)
+            placed.sort(key=lambda r: not ref_links.shown_at_start(sky, r))
             spot = None
             for r in placed:
                 c = sky.edid(sky.cell_of.get(r, 0) or 0)
@@ -533,6 +713,8 @@ def main(argv=None):
                             spot = {"cell": "exterior", "pos": pos, "rot": rot,
                                     "source": skyrimrefs.formkey(r, "Skyrim.esm")}
                             break
+            if spot is not None:
+                spot_ref = int(spot["source"].split(":")[0], 16)
             if spot is None:
                 notes.append(f"{edid}: not placed in any cell of the batch ({sorted(cell_names)})"
                              + ("" if ext_cells else " (outdoors needs --exterior)") + "; left out")
@@ -542,8 +724,27 @@ def main(argv=None):
             if not tpl:
                 notes.append(f"{edid}: {why}; give --faces or --template-npc")
                 continue
+            guard = is_guard(sky, fid)
             pk = [convert_package(sky, sf_tpls, p, cell_names, notes, a.keep_conditioned,
-                                  a.keep_furniture_only, ext_cells, world, npc) for p in src["packages"]]
+                                  a.keep_furniture_only, ext_cells, world, npc, links, guard) for p in src["packages"]]
+            # 2026-12-06 (owner: Whiterun's guards "all congrogate in one area"): Skyrim's guards are stored at a holding
+            # spot and sent to their post / round by the placed reference's linked reference; the ACHR keeps its links
+            own_links = links.actor_links(spot_ref, edid)
+            more = []
+            if not npc.get("flags", 0) & UNIQUE:
+                # Skyrim places a guard more than once (Dragonsreach's: six posts): every copy a new game shows, in
+                # the same cell, each with its own links; one without a link while the first has one would only stand
+                # at the holding spot (left out, noted)
+                for r in placed:
+                    if r == spot_ref or not ref_links.shown_at_start(sky, r) or links.area(r) != links.area(spot_ref):
+                        continue
+                    rl = links.actor_links(r, f"{edid} {r:06X}")
+                    if own_links and not rl:
+                        notes.append(f"{edid}: its copy {r:06X} has no link inside the converted area; left out")
+                        continue
+                    rpos, rrot = ref_place(sky, r)
+                    more.append({"source": skyrimrefs.formkey(r, "Skyrim.esm"), "pos": rpos, "rot": rrot,
+                                 "links": rl})
             for n, (ref, hour, minutes) in enumerate(sit_at.get(edid.lower(), [])):
                 rfid = int(ref.split(":")[0], 16)
                 rpos, rrot = ref_place(sky, rfid)
@@ -566,6 +767,11 @@ def main(argv=None):
                     notes.append(f"{edid}: --sit-at {ref}: Starfield.esm has no Sit template with a reference input")
                 else:
                     pk.insert(n, sp)
+            if not any(pk) and own_links and "patrol" in sf_tpls:
+                fb = fallback_patrol(edid, sf_tpls["patrol"])
+                if fb:
+                    pk.append(fb)
+                    notes.append(f"{edid}: none of its packages converted; a patrol along its linked reference instead")
             if not any(pk) and "sandbox" in sf_tpls:
                 fb = fallback_sandbox(edid, sf_tpls["sandbox"])
                 if fb:
@@ -576,7 +782,8 @@ def main(argv=None):
                   "template_npc": tpl, "template_why": why, **spot, "packages": [p for p in pk if p],
                   # 2026-11-30: its Skyrim factions, so furniture a faction owns (the throne: JobJarlFaction; household
                   # beds) is its own as in Skyrim (PluginSpike adds those that own furniture)
-                  "factions": [{"skyrim": sky.edid(f), "rank": r} for f, r in npc["factions"] if sky.edid(f)]}
+                  "factions": [{"skyrim": sky.edid(f), "rank": r} for f, r in npc["factions"] if sky.edid(f)],
+                  "links": own_links, "more": more}
             fn = face_npc(faces, edid, a.faces[0], a.face_plugin) if a.faces else None
             if fn:
                 ac["face_npc"] = fn
@@ -584,16 +791,25 @@ def main(argv=None):
                 notes.append(f"{edid}: no face-test NPC of its own in faces.json (run face_fit.py with --npc {edid}); "
                              "a generic copy of the template")
             actors.append(ac)
+        prisons = jails(sky, a.faces, links, notes)
     finally:
         sky.close()
+    notes += links.notes
+    hexid = lambda f: None if f is None else f"{f:08X}"                    # noqa: E731
     out = os.path.join(a.work, "actors.json")
     with open(out, "w", encoding="utf-8") as fh:
-        json.dump({"actors": actors, "notes": notes,
-                   "xmarker": None if xmarker is None else f"{xmarker:08X}"}, fh, indent=1)
+        # links: the markers the actors' links and patrol starts chain through (ref_links), placed by PluginSpike
+        json.dump({"actors": actors, "notes": notes, "xmarker": hexid(xmarker),
+                   "patrol_marker": hexid(sf_markers.get("patrol_marker")),
+                   "xmarker_heading": hexid(sf_markers.get("xmarker_heading")),
+                   "prison_marker": hexid(sf_markers.get("prison_marker")), "links": links.nodes,
+                   "jails": prisons}, fh, indent=1)
     for ac in actors:
         look = (f"its face-test NPC {ac['face_npc']['form_id']} in {ac['face_npc']['plugin']}" if ac.get("face_npc")
                 else f"copy of Starfield NPC {ac['template_npc']}: {ac['template_why']}")
-        print(f"{ac['skyrim']} in {ac['cell']} at {ac['pos']} ({look}):")
+        print(f"{ac['skyrim']} in {ac['cell']} at {ac['pos']} ({look})"
+              + (f", {len(ac['links'])} link(s)" if ac.get("links") else "")
+              + (f", {len(ac['more'])} more placed" if ac.get("more") else "") + ":")
         for p in ac["packages"]:
             s = p["schedule"] or {}
             ins = ", ".join(f"{v['skyrim']}={v.get('value', v.get('type', v.get('source')))}" for v in p["inputs"].values())
@@ -601,7 +817,8 @@ def main(argv=None):
                   f"{s.get('duration_min')} min; inputs {ins}")
     for n in notes:
         print("  note: " + n)
-    print(f"XMarker in Starfield.esm: {'none' if xmarker is None else f'{xmarker:08X}'}")
+    print(f"XMarker in Starfield.esm: {'none' if xmarker is None else f'{xmarker:08X}'}; linked markers: "
+          f"{len(links.nodes)}")
     print(f"-> {out}")
     return 0 if actors else 1
 

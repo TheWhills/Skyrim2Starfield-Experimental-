@@ -3193,6 +3193,21 @@ texture (drops Skyrim's albedo factor).
   could no longer sleep in it); turning the NIF root (the game sets a placed model's root to the reference's
   transform). --bed-layout marker_turn keeps the old rule for an A/B.
 
+## 2026-12-06: Skyrim's linked references carry over; packages keep reading them (Claude)
+- Decision: make_schedule (ref_links.py) writes each placed NPC's keyword-less XLKR and the marker chains they lead to
+  into actors.json, and PluginSpike places those markers with their links and links the ACHRs; packages whose Skyrim
+  input is "Linked reference" stay so in Starfield (PackageTargetLinkedReference). Every copy of a non-unique NPC a new
+  game shows in the same cell is placed, each with its own links. A guard's post outside the converted area stands in
+  at the nearest load door's arrival spot. The jail: SkyrimWhiterun.esm overrides the guards' crime faction with a PRIS
+  entry built from Skyrim's JAIL destination, WAIT and STOL.
+- Why: owner, first guard run: every guard stood at Skyrim's holding spot. That is how Skyrim stores them; posts and
+  rounds are linked references, and Starfield's Patrol / Travel read linked references the same way (verified), so
+  shared packages keep working across copies. The crime faction is overridden where the prison references live because
+  S2SGuards.esm cannot master the plugin that masters it.
+- Alternatives: one package per guard naming its marker as a specific reference (a package per copy, no shared
+  packages; patrol chains still need XLKR); copying the markers into S2SGuards.esm (wrong plugin: the cells are
+  SkyrimWhiterun.esm's); a sandbox around each post (no rounds).
+
 ## 2026-12-06: guards are their face NPC plus Starfield's guard parts (Claude)
 - Decision: guard_convert.py builds each Skyrim town guard (a non-unique NPC in IsGuardFaction that a new game shows)
   from the face-test NPC of one of the faces its leveled list gives, with GuardFaction, GuardKeyword, the class / AI

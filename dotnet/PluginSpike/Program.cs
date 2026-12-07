@@ -773,6 +773,141 @@ FormKey CellMarker(string skyCell, string srcRef, JsonElement v)
     return m.FormKey;
 }
 
+// Linked references (2026-12-06, owner: Whiterun's guards "all congrogate in one area, dont seem to follow the actual
+// routine"; scripts/npc/ref_links.py, docs/npc/guards.md): Skyrim stores its guards at a holding spot and sends each to
+// its post / round through the placed reference's keyword-less linked reference, the patrol markers chained on the
+// same way; Starfield's Patrol and Travel templates read the NPC's linked reference too (verified: Patrol [00002CE0]
+// Path Start, Travel [00002CB0] Place to Travel; 2069 of 2080 vanilla PatrolIdleMarker links keyword-less).
+// actors.json "links": {Skyrim source: {kind, cell, pos, rot, links: [next source]}}: each node placed once (LINKMARK:
+// Starfield's PatrolIdleMarker for an idle marker, XMarkerHeading for a post, XMarker; furniture: the copy this build
+// places, made persistent) with its own links; actors' "links" and patrol starts ("chain_ref") point into them.
+var linkNodes = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+if (actorsRoot is JsonElement lnr && lnr.TryGetProperty("links", out var lnj) && lnj.ValueKind == JsonValueKind.Object)
+    foreach (var kv in lnj.EnumerateObject()) linkNodes[kv.Name] = kv.Value.Clone();
+var linkFurniture = new HashSet<string>(linkNodes.Where(kv => kv.Value.GetProperty("kind").GetString() == "furniture").Select(kv => kv.Key),
+                                        StringComparer.OrdinalIgnoreCase);
+FormKey SfMarkerBase(string prop, uint fallback) => new(sfEsm, actorsRoot is JsonElement mr && mr.TryGetProperty(prop, out var mj)
+    && mj.ValueKind == JsonValueKind.String ? Convert.ToUInt32(mj.GetString(), 16) & 0xFFFFFF : fallback);
+var patrolMarkerBase = SfMarkerBase("patrol_marker", 0x002CE2);      // Starfield.esm PatrolIdleMarker (IDLM)
+var xMarkerHeading = SfMarkerBase("xmarker_heading", 0x000034);       // Starfield.esm XMarkerHeading (STAT)
+var linkFor = new Dictionary<string, FormKey>(StringComparer.OrdinalIgnoreCase);
+int linkMarkersPlaced = 0, linksWritten = 0;
+void AddLink(IList<LinkedReferences> to, FormKey target)
+{
+    if (to.Any(l => l.Reference.FormKey == target && l.KeywordOrReference.IsNull)) return;
+    var l = new LinkedReferences();
+    l.Reference.SetTo(target);
+    to.Add(l);
+    linksWritten++;
+}
+FormKey? LinkNode(string src, List<string> notes)
+{
+    if (linkFor.TryGetValue(src, out var known)) return known;
+    if (!linkNodes.TryGetValue(src, out var node)) { notes.Add($"link {src}: not in actors.json links; no link"); return null; }
+    var kind = node.GetProperty("kind").GetString();
+    var nodeCell = node.GetProperty("cell").GetString()!;
+    if (kind == "furniture")
+    {
+        if (placedAll.TryGetValue(src, out var fpo))
+        {
+            linkFor[src] = fpo.FormKey;
+            foreach (var nx in node.GetProperty("links").EnumerateArray())
+                if (LinkNode(nx.GetString()!, notes) is FormKey nk) AddLink(fpo.LinkedReferences, nk);
+            return fpo.FormKey;
+        }
+        if (PlacedFurnitureKey(src) is FormKey later)
+        {
+            // placed further on (a cell not built yet): linked to, its own onward links left out
+            notes.Add($"link {src}: furniture placed later ({later}); its onward links left out");
+            return linkFor[src] = later;
+        }
+        notes.Add($"link {src}: furniture not placed by this build; a heading marker at its spot instead");
+    }
+    var mbase = kind == "patrol" ? patrolMarkerBase : kind == "marker" ? xMarker : xMarkerHeading;
+    var m = new PlacedObject(Id($"LINKMARK:{src}"), release)
+        { Base = new FormLinkNullable<IPlaceableObjectGetter>(mbase), Rotation = Rot(node.GetProperty("rot")) };
+    m.MajorRecordFlagsRaw |= 0x400;                                       // persistent, as package targets are
+    linkFor[src] = m.FormKey;                                             // before its links: chains loop
+    if (nodeCell == "exterior") extMarkers.Add((m, node.GetProperty("pos").Clone()));
+    else
+    {
+        m.Position = Pos(node.GetProperty("pos"));
+        if (builtCells.TryGetValue(nodeCell, out var built)) built.Persistent.Add(m);
+        else
+        {
+            if (!pendingMarkers.TryGetValue(nodeCell, out var list)) pendingMarkers[nodeCell] = list = new List<PlacedObject>();
+            list.Add(m);
+        }
+    }
+    sourceMap["LINK:" + src] = m.FormKey.ToString();
+    linkMarkersPlaced++;
+    foreach (var nx in node.GetProperty("links").EnumerateArray())
+        if (LinkNode(nx.GetString()!, notes) is FormKey nk) AddLink(m.LinkedReferences, nk);
+    return m.FormKey;
+}
+
+// The jail (2026-12-06, owner: "i can pay a fine but when they try to take me to jail they just keep entering
+// dialogue"; make_schedule.py jails(), docs/npc/guards.md stage 2): the guards' crime faction (guard_convert.py's, in
+// S2SGuards.esm) had no prison (PRIS), so "go to jail" had nowhere to go. actors.json "jails": per faction Skyrim's
+// prison spot (its JAIL marker's teleport destination), the followers' wait marker and the stolen-goods chest. Placed
+// here as Starfield's PrisonMarker [00000004] (the same hard-coded door base as Skyrim's, verified both games) and an
+// XMarkerHeading, and this plugin overrides the faction with one PRIS entry: prison marker, companion wait marker,
+// the chest for both contraband containers; no ship landing marker (Skyrim has none; unresolved what the engine does).
+var prisonMarkerBase = SfMarkerBase("prison_marker", 0x000004);
+bool jailsPlaced = false;
+void PlaceJails()
+{
+    if (jailsPlaced || actorsRoot is not JsonElement jr || !jr.TryGetProperty("jails", out var jj) || jj.ValueKind != JsonValueKind.Array) return;
+    jailsPlaced = true;
+    foreach (var j in jj.EnumerateArray())
+    {
+        var fj = j.GetProperty("faction");
+        var fpath = fj.GetProperty("path").GetString()!;
+        var fkey = new FormKey(ModKey.FromNameAndExtension(fj.GetProperty("plugin").GetString()!),
+                               Convert.ToUInt32(fj.GetProperty("form_id").GetString(), 16) & 0xFFFFFF);
+        var vf = FacePlugin(fpath)?.Factions.FirstOrDefault(f => f.FormKey == fkey);
+        if (vf == null) { Console.WriteLine($"jail: faction {fkey} not in {fpath}; no prison"); continue; }
+        Cell? CellOf(JsonElement row) => builtCells.TryGetValue(row.GetProperty("cell").GetString()!, out var bc) ? bc : null;
+        FormKey? Mark(JsonElement row, FormKey mbase)
+        {
+            if (row.ValueKind != JsonValueKind.Object) return null;
+            var src = row.GetProperty("source").GetString()!;
+            var m = new PlacedObject(Id($"JAIL:{src}"), release)
+                { Base = new FormLinkNullable<IPlaceableObjectGetter>(mbase), Rotation = Rot(row.GetProperty("rot")) };
+            m.MajorRecordFlagsRaw |= 0x400;
+            if (row.GetProperty("cell").GetString() == "exterior") extMarkers.Add((m, row.GetProperty("pos").Clone()));
+            else if (CellOf(row) is Cell bc) { m.Position = Pos(row.GetProperty("pos")); bc.Persistent.Add(m); }
+            else { Console.WriteLine($"jail: {src}'s cell {row.GetProperty("cell").GetString()} not built; not placed"); return null; }
+            sourceMap["JAIL:" + src] = m.FormKey.ToString();
+            return m.FormKey;
+        }
+        if (Mark(j.GetProperty("prison"), prisonMarkerBase) is not FormKey prison) continue;
+        var wait = j.TryGetProperty("wait", out var wj) ? Mark(wj, xMarkerHeading) : null;
+        FormKey? contraband = null;
+        if (j.TryGetProperty("contraband", out var cj) && cj.ValueKind == JsonValueKind.Object
+            && placedAll.TryGetValue(cj.GetProperty("source").GetString()!, out var chest))
+        {
+            contraband = chest.FormKey;
+            // persistent, as anything a record names (it was placed as a cell's temporary reference)
+            if ((chest.MajorRecordFlagsRaw & 0x400) == 0 && CellOf(cj) is Cell cc && cc.Temporary.Remove(chest))
+            {
+                chest.MajorRecordFlagsRaw |= 0x400;
+                cc.Persistent.Add(chest);
+            }
+        }
+        var fac = (Faction)vf.DeepCopy();
+        var pr = new FactionPrisons();
+        pr.PrisonDoorMarker.SetTo(prison);
+        if (wait is FormKey wk) pr.CompanionWaitMarker.SetTo(wk);
+        if (contraband is FormKey ck) { pr.InventoryContraband.SetTo(ck); pr.CargoContraband.SetTo(ck); }
+        fac.Prisons = new ExtendedList<FactionPrisons> { pr };                // guard_convert drops CrimeFactionUC's (none)
+        mod.Factions.Add(fac);
+        Console.WriteLine($"jail: {vf.EditorID} {fkey} overridden with a prison: PrisonMarker {prison} in "
+            + $"{j.GetProperty("prison").GetProperty("cell").GetString()}, wait marker {(wait?.ToString() ?? "none")}, "
+            + $"contraband chest {(contraband?.ToString() ?? "none")}; no ship landing marker");
+    }
+}
+
 // Packages Skyrim shares between NPCs (2026-11-12, owner's Riverwood build: AlvorSigridDortheEat20x1 is Alvor's, Sigrid's
 // and Dorthe's; the second copy stopped the build on a duplicate EditorID): built once and linked from each NPC, as in
 // Skyrim. When the same package comes out different for another NPC (its converted inputs, or its cell for "in cell"),
@@ -917,6 +1052,11 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                                 notes.Add($"{edid}: near the NPC {srcX} ({actorExtKey}): follows them, as in Skyrim");
                                 break;
                             }
+                            if (linkNodes.ContainsKey(srcX) && LinkNode(srcX, notes) is FormKey lnk)
+                            {
+                                target = new LocationTarget { Link = new FormLink<IPlacedGetter>(lnk) };
+                                break;
+                            }
                             if (!extMarkerFor.TryGetValue(srcX, out var mk))
                             {
                                 var m = new PlacedObject(Id($"EXTMARK:{srcX}"), release)
@@ -954,6 +1094,23 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                     var r = v.GetProperty("radius_m").GetSingle();
                     notes.Add($"{edid}: location radius {r} m (the vanilla value's raw bits {old:X8} = {BitConverter.UInt32BitsToSingle(old)} as a float)");
                     l.Location = new LocationTargetRadius { Target = target, Radius = BitConverter.SingleToUInt32Bits(r), CollectionIndex = l.Location.CollectionIndex };
+                    break;
+                }
+                // 2026-12-06: the NPC's own linked reference (Patrol's Path Start, Sit's Sit Target): the ACHR gets
+                // Skyrim's links below
+                case "linked_ref" when d is PackageDataTarget lt:
+                    lt.Target = new PackageTargetLinkedReference();
+                    notes.Add($"{edid}: input {idx} -> the NPC's linked reference");
+                    break;
+                // a patrol starting at a named marker (make_schedule: Nazeem's, Ysolda's walks): that marker, chained on
+                case "chain_ref" when d is PackageDataTarget ct:
+                {
+                    var csrc = v.GetProperty("source").GetString()!;
+                    if (LinkNode(csrc, notes) is not FormKey ck) { notes.Add($"{edid}: input {idx}: no marker for {csrc}; vanilla kept"); break; }
+                    var cr = new PackageTargetSpecificReference();
+                    cr.Reference.SetTo(ck);
+                    ct.Target = cr;
+                    notes.Add($"{edid}: input {idx} -> the patrol marker {ck} (Skyrim {csrc}) and its chain");
                     break;
                 }
                 // make_schedule --sit-at (2026-11-16): a Sit package's furniture, a Skyrim reference this build places
@@ -1019,6 +1176,33 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
     placedActorRef[sk] = achr.FormKey;
     placedActorAt[sk] = (cell, achr.Position);
     sourceMap[ac.GetProperty("source").GetString()!] = achr.FormKey.ToString();
+    // its Skyrim links (2026-12-06), and Skyrim's other copies of it in the same cell, each with its own (a guard
+    // placed once per post: Dragonsreach's six)
+    void LinkActor(PlacedNpc who, JsonElement row)
+    {
+        if (!row.TryGetProperty("links", out var lj) || lj.ValueKind != JsonValueKind.Array) return;
+        foreach (var l in lj.EnumerateArray())
+            if (LinkNode(l.GetProperty("target").GetString()!, notes) is FormKey lk) AddLink(who.LinkedReferences, lk);
+    }
+    LinkActor(achr, ac);
+    int copies = 0;
+    if (ac.TryGetProperty("more", out var morej) && morej.ValueKind == JsonValueKind.Array)
+        foreach (var mo in morej.EnumerateArray())
+        {
+            var msrc = mo.GetProperty("source").GetString()!;
+            var copy = new PlacedNpc(Id($"ACHR:{cellName}:{sk}:{msrc}"), release)
+            {
+                Base = new FormLinkNullable<INpcGetter>(npc.FormKey),
+                Position = (posOf ?? new Func<JsonElement, P3Float>(Pos))(mo.GetProperty("pos")), Rotation = Rot(mo.GetProperty("rot")),
+            };
+            copy.MajorRecordFlagsRaw |= 0x400;
+            cell.Persistent.Add(copy);
+            LinkActor(copy, mo);
+            sourceMap[msrc] = copy.FormKey.ToString();
+            copies++;
+        }
+    if (copies > 0) notes.Add($"{copies} more of it placed (Skyrim's other copies in this cell)");
+    if (achr.LinkedReferences.Count > 0) notes.Add($"linked to {string.Join(", ", achr.LinkedReferences.Select(l => l.Reference.FormKey.ToString()))}");
     sourceMap["NPC_:" + sk] = npc.FormKey.ToString();
     Console.WriteLine($"actor {sk}: NPC {npc.FormKey} ({lookNote}), {npc.Packages.Count} packages, placed {achr.FormKey} in {cellName}");
     Console.WriteLine("  " + npcNote);
@@ -1729,7 +1913,8 @@ foreach (var cellPath in cellPaths)
             var sc = r.GetProperty("scale").GetSingle();
             if (Math.Abs(sc - 1f) > 1e-4) fo.Scale = sc;
             // a reference an NPC package names is persistent, as package targets are (XMarker above)
-            if (r.GetProperty("persistent").GetBoolean()) { fo.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(fo); }
+            // and furniture a guard's linked reference names (2026-12-06: the guardhouse's bed and chair, the jail's chairs)
+            if (r.GetProperty("persistent").GetBoolean() || linkFurniture.Contains(src)) { fo.MajorRecordFlagsRaw |= 0x400; cell.Persistent.Add(fo); }
             else cell.Temporary.Add(fo);
             placedBySource[src] = fo.FormKey;
             placedAll[src] = fo;
@@ -2096,6 +2281,7 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
                 PlaceActor(tco, "exterior", ac, everywhere, ExtPos, exterior: true);
                 outdoorActors++;
             }
+        PlaceJails();                                                   // its outdoor wait marker goes out with these
         foreach (var (em, ep) in extMarkers) { em.Position = ExtPos(ep); tco.Persistent.Add(em); }
         if (outdoorActors > 0)
             Console.WriteLine($"outdoor NPCs: {outdoorActors} in {wg.EditorID}'s persistent cell ({extMarkers.Count} more package spots)");
@@ -2236,6 +2422,9 @@ if (extDir == null && furnRoot is JsonElement freW
     Console.WriteLine("WARNING: outdoor furniture not placed (no EXTERIOR_DIR with EXTERIOR_DOORS / EXTERIOR_NAVMESH)");
 foreach (var (pc, pl) in pendingMarkers)
     Console.WriteLine($"WARNING: {pl.Count} package spots in {pc}, a cell this build did not make: those packages point at nothing");
+PlaceJails();                                                           // no exterior: interior markers only
+if (linkMarkersPlaced + linksWritten > 0)
+    Console.WriteLine($"linked references: {linkMarkersPlaced} patrol / post markers placed, {linksWritten} links written (Skyrim's XLKR, ref_links.py)");
 if (extMarkers.Count > 0)
     Console.WriteLine($"WARNING: {extMarkers.Count} outdoor package spots not placed (no EXTERIOR_DIR with EXTERIOR_DOORS / EXTERIOR_NAVMESH): those packages point at nothing");
 if (teleOut + teleOutLost > 0)

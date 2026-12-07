@@ -1,0 +1,200 @@
+"""Skyrim's linked references (XLKR) of placed NPCs and the patrol / post markers they chain to, for make_schedule.py
+(2026-12-06, owner, first guard run: Whiterun's guards "all congrogate in one area, dont seem to follow the actual
+routine, location and schedule"; docs/npc/guards.md).
+
+Skyrim places its guards at a holding spot north of Dragonsreach and sends each to its post or round through a linked
+reference on the placed ACHR: a patrol package's "Patrol Start" / CWPatrolAndGuardContestedHold's "PathStart" is
+"Linked reference", and the markers chain on, each with its own keyword-less XLKR to the next (WhiterunGuardPatrolMarker1
+> 5b > 6 > ... back to 1). Starfield does the same (verified, Starfield.esm: Patrol [00002CE0] "Path Start" defaults to
+Linked reference, DefaultPatrolLinkedRef [00035ACC]; Travel's "Place to Travel" to Near linked reference). Our
+Whiterun had no XLKR at all, so every guard stayed where Skyrim stores them.
+
+Links collects, from the references an NPC's packages or ACHR start at, every marker on the way, keyword-less links
+only (keyworded ones are the civil war's: CWLinkGuardContested1 ...), as nodes PluginSpike places with their links:
+    {source: {"kind": patrol | heading | marker | furniture, "base", "cell": "exterior" | Skyrim cell, "pos", "rot",
+              "links": [next source]}}
+A chain stops at the first marker outside the converted area (noted). A post outside it (Whiterun's gate guards stand
+outside the walls, in Tamriel) gets a stand-in: the spot inside the area where one arrives through the load door
+nearest to it (that door's destination's XTEL), when within STAND_IN_MAX units.
+"""
+import math
+import struct
+
+U = 70.0
+MAX_CHAIN = 64                        # Whiterun's longest patrol: 21 markers
+STAND_IN_MAX = 4096.0                 # units (one exterior cell): a post farther from any door has no stand-in
+INITIALLY_DISABLED = 0x800            # placed reference record flag (as town_npcs.py)
+XESP_OPPOSITE = 0x1
+
+
+def links_of(sky, ref):
+    """[(keyword FormID or 0, reference FormID)] of a placed reference's XLKR."""
+    out = []
+    for s, d in sky.subs(ref):
+        if s == b"XLKR" and len(d) >= 8:
+            out.append(struct.unpack_from("<II", d))
+    return out
+
+
+def next_of(sky, ref):
+    """The reference's keyword-less linked reference, or None."""
+    return next((r for kw, r in links_of(sky, ref) if kw == 0 and r), None)
+
+
+def place_of(sky, ref):
+    """(position units, rotation radians) of a placed reference, or (None, None)."""
+    d = next((d for s, d in sky.subs(ref) if s == b"DATA" and len(d) >= 24), None)
+    if d is None:
+        return None, None
+    v = struct.unpack_from("<6f", d)
+    return [round(c, 3) for c in v[:3]], [round(c, 5) for c in v[3:]]
+
+
+def shown_at_start(sky, ref):
+    """Whether a placed reference is there in a new game: not initially disabled, its enable parent (one level) in the
+    state that shows it (as town_npcs.enable_state)."""
+    rec = sky.records.get(ref)
+    if rec is None or rec[2] & INITIALLY_DISABLED:
+        return False
+    xesp = next((d for s, d in sky.subs(ref) if s == b"XESP" and len(d) >= 4), None)
+    if xesp is None:
+        return True
+    parent, = struct.unpack_from("<I", xesp, 0)
+    opp = len(xesp) >= 5 and bool(xesp[4] & XESP_OPPOSITE)
+    prec = sky.records.get(parent)
+    pdis = bool(prec[2] & INITIALLY_DISABLED) if prec else False
+    return pdis == opp
+
+
+def marker_kind(sky, ref):
+    """What PluginSpike places for a chain point: 'patrol' (an idle marker: Starfield's PatrolIdleMarker), 'furniture'
+    (the furniture this build places, else a heading marker), 'heading' (XMarkerHeading: a post faces its way) or
+    'marker'."""
+    base = sky.name_of(ref).get("base") or {}
+    t, e = base.get("type"), (base.get("edid") or "").lower()
+    if t == "IDLM":
+        return "patrol"
+    if t == "FURN":
+        return "furniture"
+    return "marker" if e == "xmarker" else "heading"
+
+
+class Links:
+    def __init__(self, sky, cell_names, ext_cells):
+        self.sky = sky
+        self.cell_names = set(cell_names or ())
+        self.ext_cells = set(ext_cells or ())
+        self.nodes = {}
+        self.notes = []
+        self._doors = None
+
+    def key(self, ref):
+        return f"{ref:06X}:Skyrim.esm"
+
+    def area(self, ref):
+        """'exterior' / the Skyrim cell EditorID when the reference is in the converted area, else None."""
+        c = self.sky.cell_of.get(ref)
+        if c is None:
+            return None
+        if c in self.ext_cells:
+            return "exterior"
+        e = self.sky.edid(c)
+        return e if e in self.cell_names else None
+
+    def where(self, ref):
+        c = self.sky.cell_of.get(ref)
+        return (self.sky.edid(c) if c else None) or (f"{c:08X}" if c else "?")
+
+    def doors(self):
+        """[(destination position, arrival position, arrival rotation, door FormID)]: load doors in the converted
+        exterior whose destination is outside the area; the arrival spot is the destination door's own XTEL (where one
+        comes out on our side)."""
+        if self._doors is None:
+            self._doors = []
+            for r in self.sky.by_type.get(b"REFR", []):
+                if self.sky.cell_of.get(r) not in self.ext_cells:
+                    continue
+                xtel = next((d for s, d in self.sky.subs(r) if s == b"XTEL" and len(d) >= 28), None)
+                if xtel is None:
+                    continue
+                dest, = struct.unpack_from("<I", xtel, 0)
+                if self.area(dest) is not None:
+                    continue                                    # into a converted interior: not a way out
+                dpos, _r = place_of(self.sky, dest)
+                back = next((d for s, d in self.sky.subs(dest) if s == b"XTEL" and len(d) >= 28), None)
+                if back is not None:
+                    v = struct.unpack_from("<6f", back, 4)
+                    apos, arot = [round(c, 3) for c in v[:3]], [round(c, 5) for c in v[3:]]
+                else:
+                    apos, arot = place_of(self.sky, r)
+                if dpos is not None and apos is not None:
+                    self._doors.append((dpos, apos, arot, r))
+        return self._doors
+
+    def stand_in(self, ref):
+        """The source key of a stand-in node for a reference outside the area: the arrival spot of the nearest load
+        door out (within STAND_IN_MAX units of the reference), or None."""
+        pos, _r = place_of(self.sky, ref)
+        if pos is None:
+            return None
+        best = None
+        for dpos, apos, arot, door in self.doors():
+            dist = math.dist(dpos[:2], pos[:2])
+            if dist <= STAND_IN_MAX and (best is None or dist < best[0]):
+                best = (dist, apos, arot, door)
+        if best is None:
+            return None
+        k = f"standin:{best[3]:06X}"
+        self.nodes.setdefault(k, {"kind": "marker", "base": "XMarker", "cell": "exterior", "pos": best[1],
+                                  "rot": best[2], "links": [], "stand_in_for": [],
+                                  "door": self.key(best[3])})
+        if self.key(ref) not in self.nodes[k]["stand_in_for"]:
+            self.nodes[k]["stand_in_for"].append(self.key(ref))
+        return k
+
+    def route(self, start, who=""):
+        """The source key a link / package input to `start` resolves to, with every marker after it added as nodes
+        (truncated at the first one outside the area); a start outside the area -> its stand-in, or None."""
+        if self.area(start) is None:
+            k = self.stand_in(start)
+            what = self.sky.edid(start) or self.key(start)
+            self.notes.append(f"{who}: {what} is in {self.where(start)}, outside the converted area: "
+                              + (f"stand-in at the load door {self.nodes[k]['door']} (where one comes in)" if k
+                                 else "no load door near it; no link"))
+            return k
+        cur, prev, n = start, None, 0
+        while cur is not None and n < MAX_CHAIN:
+            n += 1
+            k = self.key(cur)
+            if k in self.nodes:                                 # a loop closed, or a chain met an earlier one
+                if prev is not None and k not in self.nodes[prev]["links"]:
+                    self.nodes[prev]["links"].append(k)
+                break
+            pos, rot = place_of(self.sky, cur)
+            if pos is None:
+                break
+            base = self.sky.name_of(cur).get("base") or {}
+            self.nodes[k] = {"kind": marker_kind(self.sky, cur), "base": base.get("edid"), "cell": self.area(cur),
+                             "pos": pos, "rot": rot, "links": [], "skyrim": self.sky.edid(cur)}
+            if prev is not None:
+                self.nodes[prev]["links"].append(k)
+            nxt = next_of(self.sky, cur)
+            if nxt is not None and self.area(nxt) is None:
+                self.notes.append(f"{who}: the chain from {self.sky.edid(start) or self.key(start)} leaves the "
+                                  f"converted area after {self.sky.edid(cur) or k} (to {self.where(nxt)}); cut there")
+                break
+            prev, cur = k, nxt
+        return self.key(start) if self.key(start) in self.nodes else None
+
+    def actor_links(self, achr, who=""):
+        """[{"keyword": None, "target": source key}] of a placed NPC's keyword-less links (keyworded ones noted)."""
+        out = []
+        for kw, ref in links_of(self.sky, achr):
+            if kw:
+                self.notes.append(f"{who}: link {self.sky.edid(kw) or f'{kw:08X}'} -> "
+                                  f"{self.sky.edid(ref) or self.key(ref)} left out (keyworded: civil war / quests)")
+                continue
+            k = self.route(ref, who)
+            if k:
+                out.append({"keyword": None, "target": k})
+        return out
