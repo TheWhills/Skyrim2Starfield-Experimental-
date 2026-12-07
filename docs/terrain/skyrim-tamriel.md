@@ -394,7 +394,13 @@ same stretch in four runs along the flow, upstream first, each a copy of a diffe
 NAM0 downstream: speed 0 unchanged (WaterClearLake, 16 pieces, 157 m to 32 m upstream of the spawn), 5 WaterSilt
 (17, 22 m upstream to 47 m downstream), 20 WaterOceanAlgae (17, 48 to 139 m downstream), 80 WaterOceanDark (17, 149 to
 263 m downstream); `--speeds` / `-Speeds` picks them, `river_flow_test.COLOURS` the colours. Offline: 51 of 51 pieces
-placed in 6 cells. Owner-reported in-game colour of each type: not yet.
+placed in 6 cells.
+**In game (owner, 2026-12-07, screenshots by day and night):** speed 0 (WaterClearLake, dark clear green) and 5
+(WaterSilt, murky olive) move alike; 20 (WaterOceanAlgae, bright green) moves differently from the silt; 80
+(WaterOceanDark) "looks very similar to the bright green water in terms of flow". **Supported hypothesis:** NAM0
+LinearVelocity does not visibly move the surface (20 and 80 alike); the livelier surface is the ocean types' own
+waves. No water-type setting gives a river a direction; Skyrim's sense of flow is its white-water effects (above).
+Colour: WaterOceanDark "is wayyy better color wise for everything" (owner; also the Whiterun pick, 2026-11-27).
 Distance and map (owner, same day): the sea shows on the surface map and from afar, the rivers do not. **Verified**
 (code): the sea is the planet's own ocean, drawn by the engine; the rivers are placed Water16mClearLake activators,
 left out of object LOD by both builders (the installed size rule needs bounds, which the vanilla-water base has
