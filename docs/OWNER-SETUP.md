@@ -330,6 +330,13 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_bake.ps1 -Model "Landscape\Rocks\RockL02.nif" -VertexAlpha opaque
    Look at the boulders (console player.moveto 0A018E40) up close and from 200 m+: still snowy near, still black far?
    Undo: the same command without -VertexAlpha opaque.
+8u. (2026-12-07) TEST: flowing river water at Riverwood (three parts of the river; nothing else changes). Starfield closed:
+   powershell -ExecutionPolicy Bypass -File tools\owneriver_flow_test.ps1
+   In game: coc SKY_TamrielRiverwoodSpawn. South-west of the spawn (upstream): water that should drift downstream;
+   at the spawn: unchanged; north-east (downstream): a water material with a flow map. Send for each part: does the
+   surface move, which way, does it still look like water (or green / black / missing). -Speed 3 for a stronger drift
+   (restore first). Undo (puts the river back exactly):
+   powershell -ExecutionPolicy Bypass -File tools\owneriver_flow_test.ps1 -Restore
 8t. (2026-12-04) TEST: snow on distant objects (object LOD draws the snow version wherever an object has snow up
    close; everything else in the LOD stays exactly as installed). Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\lod_snow_test.ps1

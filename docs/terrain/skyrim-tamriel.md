@@ -375,6 +375,18 @@ and Starfield.exe strings. **Verified** unless labelled.
   (B) a river water material with a FlowSettingsComponent and flow maps converted from Skyrim's (untested, may draw
   nothing). (C) Skyrim's rapids / splash / mist effects on top, independent of A / B.
 
+**River flow test (2026-12-07, scripts/terrain/river_flow_test.py + dotnet/RiverFlowTest; owner:
+tools/owner/river_flow_test.ps1).** Riverwood's 381.4 m stretch (67 of the 94 vanilla 16 m water pieces within 300 m
+of the spawn) in thirds along the flow; downstream (0.727, 0.687) = from the 393.6 m pieces to the 366.7 m ones, north-
+east as Skyrim's White River. Upstream 22 pieces: (A) a copy of WaterClearLake with LinearVelocity 1.5 downstream
+(1.09, 1.03, 0) on a copy of Water16mClearLake; middle 22: unchanged; downstream 23: (B) WaterClearLake on a copy of
+Water16mClearLake with WaterMaterial = a copy of vanilla WaterSmooth.mat (own ids) + FlowSettingsComponent on its Layer1
+UV stream (as Lava_Puddle_02.mat), FlowSpeed 1, a uniform 4 x 4 flow map R 255 G 128 (+U; the piece's UV direction is
+not known). The new references live in S2SRiverFlowTest.esm (masters Starfield, exterior, planet; cell overrides as
+PluginSpike's); the originals are hidden in the installed exterior plugin (Initially Disabled, sunk 1000 m), their
+flags / DATA kept in C:\Modding\work\river_test\river_test_state.json. Offline: 45 of 45 pieces placed in 6 cells;
+hide + restore on a copy of the installed plugin gave the same bytes. Not yet seen in game.
+
 **Landing on Nirn (2026-10-18):** from the owner's survey_markers.py run of NewAtlantis (landing pads =
 ShipLandingMarker_80m_Large FURN 00007145; map markers = MapMarker STAT 00000010 with XMRK, FNAM 0x13 on the
 spaceport's, FULL, TNAM, VNAM, UNAM, VISI, XLKR to the pad; chain CityNewAtlantisLocation -> PJemison_Surface ->
