@@ -274,6 +274,17 @@ class names, plain names). Output read from the owner's install; labels per docs
   inserting our node (it had renamed the embedded tree's names too; caught by the unit test). Readings: B and / or C
   keeling over = content inside the wrapper draws the pose (the dragon's graph goes in inline); which of the two =
   switch or merge; frozen = the embedded tree breaks the graph; upright = not drawn.
+  CK run (2026-12-06 15:14, **verified**): no AnimEventInfo / ClipGeneratorData for B or C again (the set-aside ones
+  restored); B's set table (AnimationFileData 5325167058098254104) is byte-identical to gate1j's (1656 bytes, still
+  names Critter_NonStrafing.agx, 32 clips). Death_Left01 was in it already (the chicken's own converted clips), so
+  the set table is not what decides this round; AnimationOffsets for B and C name no Death_ clip (as before).
+  In game (2026-12-07, owner + shot burst): **B and C both lie on their backs, legs up, head down** (owner: "both
+  ragdolled"). First round in which our content changed the pose, in both forms (switch default and merged last).
+  **Supported hypothesis:** the embedded tree's clip draws the pose: the legs stay rigid straight up across a 6 s
+  burst while the owner hits them, which a physics ragdoll would let fall; a held last frame of a death clip would not.
+  Not yet excluded: the graph breaking into a ragdoll. Next, without a rebuild: on B, `sae S2S_VanillaGraphStart`
+  (the switch's other input) should stand it back up and walk it, which a broken graph would not; then embed a
+  non-death clip (WalkForward: walking in place upright) to settle it.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
