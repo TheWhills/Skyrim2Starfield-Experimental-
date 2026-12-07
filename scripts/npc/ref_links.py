@@ -23,6 +23,11 @@ the door (at most STAND_IN_DEPTH) and its side, turned the same way, on Skyrim's
 arrival spot). A post farther than STAND_IN_MAX has none. A chain that starts outside the area but comes back into it
 (Whiterun's lower porch round ends at the night post below Dragonsreach) starts where it comes back. Keyworded links
 are kept when a converted package reads them (actor_links' keywords: DragonsreachPorchPatrol).
+
+2026-12-07 (owner, third guard run: "theyre contained to whiterun, i know theres other ones by that exterior gate,
+riverwood, etc."): a post in a world another build places (Links' elsewhere: worldspace FormIDs; make_schedule
+--posts-elsewhere) gets no stand-in: that world's build places the guard at it. Whiterun's gate guards stand outside
+the gate in Tamriel again (the Riverwood build), not mirrored inside the city.
 """
 import math
 import struct
@@ -65,9 +70,11 @@ def place_of(sky, ref):
     return [round(c, 3) for c in v[:3]], [round(c, 5) for c in v[3:]]
 
 
-def shown_at_start(sky, ref):
-    """Whether a placed reference is there in a new game: not initially disabled, its enable parent (one level) in the
-    state that shows it (as town_npcs.enable_state)."""
+def shown_at_start(sky, ref, _depth=0):
+    """Whether a placed reference is there in a new game: not initially disabled, its enable parent in the state that
+    shows it (as town_npcs.enable_state). 2026-12-07: the parent's own parents are followed (Whitewatch Tower's
+    Stormcloak guards hang on dunTundraWatchtowerPOISonsEnableMarker, itself parented to the disabled
+    CWGarrisonEnableMarkerImperialCampWhiterun: hidden at the start; one level showed them)."""
     rec = sky.records.get(ref)
     if rec is None or rec[2] & INITIALLY_DISABLED:
         return False
@@ -77,8 +84,13 @@ def shown_at_start(sky, ref):
     parent, = struct.unpack_from("<I", xesp, 0)
     opp = len(xesp) >= 5 and bool(xesp[4] & XESP_OPPOSITE)
     prec = sky.records.get(parent)
-    pdis = bool(prec[2] & INITIALLY_DISABLED) if prec else False
-    return pdis == opp
+    if prec is None:
+        parent_on = True
+    elif _depth >= 8:
+        parent_on = not prec[2] & INITIALLY_DISABLED
+    else:
+        parent_on = shown_at_start(sky, parent, _depth + 1)
+    return parent_on != opp
 
 
 def marker_kind(sky, ref):
@@ -95,8 +107,9 @@ def marker_kind(sky, ref):
 
 
 class Links:
-    def __init__(self, sky, cell_names, ext_cells):
+    def __init__(self, sky, cell_names, ext_cells, elsewhere=()):
         self.sky = sky
+        self.elsewhere = set(elsewhere or ())
         self.cell_names = set(cell_names or ())
         self.ext_cells = set(ext_cells or ())
         self.nodes = {}
@@ -179,7 +192,10 @@ class Links:
 
     def stand_in(self, ref):
         """The source key of a stand-in node for a reference outside the area, or None: its place relative to the
-        nearest load door out (within STAND_IN_MAX units), mirrored through the door to our side (module doc)."""
+        nearest load door out (within STAND_IN_MAX units), mirrored through the door to our side (module doc). None
+        for a reference in a world placed elsewhere (that world's build places what goes there)."""
+        if self.placed_elsewhere(ref):
+            return None
         pos, rot = place_of(self.sky, ref)
         if pos is None:
             return None
@@ -199,6 +215,21 @@ class Links:
                              "rot": srot, "links": [], "stand_in_for": [self.key(ref)], "door": self.key(door),
                              "skyrim": self.sky.edid(ref)}
         return k
+
+    def placed_elsewhere(self, ref):
+        """The EditorID of the world `ref` is in when another build places that world (elsewhere), else None."""
+        w = self.sky.world_of(ref) if hasattr(self.sky, "world_of") else None
+        return (self.sky.edid(w) or f"{w:08X}") if w is not None and w in self.elsewhere else None
+
+    def reaches(self, ref):
+        """Whether `ref` is in the converted area, or a chain from it (its links on) comes into it."""
+        cur, seen = ref, set()
+        while cur is not None and cur not in seen and len(seen) < MAX_CHAIN:
+            if self.area(cur) is not None:
+                return True
+            seen.add(cur)
+            cur = next_of(self.sky, cur)
+        return False
 
     def on_navmesh(self, p, home):
         """p, or the first point on Skyrim's navmesh drawn from p towards home (the arrival spot), with the navmesh's

@@ -19,6 +19,11 @@
 #     own Skyrim voices, written into S2SGuards.esm with their audio (Sound\Voice\S2SGuards.esm\...).
 #  4. The Riverwood build (FO4Port.esm masters S2SFaceTest.esm: rebuilt after every face_fit run; it also takes the
 #     new bed layout), then the Whiterun build with its people (tools\owner\whiterun_interiors.ps1).
+#     2026-12-07 (owner: guards "contained to whiterun, i know theres other ones by that exterior gate, riverwood,
+#     etc."): step 1 also lists the guards Skyrim places outside, in Whiterun Hold (Riverwood, the farms, the
+#     watchtowers, Rorikstead, Whitewatch); the Riverwood build places them, and the gate guards and the stables guard
+#     outside the gate, each at its Skyrim post. FO4Port.esm then masters S2SGuards.esm: MO2 must load S2SWeapons.esm
+#     and S2SGuards.esm before FO4Port.esm (checked below).
 # -NoRiverwood / -NoWhiterun skip a build; -ListOnly stops after step 1.
 param(
     [string]$SKY = "C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data",
@@ -63,7 +68,7 @@ $skyargs = @("--skyrim-mods-dir", $skymods); foreach ($m in @($ks) + @($rsc, $rr
 
 Write-Host "1. who lives in Whiterun, and what is missing" -ForegroundColor Cyan
 & python -I scripts\npc\town_npcs.py --skyrim-data $SKY --work $Interiors --exterior $City --clothes "$mods\S2S Clothes" `
-    --faces "$face\faces.json" --out $Work @skyargs | Select-String -Pattern "^(Status|New items|Items already|Adults whose|Children per|-Actors)"
+    --faces "$face\faces.json" --out $Work --outside-guards Tamriel @skyargs | Select-String -Pattern "^(Status|New items|Items already|Adults whose|Children per|-Actors)"
 if ($LASTEXITCODE -ne 0) { Fail "town_npcs" }
 $plan = (Get-Content (Join-Path $Work "town_npcs.json") -Raw | ConvertFrom-Json).plan
 if ($ListOnly) { Write-Host "-> $Work\town_npcs.md"; exit 0 }
@@ -124,7 +129,9 @@ if (@($plan.guards).Count -gt 0) {
     }
     $wwiseG = "C:\Audiokinetic\Wwise_2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe"
     if ($ffmpegG -and (Test-Path $wwiseG)) {
-        & python -I scripts\npc\guard_voice.py --skyrim-data $SKY --out $GuardVoice --ffmpeg $ffmpegG --starfield $SF --wwise $wwiseG --lips
+        # each guard's own lines (--guards-from: Riverwood's guards are not in GuardFactionWhiterun, so no shop tips)
+        & python -I scripts\npc\guard_voice.py --skyrim-data $SKY --out $GuardVoice --guards-from (Join-Path $Work "town_npcs.json") `
+            --ffmpeg $ffmpegG --starfield $SF --wwise $wwiseG --lips
         if ($LASTEXITCODE -ne 0) { Fail "guard_voice" }
     } else {
         Write-Host "guards: no ffmpeg / Wwise found: they greet only if $GuardVoice already has their lines" -ForegroundColor Yellow
@@ -135,9 +142,25 @@ if (@($plan.guards).Count -gt 0) {
     $guardFaces = "$mods\S2S Guards\guards.json"
 }
 
+if ($guardFaces) {
+    # FO4Port.esm (Riverwood's build) places the guards outside the city: it masters S2SGuards.esm, which MO2 must load
+    # first, with S2SWeapons.esm (its master); a plugin loaded before its master breaks the game's load
+    foreach ($lo in Get-ChildItem "$env:LOCALAPPDATA\ModOrganizer\Starfield\profiles\*\loadorder.txt" -ErrorAction SilentlyContinue) {
+        $order = @(Get-Content $lo.FullName | ForEach-Object { $_.Trim().ToLower() })
+        $fo4 = [array]::IndexOf($order, "fo4port.esm")
+        $late = @("s2sweapons.esm", "s2sguards.esm" | Where-Object { $fo4 -ge 0 -and [array]::IndexOf($order, $_) -gt $fo4 })
+        if ($late.Count -gt 0) {
+            Write-Host "MO2 profile $($lo.Directory.Name): $($late -join ', ') load after FO4Port.esm. In MO2's Plugins tab drag S2SWeapons.esm, then S2SGuards.esm, above FO4Port.esm (FO4Port.esm now needs them first)." -ForegroundColor Yellow
+        }
+    }
+}
 if (-not $NoRiverwood) {
-    Write-Host "4a. Riverwood (after face_fit; beds now along x)" -ForegroundColor Cyan
-    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") -Find "^Riverwood" -Navmesh -Furniture -Items
+    Write-Host "4a. Riverwood (after face_fit; beds now along x), and the guards outside the city" -ForegroundColor Cyan
+    $ra = @("-Find", "^Riverwood")
+    if ($guardFaces) {
+        $ra += @("-GuardFaces", $guardFaces, "-PostsElsewhere", "WhiterunWorld", "-MoreActors", (@($plan.outside_actors) -join ","))
+    }
+    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") @ra -Navmesh -Furniture -Items
     if ($LASTEXITCODE -ne 0) { Fail "Riverwood build" }
 }
 if (-not $NoWhiterun) {
@@ -148,4 +171,4 @@ if (-not $NoWhiterun) {
     if ($LASTEXITCODE -ne 0) { Fail "Whiterun build" }
 }
 Write-Host "`nDone. In game (MO2 refresh first): coc SKY_TamrielRiverwoodSpawn for Riverwood's beds; Whiterun through its gate." -ForegroundColor Green
-if ($guardFaces) { Write-Host "Guards: enable 'S2S Guards' in MO2 (after S2S Face Test); Whiterun's guards stand at their posts, two at the gate." -ForegroundColor Green }
+if ($guardFaces) { Write-Host "Guards: 'S2S Guards' enabled in MO2 (after S2S Face Test, before FO4Port.esm); Whiterun's guards at their posts, the gate guards outside the gate; Riverwood's, the farms' and the watchtowers' at theirs." -ForegroundColor Green }

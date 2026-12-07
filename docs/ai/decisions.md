@@ -3361,3 +3361,14 @@ texture (drops Skyrim's albedo factor).
   So the records hold the hat; unresolved why it is not drawn: the female hat model (every in-game NPC check so far
   was male), or the save keeping their earlier outfit items. Next: the owner equips 01000A14 on the player and checks
   Olava's inventory in the console.
+- 2026-12-07 Claude: guards outside Whiterun's walls (owner: "theyre contained to whiterun ... other ones by tht
+  exterior gate, riverwood, etc."). **Decision:** a guard is placed by the build of the world its post is in, not the
+  world Skyrim stores it in. The Riverwood build (Tamriel, FO4Port.esm) places the hold's outdoor guards and the two gate
+  guards (stored in WhiterunWorld, posted in Tamriel); the city's build leaves those two out
+  (make_schedule --posts-elsewhere). The post is where the first package that runs at the start of a game goes.
+  guard_convert keeps last run's FormIDs and faces so adding guards changes no placed record. guards.json wins over
+  faces.json in load_faces (the gate guards were placed as face-test NPCs). **Alternatives:** stand-ins inside the gate
+  (what the city build did: the guards stood on the wrong side); a separate guards-outdoors plugin (one more plugin
+  holding references in FO4Port's world, and a second persistent cell). **Unresolved:** no navmesh outside Riverwood's
+  area, so the outdoor guards hold their posts without walking their rounds; FO4Port.esm now masters S2SGuards.esm (load
+  order).

@@ -287,7 +287,9 @@ class MakeScheduleFacesTests(unittest.TestCase):
             faces = MS.load_faces([fa, gu])
             y = MS.face_npc(faces, "Ysolda", fa)
             g = MS.face_npc(faces, "guardpost", fa)
-            self.assertEqual((y["plugin"], y["form_id"]), ("S2SFaceTest.esm", "06000801"))      # the first file wins
+            # 2026-12-07: a file naming its own plugin (guards.json) wins: Whiterun's gate guards have faces of their
+            # own, and were placed as their face NPCs (no guard faction, crime faction or greetings)
+            self.assertEqual((y["plugin"], y["form_id"]), ("S2SGuards.esm", "08000999"))
             self.assertEqual((g["plugin"], g["form_id"]), ("S2SGuards.esm", "08000803"))
             self.assertEqual(os.path.dirname(g["path"]), os.path.dirname(os.path.abspath(gu)))
             self.assertEqual(MS.pick_template(faces, "GuardPost", False)[0], "00052C14")

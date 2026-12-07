@@ -18,6 +18,11 @@ greetings), standing in --location:
     weather, a place inside the town ... are left out until they are written as Starfield conditions
     (voice-pipeline.md), so no guard says "Bit late to be wandering around" at noon, or a Dragonsreach line at the gate;
   - the line must have audio in that voice (Skyrim - Voices_en0.bsa).
+2026-12-07 (owner: guards outside the city, "by that exterior gate, riverwood, etc."): with --guards-from
+town_npcs.json, the pick is made for every guard there (its own factions and its template's): Skyrim's town tips
+("Need a blade? You should talk to Adrianne") need GuardFactionWhiterun, which the farms' and watchtowers' guards have and
+Riverwood's and Rorikstead's do not (verified, Skyrim.esm); guard_lines.json "by_guard" {guard: [INFO]}, and
+guard_convert gives each line to the guards that say it. The lines converted are all of them.
 Then skyrim_voice.py --info converts exactly those lines for one NPC of each voice (--voice VOICE=NPC), with --ffmpeg
 / --wwise / --lips passed through. guard_convert.py --voice-lines <--out> writes them into S2SGuards.esm.
 
@@ -122,16 +127,17 @@ def pick(topics, texts, files, speaker, voice_edid, world, quests, quest_names):
 
 
 def guard_speaker(npcs, by_edid, edid):
-    """The placed guard base as a speaker: its own record with its template chain's factions (Skyrim's guards take
-    theirs from GuardWhiterunImperialTemplate)."""
+    """The placed guard base as a speaker, with the factions it really has: its template's (down the chain) while it
+    uses the template's factions (Use Factions, skyrimnpc.TEMPLATE_FACTIONS), else its own (verified, Skyrim.esm:
+    GuardWhiterunImperialPatrolDay1 takes GuardWhiterunImperialTemplate's, with GuardFactionWhiterun;
+    GuardRiverwoodImperial01 keeps its own, without it, so no Whiterun shop tips in Riverwood)."""
     n = dict(by_edid[edid.lower()])
-    facs, cur, seen = dict(n["factions"]), n, set()
-    while cur.get("template") and cur["template"] in npcs and cur["template"] not in seen:
+    cur, seen = n, set()
+    while (cur.get("template") and cur.get("template_flags", 0) & skyrimnpc.TEMPLATE_FACTIONS
+           and cur["template"] in npcs and cur["template"] not in seen):
         seen.add(cur["template"])
         cur = npcs[cur["template"]]
-        for f, r in cur["factions"]:
-            facs.setdefault(f, r)
-    n["factions"] = list(facs.items())
+    n["factions"] = list(cur["factions"])
     return n
 
 
@@ -142,6 +148,8 @@ def main(argv=None):
     ap.add_argument("--voice", action="append", default=[],
                     help=f"VOICE=NPC: a Skyrim voice type and one NPC that has it (default {', '.join(VOICES)})")
     ap.add_argument("--speaker", default=SPEAKER, help="a placed guard base (its factions decide the lines)")
+    ap.add_argument("--guards-from", default="", help="town_npcs.py's town_npcs.json: the pick for each of its guards "
+                                                      "(status 'guard') too")
     ap.add_argument("--location", default=LOCATION)
     ap.add_argument("--cell-prefix", default="", help="the town's cells' EditorID prefix (default: --location's "
                                                       "name without 'Location')")
@@ -180,6 +188,11 @@ def main(argv=None):
     files = skyrimdialog.voice_index([n for x in arc.archives for n in x.names if n.startswith("sound\\voice\\")])
     topics = skyrimdialog.topics(esm)
     base = guard_speaker(npcs, by_edid, a.speaker)
+    guards = []
+    if a.guards_from:
+        with open(a.guards_from, encoding="utf-8") as fh:
+            guards = [r["edid"] for r in json.load(fh).get("npcs", []) if r.get("status") == "guard"
+                      and r["edid"].lower() in by_edid]
     report = {"speaker": a.speaker, "location": a.location, "quests": sorted(quests), "voices": {}}
     conv = []
     for v in a.voice or VOICES:
@@ -193,7 +206,21 @@ def main(argv=None):
         print(f"{vt}: {len(lines)} greetings ({sum(skipped.values())} left out)")
         for k, n in sorted(skipped.items(), key=lambda kv: -kv[1]):
             print(f"    {n:4} {k}")
-        conv += ["--npc", who] + [x for ln in lines for x in ("--info", f"{who}:{ln['info']}")]
+        infos = [ln["info"] for ln in lines]
+        if guards:
+            by_guard = {}
+            for g in guards:
+                gl, _gs = pick(topics, texts, files, dict(guard_speaker(npcs, by_edid, g), voice=vfid), vt, world,
+                               quests, names)
+                by_guard[g] = [ln["info"] for ln in gl]
+                for ln in gl:
+                    if ln["info"] not in infos:
+                        infos.append(ln["info"])
+                        lines.append(ln)
+            report["voices"][vt]["by_guard"] = by_guard
+            fewer = {g: len(v) for g, v in by_guard.items() if len(v) != len(infos)}
+            print(f"    per guard ({len(guards)}): all {len(infos)} lines, except {fewer or 'none'}")
+        conv += ["--npc", who] + [x for i in infos for x in ("--info", f"{who}:{i}")]
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "guard_lines.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)

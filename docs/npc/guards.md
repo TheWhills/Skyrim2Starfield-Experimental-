@@ -11,6 +11,8 @@ or `--fid <hex,...>` for records in nested groups (placed references, quests).
 `town_npcs.py` holds back all 34 of Whiterun's guard references (C:\Modding\work\s2s\whiterun_npcs\town_npcs.json,
 **verified**): every one is enable-parented (status "quest"), because the civil war swaps an Imperial set for a Sons set.
 Each base is also templated onto a leveled list, so it has no face of its own.
+2026-12-07: the hold's guards outside the walls (gate, stables, farms, Riverwood, Rorikstead, the watchtowers) are placed by the
+Riverwood build at their posts: "Guards outside the city" below.
 
 ## Skyrim (Skyrim.esm, verified)
 A guard is built from four layers of records:
@@ -261,3 +263,55 @@ plugin read back; not yet in game):
 - Bounty amounts: Skyrim's numbers (steal a 10-gold item = 5 bounty) or scaled to Starfield's credits (x15)?
   Stage 1 uses Skyrim's (guard_convert --bounty starfield keeps CrimeFactionUC's).
 - Stage 2 before stage 3, i.e. crime with Starfield's security voices first?
+
+## Guards outside the city (2026-12-07, owner: "theyre contained to whiterun, i know theres other ones by tht exterior gate, riverwood, etc.")
+
+**Where Skyrim keeps them** (verified, Skyrim.esm, probes over Tamriel's placed references): Tamriel is the outdoor
+world and WhiterunWorld the walled city, with the same coordinates. Whiterun Hold's guards outside the walls are
+placed in Tamriel inside WhiterunHoldLocation: the stables' Exterior guards, the farms' (GuardWhiterunImperialTemplate),
+Riverwood's three, Rorikstead's, the Western Watchtower's day and night guards, Pelagia farm's HoldGeneric guard and
+Whitewatch Tower's (CityGeneric). The two gate guards are the exception: Skyrim stores them in WhiterunWorld, by the
+gate, and sends them to posts in Tamriel (GuardWhiterunImperialGate: a sit on SoldierWallIdle 0F50D5; Gate2: a travel
+to WhiterunGateGuard2Marker 0D8F0A). The civil war's camps (MilitaryCamp* locations) are left out, and so is any base
+that also has a camp copy (Legate Quentin Cipius).
+
+**What the converter does now:**
+- `town_npcs.py --outside-guards Tamriel [--hold WhiterunHoldLocation]` adds those guards (rows with `world`). plan's
+  `actors` (the city's build) leaves them out; `outside_actors` lists the town's guards and the outside ones for the
+  outdoor build.
+- `make_schedule.py --posts-elsewhere <world>`: a guard whose post (post_of: where the first package that runs at the
+  start of a game goes, else its plain link) is in a world another build places is left to that build. The city's
+  build (`--posts-elsewhere Tamriel`) leaves out the two gate guards: before, they got a stand-in inside the gate. The
+  Riverwood build, which writes the Tamriel exterior into FO4Port.esm (`--posts-elsewhere WhiterunWorld`), places them
+  at their posts outside the gate. A furniture post there becomes a Travel to the furniture's spot (SoldierWallIdle is
+  not placed by that build). A guard only in WhiterunWorld whose post is in the city is not placed outdoors.
+- Enable parents are followed recursively (ref_links.shown_at_start). Whitewatch Tower's Stormcloak set hangs on
+  dunTundraWatchtowerPOISonsEnableMarker, whose parent CWGarrisonEnableMarkerImperialCampWhiterun starts disabled. One
+  level counted them as shown.
+- `guard_convert.py` keeps last run's FormIDs and faces (guards.json in --out) when guards are added. Taking faces in
+  turn again would have given every city guard a new one. New guards take the least-used face of their list.
+  Riverwood's GuardRiverwoodImperial02 has a face of its own: face_fit fits it as for any NPC, then guard_convert
+  makes it a guard.
+- Greetings per guard (`guard_voice.py --guards-from town_npcs.json`): the town tips ("Need a blade? ... Adrianne")
+  need GetInFaction GuardFactionWhiterun. The farms', watchtowers' and Whitewatch's guards have it (24 lines);
+  Riverwood's (12) and Rorikstead's (13) do not. Their template flags (0xFDB) lack Use Factions (0x4), so their own
+  factions count, not the template's. Before, guard_speaker merged both.
+- `whiterun_npcs.ps1` runs it all: step 4a passes `-GuardFaces`, `-PostsElsewhere WhiterunWorld` and the
+  outside_actors to riverwood_doors.ps1; whiterun_interiors.ps1 gets `-PostsElsewhere Tamriel` with -GuardFaces.
+
+**Two fixes found on the way:**
+- Both gate guards have faces of their own, so faces.json lists them too. `load_faces` let the first file win, which
+  placed them as their face-test NPCs (S2SFaceTest 0600086C / 0600086D): no guard faction, crime faction or
+  greetings. A file naming its own plugin (guards.json) now wins.
+- town_npcs.py crashed on main since `IC.skyrim_outfits` returns three values (head-gear change); fixed.
+
+**Load order:** FO4Port.esm now has S2SGuards.esm (and S2SWeapons.esm) as masters. In MO2 both must load above
+FO4Port.esm. whiterun_npcs.ps1 checks every profile's loadorder.txt and names the ones to drag.
+
+**Verified offline** (owner's inputs into a scratch folder, plugin read back): 25 guards outdoors in FO4Port.esm, all
+on S2SGuards records. The gate guards are at Skyrim (19129, -7151) and (19150, -7709), outside the gate. The 14
+townsfolk are unchanged; the city's actors.json is unchanged apart from the two gate guards. guard_convert over the
+owner's guards.json changes no existing FormID or face. 49 greeting INFOs.
+
+**Unresolved / not done:** the outdoor navmesh covers only Riverwood's area (radius 2), so the farm, watchtower,
+stables and gate guards stand at their posts and do not walk their rounds yet. Not tested in game.
