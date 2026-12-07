@@ -52,6 +52,11 @@ class MakePlanet(unittest.TestCase):
         self.assertEqual(b, [(b"EDID", b"NirnOcean\0"), (b"JNAM", b"w.mat\0")])
         with self.assertRaises(ValueError):
             mp.clean_biome(b, "x")
+        w = mp.clean_biome([(b"EDID", b"OceanLife04\0"), (b"INAM", struct.pack("<I", 0x0560CF)),
+                            (b"EFSD", b"gl.mat\0")], "NirnOcean", mp.OCEAN_WATER)
+        self.assertEqual(w[1], (b"INAM", struct.pack("<I", 0x0560D0)))           # WaterOceanDark
+        with self.assertRaises(ValueError):                                       # no water type to replace
+            mp.clean_biome([(b"EDID", b"O\0"), (b"EFSD", b"g\0")], "x", mp.OCEAN_WATER)
 
     def test_biome_map_layout(self):
         b = mp.biome_map(3.0)
@@ -99,7 +104,8 @@ class MakePlanet(unittest.TestCase):
         loc = lambda fid, e, extra=(): rec(b"LCTN", fid, [(b"EDID", z(e)), (b"FULL", b"\1\0\0\0")] + list(extra) +   # noqa: E731
                                            [(b"PNAM", struct.pack("<I", 0x61581)), (b"XNAM", struct.pack("<I", 0x11720)),
                                             (b"YNAM", struct.pack("<I", 3))])
-        sf = tes4([]) + grup(b"BIOM", 0, [rec(b"BIOM", mp.OCEAN, [(b"EDID", z("OceanLife04")), (b"EFSD", z("gl.mat"))])]) + \
+        ocean = [(b"EDID", z("OceanLife04")), (b"INAM", struct.pack("<I", 0x0560CF)), (b"EFSD", z("gl.mat"))]
+        sf = tes4([]) + grup(b"BIOM", 0, [rec(b"BIOM", mp.OCEAN, ocean)]) + \
             grup(b"LCTN", 0, [loc(0x1AB29, "SAlphaCentauri_PJemison"), loc(0x1AB2B, "SAlphaCentauri_PJemison_Surface"),
                               loc(0x1AB2C, "SAlphaCentauri_PJemison_Orbit", [(b"LCSR", b"x" * 20)])]) + \
             grup(b"PNDT", 0, [rec(b"PNDT", 0x3F5A1, jemison_subs())])
@@ -124,6 +130,8 @@ class MakePlanet(unittest.TestCase):
                          "--land-px", "0"])
             out = os.path.join(d, "T_Mars.esm")
             with fo4land.Plugin(out) as pl:
+                _o, h, subs = mp.find_record(pl.buf, pl.body, b"BIOM", "NirnOceanNoCoating")
+                self.assertEqual(struct.unpack("<I", dict(subs)[b"INAM"])[0], 0x0560D0)   # WaterOceanDark
                 _o, h, subs = mp.find_record(pl.buf, pl.body, b"LCTN", "SNirn_PNirn_Surface")
                 dd = dict(subs)
                 self.assertEqual(struct.unpack_from("<I", h, 12)[0], 0x02000803)

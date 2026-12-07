@@ -317,6 +317,12 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
+8za. (2026-12-07) The sea round Skyrim as WaterOceanDark, the rivers' water (it is the planet's own ocean, which
+   took WaterOceanClear from the vanilla biome it copies; make_planet.py now writes WaterOceanDark, this patches the
+   current build in place). Starfield closed:
+   powershell -ExecutionPolicy Bypass -File tools\owner\ocean_water.ps1
+   In game: the sea from the coast (Solitude, Dawnstar, Winterhold), near and far. Undo: -Restore. Another type:
+   -Water 0560CF (WaterOceanClear, before) / 0560D1 (WaterOceanAlgae).
 8z. (2026-12-07) TEST: river water in distant LOD. Rounds 1-3 RESULTS: magenta; flat light blue and still; waves
    move, colour 2,5,6 matches the near water but a square grid shows. Round 4 (now the default): colour 2,5,6, the
    pieces exactly 16 m (no overlapping seams), calmer waves. Run lod_snow_test.ps1 before this, not after (it

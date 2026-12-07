@@ -303,6 +303,13 @@ material, BIOM EFSD: OceanLife04 gl_slimeocean01.mat, FrozenLife07 gl_snow_heavy
 make_planet.py now clones OceanLife04 into the planet plugin as <Name>OceanNoCoating (02000801) without EFSD and uses
 it for the planet's ocean (PPBD + map; `--keep-ocean-coating` for the vanilla one). Unverified: whether a plugin's
 biome map names its own biomes by plugin-local FormID (02000801 written).
+Ocean water type (2026-12-07, owner: "can we make the ocean the color of the water i like"). **Verified**
+(Starfield.esm, all 431 BIOM records): a biome's INAM is its water type (a WATR); every Ocean* biome names one:
+OceanLife04 (our ocean's source) 0560CF WaterOceanClear, OceanLife01/05/06, OceanNoLife01 and OceanLifeVoliiAlpha
+0560D0 WaterOceanDark, OceanLife07/08 0560D1 WaterOceanAlgae; DesertRockyLife06 190D1F WaterSilt. JNAM is the
+surface material (OceanLife04: materials/water/waterchoppylarge.mat, waves and foam only, no colour); WNAM / UNAM are
+floats. make_planet.py now writes WaterOceanDark into NirnOceanNoCoating (`--ocean-water`, '' keeps WaterOceanClear);
+scripts/terrain/ocean_water_type.py patches a built plugin in place. In game unverified.
 All-ocean Nirn with the coating-free ocean biome, Skyrim lifted 395 m (owner, 2026-10-18): the planet's sea all round
 to the horizon, surf on the beaches; but rivers and lakes gone (our cell water does not draw over an ocean biome, as
 at Jemison's ocean spot). `lod --river-water` places the vanilla placeable water activator Water50mClearLake (05486F,

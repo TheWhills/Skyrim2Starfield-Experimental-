@@ -35,6 +35,9 @@ REC = struct.Struct("<4sIII")
 OCEAN = 0x07F88A          # OceanLife04 (Jemison's ocean)
 LAND = 0x1CBD6A           # ForestDeciduousLifeJemison (the overlay world's biome)
 RESOURCE_NONE = 8
+WATER_SUB = b"INAM"       # a biome's water type (WATR): every vanilla Ocean* biome names one (OceanLife04 0560CF
+                          # WaterOceanClear, OceanLife01/05/06 0560D0 WaterOceanDark), DesertRockyLife06 190D1F WaterSilt
+OCEAN_WATER = 0x0560D0    # WaterOceanDark: the owner's pick for Tamriel's rivers and the sea (2026-12-07)
 
 
 def find_record(buf, body, typ: bytes, edid: str):
@@ -101,11 +104,16 @@ COATING = b"EFSD"     # a biome's global-layer material: OceanLife04 gl_slimeoce
                       # coats on every object at the ocean spot / frozen test
 
 
-def clean_biome(subs, edid: str):
-    """A biome's subrecords without its global-layer coating (EFSD), renamed."""
+def clean_biome(subs, edid: str, water=None):
+    """A biome's subrecords without its global-layer coating (EFSD), renamed; water (raw FormID) replaces its water
+    type (INAM)."""
     out = [(s, zs(edid) if s == b"EDID" else d) for s, d in subs if s != COATING]
     if len(out) == len(subs):
         raise ValueError("the biome has no EFSD (coating) to remove")
+    if water is not None:
+        if sum(s == WATER_SUB for s, _d in out) != 1:
+            raise ValueError("the biome has no single INAM (water type)")
+        out = [(s, struct.pack("<I", water) if s == WATER_SUB else d) for s, d in out]
     return out
 
 
@@ -251,7 +259,10 @@ def main(argv=None):
                     help="diagnostic: one biome everywhere (hex FormID with a PPBD entry in the template, e.g. 0FD00D "
                          "FrozenLife07): snow round Skyrim proves the engine reads our biome map")
     ap.add_argument("--keep-ocean-coating", action="store_true",
-                    help="use vanilla OceanLife04 as is (its slime global layer coats every object)")
+                    help="use vanilla OceanLife04 as is (its slime global layer coats every object; its own water)")
+    ap.add_argument("--ocean-water", default=f"{OCEAN_WATER:06X}",
+                    help="the ocean's water type, Starfield.esm WATR hex (default WaterOceanDark; '' = OceanLife04's "
+                         "WaterOceanClear 0560CF)")
     ap.add_argument("--no-locations", action="store_true",
                     help="no Nirn planet / surface / orbit locations, no landing or map marker")
     ap.add_argument("--marker-name", default="Skyrim", help="the map marker's name")
@@ -283,7 +294,8 @@ def main(argv=None):
         if not a.keep_ocean_coating:
             ocean_fid = own | 0x801
             _o, bh, bsubs = find_record(p.buf, p.body, b"BIOM", "OceanLife04")
-            before = [(b"BIOM", bh, clean_biome(bsubs, f"{a.name}OceanNoCoating"), ocean_fid)]
+            water = int(a.ocean_water, 16) if a.ocean_water else None
+            before = [(b"BIOM", bh, clean_biome(bsubs, f"{a.name}OceanNoCoating", water), ocean_fid)]
     only = int(a.only_biome, 16) if a.only_biome else None
     new = planet_subrecords(subs, a.name, f"{a.name}PlanetData", a.radius_km, a.slot, worlds,
                             {only: 100.0} if only else {OCEAN: 95.0, LAND: 5.0}, a.orbit_scale,
