@@ -54,13 +54,19 @@ def exterior_furniture(esm, around, radius, world="Tamriel"):
 ITEM_TYPES = ("Ingestible", "Ingredient", "MiscItem")       # make_items.py's (food, drink, potions, ingredients, clutter)
 
 
-def vendor_stock_models(esm, vendors_json, by_model):
+def vendor_stock_models(esm, vendors_json, by_model, extra_refs=()):
     """Vendors' stock (2026-12-04, vendor_stock.py): each vendor's merchant chest walked to its items; the models of
-    the items converted (STOCK_TYPES, not Skyrim's gold: Starfield's credits) join by_model. Returns the stock."""
+    the items converted (STOCK_TYPES, not Skyrim's gold: Starfield's credits) join by_model. Returns the stock.
+    extra_refs (2026-12-06, containers.py): more container references walked the same way (one per container base), so
+    the chests, barrels and wardrobes the player opens hold Skyrim's contents; vendors_json may be "" then."""
+    sys.path.insert(0, HERE)
     import vendor_stock
     from fo4sf import packages
-    with open(vendors_json, encoding="utf-8") as fh:
-        chests = vendor_stock.vendor_chests(json.load(fh)["vendors"])
+    chests = []
+    if vendors_json:
+        with open(vendors_json, encoding="utf-8") as fh:
+            chests = vendor_stock.vendor_chests(json.load(fh)["vendors"])
+    chests += [r for r in extra_refs if r not in chests]
     ix = packages.Index(esm)
     try:
         stock = vendor_stock.collect(ix, chests)
@@ -73,8 +79,45 @@ def vendor_stock_models(esm, vendors_json, by_model):
             if key not in by_model:
                 by_model[key] = {"model": leaf["model"], "type": vendor_stock.STOCK_TYPES[leaf["type"]], "formkey": k}
                 added += 1
-    print(f"vendors' stock: {vendor_stock.summary(stock)}; {added} more models to convert")
+    who = "vendors' and containers'" if extra_refs else "vendors'"
+    print(f"{who} stock: {vendor_stock.summary(stock)}; {added} more models to convert")
     return stock
+
+
+def container_records(esm, ref_keys, ext=None):
+    """containers.py's bases / refs for the batch's container references (and the outdoor ones, `ext`: an
+    exterior_furniture-style {"around", "cells", "world", "refs"} kept as "exterior"), names from Skyrim's strings."""
+    sys.path.insert(0, HERE)
+    sys.path.insert(0, os.path.join(REPO, "scripts", "npc"))
+    import containers
+    from fo4sf import bsa, packages
+    try:
+        import npc_records
+        names = npc_records.skyrim_names(bsa.SkyrimArchives(os.path.dirname(os.path.abspath(esm))))
+    except Exception as e:                                # noqa: BLE001 - names are cosmetic: EditorIDs stand in
+        print(f"containers: Skyrim's names not read ({e}); EditorIDs used")
+        names = {}
+    ix = packages.Index(esm)
+    try:
+        cont = containers.collect(ix, list(ref_keys) + [r["formkey"] for r in (ext or {}).get("refs", [])], names)
+    finally:
+        ix.close()
+    if ext is not None:
+        cont["exterior"] = ext
+    print(f"containers: {containers.summary(cont)}")
+    return cont
+
+
+def exterior_containers(esm, around, radius, world="Tamriel"):
+    """(2026-12-06) Skyrim's containers placed outdoors around `around` (as exterior_furniture): barrels, crates and
+    sacks by the houses and in the market. Initially disabled ones are left out. PluginSpike puts them in the exterior
+    as containers, the exterior's static copies hidden (as the outdoor items)."""
+    sys.path.insert(0, os.path.join(REPO, "scripts", "terrain"))
+    from make_skyrim_objects import around_cells
+    rect = around_cells(esm, around, radius)
+    exp = skyrimrefs.export_world(esm, world, rect)
+    refs = [r for r in exp["refs"] if r.get("type") == "Container" and r.get("model") and not r.get("disabled")]
+    return {"around": around, "cells": list(rect), "world": world, "refs": refs}
 
 
 def exterior_items(esm, around, radius, world="Tamriel"):
@@ -466,13 +509,14 @@ def cmd_batch(a):
     doors = skyriminterior.link_load_doors(exports, exterior=a.exterior)
     batch_nav = {n["formkey"] for e in exports for n in e["navmeshes"]}
     adapt_blob = write_adapt_imagespace(work, a, skyrim_grade)
-    by_model, rows, cell_files = {}, [], []
+    by_model, rows, cell_files, container_refs = {}, [], [], []
     archives, geo_cache = None, {}
     for e in exports:
         sub, skipped = exterior.select(e, skyrimrefs.CONVERT_TYPES)
         for r in sub["refs"]:
             by_model.setdefault(exterior.source_key(r["model"]), {"model": r["model"], "type": r["type"],
                                                                   "formkey": r["formkey"]})
+        container_refs += [r for r in sub["refs"] if r.get("type") == "Container"]
         geometry = None
         if not getattr(a, "keep_light_positions", False):        # lights off their surfaces (lightmodel.clear_of_surfaces)
             if archives is None:
@@ -527,8 +571,33 @@ def cmd_batch(a):
                                                                       "formkey": r["formkey"]})
         save(os.path.join(work, "exterior_items.json"), ext_items)
         print(f"outdoor items around {a.exterior_items}: {len(ext_items['refs'])} references")
-    if getattr(a, "stock_from", ""):
-        stock = vendor_stock_models(a.skyrim, a.stock_from, by_model)
+    # containers (2026-12-06, owner: "still need to get containers acting as such"; containers.py): every container
+    # the batch converts becomes a Starfield CONT the player opens (PluginSpike CONTAINERS=<work>\containers.json);
+    # --no-containers leaves them statics. --exterior-containers adds the outdoor ones around the town.
+    cont_refs = [] if getattr(a, "no_containers", False) else [r["formkey"] for r in container_refs]
+    ext_cont = None
+    if getattr(a, "exterior_containers", "") and not getattr(a, "no_containers", False):
+        ext_cont = exterior_containers(a.skyrim, a.exterior_containers, a.exterior_radius, a.exterior_world)
+        for r in ext_cont["refs"]:
+            if exterior.classify(r)[0] == "convert":
+                by_model.setdefault(exterior.source_key(r["model"]), {"model": r["model"], "type": r["type"],
+                                                                      "formkey": r["formkey"]})
+        print(f"outdoor containers around {a.exterior_containers}: {len(ext_cont['refs'])} references")
+    cont = None
+    if cont_refs or ext_cont:
+        cont = container_records(a.skyrim, cont_refs, ext_cont)
+        save(os.path.join(work, "containers.json"), cont)
+    elif os.path.exists(os.path.join(work, "containers.json")):
+        os.remove(os.path.join(work, "containers.json"))      # a stale file would turn statics into containers
+    # their contents (--container-stock: with -Items, whose make_items.py makes the items) are walked with the
+    # vendors' stock into one stock.json
+    extra = []
+    if cont is not None and getattr(a, "container_stock", False):
+        sys.path.insert(0, HERE)
+        import containers
+        extra = containers.stock_refs(cont)
+    if getattr(a, "stock_from", "") or extra:
+        stock = vendor_stock_models(a.skyrim, getattr(a, "stock_from", ""), by_model, extra)
         save(os.path.join(work, "stock.json"), stock)
     models = [by_model[k] for k in sorted(by_model)]
     save(os.path.join(work, "convert_input.json"), {"schema_version": 2, "cell": "batch", "refs": models})
@@ -673,6 +742,15 @@ def parser():
     ap.add_argument("--stock-from", default="",
                     help="batch: a vendors JSON (PluginSpike's VENDORS): their merchant chests' items (vendor_stock.py) "
                          "get their models converted; stock.json for make_items.py")
+    ap.add_argument("--no-containers", action="store_true",
+                    help="batch: leave Skyrim's containers statics (default since 2026-12-06: Starfield containers the "
+                         "player opens, containers.json for PluginSpike's CONTAINERS)")
+    ap.add_argument("--container-stock", action="store_true",
+                    help="batch: the containers' Skyrim contents get their models converted into stock.json "
+                         "(make_items.py makes the items; with riverwood_doors.ps1 -Items)")
+    ap.add_argument("--exterior-containers", default="",
+                    help="batch: also Skyrim's outdoor containers around this exterior cell (EditorID or X,Y), in "
+                         "--exterior-world, --exterior-radius cells each side")
     ap.add_argument("--exterior-world", default="Tamriel",
                     help="batch --exterior-furniture / --exterior-items: the Skyrim worldspace they are in (2026-11-30: "
                          "WhiterunWorld for the city's market stalls, forge and lean posts)")

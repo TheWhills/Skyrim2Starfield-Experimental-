@@ -67,6 +67,12 @@ param(
     [string]$TalkVoice = "C:\Modding\work\voice_talk",
     [switch]$NoOutdoorItems,      # with -Items: leave the outdoor food / drink / clutter around -NavAround as statics
     [switch]$NoOutdoorFurniture,  # with -Furniture: leave the outdoor benches / chairs / forge around -NavAround as they are
+    # 2026-12-06 (owner: "still need to get containers acting as such"): every Skyrim container of the build (chests, barrels,
+    # sacks, wardrobes, end tables ...) is a Starfield container the player opens, indoors and outdoors around -NavAround,
+    # with Skyrim's contents when -Items makes them (scripts\interior\containers.py; docs\interior\containers.md).
+    # -NoContainers: statics as before; -NoOutdoorContainers: only the indoor ones
+    [switch]$NoContainers,
+    [switch]$NoOutdoorContainers,
     [string]$Faces = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods\S2S Face Test\faces.json",
     # guard_convert.py's guards.json (2026-12-06, docs/npc/guards.md): the town's guards, their records in S2SGuards.esm
     [string]$GuardFaces = "",
@@ -255,6 +261,12 @@ if ($Furniture -and -not $NoOutdoorFurniture) { $args1 += @("--exterior-furnitur
 # outdoor items (2026-11-21, owner: "lets add items to riverwood exterior too"): food, drink, potions and clutter around
 # -NavAround become real items outside too (their models converted with the interiors)
 if ($Items -and -not $NoOutdoorItems) { $args1 += @("--exterior-items", $NavAround, "--exterior-radius", $NavRadius, "--exterior-world", $NavWorld) }
+# containers (2026-12-06): Starfield CONT the player opens; their Skyrim contents become items with -Items (step 2e)
+if ($NoContainers) { $args1 += @("--no-containers") }
+else {
+    if ($Items) { $args1 += @("--container-stock") }
+    if (-not $NoOutdoorContainers) { $args1 += @("--exterior-containers", $NavAround, "--exterior-radius", $NavRadius, "--exterior-world", $NavWorld) }
+}
 # all vendors (2026-12-04, owner: "Can we add all of that for all vendors in riverwood and whiterun"): every NPC of this
 # build in a Skyrim vendor faction with a chest and hours, with Skyrim's trade answers (scripts\npc\vendors.py; docs\npc\
 # vendors.md "All vendors"); the answers converted as the greetings are (ffmpeg, Wwise, lips; reused when already there)
@@ -392,6 +404,7 @@ if ($Navmesh) { $env:EXTERIOR_NAVMESH = Join-Path $navWork "exterior_navmesh.jso
 if ($Actors.Count -gt 0) { $env:ACTORS = Join-Path $Work "actors.json" }
 if ($Furniture) { $env:FURNITURE = Join-Path $Work "furniture.json" }
 if ($Items) { $env:ITEMS = Join-Path $Work "items.json" }
+if (-not $NoContainers -and (Test-Path (Join-Path $Work "containers.json"))) { $env:CONTAINERS = Join-Path $Work "containers.json" }
 if ($Vendors) { $env:VENDORS = (Resolve-Path $Vendors).Path }
 if ($Vendors -and $VendorVoice -and (Test-Path $VendorVoice)) { $env:VENDOR_VOICE = (Resolve-Path $VendorVoice).Path }
 if ($talkJson) { $env:TALK = $talkJson }
@@ -399,7 +412,7 @@ if ($talkJson -and $TalkVoice -and (Test-Path $TalkVoice)) { $env:TALK_VOICE = (
 $env:PLUGIN_NAME = $Plugin
 Run dotnet run --project dotnet\PluginSpike -- $staging (Join-Path $staging "manifest.json") ("@" + (Join-Path $Work "cells.txt"))
 $rc = $LASTEXITCODE
-Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:VENDORS, Env:VENDOR_VOICE, Env:TALK, Env:TALK_VOICE, Env:SPIN_PARTS, Env:PLUGIN_NAME -ErrorAction SilentlyContinue
+Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:CONTAINERS, Env:VENDORS, Env:VENDOR_VOICE, Env:TALK, Env:TALK_VOICE, Env:SPIN_PARTS, Env:PLUGIN_NAME -ErrorAction SilentlyContinue
 if ($rc -ne 0) { Fail "PluginSpike (paste its output: compile errors name the Mutagen property)" }
 
 if ($Navmesh) {

@@ -754,6 +754,7 @@ var extMarkerFor = new Dictionary<string, FormKey>();
 // cell (built now, or held until it is), one per Skyrim reference; in_cell points at that cell (IdFor: our cells' FormKey
 // comes from Skyrim's cell name). Until then both used the NPC's own cell: the inn's spot inside Sven's house.
 var builtCells = new Dictionary<string, Cell>(StringComparer.OrdinalIgnoreCase);              // Skyrim cell EditorID -> our cell
+var cellLocations = new Dictionary<string, Location>();                 // Skyrim LCTN form key -> our location
 var pendingMarkers = new Dictionary<string, List<PlacedObject>>(StringComparer.OrdinalIgnoreCase);
 var pendingActors = new Dictionary<string, List<PlacedNpc>>(StringComparer.OrdinalIgnoreCase);   // copies starting in a cell not built yet
 var pendingExtActors = new List<(PlacedNpc, JsonElement)>();                                    // copies starting outdoors
@@ -1664,6 +1665,83 @@ void StockContainer(Container c, string chestKey)
                       (stockLeftOut.Count == 0 ? "nothing" : string.Join(", ", stockLeftOut.Select(kv => $"{kv.Key} {kv.Value.Count}"))));
 }
 
+// ---- containers (2026-12-06, owner: "still need to get containers acting as such"; docs/interior/containers.md) -----
+// CONTAINERS = make_skyrim_interior.py batch's containers.json (scripts/interior/containers.py): every Skyrim CONT
+// reference the batch converts is placed as a Starfield CONT of our converted model, so the player can open it, in place
+// of the plain static it used to be (same reference FormID, same place). Per Skyrim CONT base one CONT, a copy of
+// CONTAINER_TEMPLATE (default REOverlayContainerHuman 226AF5: no animation graph, no components; NTRM
+// nativeTerminalContainer - every openable vanilla CONT has it, the display cases a display terminal - and keyword
+// IsChestForStatTracking, as 311 of Starfield's 707 CONT): the Skyrim name, our model, Skyrim's bounds (/70 to metres),
+// its DATA flags (respawns, show owner: the same bits in both games), no forced location, Skyrim's contents rebuilt as the
+// vendors' stock is (ITEMS "stock": the items make_items.py made; empty but working without ITEMS), and open / close
+// sounds borrowed from a vanilla container of the same kind (CONTAINER_SOUNDS: box 0C66D1 Loot_Storage_Miscbox02_Common,
+// soft 142547 Loot_Storage_CreaturePile01_Common; unheard in game). Each reference gets Skyrim's owner (SetOwner) and its
+// lock (XLOC; key-locked ones pickable as Master: keys are not converted). CONTAINERS unset: containers stay statics.
+var contPath = Environment.GetEnvironmentVariable("CONTAINERS");
+JsonElement? contRoot = contPath != null && File.Exists(contPath) ? JsonDocument.Parse(File.ReadAllText(contPath)).RootElement.Clone() : null;
+var contRefs = new Dictionary<string, JsonElement>();
+if (contRoot is JsonElement cr0)
+    foreach (var kv in cr0.GetProperty("refs").EnumerateObject()) contRefs[kv.Name] = kv.Value.Clone();
+var contBases = new Dictionary<string, FormKey?>();
+var contNotes = new SortedSet<string>();
+int contPlaced = 0, contLocked = 0, contStocked = 0;
+var contTemplate = new FormKey(sfEsm, Convert.ToUInt32(Environment.GetEnvironmentVariable("CONTAINER_TEMPLATE") ?? "226AF5", 16) & 0xFFFFFF);
+var contSounds = new Dictionary<string, FormKey> { ["box"] = new FormKey(sfEsm, 0x0C66D1), ["soft"] = new FormKey(sfEsm, 0x142547) };
+FormKey? ContainerBase(string baseKey, string srcModel)
+{
+    if (contBases.TryGetValue(baseKey, out var have)) return have;
+    if (!contRoot!.Value.GetProperty("bases").TryGetProperty(baseKey, out var b) || !itemBySource.TryGetValue(srcModel, out var mi) || mi.door != null)
+    {
+        contNotes.Add($"{baseKey}: no converted model / base record: left static");
+        return contBases[baseKey] = null;
+    }
+    if (!SfCache().TryResolve<IContainerGetter>(contTemplate, out var tpl))
+        throw new InvalidOperationException($"CONTAINERS: template {contTemplate} is not a CONT in Starfield.esm");
+    var c = (Container)tpl.Duplicate(Id("CONT:" + baseKey));
+    var edid = b.GetProperty("edid").GetString()!;
+    c.EditorID = "S2S_Cont_" + edid;
+    c.Name = b.GetProperty("name").GetString() ?? edid;
+    c.Model = new Model { File = mi.model };
+    if (b.TryGetProperty("bounds_m", out var bb) && bb.ValueKind == JsonValueKind.Array)
+        c.ObjectBounds = new ObjectBounds
+        {
+            First = new P3Float(bb[0][0].GetSingle(), bb[0][1].GetSingle(), bb[0][2].GetSingle()),
+            Second = new P3Float(bb[1][0].GetSingle(), bb[1][1].GetSingle(), bb[1][2].GetSingle()),
+        };
+    c.Flags = (Container.Flag)(b.GetProperty("flags").GetInt32() & 0x7);
+    c.ForcedLocations = null;                   // the template's FTYP (a random-encounter location ref type)
+    c.VirtualMachineAdapter = null;
+    c.Destructible = null;
+    c.Items = new ExtendedList<ContainerEntry>();
+    c.OpenSound = null;
+    c.CloseSound = null;
+    if (b.TryGetProperty("sound", out var sj) && sj.ValueKind == JsonValueKind.String && contSounds.TryGetValue(sj.GetString()!, out var sk)
+        && SfCache().TryResolve<IContainerGetter>(sk, out var sdon))
+    {
+        c.OpenSound = sdon.OpenSound?.DeepCopy();
+        c.CloseSound = sdon.CloseSound?.DeepCopy();
+    }
+    if (b.TryGetProperty("stock_ref", out var stj) && stj.ValueKind == JsonValueKind.String && itemsRoot is JsonElement)
+    {
+        StockContainer(c, stj.GetString()!);
+        if (c.Items.Count > 0) contStocked++;
+    }
+    mod.Containers.Add(c);
+    if (contBases.Count < 80)
+        contNotes.Add($"{c.EditorID} {c.FormKey}: \"{c.Name}\", {c.Items.Count} entries, flags {c.Flags}, sound {(sj.ValueKind == JsonValueKind.String ? sj.GetString() : "none")}");
+    return contBases[baseKey] = c.FormKey;
+}
+void SetLock(PlacedObject o, JsonElement cref)
+{
+    if (!cref.TryGetProperty("lock", out var lk) || lk.ValueKind != JsonValueKind.Object) return;
+    o.Lock = new LockData
+    {
+        Level = (LockLevel)lk.GetProperty("level").GetInt32(),
+        Flags = lk.GetProperty("leveled").GetBoolean() ? LockData.Flag.LeveledLock : 0,
+    };
+    contLocked++;
+}
+
 // 2026-11-21 (docs/interior/lighting-model.md): Skyrim adapts its exposure to what the camera sees; a fixed exposure
 // with a per-room light scale cannot (the inn's bedroom 1 stop over Skyrim while its hall is 2 under). With
 // <out>/imagespace_skyrim_adapt.bin (make_skyrim_interior batch --exposure auto: LGT_NoLut's settings with Starfield's
@@ -1709,6 +1787,26 @@ foreach (var cellPath in cellPaths)
     {
         foreach (var ha in heldActors) cell.Persistent.Add(ha);
         Console.WriteLine($"cell {cellName}: {heldActors.Count} NPCs placed from other cells' rows start here (at their posts)");
+    }
+    // 2026-12-06 (owner: "saves just say you're in nirn but not which interior you're in"): the Skyrim cell's name as the
+    // cell's FULL and its Skyrim location as a location of ours (XLCN), one per Skyrim location; vanilla named interiors
+    // carry both (docs/interior/cell-names.md). Parent: the exterior world's location (below), so the planet chain holds.
+    if (root.TryGetProperty("name", out var cnj) && cnj.ValueKind == JsonValueKind.String && cnj.GetString() is { Length: > 0 } cname)
+        cell.Name = cname;
+    if (root.TryGetProperty("location", out var locj) && locj.ValueKind == JsonValueKind.Object
+        && locj.GetProperty("formkey").GetString() is { Length: > 0 } lkey)
+    {
+        if (!cellLocations.TryGetValue(lkey, out var loc))
+        {
+            // ANAM 1.0 as vanilla's CityAkilaCityTheRockLocation and our SKY_TamrielLocation
+            loc = new Location(Id("LCTN:" + lkey), release) { EditorID = "FO4Port_" + locj.GetProperty("editor_id").GetString(), ActorFadeMult = 1f };
+            if (locj.TryGetProperty("name", out var locNameJ) && locNameJ.ValueKind == JsonValueKind.String && locNameJ.GetString() is { Length: > 0 } lname)
+                loc.Name = lname;
+            else if (cell.Name != null) loc.Name = cell.Name.String;
+            mod.Locations.Add(loc);
+            cellLocations[lkey] = loc;
+        }
+        cell.Location.SetTo(loc.FormKey);
     }
     var ltHex = Setting(src4, "LIGHTING_TEMPLATE", "06BCF8");   // KreetBase01LGTtemplate (underground); ShipInteriorLT 006658 is brighter
     cell.LightingTemplate.SetTo(new FormKey(sfEsm, Convert.ToUInt32(ltHex, 16)));
@@ -1892,6 +1990,11 @@ foreach (var cellPath in cellPaths)
             if (!tele && r.GetProperty("type").GetString() == "Door" && Setting(src4, "INNER_DOORS", "open") != "static")
             { innerDoors++; continue; }
             if (tele) bas = (LoadDoorBase(srcModel, bas.key), bas.offset);
+            // a Skyrim container (CONTAINERS): our CONT of the same model in place of the static
+            JsonElement contRef = default;
+            var isCont = !tele && contRefs.TryGetValue(src, out contRef)
+                && ContainerBase(contRef.GetProperty("base").GetString()!, srcModel) is FormKey;
+            if (isCont) bas = (contBases[contRef.GetProperty("base").GetString()!]!.Value, bas.offset);
             var scale = r.GetProperty("scale").GetSingle();
             var rot = Rot(r.GetProperty("rot"));
             var pos = Pos(r.GetProperty("pos"));
@@ -1904,6 +2007,7 @@ foreach (var cellPath in cellPaths)
             };
             if (Math.Abs(scale - 1f) > 1e-4) obj.Scale = scale;
             if (tele) pendingTeleports.Add((obj, tj.Clone()));
+            if (isCont) { SetOwner(obj, contRef); SetLock(obj, contRef); contPlaced++; }
             placed++;
             if (!tele && effectsBySource.TryGetValue(srcModel, out var fxs))
             {
@@ -2315,6 +2419,63 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
                               $"statics hidden under them, {itemOff.Count} statics not found, {extItemsNoBase} with no item base");
     }
 
+    // ---- outdoor containers (2026-12-06; containers.json "exterior": batch --exterior-containers) --------------------
+    // the town's barrels, crates and sacks outdoors: our CONT (ContainerBase, the model converted in this batch) placed
+    // persistent in the world's persistent cell at the Skyrim spot, with the owner and lock; the exterior's static copy
+    // of the same Skyrim reference (formids.json) hidden, as under the outdoor items.
+    if (contRoot is JsonElement cre && cre.TryGetProperty("exterior", out var cext) && cext.ValueKind == JsonValueKind.Object)
+    {
+        int extCont = 0, extContNoBase = 0, extContOff = 0;
+        var contOff = new HashSet<FormKey>();
+        foreach (var cr in cext.GetProperty("refs").EnumerateArray())
+        {
+            var csrc = cr.GetProperty("formkey").GetString()!;
+            var cmodel = "meshes\\" + (cr.GetProperty("model").GetString() ?? "").TrimStart('\\');
+            if (!contRefs.TryGetValue(csrc, out var cref) || ContainerBase(cref.GetProperty("base").GetString()!, cmodel) is not FormKey cbk)
+            { extContNoBase++; continue; }
+            var cpo = new PlacedObject(Id("EXTCONT:" + csrc), release)
+            {
+                Base = new FormLinkNullable<IPlaceableObjectGetter>(cbk),
+                Position = ExtPos(cr.GetProperty("pos")), Rotation = Rot(cr.GetProperty("rot")),
+            };
+            var csc = cr.GetProperty("scale").GetSingle();
+            if (Math.Abs(csc - 1f) > 1e-4) cpo.Scale = csc;
+            SetOwner(cpo, cref);
+            SetLock(cpo, cref);
+            cpo.MajorRecordFlagsRaw |= 0x400;                                  // persistent
+            tco.Persistent.Add(cpo);
+            placedAll[csrc] = cpo;
+            sourceMap[csrc] = cpo.FormKey.ToString();
+            if (extIds.GetProperty("refs").TryGetProperty(csrc, out var cid))
+                contOff.Add(new FormKey(extKey!.Value, Convert.ToUInt32(cid.GetString(), 16)));
+            extCont++;
+        }
+        foreach (var blk in wg.SubCells)
+            foreach (var sb in blk.Items)
+                foreach (var c in sb.Items)
+                    foreach (var tr in c.Temporary)
+                    {
+                        if (!contOff.Contains(tr.FormKey) || tr is not IPlacedObjectGetter tsg) continue;
+                        var toff = (PlacedObject)tsg.DeepCopy();
+                        HideExteriorStatic(toff);
+                        CellOverride(blk, sb, c).Temporary.Add(toff);
+                        contOff.Remove(tr.FormKey);
+                        extContOff++;
+                    }
+        foreach (var pr in wg.TopCell!.Persistent)
+        {
+            if (!contOff.Contains(pr.FormKey) || pr is not IPlacedObjectGetter psg) continue;
+            var poff = (PlacedObject)psg.DeepCopy();
+            HideExteriorStatic(poff);
+            tco.Persistent.Add(poff);
+            contOff.Remove(pr.FormKey);
+            extContOff++;
+        }
+        if (extCont + extContNoBase > 0)
+            Console.WriteLine($"outdoor containers: {extCont} references in {wg.EditorID}'s persistent cell, {extContOff} exterior " +
+                              $"statics hidden under them, {contOff.Count} statics not found, {extContNoBase} with no container base");
+    }
+
     // ---- NPCs that start outdoors (2026-11-15; make_schedule.py: cell "exterior") ----------------------------------
     if (actorsRoot is JsonElement extActors)
     {
@@ -2438,6 +2599,9 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
                           $"to our load doors, {navDoorsLost} to other doors dropped), {navNoCell} outside the exterior's cells");
     }
     mod.Worldspaces.Add(wo);
+    if (!wo.Location.IsNull)
+        foreach (var l in cellLocations.Values) l.ParentLocation.SetTo(wo.Location.FormKey);
+    Console.WriteLine($"interior locations: {cellLocations.Count}, parent {(wo.Location.IsNull ? "none (the world has no location)" : wo.Location.FormKey.ToString())}");
 }
 
 int teleLinked = 0, teleLost = 0, teleOut = 0, teleOutLost = 0;
@@ -2966,6 +3130,10 @@ File.WriteAllText(mapPath, JsonSerializer.Serialize(ids.OrderBy(kv => kv.Value).
 File.WriteAllText(Path.Combine(outDir, "source_map.json"), JsonSerializer.Serialize(sourceMap, new JsonSerializerOptions { WriteIndented = true }));
 foreach (var fnote in furnNotes) Console.WriteLine("furniture: " + fnote);
 foreach (var inote in itemNotes) Console.WriteLine("items: " + inote);
+foreach (var cnote in contNotes) Console.WriteLine("containers: " + cnote);
+if (contRoot != null)
+    Console.WriteLine($"containers: {contBases.Count(kv => kv.Value != null)} CONT bases, {contPlaced} indoor references (+ outdoor above), " +
+                      $"{contStocked} bases with Skyrim's contents{(itemsRoot == null ? " (no ITEMS: all empty)" : "")}, {contLocked} locked");
 Console.WriteLine(soundsCleared.Count > 0 ? "looping sounds removed from copies of: " + string.Join(", ", soundsCleared)
                                          : "looping sounds: none on the copied lights / furniture");
 Console.WriteLine($"wrote {path} ({new FileInfo(path).Length:N0} bytes); {ids.Count} stable FormIDs in {mapPath}; source_map.json");

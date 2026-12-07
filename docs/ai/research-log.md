@@ -553,3 +553,28 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   VendorInfoScript, which calls ShowBarterMenu on the player's dialogue target when the line ends.
 - **Unresolved**: whether a topic-based player choice shows in Starfield's dialogue menu, or only scene player
   actions do. Details: docs/npc/vendors.md.
+
+## 2026-12-06 Interior cell names on the save screen (Claude)
+- **Verified** (owner's saves): the save's location text is `<planet> - <place>`; our interiors save as `Nirn` only
+  (no FULL, no XLCN), our exteriors `Nirn - Skyrim` / `Nirn - Whiterun`.
+- **Verified** (Starfield.esm + starfield_en.strings): 369 interior cells carry FULL and XLCN, 52 FULL only, 199 XLCN
+  only; named rooms match their location (The Rock, The Lodge, The Well); all 6,017 LCTN have ANAM 1.0.
+- **Verified** (owner's Skyrim.esm): localized (TES4 0x80), CELL FULL is a string id; 583 of 590 interiors named.
+- **Unresolved**: whether the save's `<place>` is the cell's FULL or its location's; the converter writes both.
+  docs/interior/cell-names.md.
+- **Verified in game** (owner's load screen, 13:21): the installed build saves as `Nirn - Jorrvaskr` (was `Nirn`).
+  Cell or location name: still unresolved (Jorrvaskr's hall has the same name for both).
+
+## 2026-12-06 Containers the player can open (Claude)
+- **Verified** (Starfield.esm, 707 CONT): 653 carry NTRM (`nativeTerminalContainer` 585, `nativeTerminalDisplayCase`
+  68); DATA is one byte (02 / 08 / 00); open / close sounds are WED0 / WED1, absent on 444; 183 have no animation graph.
+- **Verified** (Skyrim.esm, Riverwood + Whiterun's 594 container refs): CONT DATA u8 flags + f32; FULL a string id;
+  SNAM / QNAM open / close SOUN; refs carry XOWN (67) and XLOC (9: 20 bytes, level u8 @0, key @4, flags u8 @8).
+- **Supported hypothesis**: CONT DATA bits 0x1 / 0x2 / 0x4 mean the same in both games (Mutagen names them alike); lock
+  levels 1 / 25 / 50 / 75 / 100 / 255 are the same values in both games; no activate node is needed in the NIF
+  (converted doors and furniture activate).
+- **Unresolved**: Skyrim's leveled-lock bit (xEdit 0x4, Mutagen 0x1); animated lids; how the borrowed sounds sound.
+  docs/interior/containers.md.
+- **Verified in game** (owner's screenshots, 2026-12-06): an outdoor Riverwood barrel opens (Red Apple x3, Take /
+  Transfer) and the Riverwood Trader's chest shows its owned contents (credits, deer hide, paper, plate) with Steal.
+  No activate node needed. Locks, sounds and persistence are not checked yet.

@@ -51,9 +51,12 @@ if ($NoActors) { $extra.NoActors = $true } else {
 # -NavAround / -NavRadius), so it is set even with -NoCityNavmesh
 $extra.NavWorld = "WhiterunWorld"; $extra.NavAround = "6,-1"; $extra.NavRadius = 2
 if (-not $NoCityNavmesh) { $extra.Navmesh = $true }
+# the city's outdoor items too (2026-12-07, owner: "riverwood has its items in its exterior i.e. cabbages, buckets etc,
+# but whiterun doesnt"): the switch that kept them statics was left over from the first build (2026-11-29), when the city had no -NavAround
+# area; Riverwood's food, drink, potions and clutter outdoors have been real items since 2026-11-21
 # @args: the other switches, passed on as switches (a plain param block, no [Parameter()]: PowerShell keeps them in $args)
 & (Join-Path $PSScriptRoot "riverwood_doors.ps1") -Plugin SkyrimWhiterun.esm -FromWorld WhiterunWorld -Depth 1 `
-    -Exterior $City -Work $Work -NoSpin -Furniture -Items -NoOutdoorItems @extra @args
+    -Exterior $City -Work $Work -NoSpin -Furniture -Items @extra @args
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host "`nIn game: walk in through Whiterun's gate and use a house door (Warmaiden's, then Breezehome, on the left; the" -ForegroundColor Green
 Write-Host "Drunken Huntsman on the right); or coc FO4Port_WhiterunBreezehome / FO4Port_WhiterunBanneredMare." -ForegroundColor Green

@@ -519,6 +519,21 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    2026-12-07: it also places the hold's guards outside the walls (gate, stables, farms, Riverwood, the
    watchtowers) through the Riverwood build. FO4Port.esm then needs S2SWeapons.esm and S2SGuards.esm above it in
    MO2's load order: the script names any profile where they are below it (drag both above FO4Port.esm).
+7e. C (2026-12-06): **containers you can open** (docs/interior/containers.md). Verified 2026-12-06: Riverwood's outdoor barrel and the Trader's owned chest open with their contents; still to check: storing, locks, sounds, Whiterun. Claude rebuilt and installed
+   Riverwood (FO4Port.esm) and Whiterun (SkyrimWhiterun.esm) with Starfield closed, from branch claude/containers
+   (it includes the interior names). Nothing to run; MO2 refresh (F5). In game, Riverwood: the Sleeping Giant Inn's
+   barrels, chests and end tables, Alvor's / Gerdur's wardrobes and dressers, the barrels and sacks outside. Whiterun:
+   Breezehome's chests, the Bannered Mare's barrels, Jorrvaskr's wardrobes, the market's barrels and sacks, the
+   strongboxes (locked, Novice: digipick). Send: does each show an Open / Search prompt with its Skyrim name (Barrel,
+   Chest, End Table ...); does the transfer menu open; are there items (food, potions, ingredients, clutter, credits)
+   and can you take one and store one, and is it still there after leaving and coming back; does an owned one
+   (Vilkas's, Skjor's or Aela's chests in Jorrvaskr's living quarters, the Riverwood Trader's chests) mark the item stolen; do you hear an open / close sound (barrels / chests: a crate
+   sound, sacks: a rummage; borrowed, may sound wrong); is anything outdoors missing or doubled (the old static
+   should be gone). Known: lids do not open (static models); wardrobes of clothes open nearly empty (clothing is not
+   converted yet); most house containers are not owned (Skyrim owns the house cell, not the container). A later
+   rebuild keeps containers by default; `-NoContainers` brings back the statics.
+   2026-12-07: merged into main with the guards (a town build from main had dropped them), and Whiterun's
+   outdoor items are on (the market's cabbages, buckets, baskets: real items as Riverwood's since 2026-11-21).
 8. Done 2026-11-23 (verified: the new tag played): SAM one-tag test (docs/armor/animation-port.md, "SAM"). Needs SAM (Nexus 18674) and Address Library for
    SFSE Plugins enabled in MO2, the game started with sfse_loader.exe:
    ```powershell

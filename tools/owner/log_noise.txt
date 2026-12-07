@@ -32,3 +32,4 @@
 ^  fire \w
 ^furniture: S2S_Furn_
 ^items: S2S_Item_
+^containers: S2S_Cont_

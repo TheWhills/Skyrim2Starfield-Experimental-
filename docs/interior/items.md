@@ -203,3 +203,11 @@ plates ("that looks right"); build 10:21: 12 lifts (largest 3.1 cm, all food ont
   hidden (HideExteriorStatic; apply_ref_overrides.py carries it into the installed exterior plugin).
 - Gold stays a static outside too (credits are a later step). Unresolved: whether persistent dynamic items outdoors
   settle and stay where Skyrim put them (in game: pending).
+
+## Whiterun's outdoor items (2026-12-07, owner: "riverwood has its items in its exterior i.e. cabbages, buckets etc,
+but whiterun doesnt")
+
+* tools/owner/whiterun_interiors.ps1 had passed -NoOutdoorItems since its first build (2026-11-29), when the city had
+  no -NavAround area and outdoor furniture was off too; outdoor furniture came back on 2026-11-30 with the city's
+  area (WhiterunWorld, 6,-1, radius 2) but the items switch stayed (supported hypothesis: an oversight, no reason
+  recorded). Dropped: the city's outdoor food, drink, potions and clutter go the same way as Riverwood's.
