@@ -15,6 +15,7 @@ our cell. Inputs Starfield's template has and Skyrim's does not keep the values 
 """
 import argparse
 import json
+import math
 import os
 import re
 import struct
@@ -276,6 +277,13 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
             # the NPC's own (keyword-less) linked reference: PluginSpike gives the ACHR Skyrim's links (ref_links)
             inputs[str(target)] = {"kind": "linked_ref", "keyword": None, "skyrim": name}
             continue
+        if (t in ("singleref", "targetselector") and is_keyworded_link(inp) and str(target) not in inputs
+                and norm(sf_names.get(target)) == "pathstart" and sky.edid(v["value"])):
+            # 2026-12-06 (owner: guards "not exactly the same as Skyrim"): a patrol along the NPC's link of one
+            # keyword (Whiterun's porch round: DragonsreachPorchPatrol); main() keeps the package only for an NPC whose
+            # link of that keyword reaches the converted area, and PluginSpike makes the keyword (S2S_<keyword>)
+            inputs[str(target)] = {"kind": "linked_ref", "keyword": sky.edid(v["value"]), "skyrim": name}
+            continue
         if (t in ("singleref", "targetselector") and is_specific_ref(inp) and links is not None
                 and norm(sf_names.get(target)) == "pathstart"):
             # a patrol starting at a named marker (Nazeem's, Ysolda's walks): that marker and its chain
@@ -316,7 +324,7 @@ def convert_package(sky, sf_tpls, pack_fid, cell_names, notes, keep_conditioned=
                         # outside the walls (Tamriel) -> where one comes in through the nearest load door
                         node = links.nodes[door]
                         loc.update(type="near_exterior_reference", source=door, pos=node["pos"], rot=node["rot"],
-                                   base="XMarker", cell="exterior",
+                                   base=node["base"], cell="exterior",
                                    stand_in=f"near a reference in {where or 'the exterior'}, outside the batch: "
                                             f"inside the load door {node['door']}")
                         notes.append(f"{p['edid']}: its location {name} is outside the converted area: inside the "
@@ -375,6 +383,57 @@ def is_linked_ref(inp) -> bool:
     v = inp.get("value")
     return ((inp.get("type") or "").lower() in ("targetselector", "singleref") and isinstance(v, dict)
             and v.get("type") == 3 and not v.get("value"))
+
+
+def is_keyworded_link(inp) -> bool:
+    """A package input naming the NPC's linked reference of one keyword (SingleRef 'Linked reference' + keyword)."""
+    v = inp.get("value")
+    return ((inp.get("type") or "").lower() in ("targetselector", "singleref") and isinstance(v, dict)
+            and v.get("type") == 3 and bool(v.get("value")))
+
+
+def links_of_any(sky, ref) -> bool:
+    """Whether a placed reference has any keyword-less Skyrim link (XLKR)."""
+    return any(kw == 0 for kw, _r in ref_links.links_of(sky, ref))
+
+
+START_STEP = 64.0      # units (0.9 m): a second guard starting at the same post stands this far to its right
+
+
+def side_by_side(used, st):
+    """st's position, moved START_STEP to the right (of its rotation) per guard already starting there (the day and the
+    night guard of one post or round), so two are not placed inside each other."""
+    key = (st["cell"], tuple(round(c) for c in st["pos"]))
+    n = used.get(key, 0)
+    used[key] = n + 1
+    yaw = (st.get("rot") or [0.0, 0.0, 0.0])[2]
+    x, y, z = st["pos"]
+    return [round(x + n * START_STEP * math.cos(yaw), 3), round(y - n * START_STEP * math.sin(yaw), 3), z]
+
+
+def link_keywords(pk):
+    """The Skyrim keywords (EditorIDs) the converted packages' linked-reference inputs read."""
+    return {v["keyword"] for p in pk if p for v in p["inputs"].values()
+            if v.get("kind") == "linked_ref" and v.get("keyword")}
+
+
+def start_of(own_links, pk, nodes):
+    """{"cell", "pos", "rot", "why"} of where a guard starts (2026-12-06, owner: "When i start the game they all start
+    in the same spot and walk over to where theyre going but in skyrim they all already are usually at their spots"):
+    its post, the first node its links reach (a post, a round's first marker, its bed / chair, a stand-in), else the
+    place its first package goes to; None if neither is in the converted area."""
+    for l in own_links:
+        n = nodes.get(l["target"])
+        if n and n.get("pos") and n.get("cell"):
+            return {"cell": n["cell"], "pos": list(n["pos"]), "rot": list(n.get("rot") or [0.0, 0.0, 0.0]),
+                    "why": f"its link {n.get('skyrim') or l['target']}"}
+    for p in pk:
+        for v in (p or {}).get("inputs", {}).values():
+            if v.get("kind") == "location" and v.get("type") in ("near_reference", "near_exterior_reference") \
+                    and v.get("pos") and v.get("cell"):
+                return {"cell": v["cell"], "pos": list(v["pos"]), "rot": list(v.get("rot") or [0.0, 0.0, 0.0]),
+                        "why": f"{p['edid']}'s {v.get('skyrim')}"}
+    return None
 
 
 def is_specific_ref(inp) -> bool:
@@ -466,7 +525,7 @@ def stand_in_travel(p, sf_tpl, node, door):
     inputs = {}
     if locs:
         inputs[str(locs[0])] = {"kind": "location", "radius_m": 1.0, "type": "near_exterior_reference", "source": door,
-                                "pos": node["pos"], "rot": node["rot"], "base": "XMarker", "cell": "exterior",
+                                "pos": node["pos"], "rot": node["rot"], "base": node["base"], "cell": "exterior",
                                 "skyrim": "(stand-in: its post is outside the converted area)"}
     return {"edid": "S2S_" + p["edid"], "skyrim": p["edid"], "schedule": sf_schedule(p["schedule"]),
             "skyrim_schedule": p["schedule"], "speed": p["speed"], "skyrim_template": "(stand-in)",
@@ -664,6 +723,9 @@ def main(argv=None):
     if a.moment != "none":
         try:
             world = moment_world(sky, a.skyrim, a.moment)
+            # 2026-12-06: GetDisabled on a placed reference (Whiterun's porch round: MQDisableClutter enabled) reads
+            # the reference's state at the start of a game (skyrimdialog.evaluate)
+            world.ref_shown = lambda r: ref_links.shown_at_start(sky, r) if r in sky.records else None
             notes.append(f"moment {a.moment}: quests taken as finished: {sorted(sky.edid(q) for q in world.settled)}")
         except Exception as e:                                       # noqa: BLE001
             notes.append(f"moment {a.moment}: no world ({type(e).__name__}: {e}); conditioned packages left out")
@@ -677,6 +739,7 @@ def main(argv=None):
             notes.append(f"exterior: no {fp}; outdoor package locations left out")
     actors = []
     links = ref_links.Links(sky, cell_names, ext_cells)
+    starts_used = {}
     try:
         for edid in [e.strip() for n in a.npc for e in n.split(",") if e.strip()]:
             fid = sky.find_edid(b"NPC_", edid)
@@ -725,11 +788,23 @@ def main(argv=None):
                 notes.append(f"{edid}: {why}; give --faces or --template-npc")
                 continue
             guard = is_guard(sky, fid)
+            # a guard Skyrim sends from its holding spot to a post (non-unique: the Companions and Commander Caius are
+            # in IsGuardFaction too, and start where Skyrim places them)
+            post_guard = guard and not npc.get("flags", 0) & UNIQUE
             pk = [convert_package(sky, sf_tpls, p, cell_names, notes, a.keep_conditioned,
                                   a.keep_furniture_only, ext_cells, world, npc, links, guard) for p in src["packages"]]
             # 2026-12-06 (owner: Whiterun's guards "all congrogate in one area"): Skyrim's guards are stored at a holding
             # spot and sent to their post / round by the placed reference's linked reference; the ACHR keeps its links
-            own_links = links.actor_links(spot_ref, edid)
+            # (keyword-less ones, and those of a keyword a converted package reads)
+            kws = link_keywords(pk)
+            own_links = links.actor_links(spot_ref, edid, kws)
+            have = {l["keyword"] for l in own_links}
+            for i, p in enumerate(pk):
+                need = link_keywords([p]) if p else set()
+                if need - have:
+                    notes.append(f"{edid}: {p['skyrim']} left out: its link {sorted(need - have)[0]} does not reach "
+                                 "the converted area")
+                    pk[i] = None
             more = []
             if not npc.get("flags", 0) & UNIQUE:
                 # Skyrim places a guard more than once (Dragonsreach's: six posts): every copy a new game shows, in
@@ -738,13 +813,36 @@ def main(argv=None):
                 for r in placed:
                     if r == spot_ref or not ref_links.shown_at_start(sky, r) or links.area(r) != links.area(spot_ref):
                         continue
-                    rl = links.actor_links(r, f"{edid} {r:06X}")
-                    if own_links and not rl:
+                    rl = links.actor_links(r, f"{edid} {r:06X}", kws)
+                    if not rl and (own_links or (post_guard and links_of_any(sky, r))):
                         notes.append(f"{edid}: its copy {r:06X} has no link inside the converted area; left out")
                         continue
                     rpos, rrot = ref_place(sky, r)
                     more.append({"source": skyrimrefs.formkey(r, "Skyrim.esm"), "pos": rpos, "rot": rrot,
                                  "links": rl})
+            if post_guard and links_of_any(sky, spot_ref) and not own_links:
+                # its post is outside the converted area and too far from a door for a stand-in (Whiterun's Exterior
+                # guards, by the stables): Skyrim's guard is not in the town; one of its copies stands in, if any
+                if more:
+                    first = more.pop(0)
+                    notes.append(f"{edid}: its first copy's post is outside the converted area; {first['source']} "
+                                 "is placed first instead")
+                    spot.update(source=first["source"], pos=first["pos"], rot=first["rot"])
+                    own_links = first["links"]
+                elif all(p is None or any(v.get("kind") == "linked_ref" for v in p["inputs"].values()) for p in pk):
+                    notes.append(f"{edid}: left out: its post is outside the converted area (no stand-in within "
+                                 f"{ref_links.STAND_IN_MAX:.0f} units of a load door) and its packages follow it")
+                    continue
+            if post_guard:
+                st = start_of(own_links, pk, links.nodes)
+                if st:
+                    spot["editor"] = {k: spot[k] for k in ("cell", "pos", "rot")}
+                    spot.update(cell=st["cell"], pos=side_by_side(starts_used, st), rot=st["rot"])
+                    notes.append(f"{edid}: starts at its post ({st['why']}, {st['cell']}), not Skyrim's holding spot")
+                for m in more:
+                    mst = start_of(m["links"], [], links.nodes)
+                    if mst:
+                        m.update(cell=mst["cell"], pos=side_by_side(starts_used, mst), rot=mst["rot"])
             for n, (ref, hour, minutes) in enumerate(sit_at.get(edid.lower(), [])):
                 rfid = int(ref.split(":")[0], 16)
                 rpos, rrot = ref_place(sky, rfid)

@@ -755,6 +755,8 @@ var extMarkerFor = new Dictionary<string, FormKey>();
 // comes from Skyrim's cell name). Until then both used the NPC's own cell: the inn's spot inside Sven's house.
 var builtCells = new Dictionary<string, Cell>(StringComparer.OrdinalIgnoreCase);              // Skyrim cell EditorID -> our cell
 var pendingMarkers = new Dictionary<string, List<PlacedObject>>(StringComparer.OrdinalIgnoreCase);
+var pendingActors = new Dictionary<string, List<PlacedNpc>>(StringComparer.OrdinalIgnoreCase);   // copies starting in a cell not built yet
+var pendingExtActors = new List<(PlacedNpc, JsonElement)>();                                    // copies starting outdoors
 var markerFor = new Dictionary<string, FormKey>();                                            // Skyrim ref -> its stand-in XMarker
 FormKey CellMarker(string skyCell, string srcRef, JsonElement v)
 {
@@ -792,11 +794,24 @@ var patrolMarkerBase = SfMarkerBase("patrol_marker", 0x002CE2);      // Starfiel
 var xMarkerHeading = SfMarkerBase("xmarker_heading", 0x000034);       // Starfield.esm XMarkerHeading (STAT)
 var linkFor = new Dictionary<string, FormKey>(StringComparer.OrdinalIgnoreCase);
 int linkMarkersPlaced = 0, linksWritten = 0;
-void AddLink(IList<LinkedReferences> to, FormKey target)
+// 2026-12-06 (owner, second guard run): a keyworded link a converted package reads (Whiterun's porch round:
+// DragonsreachPorchPatrol) gets a keyword of ours, S2S_<Skyrim keyword>, on the link and on the package's target
+var linkKeywords = new Dictionary<string, FormKey>(StringComparer.OrdinalIgnoreCase);
+FormKey LinkKeyword(string skyKeyword)
 {
-    if (to.Any(l => l.Reference.FormKey == target && l.KeywordOrReference.IsNull)) return;
+    if (linkKeywords.TryGetValue(skyKeyword, out var kk)) return kk;
+    var kw = new Keyword(Id($"KYWD:link:{skyKeyword}"), release) { EditorID = "S2S_" + skyKeyword };
+    mod.Keywords.Add(kw);
+    sourceMap["KYWD:" + skyKeyword] = kw.FormKey.ToString();
+    return linkKeywords[skyKeyword] = kw.FormKey;
+}
+void AddLink(IList<LinkedReferences> to, FormKey target, string? keyword = null)
+{
+    var kwKey = keyword is null ? (FormKey?)null : LinkKeyword(keyword);
+    if (to.Any(l => l.Reference.FormKey == target && (kwKey is null ? l.KeywordOrReference.IsNull : l.KeywordOrReference.FormKey == kwKey))) return;
     var l = new LinkedReferences();
     l.Reference.SetTo(target);
+    if (kwKey is FormKey kf) l.KeywordOrReference.SetTo(kf);
     to.Add(l);
     linksWritten++;
 }
@@ -1099,9 +1114,14 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
                 // 2026-12-06: the NPC's own linked reference (Patrol's Path Start, Sit's Sit Target): the ACHR gets
                 // Skyrim's links below
                 case "linked_ref" when d is PackageDataTarget lt:
-                    lt.Target = new PackageTargetLinkedReference();
-                    notes.Add($"{edid}: input {idx} -> the NPC's linked reference");
+                {
+                    var lref = new PackageTargetLinkedReference();
+                    var lkw = v.TryGetProperty("keyword", out var lkj) && lkj.ValueKind == JsonValueKind.String ? lkj.GetString() : null;
+                    if (lkw != null) lref.Keyword.SetTo(LinkKeyword(lkw));
+                    lt.Target = lref;
+                    notes.Add($"{edid}: input {idx} -> the NPC's linked reference" + (lkw != null ? $" of keyword S2S_{lkw}" : ""));
                     break;
+                }
                 // a patrol starting at a named marker (make_schedule: Nazeem's, Ysolda's walks): that marker, chained on
                 case "chain_ref" when d is PackageDataTarget ct:
                 {
@@ -1182,7 +1202,8 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
     {
         if (!row.TryGetProperty("links", out var lj) || lj.ValueKind != JsonValueKind.Array) return;
         foreach (var l in lj.EnumerateArray())
-            if (LinkNode(l.GetProperty("target").GetString()!, notes) is FormKey lk) AddLink(who.LinkedReferences, lk);
+            if (LinkNode(l.GetProperty("target").GetString()!, notes) is FormKey lk)
+                AddLink(who.LinkedReferences, lk, l.TryGetProperty("keyword", out var kj) && kj.ValueKind == JsonValueKind.String ? kj.GetString() : null);
     }
     LinkActor(achr, ac);
     int copies = 0;
@@ -1190,13 +1211,33 @@ void PlaceActor(Cell cell, string cellName, JsonElement ac, Dictionary<string, F
         foreach (var mo in morej.EnumerateArray())
         {
             var msrc = mo.GetProperty("source").GetString()!;
+            // 2026-12-06 (owner: "in skyrim they all already are usually at their spots"): a copy starts at its own
+            // post (make_schedule: "cell" / "pos"), which may be in another cell than the first (Dragonsreach's posts:
+            // the hall and the Jarl's quarters)
+            var mcell = mo.TryGetProperty("cell", out var mcj) && mcj.ValueKind == JsonValueKind.String ? mcj.GetString()! : null;
+            var here = mcell == null || mcell == ac.GetProperty("cell").GetString();
             var copy = new PlacedNpc(Id($"ACHR:{cellName}:{sk}:{msrc}"), release)
             {
-                Base = new FormLinkNullable<INpcGetter>(npc.FormKey),
-                Position = (posOf ?? new Func<JsonElement, P3Float>(Pos))(mo.GetProperty("pos")), Rotation = Rot(mo.GetProperty("rot")),
+                Base = new FormLinkNullable<INpcGetter>(npc.FormKey), Rotation = Rot(mo.GetProperty("rot")),
             };
             copy.MajorRecordFlagsRaw |= 0x400;
-            cell.Persistent.Add(copy);
+            if (here)
+            {
+                copy.Position = (posOf ?? new Func<JsonElement, P3Float>(Pos))(mo.GetProperty("pos"));
+                cell.Persistent.Add(copy);
+            }
+            else if (mcell == "exterior") pendingExtActors.Add((copy, mo.GetProperty("pos").Clone()));
+            else
+            {
+                copy.Position = Pos(mo.GetProperty("pos"));
+                if (builtCells.TryGetValue(mcell!, out var mbuilt)) mbuilt.Persistent.Add(copy);
+                else
+                {
+                    if (!pendingActors.TryGetValue(mcell!, out var plist)) pendingActors[mcell!] = plist = new List<PlacedNpc>();
+                    plist.Add(copy);
+                }
+                notes.Add($"its copy {msrc} starts at its post in {mcell}");
+            }
             LinkActor(copy, mo);
             sourceMap[msrc] = copy.FormKey.ToString();
             copies++;
@@ -1663,6 +1704,11 @@ foreach (var cellPath in cellPaths)
     {
         foreach (var hm in heldMarkers) cell.Persistent.Add(hm);
         Console.WriteLine($"cell {cellName}: {heldMarkers.Count} package spots of NPCs in other cells");
+    }
+    if (pendingActors.Remove(src4, out var heldActors))
+    {
+        foreach (var ha in heldActors) cell.Persistent.Add(ha);
+        Console.WriteLine($"cell {cellName}: {heldActors.Count} NPCs placed from other cells' rows start here (at their posts)");
     }
     var ltHex = Setting(src4, "LIGHTING_TEMPLATE", "06BCF8");   // KreetBase01LGTtemplate (underground); ShipInteriorLT 006658 is brighter
     cell.LightingTemplate.SetTo(new FormKey(sfEsm, Convert.ToUInt32(ltHex, 16)));
@@ -2283,6 +2329,9 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
             }
         PlaceJails();                                                   // its outdoor wait marker goes out with these
         foreach (var (em, ep) in extMarkers) { em.Position = ExtPos(ep); tco.Persistent.Add(em); }
+        foreach (var (ea, ep) in pendingExtActors) { ea.Position = ExtPos(ep); tco.Persistent.Add(ea); }
+        if (pendingExtActors.Count > 0) Console.WriteLine($"outdoor NPCs: {pendingExtActors.Count} copies placed from interior rows start outdoors (at their posts)");
+        pendingExtActors.Clear();
         if (outdoorActors > 0)
             Console.WriteLine($"outdoor NPCs: {outdoorActors} in {wg.EditorID}'s persistent cell ({extMarkers.Count} more package spots)");
         extMarkers.Clear();
@@ -2422,6 +2471,10 @@ if (extDir == null && furnRoot is JsonElement freW
     Console.WriteLine("WARNING: outdoor furniture not placed (no EXTERIOR_DIR with EXTERIOR_DOORS / EXTERIOR_NAVMESH)");
 foreach (var (pc, pl) in pendingMarkers)
     Console.WriteLine($"WARNING: {pl.Count} package spots in {pc}, a cell this build did not make: those packages point at nothing");
+foreach (var (pc, pl) in pendingActors)
+    Console.WriteLine($"WARNING: {pl.Count} NPC copies start in {pc}, a cell this build did not make: not placed");
+if (pendingExtActors.Count > 0)
+    Console.WriteLine($"WARNING: {pendingExtActors.Count} NPC copies start outdoors but this build made no exterior: not placed");
 PlaceJails();                                                           // no exterior: interior markers only
 if (linkMarkersPlaced + linksWritten > 0)
     Console.WriteLine($"linked references: {linkMarkersPlaced} patrol / post markers placed, {linksWritten} links written (Skyrim's XLKR, ref_links.py)");

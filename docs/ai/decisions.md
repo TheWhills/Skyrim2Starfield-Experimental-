@@ -3237,3 +3237,16 @@ texture (drops Skyrim's albedo factor).
   than its middle, which the thin end keeps. MRSV stays the fixed body (outfits were checked on it).
 - **Alternatives:** default -> muscular only (--weight-map muscular, the owner's second option); full corners
   (Starfield's change 1.2x / 1.5x Skyrim's); the fixed body for everyone (--weight-map none, as before).
+
+## 2026-12-06: guards start at their posts; posts outside the walls mirrored through the door (Claude)
+- Decision: a non-unique guard's placed reference is moved from Skyrim's holding spot to where its link (else its first
+  package) leads, copies to their own posts in any cell; a post outside the converted area within 1024 units of a load
+  door is mirrored through that door (same distance in, same side, same facing relative to the door, on the navmesh);
+  farther posts get none and a guard with nothing else is left out; keyworded links are kept when a converted package
+  reads them (an S2S keyword); GetDisabled on a placed reference reads the reference's start state.
+- Why: owner's second guard run (docs/npc/guards.md): guards walked from one spot after loading, and the gate guards
+  stood together. Skyrim gets them to their posts by moving unloaded actors before the player arrives; our town loads
+  with them.
+- Alternatives: keep the holding spot (what Skyrim stores; wrong on first sight); one arrival spot per door (the
+  previous rule: both gate guards on one spot); placing guards whose posts are far outside at the gate (not Skyrim's
+  town).

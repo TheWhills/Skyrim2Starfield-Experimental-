@@ -16,13 +16,28 @@ only (keyworded ones are the civil war's: CWLinkGuardContested1 ...), as nodes P
 A chain stops at the first marker outside the converted area (noted). A post outside it (Whiterun's gate guards stand
 outside the walls, in Tamriel) gets a stand-in: the spot inside the area where one arrives through the load door
 nearest to it (that door's destination's XTEL), when within STAND_IN_MAX units.
+
+2026-12-06 (owner, second guard run: the gate guards stood together in the middle of the gate, not "on both sides of
+the gate"): a stand-in keeps its post's place relative to the door, mirrored through it: the post's distance out from
+the door (at most STAND_IN_DEPTH) and its side, turned the same way, on Skyrim's navmesh there (else drawn in towards the
+arrival spot). A post farther than STAND_IN_MAX has none. A chain that starts outside the area but comes back into it
+(Whiterun's lower porch round ends at the night post below Dragonsreach) starts where it comes back. Keyworded links
+are kept when a converted package reads them (actor_links' keywords: DragonsreachPorchPatrol).
 """
 import math
 import struct
 
+try:
+    from fo4sf import skyrimnavmesh
+except ImportError:                                                     # pragma: no cover
+    skyrimnavmesh = None
+
 U = 70.0
 MAX_CHAIN = 64                        # Whiterun's longest patrol: 21 markers
-STAND_IN_MAX = 4096.0                 # units (one exterior cell): a post farther from any door has no stand-in
+STAND_IN_MAX = 1024.0                 # units (14.6 m): a post farther from any door has no stand-in (Whiterun's gate
+                                      # guards stand 300 from the gate; Exterior post A, by the stables, 2800)
+STAND_IN_DEPTH = 384.0                # units: how far in from the arrival spot a mirrored post may stand
+NAV_Z = 100.0                         # units: navmesh this close in height counts as under a point
 INITIALLY_DISABLED = 0x800            # placed reference record flag (as town_npcs.py)
 XESP_OPPOSITE = 0x1
 
@@ -87,6 +102,7 @@ class Links:
         self.nodes = {}
         self.notes = []
         self._doors = None
+        self._tris = None
 
     def key(self, ref):
         return f"{ref:06X}:Skyrim.esm"
@@ -106,9 +122,9 @@ class Links:
         return (self.sky.edid(c) if c else None) or (f"{c:08X}" if c else "?")
 
     def doors(self):
-        """[(destination position, arrival position, arrival rotation, door FormID)]: load doors in the converted
-        exterior whose destination is outside the area; the arrival spot is the destination door's own XTEL (where one
-        comes out on our side)."""
+        """[(destination position, arrival position, arrival rotation, door FormID, outside arrival position, outside
+        arrival rotation)]: load doors in the converted exterior whose destination is outside the area; the arrival
+        spot is the destination door's own XTEL (where one comes out on our side), the outside one the door's XTEL."""
         if self._doors is None:
             self._doors = []
             for r in self.sky.by_type.get(b"REFR", []):
@@ -121,6 +137,8 @@ class Links:
                 if self.area(dest) is not None:
                     continue                                    # into a converted interior: not a way out
                 dpos, _r = place_of(self.sky, dest)
+                v = struct.unpack_from("<6f", xtel, 4)
+                opos, orot = [round(c, 3) for c in v[:3]], [round(c, 5) for c in v[3:]]
                 back = next((d for s, d in self.sky.subs(dest) if s == b"XTEL" and len(d) >= 28), None)
                 if back is not None:
                     v = struct.unpack_from("<6f", back, 4)
@@ -128,38 +146,90 @@ class Links:
                 else:
                     apos, arot = place_of(self.sky, r)
                 if dpos is not None and apos is not None:
-                    self._doors.append((dpos, apos, arot, r))
+                    self._doors.append((dpos, apos, arot, r, opos, orot))
         return self._doors
 
+    def triangles(self):
+        """Skyrim's navmesh triangles of the converted exterior cells [(a, b, c)] (units), for stand-ins."""
+        if self._tris is None:
+            self._tris = []
+            for n in self.sky.by_type.get(b"NAVM", []) if skyrimnavmesh else []:
+                if self.sky.cell_of.get(n) not in self.ext_cells:
+                    continue
+                d = next((bytes(d) for s, d in self.sky.subs(n) if s == b"NVNM"), None)
+                try:
+                    nm = skyrimnavmesh.parse_skyrim(d) if d else None
+                except Exception:                                   # noqa: BLE001 (a navmesh we cannot read)
+                    nm = None
+                if not nm:
+                    continue
+                vs = nm["vertices"]
+                self._tris += [tuple(vs[i] for i in t["v"]) for t in nm["triangles"]]
+        return self._tris
+
+    def ground(self, x, y, z):
+        """The navmesh's height under (x, y) near z, or None (also None when there is no navmesh at all)."""
+        for a, b, c in self.triangles():
+            if min(abs(a[2] - z), abs(b[2] - z), abs(c[2] - z)) > NAV_Z * 3:
+                continue
+            h = _tri_height(x, y, a, b, c)
+            if h is not None and abs(h - z) <= NAV_Z:
+                return h
+        return None
+
     def stand_in(self, ref):
-        """The source key of a stand-in node for a reference outside the area: the arrival spot of the nearest load
-        door out (within STAND_IN_MAX units of the reference), or None."""
-        pos, _r = place_of(self.sky, ref)
+        """The source key of a stand-in node for a reference outside the area, or None: its place relative to the
+        nearest load door out (within STAND_IN_MAX units), mirrored through the door to our side (module doc)."""
+        pos, rot = place_of(self.sky, ref)
         if pos is None:
             return None
         best = None
-        for dpos, apos, arot, door in self.doors():
-            dist = math.dist(dpos[:2], pos[:2])
+        for door in self.doors():
+            dist = math.dist(door[0][:2], pos[:2])
             if dist <= STAND_IN_MAX and (best is None or dist < best[0]):
-                best = (dist, apos, arot, door)
+                best = (dist, door)
         if best is None:
             return None
-        k = f"standin:{best[3]:06X}"
-        self.nodes.setdefault(k, {"kind": "marker", "base": "XMarker", "cell": "exterior", "pos": best[1],
-                                  "rot": best[2], "links": [], "stand_in_for": [],
-                                  "door": self.key(best[3])})
-        if self.key(ref) not in self.nodes[k]["stand_in_for"]:
-            self.nodes[k]["stand_in_for"].append(self.key(ref))
+        _dpos, apos, arot, door, opos, orot = best[1]
+        k = f"standin:{ref:06X}"
+        if k not in self.nodes:
+            spos, srot = mirrored(pos, rot or [0.0, 0.0, 0.0], opos, orot, apos, arot)
+            spos = self.on_navmesh(spos, apos)
+            self.nodes[k] = {"kind": "heading", "base": "XMarkerHeading", "cell": "exterior", "pos": spos,
+                             "rot": srot, "links": [], "stand_in_for": [self.key(ref)], "door": self.key(door),
+                             "skyrim": self.sky.edid(ref)}
         return k
+
+    def on_navmesh(self, p, home):
+        """p, or the first point on Skyrim's navmesh drawn from p towards home (the arrival spot), with the navmesh's
+        height; p as it is when this area has no navmesh to read."""
+        if not self.triangles():
+            return p
+        for i in range(11):
+            t = i / 10.0
+            x, y, z = (p[j] + (home[j] - p[j]) * t for j in range(3))
+            h = self.ground(x, y, z)
+            if h is not None:
+                return [round(x, 3), round(y, 3), round(h, 3)]
+        return list(home)
 
     def route(self, start, who=""):
         """The source key a link / package input to `start` resolves to, with every marker after it added as nodes
-        (truncated at the first one outside the area); a start outside the area -> its stand-in, or None."""
+        (truncated at the first one outside the area). A start outside the area: where its chain comes into the area,
+        else its stand-in, else None."""
         if self.area(start) is None:
-            k = self.stand_in(start)
             what = self.sky.edid(start) or self.key(start)
+            cur, seen = next_of(self.sky, start), {start}
+            while cur is not None and cur not in seen and len(seen) < MAX_CHAIN:
+                if self.area(cur) is not None:
+                    self.notes.append(f"{who}: {what} is in {self.where(start)}, outside the converted area: its chain "
+                                      f"starts where it comes in, at {self.sky.edid(cur) or self.key(cur)}")
+                    return self.route(cur, who)
+                seen.add(cur)
+                cur = next_of(self.sky, cur)
+            k = self.stand_in(start)
             self.notes.append(f"{who}: {what} is in {self.where(start)}, outside the converted area: "
-                              + (f"stand-in at the load door {self.nodes[k]['door']} (where one comes in)" if k
+                              + (f"stand-in by the load door {self.nodes[k]['door']}, mirrored to our side" if k
                                  else "no load door near it; no link"))
             return k
         cur, prev, n = start, None, 0
@@ -186,15 +256,52 @@ class Links:
             prev, cur = k, nxt
         return self.key(start) if self.key(start) in self.nodes else None
 
-    def actor_links(self, achr, who=""):
-        """[{"keyword": None, "target": source key}] of a placed NPC's keyword-less links (keyworded ones noted)."""
+    def actor_links(self, achr, who="", keywords=()):
+        """[{"keyword": None | Skyrim keyword EditorID, "target": source key}] of a placed NPC's links: keyword-less
+        ones, and keyworded ones whose keyword (EditorID) is in `keywords` (a converted package reads them); the rest
+        noted."""
         out = []
         for kw, ref in links_of(self.sky, achr):
-            if kw:
-                self.notes.append(f"{who}: link {self.sky.edid(kw) or f'{kw:08X}'} -> "
-                                  f"{self.sky.edid(ref) or self.key(ref)} left out (keyworded: civil war / quests)")
+            kname = self.sky.edid(kw) if kw else None
+            if kw and kname not in set(keywords or ()):
+                self.notes.append(f"{who}: link {kname or f'{kw:08X}'} -> "
+                                  f"{self.sky.edid(ref) or self.key(ref)} left out (keyworded, and no converted package "
+                                  f"reads it: civil war / quests)")
                 continue
             k = self.route(ref, who)
             if k:
-                out.append({"keyword": None, "target": k})
+                out.append({"keyword": kname, "target": k})
         return out
+
+
+def mirrored(pos, rot, opos, orot, apos, arot):
+    """A spot outside a door (pos, rot), relative to where one arrives outside (opos, orot), as the same spot on our
+    side relative to where one arrives inside (apos, arot): the same distance out from the door (at most
+    STAND_IN_DEPTH, at least 0) and the same side of it - through the door left and right swap, as one turns round -
+    facing the same way relative to the door. Skyrim's heading: clockwise from +Y, forward = (sin, cos)."""
+    def axes(yaw):
+        return (math.sin(yaw), math.cos(yaw)), (math.cos(yaw), -math.sin(yaw))
+    (ofx, ofy), (orx, ory) = axes(orot[2])
+    dx, dy = pos[0] - opos[0], pos[1] - opos[1]
+    out_, side = dx * ofx + dy * ofy, dx * orx + dy * ory
+    out_ = min(max(out_, 0.0), STAND_IN_DEPTH)
+    (ifx, ify), (irx, iry) = axes(arot[2])
+    x = apos[0] + out_ * ifx - side * irx
+    y = apos[1] + out_ * ify - side * iry
+    yaw = arot[2] - (rot[2] - orot[2])
+    yaw = math.atan2(math.sin(yaw), math.cos(yaw))
+    return [round(x, 3), round(y, 3), round(apos[2], 3)], [0.0, 0.0, round(yaw, 5)]
+
+
+def _tri_height(x, y, a, b, c):
+    """The triangle's height under (x, y) if (x, y) is inside it (2D), else None."""
+    (x1, y1, z1), (x2, y2, z2), (x3, y3, z3) = a[:3], b[:3], c[:3]
+    d = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3)
+    if abs(d) < 1e-9:
+        return None
+    l1 = ((y2 - y3) * (x - x3) + (x3 - x2) * (y - y3)) / d
+    l2 = ((y3 - y1) * (x - x3) + (x1 - x3) * (y - y3)) / d
+    l3 = 1.0 - l1 - l2
+    if min(l1, l2, l3) < -1e-6:
+        return None
+    return l1 * z1 + l2 * z2 + l3 * z3

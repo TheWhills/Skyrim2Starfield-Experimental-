@@ -193,6 +193,44 @@ copy of whiterun_interiors), not yet in game.
 - In game: guards leave the holding spot for the gate, Dragonsreach's posts and the Jarl's quarters, the market, the
   barracks; the day / night patrols walk their rounds; "go quietly" puts the player in Dragonsreach's jail.
 
+### Owner's second run (2026-12-06)
+Seen in game (screenshots): the yellow Whiterun armour is right; no guard says anything; a helmet "came out wrong" (the
+face shows through the full helmet's face guard); the guards walk from one spot to their posts after a new game ("in
+skyrim they all already are usually at their spots"); posts not exactly Skyrim's ("on both sides of the gate or at
+the entrance to dragonsreach"), two guards standing together in the middle of the inner gate. Fixed on branch
+claude/guard-posts (verified offline: make_schedule + PluginSpike into a scratch copy of whiterun_interiors, the
+plugin read back; not yet in game):
+- **Start at the post** (make_schedule start_of): a non-unique guard is placed where its link leads (its post, its
+  round's first marker, its guardhouse bed / chair, a gate stand-in), else where its first package goes, instead of
+  Skyrim's holding spot (kept in actors.json as "editor"). Skyrim's guards are already there because the game moves
+  unloaded actors to their package spot before the player arrives; ours load with Whiterun. Copies start at their own
+  posts, also in another cell (PluginSpike: Dragonsreach's six start in the hall and the Jarl's quarters). A day and a
+  night guard of one post start 0.9 m apart. Unique NPCs in IsGuardFaction (the Companions, Caius) are unchanged.
+- **Gate guards on both sides** (ref_links.mirrored): Skyrim's two gate guards stand outside the gate, one north
+  (SoldierWallIdle 000F50D5) and one south (WhiterunGateGuard2Marker), 280 units either side (verified, Skyrim.esm).
+  Both used to get the one arrival spot inside the gate. Now each post keeps its distance out from the gate and its
+  side, mirrored through the door (WhiterunWorld shares Tamriel's coordinates, so this is the inner face of the same
+  wall), turned the same way relative to the gate: they stand 8 m apart inside, facing into town (both spots on
+  Skyrim's navmesh, checked). Posts farther than 1024 units from a door get no stand-in: GuardWhiterunImperialExterior
+  (post A by the stables, 2800 units out; his rounds farther) is no longer placed, as he is not in the town in Skyrim.
+- **Dragonsreach** (verified, Skyrim.esm): the hall and Jarl's quarters posts are GuardWhiterunImperialDragonsreach's
+  six copies (now starting there). The "porch" guards patrol the Great Porch behind Dragonsreach
+  (WhiterunDragonsreachWorld, not converted) through a keyworded link, DragonsreachPorchPatrol; the lower round ends at
+  WhiterunGuardPostMarker1 below Dragonsreach's stairs (also the night post). Keyworded links a converted package
+  reads are now kept (PluginSpike makes the keyword S2S_DragonsreachPorchPatrol), and a chain that starts outside the
+  area starts where it comes in: the lower porch guard stands at PostMarker1 by day. The upper porch guard's round is
+  all on the porch: he sandboxes in the barracks (his next package). Their package's condition, GetDisabled
+  MQDisableClutter == 0, is now read from the marker's start state (enabled; supported hypothesis that a settled game
+  has it enabled too); the same rule gives Heimskr his evening "go home" package (CWHeimskrNewHome starts disabled),
+  which Skyrim runs from the start.
+- Not changed: nobody stands right at Dragonsreach's front doors in Skyrim's data either (no post there; the nearest is
+  PostMarker1, 1100 units down the stairs).
+- **Voices** (open): the guards have Starfield's GenericMaleEvenToned / FemaleEvenToned for the arrest lines only
+  (above), so they have no greetings or barks; Skyrim's guard lines are stage 3.
+- **Helmet** (open): head gear has never had a fitting step of its own (decisions.md 2026-11-08: helmets "a separate
+  step, worn the way Starfield's hats are"); --helmets fits it like body armour, so the full helmet's face guard sits
+  on Skyrim's head shape and Starfield's face shows through it.
+
 ### Decisions for the owner
 - Bounty amounts: Skyrim's numbers (steal a 10-gold item = 5 bounty) or scaled to Starfield's credits (x15)?
   Stage 1 uses Skyrim's (guard_convert --bounty starfield keeps CrimeFactionUC's).

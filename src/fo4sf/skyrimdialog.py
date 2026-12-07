@@ -285,6 +285,9 @@ class World:
         # 2026-11-17 (owner: "let's do as the player sees it most of the game"): quests taken as finished (every stage
         # done, completed, not running) - the moment the conversion keeps; every other quest is not started
         self.settled = set(settled or ())
+        # 2026-12-06: fid -> whether a placed reference is enabled at the start of a game (None: unknown), for
+        # GetDisabled run on a reference (make_schedule sets it: Whiterun's porch round needs MQDisableClutter enabled)
+        self.ref_shown = None
 
     def running(self, quest_fid) -> bool:
         return bool(self.quests.get(quest_fid, 0) & QUEST_START_ENABLED)
@@ -366,6 +369,10 @@ def evaluate(c: Dict, speaker: Dict, world: World) -> Tuple[Optional[bool], str]
         return op(0.0, want), "start"
     if f in STORY_ALIAS:
         return None, "story"
+    if f == F["GetDisabled"] and c.get("run_on") == 2 and getattr(world, "ref_shown", None) is not None:
+        shown = world.ref_shown(c.get("reference"))
+        if shown is not None:
+            return op(0.0 if shown else 1.0, want), "start"
     if f in SCRIPT_STATE:
         return None, "script"
     who = _actor(c, speaker, world)
