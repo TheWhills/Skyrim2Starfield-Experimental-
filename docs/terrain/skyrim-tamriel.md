@@ -443,6 +443,12 @@ day (the staged plugin carries the ACTI); not yet judged in game.
   scrolls its UV stream's Offset 0 -> 1 over 20 s, looping, through a DirectoryComponent entry "OffsetUVStreamA"
   (MaterialUVStreamPropertyNode, BindingType Offset). `convert_material.add_uv_scroll` builds the same two components.
   Unresolved: whether object LOD runs material controllers.
+  **In game (owner, 2026-12-07):** the far waves "kinda" move (**supported**: object LOD runs the controller); colour
+  12, 34, 46 drew light teal (same hue, several times brighter than the real water); `-Colour 2,5,6` matches the near
+  water, but a square grid shows across the lakes.
+- Round 4 (default): colour 2, 5, 6; LOD pieces at scale 1.0 instead of the real water's 1.03 (the pieces sit on an
+  exact 16 m grid, centres at 8 m: the overlap drew every seam twice, the likely grid); calmer waves (`--wave-slope`
+  0.3, the sea's 0.6 before) so the 16 m repeat shows less.
 Distance and map (owner, same day): the sea shows on the surface map and from afar, the rivers do not. **Verified**
 (code): the sea is the planet's own ocean, drawn by the engine; the rivers are placed Water16mClearLake activators,
 left out of object LOD by both builders (the installed size rule needs bounds, which the vanilla-water base has

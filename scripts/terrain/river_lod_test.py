@@ -23,7 +23,7 @@ staged exterior's existing object LOD files at --levels.
              unused.
 
     python -I scripts\terrain\river_lod_test.py apply --staging C:\Modding\staging\skyrim_all --content-resources <zip> ^
-        --texconv <exe> [--levels 1,2,4] [--colour 12,34,46] [--roughness 60] [--scroll-seconds 20] [--surface own|water]
+        --texconv <exe> [--levels 1,2,4] [--colour 2,5,6] [--roughness 60] [--scroll-seconds 20] [--wave-slope 0.3] [--surface own|water]
     python -I scripts\terrain\river_lod_test.py restore --staging C:\Modding\staging\skyrim_all
 Reinstall afterwards (tools/owner/river_lod_test.ps1 does both). lod_snow_test.ps1 rewrites these files from its own
 backup: run it before this test, not after.
@@ -55,11 +55,11 @@ BELOW_M = 0.1                                        # under the real water wher
 
 
 def write_surface(data: str, content_resources: str, texconv: str, colour, roughness: int,
-                  scroll_seconds: float = 0.0) -> tuple:
+                  scroll_seconds: float = 0.0, wave_slope: float = 0.6) -> tuple:
     """(model path under meshes\\, [files written, relative to Data, "/"]): the 16 m surface and its material."""
     from fo4sf import convert_static, skyrimsea
     material = skyrimsea.write_material(data, content_resources, texconv, tuple(colour), roughness,
-                                        rel=MAT_REL, tex_rel=TEX_REL)
+                                        rel=MAT_REL, tex_rel=TEX_REL, wave_slope=wave_slope)
     if scroll_seconds > 0:
         scroll_material(os.path.join(data, *MAT_REL.split("/")), scroll_seconds)
     pos, uv, tris = skyrimsea.quads(-HALF_M, HALF_M, -HALF_M, HALF_M, -BELOW_M, 2 * HALF_M)
@@ -116,13 +116,15 @@ def river_base(objects: dict, plugin_index: int) -> tuple:
     return int(b["vanilla"], 16), f"vanilla {b['vanilla']}"
 
 
-def river_instances(objects: dict) -> list:
-    """[(cell, instance bytes)] of every river piece."""
+def river_instances(objects: dict, scale=None) -> list:
+    """[(cell, instance bytes)] of every river piece; scale (when given) replaces the reference's own: the pieces sit
+    on an exact 16 m grid and the real water's 1.03 overlap draws every seam twice far away (round 3: a visible
+    grid)."""
     out = []
     for r in objects["refs"]:
         if (r.get("src") or "").startswith(RIVER_SRC):
             out.append((objectlod.cell_of(r["pos"]),
-                        objectlod.instance_bytes(r["pos"], r.get("rot") or [0, 0, 0], float(r.get("scale") or 1.0))))
+                        objectlod.instance_bytes(r["pos"], r.get("rot") or [0, 0, 0], float(scale or r.get("scale") or 1.0))))
     return out
 
 
@@ -194,7 +196,7 @@ def cmd_apply(a):
         model = WATER16M_MODEL
     else:
         model, written = write_surface(data, a.content_resources, a.texconv, a.colour, a.roughness,
-                                       a.scroll_seconds)
+                                       a.scroll_seconds, a.wave_slope)
         new_plugin, fid = lod_stat(plugin, objects, load(os.path.join(a.staging, "formids.json")), model,
                                    state.get("stat"))
         if new_plugin != plugin:
@@ -207,7 +209,7 @@ def cmd_apply(a):
             json.dump(state, f, indent=1)
         label = f"{LOD_EDID} {state['stat']} (colour {','.join(map(str, a.colour))}, roughness {a.roughness}, " + \
             (f"waves scroll every {a.scroll_seconds:g} s)" if a.scroll_seconds > 0 else "waves still)")
-    rivers = river_instances(objects)
+    rivers = river_instances(objects, 1.0 if a.surface == "own" else None)
     wanted = {(lv,) + objectlod.block_of(c, (x0, y0), lv) for c, _i in rivers for lv in a.levels}
     new, rep = {}, Counter()
     for name in sorted({k[0] for k in files}):
@@ -270,11 +272,13 @@ def main(argv=None):
                     help="own: our surface (round 2); water: Starfield's water mesh (round 1, magenta far away)")
     ap.add_argument("--content-resources", default="")
     ap.add_argument("--texconv", default="")
-    ap.add_argument("--colour", type=lambda v: [int(x) for x in v.split(",")], default=[12, 34, 46],
-                    help="R,G,B sRGB (default the distant sea's dark colour)")
+    ap.add_argument("--colour", type=lambda v: [int(x) for x in v.split(",")], default=[2, 5, 6],
+                    help="R,G,B sRGB (owner, round 3: 2,5,6 matches the near water; the sea's 12,34,46 drew light teal)")
     ap.add_argument("--roughness", type=int, default=60, help="0..255, low = glossy")
     ap.add_argument("--scroll-seconds", type=float, default=20.0,
                     help="the waves move one 16 m tile every this many seconds (0 = still, as round 2)")
+    ap.add_argument("--wave-slope", type=float, default=0.3,
+                    help="wave normal strength (the sea's 0.6 = rounds 2-3; lower = calmer, the 16 m repeat shows less)")
     a = ap.parse_args(argv)
     if a.cmd == "apply" and a.surface == "own" and not (a.content_resources and a.texconv):
         sys.exit("apply needs --content-resources and --texconv for the surface's material")

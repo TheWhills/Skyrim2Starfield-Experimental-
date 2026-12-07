@@ -44,6 +44,10 @@ class RiverLod(unittest.TestCase):
         self.assertEqual(rep["level 1: no LOD file for the block (left out)"], 1)
         self.assertEqual(rep["level 1"], 1)
 
+    def test_scale(self):
+        self.assertAlmostEqual(struct.unpack("<16f", t.river_instances(objects())[0][1])[15], 1.03, places=6)
+        self.assertEqual(struct.unpack("<16f", t.river_instances(objects(), 1.0)[0][1])[15], 1.0)
+
 
 class LodStat(unittest.TestCase):
     def plugin(self):
