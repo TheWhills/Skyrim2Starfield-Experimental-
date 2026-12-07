@@ -1403,6 +1403,12 @@ CaveSmoothSnow01 template (layer 1 = the snow layer; layer 0 = our object's own 
 distance the engine drops the blend and draws only that layer, which comes out black. Test 2:
 `tools/owner/snow_lod_layer.ps1 -Layer 0` (scripts/terrain/snow_lod_layer.py, text edit of that one setting in the
 staged snow materials); `-Layer 1` undoes it. Expected if right: rock-coloured from afar (no snow far away).
+Test 2 result (owner, 2026-12-06/07): refuted. With all 626 materials on MATERIAL_LAYER_0 (installed 2026-12-06
+15:01) the far lumps stayed black with white glints, and the snow went off the snowy rocks a short way from the
+player (bare rock past the material LOD distance, near Whiterun). `-Layer 1` put the snow back (owner: "that fixed
+it, snow is back"). Keep MATERIAL_LAYER_1 as built. Also checked offline: the snow01 / rocks01 texture mip chains are
+complete with normal colours, so mips are not the cause. Still open: which meshes the black lumps are (console
+click), then vertex alpha on all variants if they are not RockL02.
 * Expected (supported, not seen in game): Skyrim's snow statics draw their own LOD meshes (plain textures), not the
   two-layer snow material, so no black objects from afar; far less memory than full models. Unverified: whether the
   engine reads the model through the base FormID or the hashes (both point at the LOD mesh here), how 40 k full
