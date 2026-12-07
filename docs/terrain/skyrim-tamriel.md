@@ -409,7 +409,23 @@ STAT; every river piece's NAME pointed at it (esm_patch.set_ref_bases); objects.
 the test scripts unchanged) and adds "water_type" / "patched_base". Offline on a copy of the staged plugin: 3,446 of
 3,446 pieces moved, none left on 039FD6, no duplicate FormIDs, HEDR count / next ID updated. A restage does the same:
 `make_skyrim_objects.py lod --river-water-type` (default 0560D0) and TerrainOverlays copies the activator for a
-vanilla base with "water_type". Owner: tools/owner/river_water.ps1 (OWNER-SETUP 8y). Not yet seen in game.
+vanilla base with "water_type". Owner: tools/owner/river_water.ps1 (OWNER-SETUP 8y). Installed by the owner the same
+day (the staged plugin carries the ACTI); not yet judged in game.
+**River water in object LOD (2026-12-07; owner: rivers should show far away "ideally the same way the oceans do").**
+- The ocean is the planet's own (one level, engine-drawn, also on the surface map); the rivers are 300+ m above it.
+- **Verified** (Starfield.exe strings): [Water] bUseWaterLOD, fWaterLODFadeDist, fWaterLODFadeEndDist,
+  fWaterMaterialLODDistance, bReflectLODObjects; water shader variants named LOW_LOD. Owner's console: 1 / 50 / 200 /
+  10. Raising the three distances (setini 5000 / 20000 / 2000) changed nothing for the rivers (owner, in game).
+- **Verified** (Starfield.esm): Water16mClearLake carries a BGSLodOwner_Component (REFL: BGSLodOwnerComponent,
+  MeshLODDistanceOverride, ConfigurableLODData, DistantLODs, Reduction 40.0); its meaning for water: unresolved.
+- **Verified** (Starfield - MeshesPatch.ba2, every meshes\terrain\<world>\objects\*.nif, 4,445 of 4,448 read): object
+  LOD lists 1,448,415 instances of 2,311 bases; activators occur (Ind_Switch_*, CrateLaserCutter01) but none of the 42
+  water activators. Format note: after an entry's instances a u32 counts 16-byte material overrides (fid, two hashes,
+  "mat\0"); our writer always writes 0 there.
+- Test (scripts/terrain/river_lod_test.py, owner tools/owner/river_lod_test.ps1, OWNER-SETUP 8z): every river piece
+  added to the existing LOD files at levels 1 / 2 / 4 as SKY_RiverWater with Water\Water16m.nif (offline on a copy:
+  3,446 per level under both LOD world names, SKYTamriel and SKY_Tamriel; 1,028 files rewritten; restore byte-identical).
+  Not yet seen in game.
 Distance and map (owner, same day): the sea shows on the surface map and from afar, the rivers do not. **Verified**
 (code): the sea is the planet's own ocean, drawn by the engine; the rivers are placed Water16mClearLake activators,
 left out of object LOD by both builders (the installed size rule needs bounds, which the vanilla-water base has

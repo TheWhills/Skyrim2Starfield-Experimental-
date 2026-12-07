@@ -317,6 +317,14 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
+8z. (2026-12-07) TEST: river water in distant LOD (Starfield's own LOD never has water, so: what does the game draw for
+   a water piece far away? real water, a flat sheet, or nothing). After 8y. Run lod_snow_test.ps1 before this, not
+   after (it rewrites the same files). Starfield closed:
+   powershell -ExecutionPolicy Bypass -File tools\owner\river_lod_test.ps1
+   In game: coc SKY_TamrielRiverwoodSpawn, climb a hill and look along the river / lakes 1 km+ away; then walk away
+   until the river is out of the loaded area. Send: water, a sheet (what colour), nothing, or flicker at the edge.
+   Undo (the LOD exactly as before the test):
+   powershell -ExecutionPolicy Bypass -File tools\owner\river_lod_test.ps1 -Restore
 8y. (2026-12-07) Tamriel's rivers as WaterOceanDark (the colour picked in the 8x test; patches the staged exterior and
    reinstalls it, nothing else changes). Undo the 8x test first if it is still installed (the script checks). Starfield
    closed:
