@@ -401,6 +401,15 @@ placed in 6 cells.
 LinearVelocity does not visibly move the surface (20 and 80 alike); the livelier surface is the ocean types' own
 waves. No water-type setting gives a river a direction; Skyrim's sense of flow is its white-water effects (above).
 Colour: WaterOceanDark "is wayyy better color wise for everything" (owner; also the Whiterun pick, 2026-11-27).
+**Rivers as WaterOceanDark (owner: "Yes, switch rivers", 2026-12-07).** The 3,446 river pieces were vanilla
+Water16mClearLake 039FD6 placed as is (WTFM WaterClearLake 01C0CC). scripts/terrain/river_water_type.py patches the
+staged exterior: one ACTI SKY_RiverWater, a byte copy of 039FD6 (873 bytes, uncompressed in Starfield.esm; its FormIDs
+point into Starfield.esm, the exterior's master 0) with WTFM WaterOceanDark 0560D0, in a new ACTI top group before
+STAT; every river piece's NAME pointed at it (esm_patch.set_ref_bases); objects.json keeps "vanilla" on the base (LOD and
+the test scripts unchanged) and adds "water_type" / "patched_base". Offline on a copy of the staged plugin: 3,446 of
+3,446 pieces moved, none left on 039FD6, no duplicate FormIDs, HEDR count / next ID updated. A restage does the same:
+`make_skyrim_objects.py lod --river-water-type` (default 0560D0) and TerrainOverlays copies the activator for a
+vanilla base with "water_type". Owner: tools/owner/river_water.ps1 (OWNER-SETUP 8y). Not yet seen in game.
 Distance and map (owner, same day): the sea shows on the surface map and from afar, the rivers do not. **Verified**
 (code): the sea is the planet's own ocean, drawn by the engine; the rivers are placed Water16mClearLake activators,
 left out of object LOD by both builders (the installed size rule needs bounds, which the vanilla-water base has

@@ -76,6 +76,9 @@ class DistantSea(unittest.TestCase):
         self.assertEqual(objects["bases"][0]["vanilla"], "039FD6")
         self.assertEqual([r["cell"] for r in objects["refs"]], [[0, 0], [-1, -2]])
         self.assertEqual(objects["refs"][1]["pos"], [-8.0, -120.0, 190.0])
+        self.assertNotIn("water_type", objects["bases"][0])
+        sea.add_vanilla_water_pieces(objects, [[8.0, 24.0, 195.0]], water_type="0560d0")
+        self.assertEqual(objects["bases"][0]["water_type"], "0560D0")                 # TerrainOverlays copies it
 
     def test_wave_normals_tile(self):
         r, g = sea.wave_normals(64)

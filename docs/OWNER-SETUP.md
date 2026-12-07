@@ -317,6 +317,22 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
+8y. (2026-12-07) Tamriel's rivers as WaterOceanDark (the colour picked in the 8x test; patches the staged exterior and
+   reinstalls it, nothing else changes). Undo the 8x test first if it is still installed (the script checks). Starfield
+   closed:
+   powershell -ExecutionPolicy Bypass -File tools\owner\river_water.ps1
+   In game: coc SKY_TamrielRiverwoodSpawn and look at the river. Another water type: -WaterType 0560CF (WaterOceanClear),
+   0560D1 (WaterOceanAlgae), 01C0CC (WaterClearLake, as before). Undo (the staged exterior as it was, reinstalled):
+   powershell -ExecutionPolicy Bypass -File tools\owner\river_water.ps1 -Restore
+8x. (2026-12-07) TEST: does river water drift at all (Riverwood's river in four parts, upstream first, each its own
+   colour; nothing else changes). First round (speed 1.5, a flow-map material) looked the same as the plain river.
+   If the first round is still installed, undo it first (-Restore). Starfield closed:
+   powershell -ExecutionPolicy Bypass -File tools\owner\river_flow_test.ps1
+   In game: coc SKY_TamrielRiverwoodSpawn and walk the river; the command lists where each part is. Upstream ->
+   downstream: speed 0 as now (WaterClearLake), speed 5 WaterSilt, speed 20 WaterOceanAlgae, speed 80
+   WaterOceanDark. Send per colour: does the surface move, which way. Other speeds: -Speeds "0,10,40" (restore first).
+   Undo (puts the river back exactly):
+   powershell -ExecutionPolicy Bypass -File tools\owner\river_flow_test.ps1 -Restore
 8w. (2026-12-07) TEST 3: snow rocks glossy black from afar: give the snow materials vanilla's distant material (snow
    only, owner chose the snow look). Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_lod_material.ps1
@@ -330,15 +346,6 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_bake.ps1 -Model "Landscape\Rocks\RockL02.nif" -VertexAlpha opaque
    Look at the boulders (console player.moveto 0A018E40) up close and from 200 m+: still snowy near, still black far?
    Undo: the same command without -VertexAlpha opaque.
-8v. (2026-12-07) TEST: does river water drift at all (Riverwood's river in four parts, upstream first, each its own
-   colour; nothing else changes). First round (speed 1.5, a flow-map material) looked the same as the plain river.
-   If the first round is still installed, undo it first (-Restore). Starfield closed:
-   powershell -ExecutionPolicy Bypass -File tools\owner\river_flow_test.ps1
-   In game: coc SKY_TamrielRiverwoodSpawn and walk the river; the command lists where each part is. Upstream ->
-   downstream: speed 0 as now (WaterClearLake), speed 5 WaterSilt, speed 20 WaterOceanAlgae, speed 80
-   WaterOceanDark. Send per colour: does the surface move, which way. Other speeds: -Speeds "0,10,40" (restore first).
-   Undo (puts the river back exactly):
-   powershell -ExecutionPolicy Bypass -File tools\owner\river_flow_test.ps1 -Restore
 8t. (2026-12-04) TEST: snow on distant objects (object LOD draws the snow version wherever an object has snow up
    close; everything else in the LOD stays exactly as installed). Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\lod_snow_test.ps1

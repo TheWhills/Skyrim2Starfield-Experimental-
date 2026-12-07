@@ -63,6 +63,16 @@ foreach (var o in overlays)
     next++;
 }
 FormKey NewKey() => new(modKey, next++);
+// an activator's water type WTFM (a WATR in Starfield.esm); the link property's name differs between Mutagen versions
+// (WaterType / Water): found by reflection
+void SetWaterType(Mutagen.Bethesda.Starfield.Activator acti, uint watr)
+{
+    var wprop = typeof(Mutagen.Bethesda.Starfield.Activator).GetProperty("WaterType")
+                ?? typeof(Mutagen.Bethesda.Starfield.Activator).GetProperty("Water")
+                ?? throw new InvalidDataException("Mutagen Activator has no WaterType / Water link (WTFM)");
+    var link = wprop.GetValue(acti) ?? throw new InvalidDataException("Activator water link is null");
+    link.GetType().GetMethod("SetTo", new[] { typeof(FormKey) })!.Invoke(link, new object[] { new FormKey(sfEsm, watr) });
+}
 
 float hmin = prm.GetProperty("hmin").GetSingle(), hmax = prm.GetProperty("hmax").GetSingle();
 bool absolute = prm.GetProperty("alignment").GetString() == "absolute";
@@ -321,7 +331,21 @@ if (Has(prm, "objects"))
         // --river-water: the vanilla placeable water activators, e.g. Water50mClearLake 05486F)
         if (b.TryGetProperty("vanilla", out var vj) && vj.ValueKind == JsonValueKind.String)
         {
-            baseKeys.Add(new FormKey(sfEsm, Convert.ToUInt32(vj.GetString(), 16)));
+            var vkey = new FormKey(sfEsm, Convert.ToUInt32(vj.GetString(), 16));
+            if (b.TryGetProperty("water_type", out var vwt) && vwt.ValueKind == JsonValueKind.String)
+            {
+                // the vanilla water activator with another water type (2026-12-07, owner: WaterOceanDark for the rivers;
+                // scripts/terrain/river_water_type.py patches a staged build the same way): a copy, its own model kept
+                var vtpl = sf.Activators.FirstOrDefault(ac => ac.FormKey == vkey)
+                           ?? throw new InvalidDataException($"vanilla {vkey} with water_type is not an activator");
+                var vcopy = (Mutagen.Bethesda.Starfield.Activator)vtpl.Duplicate(NewKey());
+                vcopy.EditorID = "SKY_RiverWater";
+                SetWaterType(vcopy, Convert.ToUInt32(vwt.GetString(), 16));
+                mod.Activators.Add(vcopy);
+                baseKeys.Add(vcopy.FormKey);
+                continue;
+            }
+            baseKeys.Add(vkey);
             continue;
         }
         var model = b.GetProperty("model").GetString()!;
@@ -382,15 +406,7 @@ if (Has(prm, "objects"))
                     Second = new P3Float(wb[1][0].GetSingle(), wb[1][1].GetSingle(), wb[1][2].GetSingle()),
                 };
             if (b.TryGetProperty("water_type", out var wty) && wty.ValueKind == JsonValueKind.String)
-            {
-                // WTFM: the link property's name differs between Mutagen versions (WaterType / Water): found by reflection
-                var wprop = typeof(Mutagen.Bethesda.Starfield.Activator).GetProperty("WaterType")
-                            ?? typeof(Mutagen.Bethesda.Starfield.Activator).GetProperty("Water")
-                            ?? throw new InvalidDataException("Mutagen Activator has no WaterType / Water link (WTFM)");
-                var link = wprop.GetValue(water) ?? throw new InvalidDataException("Activator water link is null");
-                link.GetType().GetMethod("SetTo", new[] { typeof(FormKey) })!
-                    .Invoke(link, new object[] { new FormKey(sfEsm, Convert.ToUInt32(wty.GetString(), 16)) });
-            }
+                SetWaterType(water, Convert.ToUInt32(wty.GetString(), 16));
             mod.Activators.Add(water);
             baseKeys.Add(water.FormKey);
             nStat++;

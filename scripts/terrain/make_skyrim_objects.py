@@ -672,8 +672,9 @@ def cmd_lod(a):
     if a.river_water:                                # vanilla placeable water (ocean-biome planets: no cell water)
         pieces = (prm.get("water") or {}).get("pieces")
         if pieces and not a.river_water_cells:
-            n = _sea.add_vanilla_water_pieces(objects, pieces)
-            print(f"river water: {n:,} vanilla 16 m water pieces ({_sea.WATER16M}) where Skyrim had water")
+            n = _sea.add_vanilla_water_pieces(objects, pieces, water_type=a.river_water_type)
+            print(f"river water: {n:,} vanilla 16 m water pieces ({_sea.WATER16M}, water type "
+                  f"{a.river_water_type or 'its own'}) where Skyrim had water")
         else:
             cells = (prm.get("water") or {}).get("cells") or []
             n = _sea.add_vanilla_water(objects, cells, a.river_water_form)
@@ -1326,6 +1327,9 @@ def main(argv=None):
                     help="lod: rivers / lakes as vanilla placeable water (real water) at each water cell's level, for "
                          "planets whose ocean biome stops cell water from drawing")
     ap.add_argument("--river-water-form", default="05486F", help="lod --river-water: the activator (Water50mClearLake)")
+    ap.add_argument("--river-water-type", default="0560D0",
+                    help="lod --river-water: the 16 m pieces' water type, WATR hex (default WaterOceanDark, the "
+                         "owner's pick 2026-12-07; '' = the activator's own WaterClearLake)")
     ap.add_argument("--river-water-cells", action="store_true",
                     help="lod --river-water: one 50 m piece per 100 m cell instead of the 16 m pieces")
     ap.add_argument("--river-meshes", action="store_true",

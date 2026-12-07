@@ -263,14 +263,19 @@ WATER16M = "039FD6"          # Water16mClearLake: ACTI, model Water\\Water16m.ni
                              # owner's model_bounds.py run), water type WaterClearLake
 
 
-def add_vanilla_water_pieces(objects: dict, pieces, form: str = WATER16M, piece_m: float = 16.0) -> int:
-    """One vanilla 16 m water activator per piece [[x, y, height_m], ...] (skyrimwater.water_pieces)."""
+def add_vanilla_water_pieces(objects: dict, pieces, form: str = WATER16M, piece_m: float = 16.0,
+                             water_type: str = "") -> int:
+    """One vanilla 16 m water activator per piece [[x, y, height_m], ...] (skyrimwater.water_pieces). water_type (WATR
+    hex): TerrainOverlays places a copy of the activator with that water type instead (owner 2026-12-07: WaterOceanDark
+    0560D0; scripts/terrain/river_water_type.py does the same to a staged build)."""
     remove(objects, VANILLA_WATER_EDID, VANILLA_WATER_SRC)
     if not pieces:
         return 0
     bi = len(objects["bases"])
     objects["bases"].append({"edid": VANILLA_WATER_EDID, "vanilla": form, "model": "",
                              "source": "generated: vanilla placeable water", "collision": "none"})
+    if water_type:
+        objects["bases"][bi]["water_type"] = water_type.upper()
     for n, (x, y, h) in enumerate(pieces):
         objects["refs"].append({"src": f"{VANILLA_WATER_SRC}{n}", "base": bi,
                                 "cell": [int(math.floor(x / 100.0)), int(math.floor(y / 100.0))],
