@@ -21,7 +21,7 @@ Set-Location $Repo
 function Fail($t) { Write-Host "FAILED: $t" -ForegroundColor Red; exit 1 }
 if (-not $NoInstall -and (Get-Process Starfield -ErrorAction SilentlyContinue)) { Fail "Starfield is running: close it first" }
 $a = @("--staging", $Staging, "--out", $Out, "--skyrim-data", $SKY, "--content-resources",
-       "$SF\Tools\ContentResources.zip", "--texconv", $Texconv, "--starfield-data", "$SF\Data", "--tree-levels", $TreeLevels, "--keep", $Keep)
+       "$SF\Tools\ContentResources.zip", "--texconv", $Texconv, "--starfield-data", "$SF\Data", "--tree-levels", $TreeLevels, "--keep=$Keep")
 if ($Restore) { $a += "--restore" }
 python -I scripts\terrain\object_lod_skyrim.py @a
 if ($LASTEXITCODE -ne 0) { Fail "object_lod_skyrim" }
