@@ -342,7 +342,9 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    (Skyrim's flagged statics drawn through Skyrim's LOD meshes, 665 converted into C:\Modding\work\sky_lod; Visible
    When Distant references with their own (snow) model; the 40,751 trees of Skyrim's tree LOD in the two nearest levels,
    -TreeLevels "1,2,4,8" for all, "" for none. Roads, tundra, rocks, dirt cliffs and snow drifts stay as the old LOD
-   drew them (owner 2026-12-07; -Keep "" for Skyrim's rule only); other small pieces leave LOD as in Skyrim.)
+   drew them (owner 2026-12-07; -Keep "" for Skyrim's rule only); other small pieces leave LOD as in Skyrim.
+   Every object draws its own full model, as the old LOD did (Skyrim's low-poly LOD models looked blobby and floated
+   over the ground near Whiterun; -LodMeshLevels "4,8" tries them in the far levels only).)
    Look at: trees from afar, Bleak Falls Barrow's bridges, Whiterun from the plains, frame rate.
    Undo (back to today's LOD exactly): the same with -Restore.
 8r. (2026-11-25) Snow on rocks, baked into the objects (verified in game on the RockL02 boulders). Starfield closed:

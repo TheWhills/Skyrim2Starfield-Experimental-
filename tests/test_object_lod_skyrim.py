@@ -65,6 +65,15 @@ class Select(unittest.TestCase):
         self.assertNotIn(5, got)                                   # Skyrim reference not in the records
         self.assertEqual(kinds["not in Skyrim's LOD (left out)"], 1)
 
+    def test_full_models_where_no_lod_mesh_level(self):
+        o = objects()
+        chosen, _k = ols.select(o, SKY_BASES, SKY_REFS, set(), [1, 2], lod_mesh_levels=[8])
+        got = dict(chosen)
+        self.assertEqual(got[0][1], ("base", 0))                   # flagged static: its own full model near
+        self.assertEqual(got[0][8], ("lod", "meshes\lod\m_lod_1.nif"))
+        chosen, _k = ols.select(o, SKY_BASES, SKY_REFS, set(), [1, 2], lod_mesh_levels=[])
+        self.assertEqual(set(dict(chosen)[0].values()), {("base", 0)})
+
 
 class BuildItems(unittest.TestCase):
     def test_lod_base_and_fallback(self):

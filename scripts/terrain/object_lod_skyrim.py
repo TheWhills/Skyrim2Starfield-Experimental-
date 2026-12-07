@@ -4,8 +4,8 @@ of `make_skyrim_objects.py lod` (same manifest, same layout: src/fo4sf/objectlod
 planet stay as installed.
 
 Which references (Skyrim's own rule, read from the official masters and Skyrim's shipped tree LOD):
-  * statics whose Skyrim base has "Has Distant LOD" (STAT flag 0x8000) and LOD models (MNAM): drawn through Skyrim's
-    own low-poly LOD model, converted (one LOD-only STAT each in the plugin; never placed). Skyrim's snow versions
+  * statics whose Skyrim base has "Has Distant LOD" (STAT flag 0x8000) and LOD models (MNAM): their own full model
+    (2026-12-07), or in the levels of --lod-mesh-levels Skyrim's own low-poly LOD model, converted (one LOD-only STAT each in the plugin; never placed). Skyrim's snow versions
     (_HeavySN, _LightSN) have LOD models of their own, so nothing draws the two-layer snow material from afar;
   * references marked Visible When Distant (REFR flag 0x8000) whose base has no LOD model: their own model (a
     snow_bake variant draws its snow model: its materials carry the far material since 2026-12-07);
@@ -170,7 +170,7 @@ def keep_old(objects: dict, chosen: list, old: dict, pattern: str, kinds: Counte
     return n
 
 
-def select(objects: dict, bases: dict, refs: dict, trees: set, tree_levels) -> tuple:
+def select(objects: dict, bases: dict, refs: dict, trees: set, tree_levels, lod_mesh_levels=objectlod.LEVELS) -> tuple:
     """([(ref index, {level: ("lod", Skyrim LOD mesh) or ("base", base index)})], Counter of kinds). Skyrim's rule
     (module docstring); references with a Skyrim source that Skyrim leaves out are not listed."""
     out, kinds = [], Counter()
@@ -193,7 +193,8 @@ def select(objects: dict, bases: dict, refs: dict, trees: set, tree_levels) -> t
         models = lod_models(b.get("mnam")) if b.get("sig") == "STAT" and b.get("flags", 0) & survey.HAS_DISTANT_LOD \
             else {}
         if models:
-            out.append((ri, {lv: ("lod", m) for lv, m in models.items()}))
+            out.append((ri, {lv: ("lod", m) if lv in lod_mesh_levels else ("base", r["base"])
+                             for lv, m in models.items()}))
             kinds["static with Skyrim LOD model"] += 1
         elif sky["flags"] & survey.VISIBLE_DISTANT:
             out.append((ri, {lv: ("base", r["base"]) for lv in objectlod.LEVELS}))
@@ -307,6 +308,10 @@ def main(argv=None):
     for k in ("--content-resources", "--texconv", "--starfield-data"):
         ap.add_argument(k, default="")
     ap.add_argument("--world", default="Tamriel", help="Skyrim worldspace EditorID")
+    ap.add_argument("--lod-mesh-levels", default="",
+                    help="levels (1,2,4,8) where flagged statics draw Skyrim's low-poly LOD model; elsewhere their own "
+                         "full model, as the old LOD (default '': full models everywhere; owner 2026-12-07: Skyrim's "
+                         "LOD models looked blobby and speckled)")
     ap.add_argument("--tree-levels", default="1,2", help="object LOD levels (1,2,4,8) trees go in; '' = no trees")
     ap.add_argument("--lod-rotation", default="zyx+")
     ap.add_argument("--dry-run", action="store_true", help="only count what goes in")
@@ -331,7 +336,8 @@ def main(argv=None):
 
     bases, refs, trees = read_skyrim(a.skyrim_data, a.world)
     print(f"Skyrim: {len(refs):,} {a.world} references, {len(trees):,} in its tree LOD")
-    chosen, kinds = select(objects, bases, refs, trees, tree_levels)
+    lod_mesh_levels = [int(v) for v in a.lod_mesh_levels.split(",") if v.strip()]
+    chosen, kinds = select(objects, bases, refs, trees, tree_levels, lod_mesh_levels)
     if a.keep:
         keep_old(objects, chosen, old_levels(a.staging, world), a.keep, kinds)
     for k, n in kinds.most_common():

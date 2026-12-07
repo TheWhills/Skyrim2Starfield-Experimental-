@@ -1443,6 +1443,13 @@ base EditorIDs, default ^SKY_(Road|Rock|DirtCliff|SnowDrift)|Tundra) puts each r
 with its own model in exactly the levels the old LOD (the snapshot) drew it: 18,281 (rocks 12,320, roads 1,694,
 tundra 1,515, snow drifts 1,399, dirt cliffs 1,353); still out 5,045 (Nordic ruin walls / rubble 1,412, Imperial fort
 pieces 469, ice floes / piles 647, MountainTrim 332, ...).
+In game with Skyrim's LOD models (owner, 2026-12-07): blobby, speckled peaks around Bleak Falls, and near Whiterun a
+brown layer over the town wall and flat green patches. Measured: within 500 m of Whiterun the level-1 LOD drew
+Skyrim's mountaincliffslopeyellow / green_lod_1 (MountainCliffSlopeFieldGrass01 / 02), mountaintrim01*_lod_2,
+mountaincliff02_lod_0h, mountainpeak01_lod_0l: coarse slabs meant for far away, close to the player. Now
+--lod-mesh-levels (default '') picks the levels where Skyrim's LOD models draw; everywhere else a flagged static draws
+its own full model, as the old LOD did (dry run: 0 Skyrim LOD meshes). Which objects go in stays Skyrim's rule plus
+--keep. River water (SKY_RiverWaterVanilla, 3,446 generated pieces) was not in the old object LOD either.
 * Expected (supported, not seen in game): Skyrim's snow statics draw their own LOD meshes (plain textures), not the
   two-layer snow material, so no black objects from afar; far less memory than full models. Unverified: whether the
   engine reads the model through the base FormID or the hashes (both point at the LOD mesh here), how 40 k full

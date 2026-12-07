@@ -6,6 +6,7 @@
 #   Undo (the object LOD as it was before the first run): the same with -Restore.
 param(
     [string]$TreeLevels = "1,2",
+    [string]$LodMeshLevels = "",
     [string]$Keep = "^SKY_(Road|Rock|DirtCliff|SnowDrift)|Tundra",
     [string]$Out = "C:\Modding\work\sky_lod",
     [string]$Staging = "C:\Modding\staging\skyrim_all",
@@ -21,7 +22,7 @@ Set-Location $Repo
 function Fail($t) { Write-Host "FAILED: $t" -ForegroundColor Red; exit 1 }
 if (-not $NoInstall -and (Get-Process Starfield -ErrorAction SilentlyContinue)) { Fail "Starfield is running: close it first" }
 $a = @("--staging", $Staging, "--out", $Out, "--skyrim-data", $SKY, "--content-resources",
-       "$SF\Tools\ContentResources.zip", "--texconv", $Texconv, "--starfield-data", "$SF\Data", "--tree-levels", $TreeLevels, "--keep=$Keep")
+       "$SF\Tools\ContentResources.zip", "--texconv", $Texconv, "--starfield-data", "$SF\Data", "--tree-levels", $TreeLevels, "--keep=$Keep", "--lod-mesh-levels=$LodMeshLevels")
 if ($Restore) { $a += "--restore" }
 python -I scripts\terrain\object_lod_skyrim.py @a
 if ($LASTEXITCODE -ne 0) { Fail "object_lod_skyrim" }
