@@ -553,7 +553,6 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   VendorInfoScript, which calls ShowBarterMenu on the player's dialogue target when the line ends.
 - **Unresolved**: whether a topic-based player choice shows in Starfield's dialogue menu, or only scene player
   actions do. Details: docs/npc/vendors.md.
-<<<<<<< HEAD
 
 ## 2026-12-06 Interior cell names on the save screen (Claude)
 - **Verified** (owner's saves): the save's location text is `<planet> - <place>`; our interiors save as `Nirn` only
@@ -579,7 +578,8 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
 - **Verified in game** (owner's screenshots, 2026-12-06): an outdoor Riverwood barrel opens (Red Apple x3, Take /
   Transfer) and the Riverwood Trader's chest shows its owned contents (credits, deer hide, paper, plate) with Steal.
   No activate node needed. Locks, sounds and persistence are not checked yet.
-=======
+
+## 2026-12-07 Skyrim water and flowing water in Starfield (Claude)
 - Skyrim water survey (2026-12-07, Claude; scripts/terrain/skyrim_water_survey.py, docs/terrain/skyrim-tamriel.md
   "Skyrim's water survey"). **Verified** (Skyrim.esm + Update / DLC, archives): Tamriel's sea = WRLD NAM2 / NAM3
   DefaultWater at -14,000 units; rivers = per-cell XCWT RiverWaterFlow (604 cells) with a per-cell 64 x 64 BGRA flow
@@ -592,4 +592,3 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   vector per type); water .mat files have no flow component; BSMaterial::FlowSettingsComponent exists (661 .mat,
   lava / effects); current markers and ExtraWaterCurrentZoneData remain in esm / exe. **Unresolved:** whether NAM0
   visibly moves the surface, whether a water material honours FlowSettingsComponent, what defaultflow_normal.dds is for.
->>>>>>> claude/skyrim-water-survey
