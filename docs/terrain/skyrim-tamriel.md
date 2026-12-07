@@ -425,7 +425,15 @@ day (the staged plugin carries the ACTI); not yet judged in game.
 - Test (scripts/terrain/river_lod_test.py, owner tools/owner/river_lod_test.ps1, OWNER-SETUP 8z): every river piece
   added to the existing LOD files at levels 1 / 2 / 4 as SKY_RiverWater with Water\Water16m.nif (offline on a copy:
   3,446 per level under both LOD world names, SKYTamriel and SKY_Tamriel; 1,028 files rewritten; restore byte-identical).
-  Not yet seen in game.
+  **In game (owner's screenshot over Whiterun, 2026-12-07):** the rivers drew far away in the right places, magenta.
+  **Supported hypothesis:** Water16m.nif's placeholder material has nothing to draw outside the water system (the
+  real water comes from the activator's water type), so LOD cannot show real water this way.
+- Round 2 (`--surface own`, the default now): a LOD-only STAT SKY_RiverLOD (a copy of one of the plugin's STATs with its
+  own EditorID, OBND +-8 m and model) drawing our own 16 m surface 0.1 m under the water level, with the distant sea's
+  material (flat colour 12, 34, 46, tiling wave normals, roughness 60; `-Colour` / `-Roughness`). The wave repeat is 16 m
+  (one per piece; the sea's 48 m needs UVs across pieces). Offline on a copy: STAT 03A44C added once (a re-run reuses
+  it), 3,446 instances per level and world name, restore byte-identical and the 6 surface files removed. Unresolved:
+  whether LOD animates a material (the waves are still otherwise).
 Distance and map (owner, same day): the sea shows on the surface map and from afar, the rivers do not. **Verified**
 (code): the sea is the planet's own ocean, drawn by the engine; the rivers are placed Water16mClearLake activators,
 left out of object LOD by both builders (the installed size rule needs bounds, which the vanilla-water base has

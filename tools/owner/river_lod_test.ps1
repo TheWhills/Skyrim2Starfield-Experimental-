@@ -1,13 +1,18 @@
-# Test (2026-12-07): Tamriel's river water in distant object LOD, to see what the game draws for a water piece far away
-# (real water, a flat placeholder sheet, or nothing). Adds every river piece to the existing object LOD files
-# (scripts\terrain\river_lod_test.py); -Restore puts the LOD back as it was before the test. Both reinstall the
-# exterior. Starfield must be closed.
-#   powershell -ExecutionPolicy Bypass -File tools\owner\river_lod_test.ps1 [-Restore] [-Levels "1,2,4"] [-NoInstall]
+# Test (2026-12-07): Tamriel's river water in distant object LOD (scripts\terrain\river_lod_test.py). Round 1 (Starfield's
+# water mesh) drew the rivers far away in the right places but magenta; round 2 (default) draws our own dark, glossy
+# 16 m surface there instead (up close the real water is unchanged). -Restore puts the LOD back as it was before the
+# test. Both reinstall the exterior. Starfield must be closed.
+#   powershell -ExecutionPolicy Bypass -File tools\owner\river_lod_test.ps1 [-Restore] [-Colour "12,34,46"]
+#       [-Roughness 60] [-Levels "1,2,4"] [-Surface own|water] [-NoInstall]
 param(
     [switch]$Restore,
     [string]$Levels = "1,2,4",
+    [string]$Surface = "own",
+    [string]$Colour = "12,34,46",
+    [int]$Roughness = 60,
     [string]$Staging = "C:\Modding\staging\skyrim_all",
     [string]$SF = "D:\SteamLibrary\steamapps\common\Starfield",
+    [string]$Texconv = "C:\Modding\tools\texconv.exe",
     [switch]$NoInstall
 )
 $ErrorActionPreference = "Stop"
@@ -18,7 +23,9 @@ if (-not $NoInstall -and (Get-Process Starfield -ErrorAction SilentlyContinue)) 
 if ($Restore) {
     python -I scripts\terrain\river_lod_test.py restore --staging $Staging
 } else {
-    python -I scripts\terrain\river_lod_test.py apply --staging $Staging --levels "$Levels"
+    foreach ($p in @("$SF\Tools\ContentResources.zip", $Texconv)) { if (-not (Test-Path $p)) { Fail "missing $p" } }
+    python -I scripts\terrain\river_lod_test.py apply --staging $Staging --levels "$Levels" --surface $Surface `
+        --colour "$Colour" --roughness $Roughness --content-resources "$SF\Tools\ContentResources.zip" --texconv $Texconv
 }
 if ($LASTEXITCODE -ne 0) { Fail "river_lod_test" }
 if ($NoInstall) { exit 0 }

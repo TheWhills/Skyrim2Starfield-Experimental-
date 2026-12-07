@@ -3,17 +3,26 @@ same way the oceans do"; docs/terrain/skyrim-tamriel.md "River water in object L
 lists a water activator (verified: 4,445 of its 4,448 object LOD files, 1,448,415 instances, 0 of the 42 water
 activators; activators as such do occur), so what the game draws for one far away is unknown: real water, the water
 mesh's placeholder material, or nothing. This adds every river piece (make_skyrim_objects.py lod --river-water) to the
-staged exterior's existing object LOD files at --levels, as its own base (river_water_type.py's SKY_RiverWater when
-the staging was patched, else vanilla Water16mClearLake) with the activator's model, Water\Water16m.nif.
+staged exterior's existing object LOD files at --levels.
+  round 1 (--surface water): the piece's own base (river_water_type.py's SKY_RiverWater, else vanilla
+           Water16mClearLake) with Water\Water16m.nif. Owner, in game: the rivers drew far away in the right places,
+           magenta (the mesh's placeholder material has nothing to draw outside the water system).
+  round 2 (--surface own, default): a LOD-only STAT SKY_RiverLOD (one added to the staged plugin, a copy of one of its
+           STATs with its own EditorID and model) with our own 16 m surface, 0.1 m under the water level: the distant
+           sea's material (skyrimsea.write_material: flat colour, tiling wave normals, low roughness), --colour /
+           --roughness.
 
     apply    backs the LOD files up once (<staging>\lod_backup_before_river), then from that backup adds the river
              instances to the block files that exist (a block without a file is counted, not created). Run again:
-             starts from the backup.
-    restore  copies the backed-up LOD files back.
+             starts from the backup and reuses SKY_RiverLOD.
+    restore  copies the backed-up LOD files back and removes the surface's files; SKY_RiverLOD stays in the plugin,
+             unused.
 
-    python -I scripts\terrain\river_lod_test.py apply|restore --staging C:\Modding\staging\skyrim_all [--levels 1,2,4]
-Reinstall afterwards (tools/owner/river_lod_test.ps1 does both). The plugin is not touched. lod_snow_test.ps1 rewrites
-these files from its own backup: run it before this test, not after.
+    python -I scripts\terrain\river_lod_test.py apply --staging C:\Modding\staging\skyrim_all --content-resources <zip> ^
+        --texconv <exe> [--levels 1,2,4] [--colour 12,34,46] [--roughness 60] [--surface own|water]
+    python -I scripts\terrain\river_lod_test.py restore --staging C:\Modding\staging\skyrim_all
+Reinstall afterwards (tools/owner/river_lod_test.ps1 does both). lod_snow_test.ps1 rewrites these files from its own
+backup: run it before this test, not after.
 """
 import argparse
 import json
@@ -29,9 +38,49 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "src"))
 from fo4sf import esm_patch, nif as nifmod, objectlod  # noqa: E402
 
 BACKUP_DIR = "lod_backup_before_river"
+STATE = "river_lod_test.json"                        # in the staging folder: the STAT and the surface's files
 RIVER_EDID = "SKY_RiverWaterVanilla"                 # skyrimsea.VANILLA_WATER_EDID
 RIVER_SRC = "river_water_vanilla:"
 WATER16M_MODEL = "water\\water16m.nif"               # Water16mClearLake's MODL, relative to meshes\
+LOD_EDID = "SKY_RiverLOD"
+SURFACE_NAME = "riverlod"                            # skyrimsea.MODEL_DIR\riverlod.nif
+MAT_REL = "materials/skyrim/distantsea/riverlod.mat"
+TEX_REL = "textures/skyrim/distantsea/riverlod"
+HALF_M = 8.0                                         # Water16m is 16 m square, centred (skyrimsea.WATER16M)
+BELOW_M = 0.1                                        # under the real water where both draw
+
+
+def write_surface(data: str, content_resources: str, texconv: str, colour, roughness: int) -> tuple:
+    """(model path under meshes\\, [files written, relative to Data, "/"]): the 16 m surface and its material."""
+    from fo4sf import convert_static, skyrimsea
+    material = skyrimsea.write_material(data, content_resources, texconv, tuple(colour), roughness,
+                                        rel=MAT_REL, tex_rel=TEX_REL)
+    pos, uv, tris = skyrimsea.quads(-HALF_M, HALF_M, -HALF_M, HALF_M, -BELOW_M, 2 * HALF_M)
+    model, _bounds = skyrimsea.write_model(data, SURFACE_NAME, pos, uv, tris, material)
+    d, fn = convert_static.mesh_file_path(skyrimsea.mesh_bytes(pos, uv, tris)[0])
+    files = [MAT_REL] + [f"{TEX_REL}_{k}.dds" for k in ("color", "normal", "rough")] + \
+        ["meshes/" + model.replace("\\", "/"), f"geometries/{d}/{fn}.mesh"]
+    return model, files
+
+
+def lod_stat(plugin: bytes, objects: dict, formids: dict, model: str, known=None) -> tuple:
+    """(plugin, raw FormID) of the LOD-only STAT: `known` (hex, an earlier run's) when the plugin still has it, else a
+    new copy of one of the plugin's own STATs with EditorID LOD_EDID and the surface's model."""
+    _c, _n, masters = esm_patch.header(plugin)
+    if known:
+        fid = (masters << 24) | int(known, 16)
+        if esm_patch.find_record(plugin, b"STAT", fid) is not None:
+            return plugin, fid
+    tpl = next(((masters << 24) | int(formids["bases"][b["edid"]], 16) for b in objects["bases"]
+                if b.get("model") and not (b.get("vanilla") or b.get("door") or b.get("load_door")
+                                           or b.get("anim_template") or b.get("water_template"))
+                and b["edid"] in formids["bases"]), None)
+    if tpl is None:
+        raise ValueError("no STAT of the plugin's own to copy")
+    obnd = struct.pack("<6f", -HALF_M, -HALF_M, -BELOW_M, HALF_M, HALF_M, -BELOW_M)    # the surface, not the template's
+    plugin, fids = esm_patch.add_records(plugin, b"STAT", [(tpl, {b"EDID": esm_patch.zstring(LOD_EDID),
+                                                                 b"OBND": obnd, b"MODL": esm_patch.zstring(model)})])
+    return plugin, fids[0]
 
 
 def load(path):
@@ -117,9 +166,28 @@ def cmd_apply(a):
             shutil.copy2(os.path.join(data, *rel.split("/")), dst)
         print(f"backed up {len(files):,} LOD files to {backup}")
     objects = load(os.path.join(a.staging, "objects.json"))
-    with open(os.path.join(a.staging, prm["plugin"]), "rb") as f:
-        _c, _n, masters = esm_patch.header(f.read(4096))
-    fid, label = river_base(objects, masters)
+    plugin_path = os.path.join(a.staging, prm["plugin"])
+    with open(plugin_path, "rb") as f:
+        plugin = f.read()
+    _c, _n, masters = esm_patch.header(plugin)
+    state_path = os.path.join(a.staging, STATE)
+    state = load(state_path) if os.path.exists(state_path) else {}
+    if a.surface == "water":
+        fid, label = river_base(objects, masters)
+        model = WATER16M_MODEL
+    else:
+        model, written = write_surface(data, a.content_resources, a.texconv, a.colour, a.roughness)
+        new_plugin, fid = lod_stat(plugin, objects, load(os.path.join(a.staging, "formids.json")), model,
+                                   state.get("stat"))
+        if new_plugin != plugin:
+            if not os.path.exists(plugin_path + ".before_river_lod"):
+                shutil.copy2(plugin_path, plugin_path + ".before_river_lod")
+            put(plugin_path + ".tmp", new_plugin)
+            os.replace(plugin_path + ".tmp", plugin_path)
+        state = {"stat": f"{fid & 0xFFFFFF:06X}", "files": sorted(set(state.get("files", [])) | set(written))}
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=1)
+        label = f"{LOD_EDID} {state['stat']} (colour {','.join(map(str, a.colour))}, roughness {a.roughness})"
     rivers = river_instances(objects)
     wanted = {(lv,) + objectlod.block_of(c, (x0, y0), lv) for c, _i in rivers for lv in a.levels}
     new, rep = {}, Counter()
@@ -134,7 +202,7 @@ def cmd_apply(a):
             if objectlod.nif_bytes(objectlod.node_bytes(e)) != b:
                 sys.exit(f"{rel}: our writer does not reproduce this file; nothing changed")
             entries[key] = e
-        got, r = add_rivers(entries, (x0, y0), a.levels, fid, objectlod.model_hashes(WATER16M_MODEL), rivers)
+        got, r = add_rivers(entries, (x0, y0), a.levels, fid, objectlod.model_hashes(model), rivers)
         new.update({(name,) + k: v for k, v in got.items()})
         rep.update({f"{name} {k}": v for k, v in r.items()})
     for key, rel in files.items():                     # every file from the backup, the river ones rewritten
@@ -144,7 +212,7 @@ def cmd_apply(a):
         if open(dst, "rb").read() != out:
             put(dst, out)
             rep["files rewritten"] += 1
-    print(f"{len(rivers):,} river pieces, base {label} ({fid:08X}), model {WATER16M_MODEL}; "
+    print(f"{len(rivers):,} river pieces, base {label} ({fid:08X}), model {model}; "
           + "; ".join(f"{k}: {v:,}" for k, v in sorted(rep.items())))
 
 
@@ -162,7 +230,16 @@ def cmd_restore(a):
         if not os.path.exists(dst) or open(dst, "rb").read() != b:
             put(dst, b)
             n += 1
-    print(f"restored {n:,} LOD files from {backup}")
+    state_path = os.path.join(a.staging, STATE)
+    gone = 0
+    if os.path.exists(state_path):
+        for rel in load(state_path).get("files", []):
+            p = os.path.join(data, *rel.split("/"))
+            if os.path.exists(p):
+                os.remove(p)
+                gone += 1
+    print(f"restored {n:,} LOD files from {backup}; removed {gone} surface files ({LOD_EDID} stays in the plugin, "
+          f"unused)")
 
 
 def main(argv=None):
@@ -170,7 +247,16 @@ def main(argv=None):
     ap.add_argument("cmd", choices=("apply", "restore"))
     ap.add_argument("--staging", required=True)
     ap.add_argument("--levels", type=lambda v: [int(x) for x in v.replace(",", " ").split()], default=[1, 2, 4])
+    ap.add_argument("--surface", choices=("own", "water"), default="own",
+                    help="own: our surface (round 2); water: Starfield's water mesh (round 1, magenta far away)")
+    ap.add_argument("--content-resources", default="")
+    ap.add_argument("--texconv", default="")
+    ap.add_argument("--colour", type=lambda v: [int(x) for x in v.split(",")], default=[12, 34, 46],
+                    help="R,G,B sRGB (default the distant sea's dark colour)")
+    ap.add_argument("--roughness", type=int, default=60, help="0..255, low = glossy")
     a = ap.parse_args(argv)
+    if a.cmd == "apply" and a.surface == "own" and not (a.content_resources and a.texconv):
+        sys.exit("apply needs --content-resources and --texconv for the surface's material")
     return cmd_apply(a) if a.cmd == "apply" else cmd_restore(a)
 
 

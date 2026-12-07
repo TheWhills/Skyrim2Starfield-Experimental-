@@ -1,6 +1,7 @@
 """River water in object LOD test (2026-12-07, scripts/terrain/river_lod_test.py): the river base, the pieces added to
 the existing block files at the wanted levels, blocks without a file left out. Synthetic data only."""
 import os
+import struct
 import sys
 import unittest
 
@@ -8,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "terrain"))
 
-from fo4sf import objectlod  # noqa: E402
+from fo4sf import esm_patch, fo4land, objectlod  # noqa: E402
 import river_lod_test as t  # noqa: E402
 
 
@@ -42,6 +43,31 @@ class RiverLod(unittest.TestCase):
         self.assertEqual(files[(1, 0, 0)][0x01000801][1], [b"\0" * 64])         # input not changed
         self.assertEqual(rep["level 1: no LOD file for the block (left out)"], 1)
         self.assertEqual(rep["level 1"], 1)
+
+
+class LodStat(unittest.TestCase):
+    def plugin(self):
+        rec = struct.Struct("<4sIIIIHH")
+
+        def record(typ, fid, *fields):
+            body = b"".join(s + struct.pack("<H", len(d)) + d for s, d in fields)
+            return rec.pack(typ, len(body), 0, fid, 0, 581, 0) + body
+        tes4 = record(b"TES4", 0, (b"HEDR", struct.pack("<fII", 0.96, 2, 0x900)), (b"MAST", b"Starfield.esm\0"),
+                      (b"DATA", bytes(8)))
+        stat = record(b"STAT", 0x01000801, (b"EDID", b"SKY_Rock\0"), (b"OBND", bytes(24)), (b"MODL", b"r.nif\0"))
+        return tes4 + struct.pack("<4sI4sIII", b"GRUP", 24 + len(stat), b"STAT", 0, 0, 0) + stat
+
+    def test_added_once(self):
+        o = {"bases": [{"edid": "SKY_Rock", "model": "r.nif"}], "refs": []}
+        f = {"bases": {"SKY_Rock": "000801"}}
+        p, fid = t.lod_stat(self.plugin(), o, f, "skyrim\\distantsea\\riverlod.nif")
+        self.assertEqual(fid, 0x01000900)
+        fl = dict(esm_patch._fields(fo4land.record_data(p, esm_patch.find_record(p, b"STAT", fid)[0])))
+        self.assertEqual(fl[b"EDID"], b"SKY_RiverLOD\0")
+        self.assertEqual(fl[b"MODL"], b"skyrim\\distantsea\\riverlod.nif\0")
+        self.assertEqual(struct.unpack("<6f", fl[b"OBND"])[:2], (-8.0, -8.0))
+        p2, fid2 = t.lod_stat(p, o, f, "x.nif", known="000900")                  # a re-run reuses it
+        self.assertEqual((p2, fid2), (p, fid))
 
 
 if __name__ == "__main__":
