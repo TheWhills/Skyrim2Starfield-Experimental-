@@ -255,7 +255,7 @@ FIT_CACHE = "_fit_cache.json"        # in --out: the inputs each item / sex fit 
 FIT_VERSION = 1
 
 
-def fit_key(a, edid: str, sex: str, fit_args) -> str:
+def fit_key(a, edid: str, sex: str, fit_args, alt: str = "") -> str:
     """A key for one item / sex fit: what shapes it (item, sex, race, --helmets, --fit-args) and the fit's version
     numbers (gearfit.FIT_VERSION, gear_fit.FIT_VERSION, this file's FIT_VERSION), so a run reuses a fit only when
     nothing that made it changed (2026-11-12, owner: an outfit two NPCs wear is converted once, and done steps are not
@@ -270,6 +270,9 @@ def fit_key(a, edid: str, sex: str, fit_args) -> str:
         # the mods change the meshes (and a child race's body); only keys made with mods carry them, so the fits made
         # without (every adult outfit so far) keep their keys
         key += (tuple(os.path.basename(os.path.normpath(m)).lower() for m in a.skyrim_mod),)
+    if alt:
+        # the addon's texture swaps (os_convert.alt_signature); items without any keep their keys
+        key += (("alt", alt),)
     if sex == "female":
         # a female-only change refits only female versions; male keys stay as they were (2026-11-19, owner: "we're
         # not changing a thing on male outfits")
@@ -302,14 +305,17 @@ def staged_complete(out: str, rows, report_mtime: float) -> bool:
     return True
 
 
-def fit_or_reuse(a, edid: str, sex: str, fit_args, cache: dict, save=None) -> dict:
+def fit_or_reuse(a, edid: str, sex: str, fit_args, cache: dict, save=None, alt: str = "") -> dict:
     """fit_item, or its earlier result when the same fit is in the cache, its stage report is still there and the
     staged files were not dropped (--refit: always fit). --reuse-staged: any finished stage report on disk is taken
     as is (fits made before the cache existed, or by a run that was stopped). Updates cache on a new fit and calls
-    save() after each item / sex, so a stopped run keeps what it finished."""
+    save() after each item / sex, so a stopped run keeps what it finished. alt: the item's texture swaps
+    (os_convert.alt_signature of its worn meshes): a stage report made with other swaps (or none: fits from before
+    2026-12-06, when the swaps were ignored) is never reused, male, --reuse-staged and kept fits included."""
     import time
+    import os_convert
     name = f"Items\\{edid}_{TAG[sex]}"
-    key = fit_key(a, edid, sex, fit_args)
+    key = fit_key(a, edid, sex, fit_args, alt)
     path = stage_report(a.out, name)
     # male fits are kept as they are (owner 2026-11-20: "we're not changing a thing on male outfits"; the farm
     # gloves' male fit, older than the cache, was refitted along with the female one): any finished male stage report
@@ -321,6 +327,9 @@ def fit_or_reuse(a, edid: str, sex: str, fit_args, cache: dict, save=None) -> di
             with open(path, encoding="utf-8") as fh:
                 rep = json.load(fh)
             rows = (rep.get("records") or {}).get("stage")
+            if os_convert.alt_signature(rep.get("meshes")) != alt:
+                print(f"--- {edid} ({sex}): fitted before without its texture swaps; fitted again")
+                rows = None
             if rows is not None and (cache.get(name) == key or staged_complete(a.out, rows, os.path.getmtime(path))):
                 if cache.get(name) != key and (cache.get(name) is None or not keep_male):
                     cache[name] = key            # a kept male fit is not recorded as made with today's inputs
@@ -466,7 +475,10 @@ def main(argv=None):
             json.dump(fit_cache, fh, indent=1)
     for e in edids:
         armo = inv["armo"][by_edid[e.lower()]]
-        fits = {sex: fit_or_reuse(a, armo["edid"], sex, fit_args, fit_cache, save_cache) for sex in sexes}
+        fits = {sex: fit_or_reuse(a, armo["edid"], sex, fit_args, fit_cache, save_cache,
+                                  os_convert.alt_signature(os_convert.worn_meshes(inv, [by_edid[e.lower()]], a.race,
+                                                                                  sex == "female")))
+                for sex in sexes}
         rows = {sex: fits[sex].get("rows") or [] for sex in sexes}
         if gear_fit_child(a.race):
             # a child item is one addon on a slot ChildRace names (CHILD_SLOTS): its parts merged per sex

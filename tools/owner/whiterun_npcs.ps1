@@ -71,6 +71,16 @@ if ($adults.Count -gt 0) {
     & python -I scripts\armor\item_convert.py --skyrim-data $SKY --starfield $SF --out "$mods\S2S Clothes" --reuse-staged @ia
     if ($LASTEXITCODE -ne 0) { Fail "item_convert (adults)" }
 }
+# guards' outfits once more with their head gear (2026-12-06, owner: "none of them are wearing their helmets"; the
+# Whiterun helmet ArmorGuardHelmetFullWhiterun comes through OutfitListHoldGuardHelmetsWhiterun): only the guards take
+# --helmets, so nobody else's outfit changes; their other items are reused
+$guardOutfits = @((Get-Content (Join-Path $Work "town_npcs.json") -Raw | ConvertFrom-Json).npcs |
+    Where-Object { $_.status -eq "guard" -and $_.outfit -and $_.outfit.edid } | ForEach-Object { $_.outfit.edid } | Select-Object -Unique)
+if ($guardOutfits.Count -gt 0) {
+    $go = @(); foreach ($o in $guardOutfits) { $go += @("--outfit", $o) }
+    & python -I scripts\armor\item_convert.py --skyrim-data $SKY --starfield $SF --out "$mods\S2S Clothes" --reuse-staged --helmets @go
+    if ($LASTEXITCODE -ne 0) { Fail "item_convert (guards' helmets)" }
+}
 $kids = @(); foreach ($p in $plan.item_convert_child_npcs.PSObject.Properties) { $kids += @($p.Value) }
 if ($kids.Count -gt 0) {
     # every child race through Skyrim's NordRaceChild addons, as Riverwood's children (their items are the same meshes)

@@ -120,6 +120,36 @@ Open in stage 1 (unresolved until the owner's run): whether the game treats our 
 steal in sight of one and watch for the bounty and the force-greet); patrol routes (Patrol Start is kept vanilla: no
 linked patrol markers yet); the jail (stage 2: PRIS empty, so "go to jail" has nowhere to send the player).
 
+### Owner's first run (2026-12-06)
+Seen in game: a crime adds "650 BOUNTY ADDED TO WHITERUN" and the guard force-greets with pay / go quietly / resist;
+paying works (credits removed). So **verified**: the game treats our guards as guards. Wrong, and why:
+- **Blue Stormcloak cuirass, no yellow** (fixed): Skyrim's hold guard armour is the Stormcloak mesh with the hold's
+  texture set swapped in by the addon (StormcloakCuirassWhiterunAA: MO2S 'StormCloak' -> StormCloakWhiteRun
+  [000215A3], MO3S 'StormcloakF' -> [0002150E]; the helmet the same with StormCloakHelmWhiterun [000215DE]; verified).
+  gear_fit ignored addon swaps; now skyrimarmor reads MO2S / MO3S, os_convert.worn_meshes carries them and gear_fit
+  applies them (skyrimconvert.alt_texture_blocks / swap_textures, as for placed objects). Fits made without their swaps
+  are refitted (item_convert, also with --reuse-staged): the two guard pieces and ClothesFarmClothesVariant02 / 04 and
+  ClothesFineClothes02Variant, which also showed their base colours.
+- **No helmets** (fixed): item_convert ran without --helmets. whiterun_npcs.ps1 now converts the guards' outfits
+  once more with --helmets (ArmorGuardHelmetFullWhiterun through OutfitListHoldGuardHelmetsWhiterun). The shield has
+  no skinned shape (Skyrim holds it on the forearm), so it gives no worn item: a weapon-side job.
+- **UC lines** (fixed, offline): "UC Security! Stand down!" is INFO 00289242 in DialogueGenericGuards, selected by
+  GetIsVoiceType VoicesDialogueGuards_UC; the voice copied from UC_NA_GuardMale01 (UCSecurityMale01) was the only tie.
+  Guards now get GenericMaleEvenToned [00013AD2] / GenericFemaleEvenToned [00013ADD]: in
+  VoicesDialogueArrestingGuards_ALL [000AA20A] with every faction-free arrest line recorded (supported, audio found per
+  line). They lose Starfield's guard barks (hello, combat); Skyrim's own lines are stage 3. Freestar and Neon voices name
+  their force too.
+- **All in one spot** (open, supported): the 16 outdoor guards' editor positions sit within ~14 x 12 m by
+  CWGarrisonEnableMarkerImperialWhiterun, north of Dragonsreach. The packages that should move them fail: patrols are
+  DefaultPatrolLinkedRef copies but SkyrimWhiterun.esm has no linked refs (XLKR) at all and the PatrolIdleMarkers are
+  placed as plain furniture without their chains; Skyrim's "Patrol Start" input is "Path Start" in Starfield; the patrol
+  radius is written in Skyrim units (150, vanilla 2.0); gate / exterior posts point into Tamriel or
+  WhiterunDragonsreachWorld (not converted); CWPatrolAndGuardWhileHoldContested and the SitTarget sleep have no
+  template (fallback sandbox there); the A/B default DefaultStayAtEditorLocation holds the posts. Fix: patrol markers
+  as Starfield's PatrolIdleMarker [00002CE2] with their XLKR chains, linked refs on the guards' ACHRs, the input alias
+  and radius in make_schedule, nearest-Whiterun stand-ins for posts outside the converted area.
+- **"Go quietly" loops back into dialogue** (open, supported): stage 2, PRIS is empty so the arrest has no prison.
+
 ### Decisions for the owner
 - Bounty amounts: Skyrim's numbers (steal a 10-gold item = 5 bounty) or scaled to Starfield's credits (x15)?
   Stage 1 uses Skyrim's (guard_convert --bounty starfield keeps CrimeFactionUC's).

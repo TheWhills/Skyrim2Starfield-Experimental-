@@ -13,7 +13,7 @@ Layouts follow xEdit's wbDefinitionsTES5.pas (dev-4.1.6, read 2026-10-15):
 import collections
 import struct
 
-from fo4sf import fo4land
+from fo4sf import fo4land, skyrimrefs
 
 SLOT_NAMES = {30: "Head", 31: "Hair", 32: "Body", 33: "Hands", 34: "Forearms", 35: "Amulet", 36: "Ring", 37: "Feet",
               38: "Calves", 39: "Shield", 40: "Tail", 41: "LongHair", 42: "Circlet", 43: "Ears",
@@ -115,7 +115,7 @@ def parse_inventory(races: dict, armo_records, arma_records) -> dict:
     for fid, _rflags, fields in arma_records:
         m = {"edid": "", "slots": [], "race": None, "extra_races": [], "male": "", "female": "",
              "male_1st": "", "female_1st": "", "priority": (0, 0), "weight_slider": (False, False),
-             "dnam_raw": ""}
+             "dnam_raw": "", "male_alt": [], "female_alt": []}
         for s, d in fields:
             if s == b"EDID":
                 m["edid"] = fo4land.zstring(d)
@@ -131,6 +131,12 @@ def parse_inventory(races: dict, armo_records, arma_records) -> dict:
                 m["priority"] = (d[0], d[1])
                 m["weight_slider"] = (bool(d[2] & WEIGHT_SLIDER_ENABLED), bool(d[3] & WEIGHT_SLIDER_ENABLED))
                 m["dnam_raw"] = bytes(d).hex()
+            elif s in (b"MO2S", b"MO3S"):
+                # alternate textures of the third-person model (as MODS on a placed base: skyrimrefs.parse_mods):
+                # [(shape name, TXST FormID as stored, 3D index)]. 2026-12-06 (owner: the Whiterun guards wore the
+                # blue Stormcloak cuirass, no yellow): StormcloakCuirassWhiterunAA is Armor\StormCloaks\CuirassM_1.nif
+                # with 'StormCloak' -> StormCloakWhiteRun [000215A3] (MO2S) and 'StormcloakF' -> [0002150E] (MO3S)
+                m["male_alt" if s == b"MO2S" else "female_alt"] = [list(e) for e in skyrimrefs.parse_mods(bytes(d))]
             else:
                 key = {b"MOD2": "male", b"MOD3": "female", b"MOD4": "male_1st", b"MOD5": "female_1st"}.get(s)
                 if key:

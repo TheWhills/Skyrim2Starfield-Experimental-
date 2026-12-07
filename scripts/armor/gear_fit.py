@@ -48,22 +48,29 @@ def find_texconv(given: str = "") -> str:
     return ""
 
 
-def shape_materials(conv, nif_bytes: bytes, targets=None) -> dict:
+def shape_materials(conv, nif_bytes: bytes, targets=None, alt=None) -> dict:
     """{shape name: Starfield .mat path} for a Skyrim NIF's skinned shapes, converted by the repo's Skyrim texture
     pipeline (SkyrimConverter: colour / normal / rough DDS + .mat, alpha test kept); None when it fell back.
-    targets {shape name: sRGB}: those shapes' colour recoloured to average it (kept skin shapes, --child-skin)."""
+    targets {shape name: sRGB}: those shapes' colour recoloured to average it (kept skin shapes, --child-skin).
+    alt: the addon's texture swaps (mesh_alts): those shapes take the swapped texture set."""
+    from fo4sf import skyrimconvert
     n = nifmod.parse(nif_bytes)
+    shapes = skyrimskin.skinned_shapes(n)
     out = {}
-    for s in skyrimskin.skinned_shapes(n):
-        name = s.name.decode("latin-1", "replace")
-        try:
-            target = (targets or {}).get(name)
-            out[name] = conv._shape_material(n, s, **({"albedo_target": target} if target is not None else {}))
-        except Exception as e:                           # report, keep going: the shape keeps the fallback material
-            conv.material_errors[name] = f"{type(e).__name__}: {e}"
-            out[name] = None
-        if out[name] == conv.neutral:
-            out[name] = None
+    conv._alt_by_block = skyrimconvert.alt_texture_blocks(shapes, alt) if alt else {}
+    try:
+        for s in shapes:
+            name = s.name.decode("latin-1", "replace")
+            try:
+                target = (targets or {}).get(name)
+                out[name] = conv._shape_material(n, s, **({"albedo_target": target} if target is not None else {}))
+            except Exception as e:                       # report, keep going: the shape keeps the fallback material
+                conv.material_errors[name] = f"{type(e).__name__}: {e}"
+                out[name] = None
+            if out[name] == conv.neutral:
+                out[name] = None
+    finally:
+        conv._alt_by_block = {}
     return out
 
 
@@ -75,17 +82,46 @@ def double_sided_shapes(nif_bytes: bytes) -> set:
             if skyrimnif.double_sided(n, s.shader_ref)}
 
 
-def shape_textures(nif_bytes: bytes) -> dict:
-    """{shape name: its texture set (diffuse first)} of a Skyrim NIF."""
-    from fo4sf import skyrimnif
+def shape_textures(nif_bytes: bytes, alt=None) -> dict:
+    """{shape name: its texture set (diffuse first)} of a Skyrim NIF, with the addon's texture swaps (mesh_alts)."""
+    from fo4sf import skyrimconvert, skyrimnif
     n = nifmod.parse(nif_bytes)
+    shapes = skyrimskin.skinned_shapes(n)
+    swaps = skyrimconvert.alt_texture_blocks(shapes, alt) if alt else {}
     out = {}
-    for s in skyrimskin.skinned_shapes(n):
+    for s in shapes:
         try:
-            out[s.name.decode("latin-1", "replace")] = skyrimnif.texture_set(n, s.shader_ref) or []
+            out[s.name.decode("latin-1", "replace")] = skyrimconvert.swap_textures(
+                skyrimnif.texture_set(n, s.shader_ref) or [], swaps.get(s.block))
         except Exception as e:                       # report, keep going
             out[s.name.decode("latin-1", "replace")] = [f"? {e}"]
     return out
+
+
+def texture_sets(source, fids) -> dict:
+    """{TXST FormID: its 8 texture paths ('textures\\\\...', '' = none)} of the given texture sets. source: Skyrim.esm's
+    path or a skyrimload.LoadOrder (FormIDs as its records give them)."""
+    from fo4sf import fo4land, skyrimload, skyrimrefs
+    want, out = set(fids), {}
+    if not want:
+        return out
+    for _t, _h, subs, fid in skyrimload.records(source, [b"TXST"]):
+        if fid in want:
+            tex = [""] * skyrimrefs.TXST_SLOTS
+            for sig, d in subs:
+                if sig[:2] == b"TX" and sig[2:].isdigit() and int(sig[2:]) < skyrimrefs.TXST_SLOTS:
+                    tex[int(sig[2:])] = skyrimrefs._texture_path(fo4land.zstring(d))
+            out[fid] = tex
+    return out
+
+
+def mesh_alts(meshes, sets: dict) -> list:
+    """Per worn mesh (os_convert.worn_meshes), its addon's texture swaps in skyrimconvert.alt_texture_blocks' form
+    ([{"name", "index", "textures"}]); a swap whose texture set is not in `sets` is left out. 2026-12-06 (owner: the
+    Whiterun guards in the blue Stormcloak cuirass and no yellow): Skyrim's hold guard armour is the Stormcloak mesh
+    with the hold's texture set swapped in by the addon (MO2S / MO3S), which the fit ignored."""
+    return [[{"name": e[0], "index": int(e[2]), "textures": list(sets[e[1]])} for e in (m.get("alt") or ())
+             if e[1] in sets] for m in meshes]
 
 
 CHILD_HANDS_MODEL = "meshes/actors/child/mesh/child_hands.nif"     # AA_Child_Hands_NOTPLAYABLE's model
@@ -1540,9 +1576,14 @@ def main(argv=None):
         else:
             body.append(data)
     gear_bytes = [read(m["mesh"]) for m in meshes]
+    alts = mesh_alts(meshes, texture_sets(lo if lo is not None else esm,
+                                          {e[1] for m in meshes for e in (m.get("alt") or ())}))
+    for m, al in zip(meshes, alts):
+        for e in al:
+            print(f"  texture swap {m['addon']}: '{e['name']}' -> {e['textures'][0]}")
     textures, double = {}, set()
-    for gb in gear_bytes:
-        textures.update(shape_textures(gb))
+    for gb, al in zip(gear_bytes, alts):
+        textures.update(shape_textures(gb, al))
         double |= double_sided_shapes(gb)
     shapes, binds, rep = run(gear_bytes, body, sf_data,
                              female, [x.strip() for x in a.skip.split(",") if x.strip()], a.gap,
@@ -1612,8 +1653,8 @@ def main(argv=None):
                 except (KeyError, ValueError, OSError) as e:
                     rep["child_skin"] = f"none: {type(e).__name__}: {e}"
                     print(f"child skin: not recoloured ({e})")
-            for gb in gear_bytes:
-                mats.update(shape_materials(conv, gb, targets))
+            for gb, al in zip(gear_bytes, alts):
+                mats.update(shape_materials(conv, gb, targets, al))
     doubled = set(names) if a.back_faces == "all" else (double & set(names) if a.back_faces == "auto" else set())
     sp = rep.get("skin_piece")
     if sp and a.child_skin and not a.keep_skin and conv is not None:

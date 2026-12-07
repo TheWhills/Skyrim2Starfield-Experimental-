@@ -65,7 +65,7 @@ class GuardRecordTests(unittest.TestCase):
                (b"PRPS", b"guard"), (b"AIDT", b"guardai"), (b"CNAM", u32(0x10B2F)), (b"ZNAM", u32(0x2C5F7D)),
                (b"CRIF", u32(0x5BD93))]
         out = G.guard_subs(face, tpl, "S2SGuard_X", "Whiterun Guard", [(0xA179C, 0), (0x08000802, 0)], 0x08000802,
-                           outfit=0x03000A00, weapon=0x07000801, keyword=0x20FF65)
+                           outfit=0x03000A00, weapon=0x07000801, keyword=0x20FF65, voice=0x13AD2)
         d = {}
         for s, v in out:
             d.setdefault(s, []).append(v)
@@ -76,7 +76,8 @@ class GuardRecordTests(unittest.TestCase):
         self.assertEqual(d[b"DOFT"], [u32(0x03000A00)])
         self.assertEqual(d[b"CNTO"], [struct.pack("<Ii", 0x07000801, 1)])
         self.assertEqual(d[b"COCT"], [u32(1)])
-        for sig, want in ((b"VTCK", u32(0x52C15)), (b"PRPS", b"guard"), (b"AIDT", b"guardai"), (b"CNAM", u32(0x10B2F)),
+        # not the template's UC voice (2026-12-06, owner: "they all have UC lines"): the generic one given
+        for sig, want in ((b"VTCK", u32(0x13AD2)), (b"PRPS", b"guard"), (b"AIDT", b"guardai"), (b"CNAM", u32(0x10B2F)),
                           (b"ZNAM", u32(0x2C5F7D))):
             self.assertEqual(d[sig], [want], sig)
         self.assertEqual(sfplugin.keywords(out), [0x30774, 0x20FF65])
@@ -152,7 +153,9 @@ class EndToEndTests(unittest.TestCase):
                 (b"FACT", hdr(b"FACT"), [(b"EDID", b"CrimeFactionUC\0"), (b"DATA", u32(0x9041)),
                                          (b"CRVA", bytes(20) + b"tail"), (b"PRIS", u32(1))], 0x5BD93),
                 (b"FACT", hdr(b"FACT"), [(b"EDID", b"GuardFaction\0")], 0xA179C),
-                (b"KYWD", hdr(b"KYWD"), [(b"EDID", b"GuardKeyword\0")], 0x20FF65)], masters=())
+                (b"KYWD", hdr(b"KYWD"), [(b"EDID", b"GuardKeyword\0")], 0x20FF65),
+                (b"VTYP", hdr(b"VTYP"), [(b"EDID", b"GenericMaleEvenToned\0")], 0x13AD2),
+                (b"VTYP", hdr(b"VTYP"), [(b"EDID", b"GenericFemaleEvenToned\0")], 0x13ADD)], masters=())
             # the face plugin: one fitted face, its baked colour texture loose
             face_fid = sfplugin.new_form_id(0, 1)
             write(os.path.join(face_dir, "S2SFaceTest.esm"), [
@@ -193,6 +196,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(dict(npc)[b"CRIF"], u32(cf))
         self.assertEqual(dict(npc)[b"PNAM"], u32(1))                        # the face's own head part
         self.assertIn(0x20FF65, sfplugin.keywords(npc))
+        self.assertEqual(dict(npc)[b"VTCK"], u32(0x13AD2))                 # generic voice, not UCSecurityMale01
         self.assertEqual(texs, [f"{nf & 0xFFFFFF:08x}_color.dds"])
         self.assertTrue(any("no S2SClothes_ids.json" in n for n in rep["notes"]))
 

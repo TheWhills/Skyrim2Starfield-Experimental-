@@ -58,7 +58,13 @@ ORDER = [b"EDID", b"OBND", b"ODTY", b"ACBS", b"SNAM", b"INAM", b"VTCK", b"TPLT",
          b"PRPS", b"COCT", b"CNTO", b"AIDT", b"PKID", b"KSIZ", b"KWDA", b"STOP", b"CNAM", b"FULL", b"SHRT", b"LNAM",
          b"DATA", b"DNAM", b"PNAM", b"ZNAM", b"NAM5", b"NAM6", b"NAM4", b"MWGT", b"DOFT", b"SOFT", b"DPLT", b"CRIF",
          b"EDCT"]
-FROM_TEMPLATE = (b"CNAM", b"AIDT", b"ZNAM", b"PRPS", b"VTCK")
+FROM_TEMPLATE = (b"CNAM", b"AIDT", b"ZNAM", b"PRPS")
+# 2026-12-06 (owner's first run: "they all have UC lines", e.g. "UC Security! Stand down!"): the template's voice
+# UCSecurityMale01 is what selects Starfield's UC barks (DialogueGenericGuards: GetIsVoiceType VoicesDialogueGuards_UC;
+# the crime faction plays no part). The generic voices are in VoicesDialogueArrestingGuards_ALL [000AA20A] (verified)
+# and have recorded every faction-free arrest line of DialogueCrimeGuards (pay / jail / resist); no voice of a security
+# force is free of its name. They get no guard barks (hellos, combat): Skyrim's own guard lines are stage 3.
+VOICES = {"male": "GenericMaleEvenToned", "female": "GenericFemaleEvenToned"}
 CRIME_DROP = (b"XNAM", b"DNAM", b"CRGR", b"PRIS")
 SKYRIM_CRVA = 20                                  # Skyrim's CRVA; Starfield's is 24 (one float more)
 
@@ -90,9 +96,9 @@ def with_keyword(subs, kw: int) -> list:
 
 
 def guard_subs(face_subs, tpl_subs, edid: str, name: str, factions, crime_faction, outfit=None, weapon=None,
-               keyword=None) -> list:
+               keyword=None, voice=None) -> list:
     """The guard NPC record: the face NPC's subrecords with the guard's EditorID and name, the template guard's
-    FROM_TEMPLATE subrecords, factions [(FormID, rank)] (SNAM: FormID + rank s8), CRIF, outfit (DOFT), a weapon in its
+    FROM_TEMPLATE subrecords, the voice type (VTCK), factions [(FormID, rank)] (SNAM: FormID + rank s8), CRIF, outfit (DOFT), a weapon in its
     inventory (COCT / CNTO) and the guard keyword. TPLT / TPTA are dropped (the face NPC's own traits are kept)."""
     subs = [(s, d) for s, d in face_subs if s not in (b"TPLT", b"TPTA")]
     subs = put(subs, b"EDID", [sfplugin.zs(edid)])
@@ -101,6 +107,8 @@ def guard_subs(face_subs, tpl_subs, edid: str, name: str, factions, crime_factio
         vals = [d for s, d in tpl_subs if s == sig]
         if vals:
             subs = put(subs, sig, vals)
+    if voice is not None:
+        subs = put(subs, b"VTCK", [struct.pack("<I", voice)])
     subs = put(subs, b"SNAM", [struct.pack("<Ib", f, r) for f, r in factions])
     if crime_faction is not None:
         subs = put(subs, b"CRIF", [struct.pack("<I", crime_faction)])
@@ -239,6 +247,8 @@ def main(argv=None):
     ap.add_argument("--guard-faction", action="append", default=[],
                     help=f"Starfield factions every guard joins (default {', '.join(GUARD_FACTIONS)})")
     ap.add_argument("--bounty", choices=("skyrim", "starfield"), default="skyrim")
+    ap.add_argument("--voice-male", default=VOICES["male"], help="Starfield voice type of male guards")
+    ap.add_argument("--voice-female", default=VOICES["female"], help="Starfield voice type of female guards")
     ap.add_argument("--strings-language", default="english")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
@@ -254,7 +264,7 @@ def main(argv=None):
 
     sf_esm = os.path.join(a.starfield, "Data", "Starfield.esm")
     info = sfplugin.header_info(sf_esm)
-    sf = sfplugin.records(sf_esm, [b"NPC_", b"FACT", b"KYWD"])
+    sf = sfplugin.records(sf_esm, [b"NPC_", b"FACT", b"KYWD", b"VTYP"])
     sf_by = {(t, sfplugin.edid(s).lower()): (t, h, s, f) for t, h, s, f in sf}
     tpl = sf_by.get((b"NPC_", a.guard_template.lower()))
     ctpl = sf_by.get((b"FACT", a.crime_template.lower()))
@@ -269,6 +279,12 @@ def main(argv=None):
             joins.append(f[3])
     kw = sf_by.get((b"KYWD", GUARD_KEYWORD.lower()))
     kw = kw[3] if kw else None
+    voices = {}
+    for sex, e in (("male", a.voice_male), ("female", a.voice_female)):
+        v = sf_by.get((b"VTYP", e.lower()))
+        if v is None:
+            notes.append(f"no Starfield voice type {e}: {sex} guards keep their face NPC's voice")
+        voices[sex] = v[3] if v else None
 
     face_masters = npc_records.plugin_masters(face_plugin)
     if not face_masters or face_masters[0].lower() != "starfield.esm":
@@ -348,8 +364,9 @@ def main(argv=None):
             fid = new_fid()
             edid = "S2SGuard_" + g["edid"]
             factions = [(f, 0) for f in joins] + ([(crime, 0)] if crime is not None else [])
-            recs.append((b"NPC_", tpl[1], guard_subs(fsubs, tpl[2], edid, name, factions, crime, outfit, weapon, kw),
-                         fid))
+            voice = voices["female" if fr.get("female") else "male"]
+            recs.append((b"NPC_", tpl[1], guard_subs(fsubs, tpl[2], edid, name, factions, crime, outfit, weapon, kw,
+                                                     voice), fid))
             tex = baked_textures(face_dir, ffid)
             folder = os.path.join(a.out, "textures", "actors", "character", "facecustomization", PLUGIN)
             for kind, data in tex.items():

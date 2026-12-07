@@ -109,13 +109,27 @@ def worn_meshes(inv: dict, armor_fids, race_edid: str, female: bool) -> list:
         m = (fit or addons or [None])[0]
         if m is None:
             continue
-        path = m["female"] if female and m["female"] else m["male"]
+        own = female and m["female"]
+        path = m["female"] if own else m["male"]
         if not path:
             continue
         if path.lower().endswith("_0.nif"):
             path = path[:-6] + "_1.nif"
-        out.append({"armor": a["edid"], "addon": m["edid"], "slots": a["slots"], "mesh": "meshes\\" + path})
+        row = {"armor": a["edid"], "addon": m["edid"], "slots": a["slots"], "mesh": "meshes\\" + path}
+        alt = m.get("female_alt" if own else "male_alt")
+        if alt:                                   # the addon's texture swaps for that model (skyrimarmor MO2S / MO3S)
+            row["alt"] = [list(e) for e in alt]
+        out.append(row)
     return out
+
+
+def alt_signature(meshes) -> str:
+    """Short identity of the texture swaps of worn meshes (worn_meshes' "alt"; '' when none): a fit made without them
+    (before 2026-12-06, or of other swaps) is not reused (item_convert.fit_or_reuse)."""
+    import hashlib
+    rows = sorted([str(m.get("mesh", "")).lower(), str(e[0]).lower(), int(e[1]), int(e[2])]
+                  for m in meshes or () for e in (m.get("alt") or ()))
+    return hashlib.sha1(json.dumps(rows).encode()).hexdigest()[:8] if rows else ""
 
 
 def extract(sky, paths, work: str) -> dict:

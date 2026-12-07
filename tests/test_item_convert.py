@@ -374,7 +374,7 @@ class GearFitStageTests(unittest.TestCase):
                     mock.patch.object(gear_fit.os_convert, "worn_meshes",
                                       lambda inv, fids, race, female: [dict(mesh, female=female)]), \
                     mock.patch.object(gear_fit.bsa, "SkyrimArchives", lambda p: fake), \
-                    mock.patch.object(gear_fit, "shape_textures", lambda gb: {}), \
+                    mock.patch.object(gear_fit, "shape_textures", lambda gb, alt=None: {}), \
                     mock.patch.object(gear_fit, "double_sided_shapes", lambda gb: set()), \
                     mock.patch.object(gear_fit, "slots_by_shape", lambda gb, m: {"Dress": [3, 5]}), \
                     mock.patch.object(gear_fit, "run", lambda *a_, **k: ([sh], {"C_Chest": test_os_export.SKIN["binds"][0]},

@@ -148,11 +148,11 @@ moving it would change textures.py again and cost one more full reconvert.
 
 ### 2026-12-06 Claude: model checkpoints shared between checkouts of the same code
 - What: the model checkpoint signature (make_skyrim_objects / convert_batch) named each code file by its absolute path,
-  so a build from another checkout or worktree of byte-identical code (C:\Users\elija\s2s-containers vs the main
+  so a build from another checkout or worktree of byte-identical code (the s2s-containers worktree vs the main
   checkout) matched no checkpoint and converted every model again. It now names them by their path in the repo
   (checkpoints.code_key, "src/fo4sf/nif.py"); a code change still invalidates. Commit 364c111b.
 - Before / after (Riverwood's convert step as riverwood_doors.ps1 runs it, `make_skyrim_objects.py convert --work
   C:\Modding\work\s2s\riverwood_doors --resume ...`, 400 models, last checkpoints written from another folder):
   before "reused": 0, 119.4 s (owner's build 2026-12-06; Whiterun the same: 0 reused, 254.3 s); after, converted from
-  the worktree C:\Users\elija\s2s-checkpoint-paths then run from the main checkout: "reused": 399, 13.0 s (-89 %).
+  the s2s-checkpoint-paths worktree then run from the main checkout: "reused": 399, 13.0 s (-89 %).
   The one-time cost of the new key: one full convert per work folder (Riverwood 140.8 s from the worktree).
