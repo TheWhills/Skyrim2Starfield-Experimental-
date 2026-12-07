@@ -317,9 +317,14 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
+8w. (2026-12-07) TEST 3: snow rocks glossy black from afar: give the snow materials vanilla's distant material (snow
+   only, owner chose the snow look). Starfield closed:
+   powershell -ExecutionPolicy Bypass -File tools\owner\snow_lod_material.ps1
+   Look at the cliff 0A00B486 and the snowy slopes from 100 m+: white instead of black?
+   Undo: the same with -Restore.
 8v. (2026-12-06) TEST 2: snow rocks black from afar: far away the snow materials draw the rock layer. Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_lod_layer.ps1 -Layer 0
-   Undo: the same with -Layer 1.
+   Undo: the same with -Layer 1. RESULT: no help; undone 2026-12-07 (it took the snow off nearby rocks).
 8u. (2026-12-06) TEST: snow rocks black from afar. Only the RockL02 snow boulders, vertex alpha opaque. Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_bake.ps1 -Model "Landscape\Rocks\RockL02.nif" -VertexAlpha opaque
    Look at the boulders (console player.moveto 0A018E40) up close and from 200 m+: still snowy near, still black far?

@@ -1409,6 +1409,18 @@ player (bare rock past the material LOD distance, near Whiterun). `-Layer 1` put
 it, snow is back"). Keep MATERIAL_LAYER_1 as built. Also checked offline: the snow01 / rocks01 texture mip chains are
 complete with normal colours, so mips are not the cause. Still open: which meshes the black lumps are (console
 click), then vertex alpha on all variants if they are not RockL02.
+Console click (owner, 2026-12-07): a black lump is 0A00B486 = Skyrim 04D6F8, base SKY_RockCliff04SnowLight_T6_6
+(rockcliff04_snow9235b23c.nif, materials mountainslab01 / 02 _s2.x): not RockL02, so test 1 never reached it.
+Measured: vanilla CaveSmoothSnow01's root has LODMaterialID (index 2) -> CaveSmoothSnow01_VeryLow, a 1LayerStandard
+material whose layer / material / texture set / UV stream are children of its snow layer's; build_snow_mat drops it,
+and none of our 626 snow materials has one. Supported hypothesis: past the material LOD distance the engine switches
+to the far material and, finding none, draws glossy black; plain materials are one layer and need none (black only
+since the snow work). Test 3 (owner chose the snow look): convert_material.add_lod_material copies the far material
+back with IDs remapped as build_from_template did (parents too, so it inherits our Skyrim Snow01 layer);
+scripts/terrain/snow_lod_material.py apply / restore on the staged materials (backup
+<staging>\snow_mat_backup_before_lod); owner: tools/owner/snow_lod_material.ps1 [-Restore]. Offline: all 626
+patched, each far material's parents resolve to the file's own snow-layer objects. If it fixes the black,
+build_snow_mat keeps the far material instead of dropping it.
 * Expected (supported, not seen in game): Skyrim's snow statics draw their own LOD meshes (plain textures), not the
   two-layer snow material, so no black objects from afar; far less memory than full models. Unverified: whether the
   engine reads the model through the base FormID or the hashes (both point at the LOD mesh here), how 40 k full

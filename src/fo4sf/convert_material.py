@@ -332,6 +332,54 @@ def build_snow_mat(template: dict, name: str, base_files: dict, uv_scale: float 
     return mat
 
 
+def add_lod_material(mat: dict, template: dict) -> bool:
+    """Give a build_snow_mat material the template's distant material back (2026-12-07, test: snow rocks glossy black
+    from afar). Vanilla CaveSmoothSnow01 names a one-layer material (CaveSmoothSnow01_VeryLow, root LODMaterialID
+    index 2) whose layer, material, texture set and UV stream are children of its own snow layer's; build_snow_mat
+    dropped it. Copies those objects from the template with IDs remapped as build_from_template remapped the rest
+    (_new_id with the material's name), parents included, so the far material inherits this material's snow layer
+    (Skyrim's Snow01, its UV scale). Returns False when the material already has one. Raises ValueError when the
+    material's objects are not the template's remapped ones."""
+    root = mat["Objects"][0]
+    if any(c.get("Type") == "BSMaterial::LODMaterialID" for c in root["Components"]):
+        return False
+    name = next(c["Data"]["Name"] for c in root["Components"] if c.get("Type") == "BSComponentDB::CTName")
+    troot = template["Objects"][0]
+    tname = next(c["Data"]["Name"] for c in troot["Components"] if c.get("Type") == "BSComponentDB::CTName")
+    lod_ref = next(c for c in troot["Components"] if c.get("Type") == "BSMaterial::LODMaterialID")
+    tobjs = _objects_by_id(template)
+    keep, todo = [], [lod_ref["Data"]["ID"]]   # the far material and what it reaches through IDs and parents
+    while todo:
+        i = todo.pop()
+        if i in keep or i not in tobjs:
+            continue
+        keep.append(i)
+        o = tobjs[i]
+        todo += [(c.get("Data") or {}).get("ID") for c in o.get("Components", [])]
+    near = {i for i in tobjs if i not in keep}
+    remap = {i: _new_id(i, name) for i in tobjs}
+    have = {o.get("ID") for o in mat["Objects"]}
+    for i in keep:
+        p = tobjs[i].get("Parent")
+        if p in near and remap[p] not in have:
+            raise ValueError(f"{name}: no object {remap[p]} (template {p}) for the far material to inherit")
+
+    def walk(x):
+        if isinstance(x, dict):
+            return {k: walk(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [walk(v) for v in x]
+        return remap.get(x, x) if isinstance(x, str) else x
+    new = [walk(tobjs[i]) for i in keep]
+    for o in new:
+        for c in o.get("Components", []):
+            if c.get("Type") == "BSComponentDB::CTName":
+                c["Data"]["Name"] = c["Data"]["Name"].replace(tname, name, 1)
+    root["Components"].append(walk(lod_ref))
+    mat["Objects"] += new
+    return True
+
+
 ROOT = "Data\\Materials\\Layered\\Root\\"
 
 
