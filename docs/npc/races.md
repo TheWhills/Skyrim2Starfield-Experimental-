@@ -990,3 +990,10 @@ why the mod needs no clothes of its own.
   of the corner: Skyrim's whole 0 -> 100 body change is 2.27 cm (male) / 1.39 cm (female) mean vertex move
   (malebody_0 -> _1), Starfield's Thin -> Strong 2.76 / 2.11 cm (verified, vanilla meshes). MRSV stays the fixed
   body's. Converted outfits carry the Thin / Strong / Overweight morphs (gear_fit), so they follow. In game unverified.
+- 2026-12-07 Own heads for every adult (owner: "Yes, all NPCs"). Standalone test first (owner: "a standalone test that
+  wouldnt need an entire rebuild"): face_fit --shape-npc Hod into a scratch folder, renamed S2SOwnHeadTest.esm with
+  its meshes under s2s\faces\ownheadtest\ and without its eye-colour list overrides (they held Hod's entries only),
+  MO2 mod "S2S Own Head Test", placeatme next to the town Hod. Offline: prealign scale 0.990, moves max 8.8 mm, rms
+  2.1 mm, eyes turned -5.4 / -4.3 deg to his Skyrim slant, 10,955 vertices painted from his facetint. In game (owner's
+  screenshots): the own-head Hod longer, gaunter, deeper-set eyes; the dial Hod broad and smooth like Alvor. Now
+  face_fit's default for adults (uses_adult_shape; --dial-faces / --dial-npc to keep the dials).

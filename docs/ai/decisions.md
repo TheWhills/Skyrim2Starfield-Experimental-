@@ -3372,3 +3372,12 @@ texture (drops Skyrim's albedo factor).
   holding references in FO4Port's world, and a second persistent cell). **Unresolved:** no navmesh outside Riverwood's
   area, so the outdoor guards hold their posts without walking their rounds; FO4Port.esm now masters S2SGuards.esm (load
   order).
+- 2026-12-07 Claude: every adult NPC gets its own head (owner, after a standalone test - Hod with his own head placed
+  next to the dial-fitted Hod and Alvor: "Yes, all NPCs"). **Decision:** face_fit's default for adults is the own head
+  (fo4sf.childshape's feature-matched fit on the race head, the Skyrim face texture painted on), not Starfield's face
+  dials; --dial-faces / --dial-npc keep the dials; children keep their own route. **Why:** on the dials most men came
+  out with Alvor's face (broad, smooth, rounded); Hod's own head read as his own person in game. Offline his shape
+  moved only 2.1 mm rms from the Nord race head (Skyrim's Nords sit near their race preset), so most of the
+  difference is the painted face texture (supported hypothesis). **Alternatives:** a per-NPC list (-ShapeNpcs, kept
+  for --dial-faces runs); more dials / blends (the dials' error stayed ~1.9 mm and the faces alike). **Unresolved:**
+  lip sync on human own heads (the elves' talk); the face a little lighter than the neck (seen on both Hods).

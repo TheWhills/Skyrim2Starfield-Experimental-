@@ -326,11 +326,21 @@ def check_new_form_ids(recs, masters):
         raise ValueError("new records sharing a FormID: " + "; ".join(dup))
 
 
-def uses_adult_shape(a, n) -> bool:
-    """--shape-npc names this adult: its own head, the children's feature-matched fit (fo4sf.childshape) on its
-    race's head, instead of Starfield's face dials (2026-11-19, owner on Faendal: the dials left him "pretty much"
-    the template - his fit took the error from 2.5 to 1.9 mm only)."""
-    return n["edid"].lower() in {x.lower() for x in (getattr(a, "shape_npc", None) or [])}
+def uses_adult_shape(a, n, sky_race: str = "") -> bool:
+    """This adult gets its own head: the children's feature-matched fit (fo4sf.childshape) on its race's head, with
+    its Skyrim face texture painted on, instead of Starfield's face dials (2026-11-19, owner on Faendal: the dials
+    left him "pretty much" the template - his fit took the error from 2.5 to 1.9 mm only).
+    2026-12-07 (owner, after the standalone Hod test next to Alvor: "Yes, all NPCs"): every adult by default - on
+    the dials most men came out with Alvor's face. --shape-npc still names one with --dial-faces; --dial-faces (all)
+    or --dial-npc (one) keeps the dials. Never a child (their own fit: --child-shape-npc)."""
+    if "child" in (sky_race or "").lower():
+        return False
+    name = n["edid"].lower()
+    if name in {x.lower() for x in (getattr(a, "shape_npc", None) or [])}:
+        return True
+    if getattr(a, "dial_faces", False) or name in {x.lower() for x in (getattr(a, "dial_npc", None) or [])}:
+        return False
+    return True
 
 
 def head_mesh(nif_bytes, read):
@@ -2661,6 +2671,11 @@ def main(argv=None):
     ap.add_argument("--shape-npc", action="append", default=[],
                     help="this adult (repeatable) gets its own head, fitted feature by feature as the children's "
                          "(fo4sf.childshape) on its race's head, instead of Starfield's face dials")
+    ap.add_argument("--dial-faces", action="store_true",
+                    help="adults on Starfield's face dials, as before 2026-12-07 (own heads only for --shape-npc); "
+                         "default: every adult gets its own head")
+    ap.add_argument("--dial-npc", action="append", default=[],
+                    help="this adult (repeatable) keeps Starfield's face dials instead of its own head")
     ap.add_argument("--hair-compare-npc", action="append", default=[],
                     help="with --shape-npc: also a copy of this NPC (EditorID S2SHairCompare_<NPC>) whose hair is "
                          "rebuilt per NPC from its hair head part's models (as Faendal's was before 2026-11-19, "
@@ -2839,7 +2854,7 @@ def main(argv=None):
                 key = npc_fit_key(code_hash["child" in sky_race.lower()], settings_now, fg_bytes, sky_race,
                                   sky_race in conv_races,
                                   ("child_shape",) if "child" in sky_race.lower() and uses_child_shape(a, n) else
-                                  (("own_head", code_hash[True]) if uses_adult_shape(a, n) else None))
+                                  (("own_head", code_hash[True]) if uses_adult_shape(a, n, sky_race) else None))
             except (SystemExit, KeyError, OSError):
                 key = None
             hit = cached_fit(fit_cache, n["edid"], key, out) if key else None
@@ -2908,7 +2923,7 @@ def main(argv=None):
             row.update(rep, dials={str(k): round(v, 4) for k, v in sorted(values.items())},
                        dial_names={str(k): names.get(k, "") for k in sorted(values)},
                        skyrim_face_change_m=float(np.sqrt(np.mean(np.sum(disp ** 2, 1)))))
-            if uses_adult_shape(a, n):     # its own head instead of the dials (the children's way)
+            if uses_adult_shape(a, n, sky_race):     # its own head instead of the dials (the children's way)
                 try:
                     own = adult_own_head(n, fg, hkx_to_af.read_any(facegen_mesh(esm, n["form_id"]), sky), al,
                                          model_space, base, base_bytes_of[n["female"]],

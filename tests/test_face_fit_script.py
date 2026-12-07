@@ -562,9 +562,16 @@ class RaceNpcTests(unittest.TestCase):
         from unittest import mock
         Z = lambda t: t.encode() + b"\0"                                                # noqa: E731
         I = lambda v: struct.pack("<I", v)                                              # noqa: E731
-        a = _types.SimpleNamespace(shape_npc=["Faendal"])
+        a = _types.SimpleNamespace(shape_npc=["Faendal"], dial_faces=True)
         self.assertTrue(S.uses_adult_shape(a, {"edid": "faendal"}))
         self.assertFalse(S.uses_adult_shape(a, {"edid": "Ralof"}))
+        # 2026-12-07 (owner: "Yes, all NPCs"): by default every adult, never a child; --dial-npc keeps one on dials
+        a = _types.SimpleNamespace(shape_npc=[], dial_npc=["Ralof"])
+        self.assertTrue(S.uses_adult_shape(a, {"edid": "Hod"}, "NordRace"))
+        self.assertFalse(S.uses_adult_shape(a, {"edid": "ralof"}, "NordRace"))
+        self.assertFalse(S.uses_adult_shape(a, {"edid": "Dorthe"}, "NordRaceChild"))
+        a = _types.SimpleNamespace(shape_npc=["Faendal"], dial_faces=False)
+        self.assertTrue(S.uses_adult_shape(a, {"edid": "Hod"}))
         v_van = np.zeros((4, 3))
         v_race = np.full((4, 3), 0.001)
         tris = np.array([[0, 1, 2], [0, 2, 3]])

@@ -40,6 +40,8 @@ param(
     # NPCs with a head of their own (face_fit --shape-npc, docs/npc/races.md "Own heads for adults": their Skyrim face
     # fitted, the eye openings at their own Skyrim slant, their own hair): Faendal since 2026-11-19; 2026-11-30 (owner:
     # "elves for now") Whiterun's elves - Irileth, Athis, Jenassa (Dunmer), Elrindir, Anoriath (Bosmer)
+    # 2026-12-07 (owner: "Yes, all NPCs"): face_fit gives every adult its own head by default; this list only
+    # matters with face_fit --dial-faces
     [string[]]$ShapeNpcs = @("Faendal", "Irileth", "Athis", "HirelingJenassa", "Elrindir", "Anoriath"),
     [switch]$ListOnly,
     [switch]$NoRiverwood,
