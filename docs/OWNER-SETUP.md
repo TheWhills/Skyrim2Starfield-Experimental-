@@ -317,13 +317,14 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    skyrim_all\btd_before_blend). For a wrong texture at a spot (the grey-blue "snow"): in game
    `player.getpos x` / `y`, then python -I scripts\terrain\ground_at.py --skyrim "$sky\Skyrim.esm" --terrain
    C:\Modding\staging\skyrim_all --pos <x> <y> --spawn-at 225.70 -627.74
-8z. (2026-12-07) TEST: river water in distant LOD. Round 1 (Starfield's water mesh) RESULT: the rivers drew far away
-   in the right places, but magenta. Round 2 (now the default): our own dark, glossy surface far away, the real water
-   up close unchanged. Run lod_snow_test.ps1 before this, not after (it rewrites the same files). Starfield closed:
+8z. (2026-12-07) TEST: river water in distant LOD. Round 1 (Starfield's water mesh) RESULT: right places, magenta.
+   Round 2 (our own dark glossy surface) RESULT: the far lakes show as flat light blue, "static". Round 3 (now the
+   default): the same surface with its waves scrolling (a looping material controller). Run lod_snow_test.ps1 before
+   this, not after (it rewrites the same files). Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\river_lod_test.ps1
-   In game: coc SKY_TamrielRiverwoodSpawn, climb a hill and look along the river / lakes 1 km+ away; then walk away
-   until the river is out of the loaded area. Send: does it read as water, colour vs the near water, a line where they
-   meet, waves moving or still. Tune: -Colour "R,G,B" -Roughness 0..255. Undo (the LOD exactly as before the test):
+   In game: look at a lake / river 1 km+ away for half a minute. Send: do the waves move far away, and the colour of
+   the far water next to the near water. Tune: -ScrollSeconds 10 (faster) / 0 (still), -Colour "R,G,B",
+   -Roughness 0..255 (200 = matte: shows whether the light blue is sky reflection). Undo (the LOD as before the test):
    powershell -ExecutionPolicy Bypass -File tools\owner\river_lod_test.ps1 -Restore
 8y. (2026-12-07) Tamriel's rivers as WaterOceanDark (the colour picked in the 8x test; patches the staged exterior and
    reinstalls it, nothing else changes). Undo the 8x test first if it is still installed (the script checks). Starfield

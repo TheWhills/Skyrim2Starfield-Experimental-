@@ -11,6 +11,10 @@ staged exterior's existing object LOD files at --levels.
            STATs with its own EditorID and model) with our own 16 m surface, 0.1 m under the water level: the distant
            sea's material (skyrimsea.write_material: flat colour, tiling wave normals, low roughness), --colour /
            --roughness.
+  round 3 (owner on round 2: "water looks like static"): the surface's waves scroll one 16 m tile every
+           --scroll-seconds (default 20; 0 = still) with a looping UV-offset controller in its .mat
+           (convert_material.add_uv_scroll, built like vanilla NATerminalSignage02_Animated01.mat). Whether object LOD
+           runs material controllers is what this round tests.
 
     apply    backs the LOD files up once (<staging>\lod_backup_before_river), then from that backup adds the river
              instances to the block files that exist (a block without a file is counted, not created). Run again:
@@ -19,7 +23,7 @@ staged exterior's existing object LOD files at --levels.
              unused.
 
     python -I scripts\terrain\river_lod_test.py apply --staging C:\Modding\staging\skyrim_all --content-resources <zip> ^
-        --texconv <exe> [--levels 1,2,4] [--colour 12,34,46] [--roughness 60] [--surface own|water]
+        --texconv <exe> [--levels 1,2,4] [--colour 12,34,46] [--roughness 60] [--scroll-seconds 20] [--surface own|water]
     python -I scripts\terrain\river_lod_test.py restore --staging C:\Modding\staging\skyrim_all
 Reinstall afterwards (tools/owner/river_lod_test.ps1 does both). lod_snow_test.ps1 rewrites these files from its own
 backup: run it before this test, not after.
@@ -50,17 +54,30 @@ HALF_M = 8.0                                         # Water16m is 16 m square, 
 BELOW_M = 0.1                                        # under the real water where both draw
 
 
-def write_surface(data: str, content_resources: str, texconv: str, colour, roughness: int) -> tuple:
+def write_surface(data: str, content_resources: str, texconv: str, colour, roughness: int,
+                  scroll_seconds: float = 0.0) -> tuple:
     """(model path under meshes\\, [files written, relative to Data, "/"]): the 16 m surface and its material."""
     from fo4sf import convert_static, skyrimsea
     material = skyrimsea.write_material(data, content_resources, texconv, tuple(colour), roughness,
                                         rel=MAT_REL, tex_rel=TEX_REL)
+    if scroll_seconds > 0:
+        scroll_material(os.path.join(data, *MAT_REL.split("/")), scroll_seconds)
     pos, uv, tris = skyrimsea.quads(-HALF_M, HALF_M, -HALF_M, HALF_M, -BELOW_M, 2 * HALF_M)
     model, _bounds = skyrimsea.write_model(data, SURFACE_NAME, pos, uv, tris, material)
     d, fn = convert_static.mesh_file_path(skyrimsea.mesh_bytes(pos, uv, tris)[0])
     files = [MAT_REL] + [f"{TEX_REL}_{k}.dds" for k in ("color", "normal", "rough")] + \
         ["meshes/" + model.replace("\\", "/"), f"geometries/{d}/{fn}.mesh"]
     return model, files
+
+
+def scroll_material(path: str, seconds: float):
+    """Make the .mat at path scroll its waves along the tile's y once every `seconds`."""
+    from fo4sf import convert_material as cm
+    with open(path, encoding="utf-8") as f:
+        mat = json.load(f)
+    cm.add_uv_scroll(mat, seconds)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(cm.dump_mat(mat))
 
 
 def lod_stat(plugin: bytes, objects: dict, formids: dict, model: str, known=None) -> tuple:
@@ -176,7 +193,8 @@ def cmd_apply(a):
         fid, label = river_base(objects, masters)
         model = WATER16M_MODEL
     else:
-        model, written = write_surface(data, a.content_resources, a.texconv, a.colour, a.roughness)
+        model, written = write_surface(data, a.content_resources, a.texconv, a.colour, a.roughness,
+                                       a.scroll_seconds)
         new_plugin, fid = lod_stat(plugin, objects, load(os.path.join(a.staging, "formids.json")), model,
                                    state.get("stat"))
         if new_plugin != plugin:
@@ -187,7 +205,8 @@ def cmd_apply(a):
         state = {"stat": f"{fid & 0xFFFFFF:06X}", "files": sorted(set(state.get("files", [])) | set(written))}
         with open(state_path, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=1)
-        label = f"{LOD_EDID} {state['stat']} (colour {','.join(map(str, a.colour))}, roughness {a.roughness})"
+        label = f"{LOD_EDID} {state['stat']} (colour {','.join(map(str, a.colour))}, roughness {a.roughness}, " + \
+            (f"waves scroll every {a.scroll_seconds:g} s)" if a.scroll_seconds > 0 else "waves still)")
     rivers = river_instances(objects)
     wanted = {(lv,) + objectlod.block_of(c, (x0, y0), lv) for c, _i in rivers for lv in a.levels}
     new, rep = {}, Counter()
@@ -254,6 +273,8 @@ def main(argv=None):
     ap.add_argument("--colour", type=lambda v: [int(x) for x in v.split(",")], default=[12, 34, 46],
                     help="R,G,B sRGB (default the distant sea's dark colour)")
     ap.add_argument("--roughness", type=int, default=60, help="0..255, low = glossy")
+    ap.add_argument("--scroll-seconds", type=float, default=20.0,
+                    help="the waves move one 16 m tile every this many seconds (0 = still, as round 2)")
     a = ap.parse_args(argv)
     if a.cmd == "apply" and a.surface == "own" and not (a.content_resources and a.texconv):
         sys.exit("apply needs --content-resources and --texconv for the surface's material")

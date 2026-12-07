@@ -1,15 +1,17 @@
 # Test (2026-12-07): Tamriel's river water in distant object LOD (scripts\terrain\river_lod_test.py). Round 1 (Starfield's
 # water mesh) drew the rivers far away in the right places but magenta; round 2 (default) draws our own dark, glossy
-# 16 m surface there instead (up close the real water is unchanged). -Restore puts the LOD back as it was before the
+# 16 m surface there instead (up close the real water is unchanged); round 3 (default) makes its waves scroll, one 16 m
+# tile every -ScrollSeconds (0 = still as round 2). -Restore puts the LOD back as it was before the
 # test. Both reinstall the exterior. Starfield must be closed.
 #   powershell -ExecutionPolicy Bypass -File tools\owner\river_lod_test.ps1 [-Restore] [-Colour "12,34,46"]
-#       [-Roughness 60] [-Levels "1,2,4"] [-Surface own|water] [-NoInstall]
+#       [-Roughness 60] [-ScrollSeconds 20] [-Levels "1,2,4"] [-Surface own|water] [-NoInstall]
 param(
     [switch]$Restore,
     [string]$Levels = "1,2,4",
     [string]$Surface = "own",
     [string]$Colour = "12,34,46",
     [int]$Roughness = 60,
+    [double]$ScrollSeconds = 20,
     [string]$Staging = "C:\Modding\staging\skyrim_all",
     [string]$SF = "D:\SteamLibrary\steamapps\common\Starfield",
     [string]$Texconv = "C:\Modding\tools\texconv.exe",
@@ -25,7 +27,7 @@ if ($Restore) {
 } else {
     foreach ($p in @("$SF\Tools\ContentResources.zip", $Texconv)) { if (-not (Test-Path $p)) { Fail "missing $p" } }
     python -I scripts\terrain\river_lod_test.py apply --staging $Staging --levels "$Levels" --surface $Surface `
-        --colour "$Colour" --roughness $Roughness --content-resources "$SF\Tools\ContentResources.zip" --texconv $Texconv
+        --colour "$Colour" --roughness $Roughness --scroll-seconds $ScrollSeconds --content-resources "$SF\Tools\ContentResources.zip" --texconv $Texconv
 }
 if ($LASTEXITCODE -ne 0) { Fail "river_lod_test" }
 if ($NoInstall) { exit 0 }

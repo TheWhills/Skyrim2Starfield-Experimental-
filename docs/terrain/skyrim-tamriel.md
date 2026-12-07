@@ -434,6 +434,15 @@ day (the staged plugin carries the ACTI); not yet judged in game.
   (one per piece; the sea's 48 m needs UVs across pieces). Offline on a copy: STAT 03A44C added once (a re-run reuses
   it), 3,446 instances per level and world name, restore byte-identical and the 6 surface files removed. Unresolved:
   whether LOD animates a material (the waves are still otherwise).
+  **In game (owner's screenshot from the air over a lake town, 2026-12-07):** the far lakes are covered where the
+  pieces are, but in a flat light blue, not the dark 12, 34, 46, and "static". **Unresolved:** where the light blue
+  comes from (sky reflection on the glossy surface is one candidate; `-Roughness 200` tells).
+- Round 3 (default since 2026-12-07): the same surface, its waves scrolling one 16 m tile every `--scroll-seconds`
+  (20; 0 = still). **Verified** (ContentResources.zip, 48,459 .mat files): vanilla materials animate themselves with
+  `BSBind` controllers on the root object (401 use a Float2DCurveController); NATerminalSignage02_Animated01.mat
+  scrolls its UV stream's Offset 0 -> 1 over 20 s, looping, through a DirectoryComponent entry "OffsetUVStreamA"
+  (MaterialUVStreamPropertyNode, BindingType Offset). `convert_material.add_uv_scroll` builds the same two components.
+  Unresolved: whether object LOD runs material controllers.
 Distance and map (owner, same day): the sea shows on the surface map and from afar, the rivers do not. **Verified**
 (code): the sea is the planet's own ocean, drawn by the engine; the rivers are placed Water16mClearLake activators,
 left out of object LOD by both builders (the installed size rule needs bounds, which the vanilla-water base has

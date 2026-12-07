@@ -70,5 +70,34 @@ class LodStat(unittest.TestCase):
         self.assertEqual((p2, fid2), (p, fid))
 
 
+class Scroll(unittest.TestCase):
+    def mat(self):
+        return {"Objects": [
+            {"Components": [{"Type": "BSComponentDB::CTName", "Index": 0, "Data": {"Name": "X"}},
+                            {"Type": "BSMaterial::LayerID", "Index": 0, "Data": {"ID": "res:L"}}]},
+            {"ID": "res:L", "Components": [{"Type": "BSMaterial::UVStreamID", "Index": 0, "Data": {"ID": "res:U"}}]},
+            {"ID": "res:U", "Components": []}], "Version": 1}
+
+    def test_controller(self):
+        from fo4sf import convert_material as cm
+        m = self.mat()
+        self.assertTrue(cm.add_uv_scroll(m, 20))
+        comps = m["Objects"][0]["Components"]
+        self.assertEqual([c["Type"] for c in comps], ["BSComponentDB::CTName", "BSBind::DirectoryComponent",
+                                                     "BSBind::ControllerComponent", "BSMaterial::LayerID"])
+        node = comps[1]["Data"]["upDir"]["Data"]["Data"]["Children"]["Data"][0]["Data"]
+        self.assertEqual(node["Key"], "OffsetUVStreamA")
+        self.assertEqual(node["Value"]["Data"]["Data"]["StreamID"]["Data"]["ID"], "res:U")
+        mp = comps[2]["Data"]["upControllers"]["Data"]["Data"]["MappingsA"]["Data"][0]["Data"]
+        self.assertEqual(mp["Address"]["Data"]["Path"]["Data"], ["OffsetUVStreamA"])
+        curve = mp["Controller"]["Data"]["Data"]["Curve"]["Data"]
+        y = [(c["Data"]["Input"], c["Data"]["Value"]) for c in curve["YCurve"]["Data"]["Controls"]["Data"]]
+        self.assertEqual(y, [("0", "0"), ("20", "1")])
+        self.assertIsNone(curve["XCurve"]["Data"]["Controls"]["Data"])                 # x does not move
+        self.assertEqual(mp["Controller"]["Data"]["Data"]["Loop"], "true")
+        self.assertFalse(cm.add_uv_scroll(m, 20))                                    # once only
+        self.assertEqual(len(m["Objects"][0]["Components"]), 4)
+
+
 if __name__ == "__main__":
     unittest.main()

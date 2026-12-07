@@ -549,6 +549,49 @@ def mat_texture_files(mat: dict) -> dict:
     return out
 
 
+def _curve(controls, seconds: float) -> dict:
+    return {"Data": {"Controls": {"Data": [{"Data": {"Input": _num(i), "Value": _num(v)}, "Type": "BSFloatCurve::Control"}
+                                           for i, v in controls] or None,
+                                  "ElementType": "BSFloatCurve::Control", "Type": "<collection>"},
+                     "DefaultValue": "0", "Edge": "Clamp", "InputDistance": _num(seconds), "MaxInput": _num(seconds),
+                     "MaxValue": "1", "MinInput": "0", "MinValue": "0", "Type": "Linear"}, "Type": "BSFloatCurve"}
+
+
+def add_uv_scroll(mat: dict, seconds: float, dx: float = 0.0, dy: float = 1.0) -> bool:
+    """Scroll the first layer's UV stream by (dx, dy) every `seconds`, looping (2026-12-07, river LOD). Built like
+    vanilla NATerminalSignage02_Animated01.mat (ContentResources): a BSBind::DirectoryComponent (Version 2) naming the
+    stream's Offset ("OffsetUVStreamA", MaterialUVStreamPropertyNode) and a BSBind::ControllerComponent with a looping
+    Float2DCurveController on it, both on the root object. Every texture of the layer moves. Returns False when the
+    root already has a controller component."""
+    root = mat["Objects"][0]
+    if any(c.get("Type", "").startswith("BSBind::") for c in root["Components"]):
+        return False
+    objs = _objects_by_id(mat)
+    layer = objs[next(c["Data"]["ID"] for c in root["Components"] if c.get("Type") == "BSMaterial::LayerID")]
+    stream = next(c["Data"]["ID"] for c in layer["Components"] if c.get("Type") == "BSMaterial::UVStreamID")
+    key = "OffsetUVStreamA"
+    node = {"Data": {"Data": {"BindingType": "Offset", "Name": key,
+                              "StreamID": {"Data": {"ID": stream}, "Type": "BSMaterial::UVStreamID"}},
+                     "Type": "BSMaterialBinding::MaterialUVStreamPropertyNode"}, "Type": "<ref>"}
+    directory = {"Data": {"upDir": {"Data": {"Data": {"Children": {
+        "Data": [{"Data": {"Key": key, "Value": node}, "Type": "StdMapType::Pair"}],
+        "ElementType": "StdMapType::Pair", "Type": "<collection>"}, "Name": ""}, "Type": "BSBind::Directory"},
+        "Type": "<ref>"}}, "Index": 0, "Type": "BSBind::DirectoryComponent", "Version": 2}
+    axis = lambda d: _curve([(0, 0), (seconds, d)] if d else [], seconds)  # noqa: E731
+    controller = {"Data": {"Data": {"Curve": {"Data": {"XCurve": axis(dx), "YCurve": axis(dy)}, "Type": "BSFloat2DCurve"},
+                                    "Loop": "true", "Mask": "X;Y"}, "Type": "BSBind::Float2DCurveController"},
+                  "Type": "<ref>"}
+    mapping = {"Data": {"Address": {"Data": {"Path": {"Data": [key], "ElementType": "BSFixedString",
+                                                      "Type": "<collection>"}}, "Type": "BSBind::Address"},
+                        "Controller": controller}, "Type": "BSBind::Controllers::Mapping"}
+    controllers = {"Data": {"upControllers": {"Data": {"Data": {"MappingsA": {
+        "Data": [mapping], "ElementType": "BSBind::Controllers::Mapping", "Type": "<collection>"}},
+        "Type": "BSBind::Controllers"}, "Type": "<ref>"}}, "Index": 0, "Type": "BSBind::ControllerComponent"}
+    i = 1 if root["Components"] and root["Components"][0].get("Type") == "BSComponentDB::CTName" else 0
+    root["Components"][i:i] = [directory, controllers]
+    return True
+
+
 def dump_mat(mat: dict) -> str:
     return json.dumps(mat, indent="\t", separators=(",", " : "), ensure_ascii=False)
 
