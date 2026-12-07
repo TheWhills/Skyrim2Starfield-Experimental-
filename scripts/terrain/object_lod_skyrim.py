@@ -29,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import sys
 from collections import Counter, defaultdict
 from types import SimpleNamespace
@@ -38,7 +39,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, HERE)
 
-from fo4sf import bsa, esm_patch, exterior, fo4land, objectlod, skyrimrefs  # noqa: E402
+from fo4sf import bsa, esm_patch, exterior, fo4land, nif as nifmod, objectlod, skyrimrefs  # noqa: E402
 import alt_textures_patch as atp  # noqa: E402
 import skyrim_lod_survey as survey  # noqa: E402
 
@@ -125,6 +126,48 @@ def lod_models(mnam) -> dict:
             m = paths[j].replace("/", "\\").lower().lstrip("\\")
             out[level] = m if m.startswith("meshes\\") else "meshes\\" + m
     return out
+
+
+KEEP_DEFAULT = r"^SKY_(Road|Rock|DirtCliff|SnowDrift)|Tundra"   # owner 2026-12-07: roads, tundra, rocks, dirt
+                                                                   # cliffs, snow drifts stay as the old LOD had them
+
+
+def place_key(pos, scale) -> bytes:
+    """Position and scale as object LOD stores them (float32, instance bytes 48..64): an instance's identity."""
+    return struct.pack("<4f", pos[0], pos[1], pos[2], scale)
+
+
+def old_levels(staging: str, world: str) -> dict:
+    """{place_key: {level}} of the object LOD from before the first run (the snapshot, else the installed one)."""
+    snap = os.path.join(staging, SNAPSHOT_DIR)
+    root = snap if os.path.isdir(snap) else os.path.join(staging, "Data")
+    out = defaultdict(set)
+    for rel in atp.load(os.path.join(root, f"{world.lower()}.objectlod.json")):
+        name = rel.rsplit("/", 1)[-1]
+        if not name.lower().endswith(".nif"):
+            continue
+        level = int(name.split(".")[-4])
+        with open(os.path.join(root, *rel.split("/")), "rb") as f:
+            block = nifmod.parse(f.read()).blocks[0]
+        for _fid, (_h, inst) in objectlod.parse_node(block).items():
+            for i in inst:
+                out[bytes(i[48:64])].add(level)
+    return out
+
+
+def keep_old(objects: dict, chosen: list, old: dict, pattern: str, kinds: Counter) -> int:
+    """Add to `chosen` the references Skyrim's rule left out whose base EditorID matches `pattern` and that the old
+    object LOD drew: their own model, in the levels the old LOD had them. Returns how many."""
+    rx, have, n = re.compile(pattern, re.I), {ri for ri, _per in chosen}, 0
+    for ri, r in enumerate(objects["refs"]):
+        if ri in have or not rx.search(objects["bases"][r["base"]]["edid"]):
+            continue
+        levels = old.get(place_key(r["pos"], float(r.get("scale") or 1.0)))
+        if levels:
+            chosen.append((ri, {lv: ("base", r["base"]) for lv in sorted(levels)}))
+            n += 1
+    kinds["kept from the old LOD (--keep)"] += n
+    return n
 
 
 def select(objects: dict, bases: dict, refs: dict, trees: set, tree_levels) -> tuple:
@@ -268,6 +311,8 @@ def main(argv=None):
     ap.add_argument("--lod-rotation", default="zyx+")
     ap.add_argument("--dry-run", action="store_true", help="only count what goes in")
     ap.add_argument("--no-apply", action="store_true", help="convert the LOD meshes only; the staging is left as it is")
+    ap.add_argument("--keep", default=KEEP_DEFAULT,
+                    help="regex on base EditorIDs Skyrim's rule leaves out but the old LOD keeps ('' = none)")
     ap.add_argument("--restore", action="store_true",
                     help="put back the object LOD, plugin, objects.json and formids.json from before the first run")
     a = ap.parse_args(argv)
@@ -287,6 +332,8 @@ def main(argv=None):
     bases, refs, trees = read_skyrim(a.skyrim_data, a.world)
     print(f"Skyrim: {len(refs):,} {a.world} references, {len(trees):,} in its tree LOD")
     chosen, kinds = select(objects, bases, refs, trees, tree_levels)
+    if a.keep:
+        keep_old(objects, chosen, old_levels(a.staging, world), a.keep, kinds)
     for k, n in kinds.most_common():
         print(f"  {k}: {n:,}")
     meshes = sorted({m for _ri, per in chosen for kind, m in per.values() if kind == "lod"})

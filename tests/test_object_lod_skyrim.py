@@ -118,5 +118,24 @@ class SnapshotRestore(unittest.TestCase):
                     self.assertEqual(f.read(), b, rel)
 
 
+class KeepOld(unittest.TestCase):
+    def test_kept_in_old_levels(self):
+        o = objects()
+        o["bases"].append({"edid": "SKY_RoadStraight01", "model": "skyrim\road.nif", "source": "meshes\road.nif"})
+        o["refs"].append({"src": "000005:Skyrim.esm", "base": 6, "pos": [450.0, 50.0, 0.0], "rot": [0, 0, 0], "scale": 1.0})
+        o["refs"].append({"src": "000006:Skyrim.esm", "base": 6, "pos": [550.0, 50.0, 0.0], "rot": [0, 0, 0], "scale": 1.0})
+        chosen = [(0, {1: ("lod", "x")})]
+        old = {ols.place_key([450.0, 50.0, 0.0], 1.0): {1, 4}, ols.place_key([150.0, 50.0, 0.0], 1.0): {1}}
+        from collections import Counter
+        kinds = Counter()
+        n = ols.keep_old(o, chosen, old, ols.KEEP_DEFAULT, kinds)
+        self.assertEqual(n, 2)                                     # the road and the old rock (SKY_Rock matches)
+        got = dict(chosen)
+        self.assertEqual(got[6], {1: ("base", 6), 4: ("base", 6)})  # the old LOD's levels
+        self.assertEqual(got[1], {1: ("base", 1)})
+        self.assertNotIn(7, got)                                   # a road the old LOD did not draw
+        self.assertEqual(ols.keep_old(o, chosen, old, ols.KEEP_DEFAULT, kinds), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

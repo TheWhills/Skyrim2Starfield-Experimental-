@@ -1438,6 +1438,11 @@ statics through 665 Skyrim LOD meshes (all converted), 404 Visible When Distant,
 Visible When Distant snow variants draw their own snow model (the far material fix), no longer the plain one. The
 snow-LOD retarget test (object_lod_snow_test.py) is replaced by this; its backup stays. Unverified: frame rate with
 40 k full tree models in LOD (Skyrim draws billboards).
+Owner after the first run (2026-12-07): add back roads, tundra, rocks, dirt cliffs and snow drifts. --keep (regex on
+base EditorIDs, default ^SKY_(Road|Rock|DirtCliff|SnowDrift)|Tundra) puts each reference Skyrim's rule left out back
+with its own model in exactly the levels the old LOD (the snapshot) drew it: 18,281 (rocks 12,320, roads 1,694,
+tundra 1,515, snow drifts 1,399, dirt cliffs 1,353); still out 5,045 (Nordic ruin walls / rubble 1,412, Imperial fort
+pieces 469, ice floes / piles 647, MountainTrim 332, ...).
 * Expected (supported, not seen in game): Skyrim's snow statics draw their own LOD meshes (plain textures), not the
   two-layer snow material, so no black objects from afar; far less memory than full models. Unverified: whether the
   engine reads the model through the base FormID or the hashes (both point at the LOD mesh here), how 40 k full
