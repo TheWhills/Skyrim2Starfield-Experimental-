@@ -1016,6 +1016,16 @@ def load_fit_cache(out):
         return {}
 
 
+def save_fit_cache(out, cache: dict, sexes: dict) -> None:
+    """The fit cache with the sexes set up so far, written whole (own temp file, then renamed): saved after every NPC's
+    fit (2026-12-07), so a run that stops part-way keeps the fits it finished."""
+    cache["_sexes"] = dict(cache.get("_sexes") or {}, **sexes)
+    path = os.path.join(out, FIT_CACHE)
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(cache, fh)
+    os.replace(path + ".tmp", path)
+
+
 def cached_fit(cache, edid, key, out):
     """The cached row of an NPC when its key matches and the files its fit wrote (a child's head) are there."""
     e = cache.get(edid.lower())
@@ -2738,7 +2748,228 @@ def npc_item_outfit(npc: dict, sky_otft: dict, items: dict):
     return (fid, e) if fid is not None else (None, f"{e} not converted (item_convert.py --npc {npc.get('edid')})")
 
 
-def main(argv=None):
+class FitState:
+    """What fitting one NPC needs (fit_one): made once by main, or once in each worker process with --jobs
+    (fit_worker_init). Its caches (each sex's head setup, race morphs, the children's setups) fill as NPCs are fitted."""
+
+    def __init__(self, a, out, sf_data, esm, sky, races, conv_races, recipe):
+        self.a, self.out, self.sf_data, self.esm, self.sky = a, out, sf_data, esm, sky
+        self.races, self.conv_races, self.recipe = races, conv_races, recipe
+        self.setup, self.base_bytes_of, self.race_cache, self.child_ctx = {}, {}, {}, {}
+        self.sexes = {}               # the report's "sexes" of the sexes set up here
+        self.dial_ids = None
+
+    def sex_setup(self, female):
+        """Starfield's head, Skyrim's base head aligned on it and the correspondence, for one sex: made the first
+        time an NPC of that sex is fitted (2026-11-12: a run whose NPCs are all reused makes none)."""
+        a, sky, sf_data, recipe = self.a, self.sky, self.sf_data, self.recipe
+        setup, base_bytes_of = self.setup, self.base_bytes_of
+        if female in setup:
+            return setup[female]
+        reg_file = a.regions[int(female)] if len(a.regions) > int(female) else None
+        if reg_file:
+            with open(reg_file, encoding="utf-8") as fh:
+                text = fh.read()
+        else:
+            text = hkx_to_af.vanilla_file(SF_REGIONS[female], sf_data)[0].decode("utf-8", "replace")
+        sliders = facefit.load_regions(text)
+        head, hrep = starfield_head(sf_data, female, a.head_nif[int(female)] if len(a.head_nif) > int(female) else None,
+                                    recipe)
+        base_bytes = hkx_to_af.read_any(SKY_HEADS[female], sky)
+        base_bytes_of[female] = base_bytes
+        base, al, model_space = head_alignment(head, base_bytes, legacy=a.legacy_alignment)
+        corr = None
+        if a.transfer == "surface" and getattr(head, "triangles", None) is not None and len(head.triangles):
+            s_, R_, t_ = al[:3]
+            node = getattr(head, "model_xf", None)
+            corr = headcorr.correspond(s_ * base @ R_.T + t_, skyrim_head_triangles(base_bytes), head.vertices,
+                                       head.triangles, to_model=np.asarray(node, float) if model_space and
+                                       node is not None else None)
+        blend_set, brep = None, None
+        if not a.no_blends:
+            try:
+                import race_probe
+                from fo4sf import sfmorph
+                sex_name = "female" if female else "male"
+                mdata, mrel = hkx_to_af.vanilla_file(race_probe.SF_MORPH.format(sex=sex_name, part="head"), sf_data)
+                morph = sfmorph.parse(mdata)
+                if morph.num_vertices != len(head.vertices):
+                    brep = {"error": f"head morph.dat has {morph.num_vertices} vertices, the head {len(head.vertices)}"}
+                else:
+                    eth = tuple(x.strip().lower() for x in a.blend_ethnicity.split(","))
+                    names, D, groups = head_blends(morph, len(head.vertices), female, eth)
+                    blend_set = (names, D, groups) if names else None
+                    brep = {"morph": mrel, "offered": len(names), "regions": sorted(set(groups)), "ethnicities": eth}
+            except (SystemExit, KeyError, OSError, ValueError) as e:
+                brep = {"error": str(e)[:200]}
+        setup[female] = (sliders, head, base, al, model_space, corr, blend_set)
+        self.sexes["female" if female else "male"] = dict(
+            hrep, sliders=len(sliders), skyrim_base_vertices=len(base), alignment_scale=al[0],
+            alignment_rms_m=al[3], alignment_rotated=bool(not np.allclose(al[1], np.eye(3))),
+            alignment="model space via the head node (2026-11-09)" if model_space else "legacy ICP on the mesh",
+            transfer="surface (headcorr)" if corr is not None else "nearest vertices",
+            correspondence=corr.report if corr is not None else None, shape_blends=brep)
+        if self.dial_ids is None:
+            self.dial_ids = race_dials(os.path.join(sf_data, "Starfield.esm"))
+        ids = {s.id for s in sliders}
+        rd = set(self.dial_ids[female])
+        self.sexes["female" if female else "male"]["race_dials"] = {
+            "count": len(rd), "also_slider_ids": len(rd & ids), "slider_ids_not_dials": len(ids - rd)}
+        return setup[female]
+
+
+
+
+def fit_state(a, quiet=False) -> FitState:
+    """The Skyrim load order, its archives and races, the converted races and the facebones recipe of a's arguments
+    (main, and each --jobs worker the same way)."""
+    out = os.path.abspath(a.out)
+    sf_data = os.path.join(a.starfield, "Data")
+    mods = skyrimload.mod_folders(a.skyrim_mods_dir, a.skyrim_mod)
+    if mods:                                   # 2026-11-19: Skyrim with mods over it (children: RS Children ...)
+        esm = skyrimload.LoadOrder(a.skyrim_data, mods)
+        sky = esm.archives
+        if not quiet:
+            print(f"Skyrim load order: {', '.join(esm.loaded())}"
+                  + (f" (masters not loaded: {', '.join(esm.missing)})" if esm.missing else ""))
+    else:
+        sky = bsa.SkyrimArchives(a.skyrim_data)
+        esm = os.path.join(a.skyrim_data, "Skyrim.esm")
+    a.load_order = esm
+    races = {fid: sfplugin.edid(s) for _t, _h, s, fid in skyrimload.records(esm, [b"RACE"])}
+    conv_races = converted_races(a.races_plugin) if a.races_plugin else {}
+    recipe = None
+    if a.facebones_recipe:
+        with open(a.facebones_recipe, encoding="utf-8", errors="replace") as fh:
+            recipe = facefit.load_recipe(fh.read())
+    return FitState(a, out, sf_data, esm, sky, races, conv_races, recipe)
+
+
+def fit_one(n, st: FitState) -> dict:
+    """One Skyrim NPC's fit (its report row): a child's own head, or the dials and an adult's own head; the files
+    under st.out, each named after the NPC (so NPCs fitted at the same time never write the same file)."""
+    a, sky, sf_data, out, esm = st.a, st.sky, st.sf_data, st.out, st.esm
+    races, conv_races = st.races, st.conv_races
+    row = {"edid": n["edid"], "form_id": f"{n['form_id']:08X}", "female": n["female"]}
+    sky_race = races.get(n["race"], "")
+    if "child" in sky_race.lower():
+        # 2026-11-12: Skyrim's children (NordRaceChild ...) get their own face baked into a head of their own on
+        # Starfield's child head (child_faces); no dials (Starfield's children have none)
+        try:
+            row.update(child_face(n, races.get(n["race"]), sky, sf_data, out, a, st.child_ctx))
+        except (SystemExit, ValueError, KeyError, OSError, nifmod.NifError) as e:
+            row["error"] = f"child ({races.get(n['race'])}): {e}"
+        return row
+    try:
+        sliders, head, base, al, model_space, corr, blend_set = st.sex_setup(n["female"])
+        fg = skyrim_head(hkx_to_af.read_any(facegen_mesh(esm, n["form_id"]), sky),
+                         model=model_space)
+        if fg is None or len(fg) != len(base):
+            raise ValueError(f"FaceGen head has {0 if fg is None else len(fg)} vertices, base head {len(base)}")
+        ref = base
+        sky_race = races.get(n["race"], "")
+        if conv_races and sky_race in conv_races:
+            rd = race_delta(sky, n["female"], sky_race, st.base_bytes_of[n["female"]], model_space, st.race_cache)
+            if rd is not None and len(rd) == len(base):
+                ref = base + rd                       # only the NPC's own features are fitted
+                row["race"] = {"skyrim": sky_race, "converted": f"S2S_{conv_races[sky_race]['name']}Race",
+                               "fitted_against": "Skyrim base head + race morph"}
+        if corr is not None:
+            disp = corr.transfer((fg - ref) @ al[1].T * al[0], a.smooth)
+        else:
+            disp = facefit.transfer(ref, fg, al, head.vertices)
+            if a.smooth and getattr(head, "triangles", None) is not None and len(head.triangles):
+                disp = facefit.smooth_field(disp, head.triangles, a.smooth)
+        if not a.no_symmetry:
+            disp = facefit.symmetrize(disp, head.vertices)
+        values, rep = facefit.fit(head, sliders, head.vertices + disp, facefit.face_weights(head),
+                                  pos_unit=a.pos_unit, limit=a.dial_limit, ridge=a.ridge,
+                                  blends=(blend_set[0], blend_set[1]) if blend_set else None,
+                                  blend_groups=blend_set[2] if blend_set else None)
+        names = {s.id: f"{s.region}: {s.name}" for s in sliders}
+        if previewing(a, n) and getattr(head, "triangles", None) is not None and len(head.triangles):
+            shaped = head
+            if rep.get("blends") and blend_set:
+                bw = np.array([rep["blends"].get(k, 0.0) for k in blend_set[0]])
+                shaped = facefit._with_vertices(head, head.vertices + np.tensordot(bw, blend_set[1], axes=1))
+            fitted = facefit.deform(shaped, sliders, values, pos_unit=a.pos_unit)
+            os.makedirs(os.path.join(out, "faces_preview"), exist_ok=True)
+            png = os.path.join(out, "faces_preview", f"{n['edid']}.png")
+            hair_probe.write_png(png, facepreview.sheet([head.vertices, head.vertices + disp, fitted],
+                                                        head.triangles))
+            row["preview"] = png
+        row.update(rep, dials={str(k): round(v, 4) for k, v in sorted(values.items())},
+                   dial_names={str(k): names.get(k, "") for k in sorted(values)},
+                   skyrim_face_change_m=float(np.sqrt(np.mean(np.sum(disp ** 2, 1)))))
+        if uses_adult_shape(a, n, sky_race):     # its own head instead of the dials (the children's way)
+            try:
+                own = adult_own_head(n, fg, hkx_to_af.read_any(facegen_mesh(esm, n["form_id"]), sky), al,
+                                     model_space, base, st.base_bytes_of[n["female"]],
+                                     conv_races.get(sky_race) if conv_races else None, a.races_plugin,
+                                     sf_data, out, a, st.child_ctx)
+                row["own_head"] = own
+                row["dials_fitted"] = row.pop("dials")
+                row["dials"] = {}
+                if row.get("blends"):          # no shape blends on top of its own head either
+                    row["blends_fitted"] = row.pop("blends")
+            except (ValueError, KeyError, OSError, SystemExit, nifmod.NifError) as e:
+                row["own_head"] = {"error": f"{type(e).__name__}: {e}: the dials instead"}
+    except (SystemExit, ValueError, nifmod.NifError) as e:
+        row["error"] = str(e)
+    return row
+
+
+# numpy's BLAS threads per --jobs worker (2026-12-07: one fit keeps about half of a 16-thread CPU busy on its own)
+BLAS_THREADS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+_WORKER = {}
+
+
+def fit_jobs(jobs, todo: int) -> int:
+    """How many NPCs are fitted at once (2026-12-07, owner: "get faces done not one at a time"): --jobs, 0 = auto
+    (half the CPU's threads, at most 8: each process holds its own copy of the Skyrim heads, about 1 GB), never more
+    than there are NPCs to fit."""
+    if jobs is None or jobs <= 0:
+        jobs = max(1, min(8, (os.cpu_count() or 2) // 2))
+    return max(1, min(jobs, todo))
+
+
+def fit_worker_init(argv):
+    """A --jobs worker: the same FitState main makes, from the same arguments."""
+    _WORKER["st"] = fit_state(arg_parser().parse_args(argv), quiet=True)
+
+
+def fit_worker(n):
+    st = _WORKER["st"]
+    return fit_one(n, st), dict(st.sexes)
+
+
+def fit_rows(todo, st: FitState, jobs: int, argv, init=None, work=None):
+    """(NPC, row) for each NPC of todo as its fit is done: here one after another, or with jobs > 1 in that many worker
+    processes (each sets itself up from argv as main does), in the order they finish; the workers' "sexes" go into
+    st.sexes. init / work: the workers' setup and fit (fit_worker_init / fit_worker; tests give their own)."""
+    if jobs <= 1:
+        for n in todo:
+            yield n, fit_one(n, st)
+        return
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    saved = {k: os.environ.get(k) for k in BLAS_THREADS}
+    os.environ.update({k: str(max(1, (os.cpu_count() or 1) // jobs)) for k in BLAS_THREADS})
+    try:
+        with ProcessPoolExecutor(jobs, initializer=init or fit_worker_init, initargs=(list(argv),)) as pool:
+            futures = {pool.submit(work or fit_worker, n): n for n in todo}
+            for f in as_completed(futures):
+                row, sexes = f.result()
+                st.sexes.update(sexes)
+                yield futures[f], row
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def arg_parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True)
     ap.add_argument("--skyrim-mods-dir", default="",
@@ -2824,6 +3055,10 @@ def main(argv=None):
     ap.add_argument("--blend-ethnicity", default=",".join(BLEND_ETHNICITIES),
                     help="which phenotype keys may be blended (comma list of the keys' ethnicity codes, or 'all'; "
                          "default eu: the generic western faces, owner 2026-11-12)")
+    ap.add_argument("--jobs", type=int, default=None,
+                    help="NPCs fitted at once, each in a process of its own (0: half the CPU's threads, at most 8, the "
+                         "default from the command line; 1: one after another in this process, the default when "
+                         "main() is called with arguments, as the tests do: they patch the fitting in this process)")
     ap.add_argument("--refit", action="store_true",
                     help="fit every NPC again (default: an NPC whose FaceGen head, race, fit settings and fitting "
                          "code are unchanged since the last run reuses that fit; the plugin is always rewritten)")
@@ -2884,7 +3119,13 @@ def main(argv=None):
     ap.add_argument("--hair-tint-gain", type=float, default=1.0,
                     help="hair colour baked into the texture as texture x colour x gain (Skyrim's tint strength "
                          "unverified)")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None):
+    from_command_line = argv is None
+    argv = list(sys.argv[1:] if argv is None else argv)
+    a = arg_parser().parse_args(argv)
     if a.hair and not (a.test_plugin and a.texconv):
         sys.exit("--hair needs --test-plugin and --texconv")
     if a.beard_map and not a.hairs_plugin:
@@ -2899,19 +3140,8 @@ def main(argv=None):
     if out.lower().startswith(os.path.abspath(REPO).lower()):
         sys.exit("--out must be outside the repository")
     os.makedirs(out, exist_ok=True)
-    sf_data = os.path.join(a.starfield, "Data")
-    mods = skyrimload.mod_folders(a.skyrim_mods_dir, a.skyrim_mod)
-    if mods:                                   # 2026-11-19: Skyrim with mods over it (children: RS Children ...)
-        esm = skyrimload.LoadOrder(a.skyrim_data, mods)
-        sky = esm.archives
-        print(f"Skyrim load order: {', '.join(esm.loaded())}"
-              + (f" (masters not loaded: {', '.join(esm.missing)})" if esm.missing else ""))
-    else:
-        sky = bsa.SkyrimArchives(a.skyrim_data)
-        esm = os.path.join(a.skyrim_data, "Skyrim.esm")
-    a.load_order = esm
-
-    races = {fid: sfplugin.edid(s) for _t, _h, s, fid in skyrimload.records(esm, [b"RACE"])}
+    st = fit_state(a)
+    sf_data, esm, sky, races = st.sf_data, st.esm, st.sky, st.races
     npcs = {fid: skyrimnpc.parse_npc(s, fid) for _t, _h, s, fid in skyrimload.records(esm, [b"NPC_"])}
     faces = skyrimnpc.faces_by_template(npcs)
     by_edid = {n["edid"].lower(): n for n in npcs.values()}
@@ -2932,81 +3162,19 @@ def main(argv=None):
     report = {"settings": {"pos_unit": a.pos_unit, "smooth": a.smooth, "dial_limit": a.dial_limit,
                            "ridge": a.ridge, "symmetric": not a.no_symmetry}, "sexes": {},
               "npcs": []}
-    setup = {}
-    recipe = None
-    base_bytes_of, race_cache = {}, {}
-    conv_races = converted_races(a.races_plugin) if a.races_plugin else {}
+    report["sexes"] = st.sexes
+    conv_races = st.conv_races
     if conv_races:
         report["races_plugin"] = {"plugin": os.path.basename(a.races_plugin),
                                   "races": {k: f"S2S_{v['name']}Race" for k, v in conv_races.items()}}
-    if a.facebones_recipe:
-        with open(a.facebones_recipe, encoding="utf-8", errors="replace") as fh:
-            recipe = facefit.load_recipe(fh.read())
-    def sex_setup(female):
-        """Starfield's head, Skyrim's base head aligned on it and the correspondence, for one sex: made the first
-        time an NPC of that sex is fitted (2026-11-12: a run whose NPCs are all reused makes none)."""
-        if female in setup:
-            return setup[female]
-        reg_file = a.regions[int(female)] if len(a.regions) > int(female) else None
-        if reg_file:
-            with open(reg_file, encoding="utf-8") as fh:
-                text = fh.read()
-        else:
-            text = hkx_to_af.vanilla_file(SF_REGIONS[female], sf_data)[0].decode("utf-8", "replace")
-        sliders = facefit.load_regions(text)
-        head, hrep = starfield_head(sf_data, female, a.head_nif[int(female)] if len(a.head_nif) > int(female) else None,
-                                    recipe)
-        base_bytes = hkx_to_af.read_any(SKY_HEADS[female], sky)
-        base_bytes_of[female] = base_bytes
-        base, al, model_space = head_alignment(head, base_bytes, legacy=a.legacy_alignment)
-        corr = None
-        if a.transfer == "surface" and getattr(head, "triangles", None) is not None and len(head.triangles):
-            s_, R_, t_ = al[:3]
-            node = getattr(head, "model_xf", None)
-            corr = headcorr.correspond(s_ * base @ R_.T + t_, skyrim_head_triangles(base_bytes), head.vertices,
-                                       head.triangles, to_model=np.asarray(node, float) if model_space and
-                                       node is not None else None)
-        blend_set, brep = None, None
-        if not a.no_blends:
-            try:
-                import race_probe
-                from fo4sf import sfmorph
-                sex_name = "female" if female else "male"
-                mdata, mrel = hkx_to_af.vanilla_file(race_probe.SF_MORPH.format(sex=sex_name, part="head"), sf_data)
-                morph = sfmorph.parse(mdata)
-                if morph.num_vertices != len(head.vertices):
-                    brep = {"error": f"head morph.dat has {morph.num_vertices} vertices, the head {len(head.vertices)}"}
-                else:
-                    eth = tuple(x.strip().lower() for x in a.blend_ethnicity.split(","))
-                    names, D, groups = head_blends(morph, len(head.vertices), female, eth)
-                    blend_set = (names, D, groups) if names else None
-                    brep = {"morph": mrel, "offered": len(names), "regions": sorted(set(groups)), "ethnicities": eth}
-            except (SystemExit, KeyError, OSError, ValueError) as e:
-                brep = {"error": str(e)[:200]}
-        setup[female] = (sliders, head, base, al, model_space, corr, blend_set)
-        report["sexes"]["female" if female else "male"] = dict(
-            hrep, sliders=len(sliders), skyrim_base_vertices=len(base), alignment_scale=al[0],
-            alignment_rms_m=al[3], alignment_rotated=bool(not np.allclose(al[1], np.eye(3))),
-            alignment="model space via the head node (2026-11-09)" if model_space else "legacy ICP on the mesh",
-            transfer="surface (headcorr)" if corr is not None else "nearest vertices",
-            correspondence=corr.report if corr is not None else None, shape_blends=brep)
-        if dial_ids_of[0] is None:
-            dial_ids_of[0] = race_dials(os.path.join(sf_data, "Starfield.esm"))
-        ids = {s.id for s in sliders}
-        rd = set(dial_ids_of[0][female])
-        report["sexes"]["female" if female else "male"]["race_dials"] = {
-            "count": len(rd), "also_slider_ids": len(rd & ids), "slider_ids_not_dials": len(ids - rd)}
-        return setup[female]
-
-    dial_ids_of = [None]
     fit_cache = load_fit_cache(out)
     code_hash = {False: fit_code_hash(), True: fit_code_hash(child=True)}
     settings_now = fit_settings(a, sf_data)
     reused = []
 
-    child_ctx = {}
+    child_ctx = st.child_ctx
+    todo, keys, rows = [], {}, {}
     for n in chosen:
-        row = {"edid": n["edid"], "form_id": f"{n['form_id']:08X}", "female": n["female"]}
         sky_race = races.get(n["race"], "")
         key = None
         if not previewing(a, n) and not a.refit:
@@ -3021,90 +3189,28 @@ def main(argv=None):
             hit = cached_fit(fit_cache, n["edid"], key, out) if key else None
             if hit is not None:
                 hit["fit_reused"] = True
-                report["npcs"].append(hit)
+                rows[n["edid"].lower()] = hit
                 reused.append(n["edid"])
                 for sx, srep in (fit_cache.get("_sexes") or {}).items():
                     report["sexes"].setdefault(sx, srep)
                 continue
-
-        def remember(r):
-            if key and "error" not in r:
-                fit_cache[n["edid"].lower()] = {"key": key, "row": r}
-            else:
-                fit_cache.pop(n["edid"].lower(), None)
-        if "child" in sky_race.lower():
-            # 2026-11-12: Skyrim's children (NordRaceChild ...) get their own face baked into a head of their own on
-            # Starfield's child head (child_faces); no dials (Starfield's children have none)
-            try:
-                row.update(child_face(n, races.get(n["race"]), sky, sf_data, out, a, child_ctx))
-            except (SystemExit, ValueError, KeyError, OSError, nifmod.NifError) as e:
-                row["error"] = f"child ({races.get(n['race'])}): {e}"
-            remember(row)
-            report["npcs"].append(row)
-            print({k: v for k, v in row.items() if k != "dials"})
-            continue
-        try:
-            sliders, head, base, al, model_space, corr, blend_set = sex_setup(n["female"])
-            fg = skyrim_head(hkx_to_af.read_any(facegen_mesh(esm, n["form_id"]), sky),
-                             model=model_space)
-            if fg is None or len(fg) != len(base):
-                raise ValueError(f"FaceGen head has {0 if fg is None else len(fg)} vertices, base head {len(base)}")
-            ref = base
-            sky_race = races.get(n["race"], "")
-            if conv_races and sky_race in conv_races:
-                rd = race_delta(sky, n["female"], sky_race, base_bytes_of[n["female"]], model_space, race_cache)
-                if rd is not None and len(rd) == len(base):
-                    ref = base + rd                       # only the NPC's own features are fitted
-                    row["race"] = {"skyrim": sky_race, "converted": f"S2S_{conv_races[sky_race]['name']}Race",
-                                   "fitted_against": "Skyrim base head + race morph"}
-            if corr is not None:
-                disp = corr.transfer((fg - ref) @ al[1].T * al[0], a.smooth)
-            else:
-                disp = facefit.transfer(ref, fg, al, head.vertices)
-                if a.smooth and getattr(head, "triangles", None) is not None and len(head.triangles):
-                    disp = facefit.smooth_field(disp, head.triangles, a.smooth)
-            if not a.no_symmetry:
-                disp = facefit.symmetrize(disp, head.vertices)
-            values, rep = facefit.fit(head, sliders, head.vertices + disp, facefit.face_weights(head),
-                                      pos_unit=a.pos_unit, limit=a.dial_limit, ridge=a.ridge,
-                                      blends=(blend_set[0], blend_set[1]) if blend_set else None,
-                                      blend_groups=blend_set[2] if blend_set else None)
-            names = {s.id: f"{s.region}: {s.name}" for s in sliders}
-            if previewing(a, n) and getattr(head, "triangles", None) is not None and len(head.triangles):
-                shaped = head
-                if rep.get("blends") and blend_set:
-                    bw = np.array([rep["blends"].get(k, 0.0) for k in blend_set[0]])
-                    shaped = facefit._with_vertices(head, head.vertices + np.tensordot(bw, blend_set[1], axes=1))
-                fitted = facefit.deform(shaped, sliders, values, pos_unit=a.pos_unit)
-                os.makedirs(os.path.join(out, "faces_preview"), exist_ok=True)
-                png = os.path.join(out, "faces_preview", f"{n['edid']}.png")
-                hair_probe.write_png(png, facepreview.sheet([head.vertices, head.vertices + disp, fitted],
-                                                            head.triangles))
-                row["preview"] = png
-            row.update(rep, dials={str(k): round(v, 4) for k, v in sorted(values.items())},
-                       dial_names={str(k): names.get(k, "") for k in sorted(values)},
-                       skyrim_face_change_m=float(np.sqrt(np.mean(np.sum(disp ** 2, 1)))))
-            if uses_adult_shape(a, n, sky_race):     # its own head instead of the dials (the children's way)
-                try:
-                    own = adult_own_head(n, fg, hkx_to_af.read_any(facegen_mesh(esm, n["form_id"]), sky), al,
-                                         model_space, base, base_bytes_of[n["female"]],
-                                         conv_races.get(sky_race) if conv_races else None, a.races_plugin,
-                                         sf_data, out, a, child_ctx)
-                    row["own_head"] = own
-                    row["dials_fitted"] = row.pop("dials")
-                    row["dials"] = {}
-                    if row.get("blends"):          # no shape blends on top of its own head either
-                        row["blends_fitted"] = row.pop("blends")
-                except (ValueError, KeyError, OSError, SystemExit, nifmod.NifError) as e:
-                    row["own_head"] = {"error": f"{type(e).__name__}: {e}: the dials instead"}
-        except (SystemExit, ValueError, nifmod.NifError) as e:
-            row["error"] = str(e)
-        remember(row)
-        report["npcs"].append(row)
+        if n["edid"].lower() not in keys:
+            todo.append(n)
+        keys[n["edid"].lower()] = key
+    jobs = fit_jobs(a.jobs if a.jobs is not None else (0 if from_command_line else 1), len(todo))
+    if jobs > 1:
+        print(f"fitting {len(todo)} NPCs in {jobs} processes at once (--jobs)")
+    for n, row in fit_rows(todo, st, jobs, argv):
+        key = keys[n["edid"].lower()]
+        if key and "error" not in row:
+            fit_cache[n["edid"].lower()] = {"key": key, "row": row}
+        else:
+            fit_cache.pop(n["edid"].lower(), None)
+        rows[n["edid"].lower()] = row
+        save_fit_cache(out, fit_cache, report["sexes"])
         print({k: v for k, v in row.items() if k not in ("dials", "dial_names")})
-    fit_cache["_sexes"] = dict(fit_cache.get("_sexes") or {}, **report["sexes"])
-    with open(os.path.join(out, FIT_CACHE), "w", encoding="utf-8") as fh:
-        json.dump(fit_cache, fh)
+    report["npcs"].extend(rows[n["edid"].lower()] for n in chosen)
+    save_fit_cache(out, fit_cache, report["sexes"])
     if reused:
         print(f"{len(reused)} NPC fits unchanged, reused (--refit to fit again): {', '.join(reused)}")
 
