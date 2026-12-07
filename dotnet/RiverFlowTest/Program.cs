@@ -3,7 +3,8 @@
 // params: {"starfield_data", "exterior" (plugin file name), "planet" (plugin file name or null), "world" (EditorID),
 //          "out" (path of the test plugin, e.g. ...\S2SRiverFlowTest.esm), "water_template" (WATR hex in Starfield.esm),
 //          "activator_template" (ACTI hex in Starfield.esm),
-//          "variants": [{"name", "velocity": [x, y, z] | null, "material": "materials\\...mat" | null}],
+//          "variants": [{"name", "velocity": [x, y, z] | null, "material": "materials\\...mat" | null,
+//                        "water_template": WATR hex, optional (default the top-level one; the copy's colour)}],
 //          "pieces": [{"ref": hex local FormID in the exterior plugin, "variant": name}]}
 // Writes one plugin: per variant a copy of the water type (LinearVelocity set when given) and a copy of the water
 // activator (its water type, and WaterMaterial when given); per piece a new reference of its variant's activator at the
@@ -56,13 +57,15 @@ foreach (var v in prm.GetProperty("variants").EnumerateArray())
     acti.EditorID = "S2SRiverTest_" + name;
     if (v.TryGetProperty("velocity", out var vel) && vel.ValueKind == JsonValueKind.Array)
     {
-        var w = (Water)watrTpl.Duplicate(NewKey());
+        var tpl = v.TryGetProperty("water_template", out var wt) && wt.ValueKind == JsonValueKind.String
+            ? sf.Waters.First(x => x.FormKey.ID == Convert.ToUInt32(wt.GetString(), 16)) : watrTpl;
+        var w = (Water)tpl.Duplicate(NewKey());
         w.EditorID = "S2SRiverTestWater_" + name;
         w.LinearVelocity = new P3Float(vel[0].GetSingle(), vel[1].GetSingle(), vel[2].GetSingle());
         mod.Waters.Add(w);
         var link = wprop.GetValue(acti) ?? throw new InvalidDataException("Activator water link is null");
         link.GetType().GetMethod("SetTo", new[] { typeof(FormKey) })!.Invoke(link, new object[] { w.FormKey });
-        Console.WriteLine($"  {name}: water type {w.FormKey} ({w.EditorID}) velocity {w.LinearVelocity}");
+        Console.WriteLine($"  {name}: water type {w.FormKey} ({w.EditorID}, a copy of {tpl.EditorID}) velocity {w.LinearVelocity}");
     }
     if (v.TryGetProperty("material", out var mat) && mat.ValueKind == JsonValueKind.String)
     {

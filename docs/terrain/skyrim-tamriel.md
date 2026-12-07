@@ -385,7 +385,21 @@ UV stream (as Lava_Puddle_02.mat), FlowSpeed 1, a uniform 4 x 4 flow map R 255 G
 not known). The new references live in S2SRiverFlowTest.esm (masters Starfield, exterior, planet; cell overrides as
 PluginSpike's); the originals are hidden in the installed exterior plugin (Initially Disabled, sunk 1000 m), their
 flags / DATA kept in C:\Modding\work\river_test\river_test_state.json. Offline: 45 of 45 pieces placed in 6 cells;
-hide + restore on a copy of the installed plugin gave the same bytes. Not yet seen in game.
+hide + restore on a copy of the installed plugin gave the same bytes.
+**In game (owner, 2026-12-07):** the test pieces were in place (their console IDs differ from the exterior's), and
+"it all looks the same": no visible drift at LinearVelocity 1.5, and the flow-map material looked like the plain
+water. Unresolved: whether NAM0 moves the surface at any speed; the flow-map route is dropped for now.
+Second round (owner: "give the different water speeds different colors", as the Whiterun water-type test did): the
+same stretch in four runs along the flow, upstream first, each a copy of a differently coloured vanilla WATR with
+NAM0 downstream: speed 0 unchanged (WaterClearLake, 16 pieces, 157 m to 32 m upstream of the spawn), 5 WaterSilt
+(17, 22 m upstream to 47 m downstream), 20 WaterOceanAlgae (17, 48 to 139 m downstream), 80 WaterOceanDark (17, 149 to
+263 m downstream); `--speeds` / `-Speeds` picks them, `river_flow_test.COLOURS` the colours. Offline: 51 of 51 pieces
+placed in 6 cells. Owner-reported in-game colour of each type: not yet.
+Distance and map (owner, same day): the sea shows on the surface map and from afar, the rivers do not. **Verified**
+(code): the sea is the planet's own ocean, drawn by the engine; the rivers are placed Water16mClearLake activators,
+left out of object LOD by both builders (the installed size rule needs bounds, which the vanilla-water base has
+none of; object_lod_skyrim.select skips bases marked `vanilla`). **Supported hypothesis:** the surface map draws
+terrain and the planet ocean only, no placed objects. Unresolved: whether object LOD can draw a water material.
 
 **Landing on Nirn (2026-10-18):** from the owner's survey_markers.py run of NewAtlantis (landing pads =
 ShipLandingMarker_80m_Large FURN 00007145; map markers = MapMarker STAT 00000010 with XMRK, FNAM 0x13 on the
