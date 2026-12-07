@@ -316,6 +316,77 @@ now also writes `water.pieces`: 16 m squares where >= 15 % of Skyrim's LAND vert
 level, at the level most of them share (skyrimwater.water_pieces); `lod --river-water` places Water16mClearLake
 (039FD6) on each (`--river-water-cells` for the old 50 m per cell).
 
+## Skyrim's water survey: sea vs rivers (2026-12-07)
+`scripts/terrain/skyrim_water_survey.py --skyrim-data <Skyrim SE Data> --out <json>` (read-only, ~5 s; official masters,
+later records win; field names from xEdit TES5, so **supported**; counts **verified**).
+* **Sea:** the world's default water. Tamriel WRLD NAM2 (water) and NAM3 (LOD water) = DefaultWater 000018, DNAM
+  default water height and NAM4 LOD water height -14,000 units (-200 m). 10,432 of Tamriel's 11,187 cells use it (no
+  XCWT, XCLW 0x7F7FFFFF = the default level). Every cell has DATA flag 0x2 (has water).
+* **Rivers are their own water types, per cell (XCWT):** RiverWaterFlow (Update.esm 001232) 604 cells (424 at their
+  own level, 180 at sea level: the lower courses and mouths); fixed-direction variants RiverWaterFlowNE 9 / SE 1;
+  DefaultWaterFlowBlend (Update.esm 001235) 14 cells, mostly at sea level (river meets sea); DefaultVolcanicWater
+  39 (Eastmarch hot springs, -145 .. -169 m); DefaultCreekWater, MurkyWater, marsh, a dungeon camp: 1 - 2 each.
+  81 cells hold DefaultWater at their own level (still lakes and pools).
+* **Flow maps (verified files):** `textures\water\skyrim.esm\flow.<x>.<y>.dds`, 641 of them, one per cell, 64 x 64,
+  6 mips, uncompressed 32-bit BGRA. 594 of the 604 RiverWaterFlow cells have one (and all 14 FlowBlend cells, 24
+  default-type cells). Texels without water hold B 255, G 0, R 120, A 255; on the water G and R vary (G 24 .. 172,
+  R 203 .. 255 in flow.-16.11): the flow direction / speed, exact encoding **unresolved**. 573 placed
+  CellWaterCurrentMarker statics (marker_current01.nif) along the rivers: the Creation Kit's input for those maps,
+  **supported hypothesis**. Only one cell has XWCN / XWCU (cell water currents).
+* **Water types:** RiverWaterFlow FNAM 0x08, DefaultWaterFlowBlend 0x18, DefaultWater 0x00 (flag meaning: flow
+  related, **supported**); RiverWaterFlow and FlowBlend name `textures\water\RiverFlow.dds` besides DefaultWater.dds.
+  NAM0 (linear velocity): DefaultWater (0.22, 0.22), RiverWaterFlow (0, 0) (its motion comes from the flow map),
+  RiverWaterFlowNE (2.54, 1.35), RiverWaterFlowSE (1.8, -2.2), creeks / marsh / volcanic small values.
+* **Placed water (Tamriel):** 178 water activators: Water1024 planes with a type (RiverFlowNE 39, Creek 29,
+  Volcanic 19, DefaultWater 15, CreekFlowSW 9 ...), tundra stream water meshes with CreekWaterFlow (27), horse
+  troughs 29. The white water is separate effects: 4,143 water-ish placements: splash particles (578), rapids
+  (FXrapidsFallsLine01 212, FXrapidsBig01 126, FxRapidsRingHeavy 114, FXRapids / 02 128, FXrapidsRocks01 71),
+  waterfalls (body / skirt / thin / spray ~400), mist (~450), salmon jumping (89); plus riverbed rocks and trims
+  (RockPile*RiverBottom / RiverbedEdge, MountainTrim*Riverbed).
+* **Ours today (staged exterior):** every river / lake cell is WaterClearLake (a still lake type), then 16 m vanilla
+  water squares on all-ocean Nirn; the exterior build skipped 6,776 effect placements (about 3,500 of them river
+  splash / rapids / mist / waterfalls), 337 water planes (149 Water1024) and the water sound markers
+  (skipped.json). Of Skyrim's flowing look we have none.
+
+## Flowing water in Starfield: what the engine offers (research, 2026-12-07)
+Read from Starfield.esm (raw subrecords), ContentResources.zip (48,459 .mat), all 50 `Starfield - *.ba2` name lists
+and Starfield.exe strings. **Verified** unless labelled.
+* **No per-cell flow maps.** No `textures\water\<plugin>\flow.*` in any archive; no water type names a texture.
+  Starfield's 15 WATR have EDID FULL ANAM FNAM WASH YNAM DATA DNAM (152 bytes) GNAM NAM0 NAM1 + curve refs
+  (ENAM HNAM JNAM LNAM MNAM QNAM UNAM); the only motion field is NAM0 (linear velocity, a fixed vector per type):
+  WaterOceanClear (0.25, -0.15), WaterOceanDark / Algae / Nitrogen (+-0.26, -0.15), WaterSilt (0.13, -0.10),
+  WaterClearLake and WaterClear (0, 0). So in Starfield a water type moves one way everywhere, as Skyrim's own
+  RiverWaterFlowNE / SE types do.
+* **Water materials** (`Materials\Water\*.mat`, 18): WaterSettingsComponent (edge falloff, depth blur, refraction,
+  LowLOD), WaterFoamSettingsComponent (shore foam mask, noise, WaveAmplitude / WaveDistortionAmount ...),
+  WaterGrimeSettingsComponent; none has a flow component. A placed water activator can name its own WaterMaterial
+  (Water16m1mDepthFountain -> watersmooth.mat).
+* **Generic material flow:** BSMaterial::FlowSettingsComponent (FlowMap texture, FlowSpeed, FlowExtent, FlowUVScale,
+  target UV stream / layer) in 661 materials (lava puddles, effects, fountain streams use
+  textures\effects\waterflowgentle_*). That the water shader honours it on a water material: **unresolved**.
+* **Unreferenced:** `textures\water\defaultflow_normal.dds` (Textures10.ba2), named by no .mat and no exe string:
+  purpose **unresolved** (a leftover of Skyrim's flow system, supported hypothesis).
+* **Physics currents survive:** Starfield.esm statics CellWaterCurrentMarker 000061, WaterCurrentMarker 000062,
+  WaterCurrentZoneMarker 0000C4; exe ExtraWaterCurrentZoneData, console ToggleWaterCurrentGeometry ("Displays or hides
+  water current geometry"), fDefaultWaterfallCurrentVelocity:HAVOK. They push actors / objects; no visual link known.
+* **Ways to flowing rivers:** (A) river water types of our own, cloned with NAM0 set per direction (e.g. 8 compass
+  directions), each 16 m water piece using the one its river runs along (direction from Skyrim's flow map or the
+  current markers); needs NAM0 to move the surface visibly in game (untested; the ocean types' 0.25 is slow).
+  (B) a river water material with a FlowSettingsComponent and flow maps converted from Skyrim's (untested, may draw
+  nothing). (C) Skyrim's rapids / splash / mist effects on top, independent of A / B.
+
+**River flow test (2026-12-07, scripts/terrain/river_flow_test.py + dotnet/RiverFlowTest; owner:
+tools/owner/river_flow_test.ps1).** Riverwood's 381.4 m stretch (67 of the 94 vanilla 16 m water pieces within 300 m
+of the spawn) in thirds along the flow; downstream (0.727, 0.687) = from the 393.6 m pieces to the 366.7 m ones, north-
+east as Skyrim's White River. Upstream 22 pieces: (A) a copy of WaterClearLake with LinearVelocity 1.5 downstream
+(1.09, 1.03, 0) on a copy of Water16mClearLake; middle 22: unchanged; downstream 23: (B) WaterClearLake on a copy of
+Water16mClearLake with WaterMaterial = a copy of vanilla WaterSmooth.mat (own ids) + FlowSettingsComponent on its Layer1
+UV stream (as Lava_Puddle_02.mat), FlowSpeed 1, a uniform 4 x 4 flow map R 255 G 128 (+U; the piece's UV direction is
+not known). The new references live in S2SRiverFlowTest.esm (masters Starfield, exterior, planet; cell overrides as
+PluginSpike's); the originals are hidden in the installed exterior plugin (Initially Disabled, sunk 1000 m), their
+flags / DATA kept in C:\Modding\work\river_test\river_test_state.json. Offline: 45 of 45 pieces placed in 6 cells;
+hide + restore on a copy of the installed plugin gave the same bytes. Not yet seen in game.
+
 **Landing on Nirn (2026-10-18):** from the owner's survey_markers.py run of NewAtlantis (landing pads =
 ShipLandingMarker_80m_Large FURN 00007145; map markers = MapMarker STAT 00000010 with XMRK, FNAM 0x13 on the
 spaceport's, FULL, TNAM, VNAM, UNAM, VISI, XLKR to the pad; chain CityNewAtlantisLocation -> PJemison_Surface ->
