@@ -11,8 +11,8 @@ cave snow does (owner chose "snow look").
 
     python -I scripts\terrain\snow_lod_material.py apply|restore --staging C:\Modding\staging\skyrim_all ^
         --content-resources D:\SteamLibrary\steamapps\common\Starfield\Tools\ContentResources.zip
-Reinstall afterwards (tools/owner/snow_lod_material.ps1 does both). A later snow_bake.ps1 run writes its own materials
-again (without the far material) until build_snow_mat adds it.
+Reinstall afterwards (tools/owner/snow_lod_material.ps1 does both). Result: fixed in game (owner, 2026-12-07);
+build_snow_mat now adds the far material itself, so later snow_bake runs need no patch.
 """
 import argparse
 import json

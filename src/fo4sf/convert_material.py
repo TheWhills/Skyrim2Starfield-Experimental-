@@ -305,7 +305,8 @@ def build_snow_mat(template: dict, name: str, base_files: dict, uv_scale: float 
     SNOW_BASE_SLOTS: colour, normal, roughness, AO, height) replace what the template's layer 1 inherits; layer 1's UV
     scale is set to uv_scale (the template tiles its rock 3x). snow_files (same slots) and snow_uv_scale do the same
     for layer 2, the snow (2026-11-25: Skyrim's Snow01 instead of vanilla's; None keeps vanilla's). The blender stays
-    vanilla. The template's distant LOD material (all snow) is dropped. Object IDs are remapped as in
+    vanilla. The template's distant LOD material is rebuilt on our snow layer (add_lod_material: without it the
+    objects drew glossy black from afar, owner 2026-12-07). Object IDs are remapped as in
     build_from_template."""
     for files, what in ((base_files, "base"), (snow_files or {s: "" for s in SNOW_BASE_SLOTS}, "snow")):
         missing = [s for s in SNOW_BASE_SLOTS if s not in files]
@@ -329,6 +330,7 @@ def build_snow_mat(template: dict, name: str, base_files: dict, uv_scale: float 
                 keep.add(i)
                 todo.append(objs[i])
     mat["Objects"] = [root] + [o for o in mat["Objects"][1:] if o.get("ID") in keep]
+    add_lod_material(mat, template)              # the far material back, inheriting our snow layer (2026-12-07)
     return mat
 
 

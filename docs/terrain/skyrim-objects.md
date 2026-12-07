@@ -1421,6 +1421,11 @@ scripts/terrain/snow_lod_material.py apply / restore on the staged materials (ba
 <staging>\snow_mat_backup_before_lod); owner: tools/owner/snow_lod_material.ps1 [-Restore]. Offline: all 626
 patched, each far material's parents resolve to the file's own snow-layer objects. If it fixes the black,
 build_snow_mat keeps the far material instead of dropping it.
+**Test 3 result (owner, 2026-12-07): verified in game, the far lumps are no longer black** ("they arent showing
+up as black anymore"). build_snow_mat now calls add_lod_material, so a new snow_bake writes the same materials (offline:
+all 626 staged materials = their pre-test backup + the far material). Black-from-afar cause: the missing far material.
+Tests 1 (vertex alpha, RockL02 only) and 2 (layer 0, undone) were not it; test 1's RockL02 rebake can stay or be
+redone without -VertexAlpha.
 * Expected (supported, not seen in game): Skyrim's snow statics draw their own LOD meshes (plain textures), not the
   two-layer snow material, so no black objects from afar; far less memory than full models. Unverified: whether the
   engine reads the model through the base FormID or the hashes (both point at the LOD mesh here), how 40 k full

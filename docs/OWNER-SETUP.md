@@ -322,6 +322,7 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_lod_material.ps1
    Look at the cliff 0A00B486 and the snowy slopes from 100 m+: white instead of black?
    Undo: the same with -Restore.
+   RESULT 2026-12-07: fixed (no more black from afar); keep it. snow_bake now writes the far material itself.
 8v. (2026-12-06) TEST 2: snow rocks black from afar: far away the snow materials draw the rock layer. Starfield closed:
    powershell -ExecutionPolicy Bypass -File tools\owner\snow_lod_layer.ps1 -Layer 0
    Undo: the same with -Layer 1. RESULT: no help; undone 2026-12-07 (it took the snow off nearby rocks).

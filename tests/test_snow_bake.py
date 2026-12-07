@@ -91,9 +91,11 @@ class SnowMaterialTest(unittest.TestCase):
         m = cm.build_snow_mat(self.template(), "SKY_Snow_X", files)
         self.assertNotIn("Filename", m)
         root = m["Objects"][0]
-        self.assertFalse(any(c["Type"] == "BSMaterial::LODMaterialID" for c in root["Components"]))
+        lod = [c["Data"]["ID"] for c in root["Components"] if c["Type"] == "BSMaterial::LODMaterialID"]
+        self.assertEqual(lod, [cm._new_id("res:00000002:0005B6FE:A05E0763", "SKY_Snow_X")])   # the far material kept
         objs = {o["ID"]: o for o in m["Objects"][1:]}
-        self.assertEqual(len(objs), 7)                                    # the LOD material's two objects dropped
+        self.assertEqual(len(objs), 9)                                    # the LOD material's two objects, remapped
+        self.assertEqual(objs[lod[0]]["Components"][0]["Data"]["ID"], cm._new_id("res:00000001:0005B6FE:A05E0763", "SKY_Snow_X"))
         layer = objs[next(c["Data"]["ID"] for c in root["Components"] if c["Type"] == "BSMaterial::LayerID")]
         mat = objs[layer["Components"][0]["Data"]["ID"]]
         ts = objs[mat["Components"][0]["Data"]["ID"]]
