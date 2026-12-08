@@ -332,6 +332,17 @@ class names, plain names). Output read from the owner's install; labels per docs
   but for TagName and Speed Multiplier (theirs `Speed`, ours empty as in Critter_NonStrafing's node); theirs ends in
   a one-input switch after the animation node. MiniBot's wrapper ships AnimEventInfo / ClipGeneratorData
   (4049124629) naming only the wrapped graph's event clips, not Spin: the inline clip is not looked up there.
+* **Wolf test, result (owner, 2026-12-07 21:4x):** "the plain wolf moves and runs but wolf b just stands there with
+  his animations". Shot burst (10 shots over ~9 s, scratch shots1m_game, tgm on): wolf B stands on the spot facing
+  the camera, legs braced, head low, mouth open; between shots only the head and neck shift (pixel diff ~1-3k px,
+  all on the wolf). It never shows the big backward stagger. **Verified:** wolf B's wrapper changes the creature
+  (the plain wolf, same race template and AI, runs), so the game loads and runs our wrapper and its added node.
+  **Supported hypothesis:** with our embedded tree merged after the wrapped graph, the wrapped graph's poses still
+  show (the stance looks like a wolf's combat stance, not a stagger frame), but locomotion stops. This is chicken C
+  again (stuck in place, one StaggerStart then nothing). **Unresolved:** whether StaggerBackwardLarge plays once at
+  spawn and then holds; whether wolf B turns to face the player (AI running, movement blocked) or not at all. The
+  empty Speed Multiplier is not the cause by itself: vanilla Creature_NonStrafing_IdleLocomotion leaves it empty on
+  11 nodes (scratch speed2.py).
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
