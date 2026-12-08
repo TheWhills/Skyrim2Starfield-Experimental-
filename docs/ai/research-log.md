@@ -705,4 +705,6 @@ them an eyebrow color thats too light".
   DirtyBlonde / Brown -> BlackBrown, Grey -> SaltAndPepper, White -> Grey, SaltAndPepper -> SaltAndBrown, Copper ->
   Amber; the dark ones keep theirs. A first try (Skyrim's texture x tint as an absolute colour) made almost every brow
   Black or Jet: Skyrim's lighting is not in those numbers, so absolute colours do not compare across the games.
-- **Unresolved:** in game.
+- **Verified (in game, owner):** a standalone test mod (10 NPCs - Ralof, Aela, Skjor, Fralia, Eorlund, Olfina, Kodlak,
+  Ysolda, Nazeem, Hulda - each beside an "old brows" copy with the shared brow in the hair colour): "they all look
+  okay for now".
