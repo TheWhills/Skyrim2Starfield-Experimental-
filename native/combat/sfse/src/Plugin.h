@@ -3,6 +3,7 @@
 
 #include "ClashApi.h"
 #include "s2s/controller.h"
+#include "s2s/hand_cast.h"
 #include "s2s/left_blade.h"
 
 namespace s2s::sfse {
@@ -36,6 +37,14 @@ struct Settings {
     std::string left_hand_node;                     // off by default: the game draws the weapon from its own copy
     bool dual_debug = false;                        // the 3D listing / bone search when dual turns on (slow: ~1 s)
     std::string left_hand_bone = "L_Wrist";
+    // Hand casting probe ([Casting], docs/magic/README.md "Hand casting", s2s/hand_cast.h): each hand's caster state
+    // and the casting graph variables logged on change; a hand's key held charges its spell, let go fires it
+    // (fire and forget) or stops it (concentration). Spell 0 = the hand's selected spell (Actor +0x328 + hand * 8).
+    bool cast_probe = false;
+    std::uint32_t cast_key[2] = {0, 0};             // left, right (0 = off)
+    std::uint32_t cast_spell[2] = {0, 0};           // form IDs
+    bool cast_hide_keys = true;                     // the cast keys do not reach the game's own controls
+    int cast_log = 400;                             // log lines at most
 };
 
 class Plugin {
@@ -77,6 +86,17 @@ public:
 private:
     void Run(std::vector<combat::Command> commands);     // carried out on the main thread
     combat::PlayerState State();
+    void TickCasting(double now);                        // main thread
+    void CastLog(const std::string& line);
+
+    // hand casting (index 0 left, 1 right = the game's casting sources)
+    combat::HandCast hands_[2];
+    std::atomic_bool cast_held_[2] = {false, false};
+    std::atomic_bool cast_pressed_{false};               // a cast key went down: the spell slots go to the log
+    int cast_state_[2] = {-2, -2};
+    std::string cast_why_[2];
+    bool cast_stall_logged_[2] = {false, false};
+    int cast_graph_ = -1, cast_lines_ = 0, cast_dumps_ = 0;
 
     std::mutex lock_;
     combat::Controller controller_;

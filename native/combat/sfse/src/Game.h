@@ -84,4 +84,28 @@ void FaceEachOther(std::uint32_t form_id);
 std::string GuardActor(std::uint32_t form_id, std::string_view guard_events, std::string_view interrupt_events);
 bool SetActorVariable(std::uint32_t form_id, const combat::VariableSet& v);
 
+// Hand casting (s2s/hand_cast.h, docs/magic/README.md "Hand casting"). The player's ActorMagicCaster per casting
+// source (0 left hand, 1 right hand, 2 other), read from the actor's caster array (+0x308) and checked: its vtable is
+// ActorMagicCaster's (Address Library 448530), its actor the player, its source byte the one asked for. Main thread.
+struct CasterInfo {
+    bool ok = false;
+    std::string why;                 // why not ok
+    int state = -1;                  // +0x130 (s2s CasterState)
+    std::uint32_t casting = 0;       // +0x128: the spell a cast is running with (0 between casts)
+    float timer = 0.0f;              // +0x134: charge time left while charging, time ready / concentrating after
+};
+CasterInfo ReadCaster(int source);
+bool GraphBool(std::string_view name, bool& out);   // the player's graph variable (false: no such variable)
+// The spell form `form_id` if it is a SPEL; its casting type (0 constant, 1 fire and forget, 2 concentration) in
+// *cast_type and its EditorID (if the game kept it) in *name. Returns 0 when not a spell.
+std::uint32_t SpellInfo(std::uint32_t form_id, int* cast_type, std::string* name = nullptr);
+// The spell form pointers the player holds at +0x300 .. +0x360, one "+0x328 SPEL 0021C90D name" line each: where
+// EquipSpell's hands land is to be found. SelectedSpell: the spell at +0x328 + source * 8 (supported hypothesis:
+// Skyrim's selectedSpells[left, right, other, power]; the game's left-hand cast code reads +0x328), 0 if none.
+std::string DumpSpellSlots();
+std::uint32_t SelectedSpell(int source);
+// action: 1 request (spell_id: the spell to cast), 2 fire (what the hand's SpellFire event does, only when Ready),
+// 3 interrupt. Returns what happened, for the log.
+std::string CasterCommand(int source, int action, std::uint32_t spell_id);
+
 }  // namespace s2s::sfse::game

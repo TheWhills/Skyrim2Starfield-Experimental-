@@ -1042,4 +1042,145 @@ bool SetActorVariable(std::uint32_t form_id, const combat::VariableSet& v) {
     });
 }
 
+// ---- Hand casting ---------------------------------------------------------------------------------------------
+// Starfield 1.16.244 (Ghidra on the owner's analysed project, MD5 0a73ecdc..., 2026-12-08; Address Library IDs from
+// versionlib-1-16-244-0.bin). Names from the game's own debug log strings in each function. docs/magic/README.md.
+namespace {
+namespace mc {
+constexpr std::uint64_t kIdVtable = 448530;          // ActorMagicCaster::vftable 0x144ca2c98 (= CommonLibSF's)
+constexpr std::uint64_t kIdGetCaster = 101844;       // 0x141995d30 (actor, source): the caster, made on first use
+constexpr std::uint64_t kIdRequestCast = 96607;      // 0x141756e70 (caster, spell, target, flag): "Request Cast"
+constexpr std::uint64_t kIdStartCast = 96610;        // 0x141757380 (caster): "Start Cast", run by SpellFire<Hand>
+constexpr std::uint64_t kIdInterruptCast = 96617;    // 0x141757ef0 (caster, flag): state 9, sounds stopped
+constexpr std::ptrdiff_t kActorCasters = 0x308;      // Actor: ActorMagicCaster* [4]
+constexpr std::ptrdiff_t kSpell = 0x128, kState = 0x130, kTimer = 0x134, kActor = 0x1C0, kSource = 0x254;
+constexpr std::size_t kSize = 0x260;
+}  // namespace mc
+
+const void* g_checked_caster[3] = {};               // casters already checked (they live as long as the actor)
+
+template <class T>
+T At(const void* base, std::ptrdiff_t off) {
+    T v;
+    std::memcpy(&v, reinterpret_cast<const std::byte*>(base) + off, sizeof(T));
+    return v;
+}
+
+// "" when `caster` is the player's ActorMagicCaster for `source`.
+std::string CheckCaster(const void* caster, int source, const RE::PlayerCharacter* player) {
+    if (!caster) return "no caster yet";
+    if (source >= 0 && source < 3 && g_checked_caster[source] == caster) return {};
+    if (!Readable(caster, mc::kSize)) return "caster not readable";
+    if (At<std::uintptr_t>(caster, 0) != REL::ID(mc::kIdVtable).address()) return "not an ActorMagicCaster (vtable)";
+    if (At<const void*>(caster, mc::kActor) != player) return "caster's actor is not the player";
+    if (const int s = At<std::uint8_t>(caster, mc::kSource); s != source) return std::format("caster's source byte is {}", s);
+    if (source >= 0 && source < 3) g_checked_caster[source] = caster;
+    return {};
+}
+
+RE::TESForm* SpellForm(const void* p) {
+    if (!p || !Readable(p, 0x40)) return nullptr;
+    auto* f = const_cast<RE::TESForm*>(static_cast<const RE::TESForm*>(p));
+    return f->GetFormType() == RE::FormType::kSPEL ? f : nullptr;
+}
+}  // namespace
+
+CasterInfo ReadCaster(int source) {
+    CasterInfo c;
+    auto* player = Player();
+    if (!player) { c.why = "no player"; return c; }
+    if (source < 0 || source > 2) { c.why = "bad source"; return c; }
+    static bool array_ok = false;
+    if (!array_ok && !(array_ok = Readable(reinterpret_cast<const std::byte*>(player) + mc::kActorCasters, 32))) {
+        c.why = "caster array not readable";
+        return c;
+    }
+    const void* caster = At<const void*>(player, mc::kActorCasters + source * 8);
+    if (c.why = CheckCaster(caster, source, player); !c.why.empty()) return c;
+    c.ok = true;
+    c.state = At<std::int32_t>(caster, mc::kState);
+    c.timer = At<float>(caster, mc::kTimer);
+    if (auto* spell = At<const RE::TESForm*>(caster, mc::kSpell); spell && Readable(spell, 0x40))
+        c.casting = spell->GetFormID();
+    return c;
+}
+
+bool GraphBool(std::string_view name, bool& out) {
+    auto* player = Player();
+    return player && player->GetGraphVariableImplBool(RE::BSFixedString(std::string(name).c_str()), out);
+}
+
+std::uint32_t SpellInfo(std::uint32_t form_id, int* cast_type, std::string* name) {
+    auto* form = form_id ? RE::TESForm::LookupByID(form_id) : nullptr;
+    if (!form || form->GetFormType() != RE::FormType::kSPEL) return 0;
+    auto* spell = static_cast<RE::SpellItem*>(form);
+    if (cast_type) *cast_type = static_cast<int>(spell->GetCastingType());
+    if (name) {
+        const char* ed = form->GetFormEditorID();
+        *name = ed && *ed ? ed : "";
+    }
+    return form_id;
+}
+
+std::string DumpSpellSlots() {
+    auto* player = Player();
+    if (!player) return " no player";
+    std::string out;
+    for (std::ptrdiff_t off = 0x300; off <= 0x360; off += 8) {
+        if (!Readable(reinterpret_cast<const std::byte*>(player) + off, 8)) break;
+        if (auto* f = SpellForm(At<const void*>(player, off))) {
+            std::string name;
+            SpellInfo(f->GetFormID(), nullptr, &name);
+            out += std::format("\n  +0x{:X} SPEL {:08X} {}", off, f->GetFormID(), name);
+        }
+    }
+    return out.empty() ? " no spell pointers at +0x300..+0x360" : out;
+}
+
+std::uint32_t SelectedSpell(int source) {
+    auto* player = Player();
+    if (!player || source < 0 || source > 3) return 0;
+    const auto off = 0x328 + source * 8;
+    if (!Readable(reinterpret_cast<const std::byte*>(player) + off, 8)) return 0;
+    auto* f = SpellForm(At<const void*>(player, off));
+    return f ? f->GetFormID() : 0;
+}
+
+std::string CasterCommand(int source, int action, std::uint32_t spell_id) {
+    auto* player = Player();
+    if (!player) return "no player";
+    if (source < 0 || source > 2) return "bad source";
+    void* caster = nullptr;
+    if (action == 1) {   // asking for a cast makes the caster if the actor has none yet (as the game's own callers do)
+        using get_t = void* (*)(RE::Actor*, std::uint8_t);
+        caster = reinterpret_cast<get_t>(REL::ID(mc::kIdGetCaster).address())(player, static_cast<std::uint8_t>(source));
+    } else {
+        caster = At<void*>(player, mc::kActorCasters + source * 8);
+    }
+    if (auto why = CheckCaster(caster, source, player); !why.empty()) return why;
+    const int state = At<std::int32_t>(caster, mc::kState);
+    switch (action) {
+        case 1: {
+            auto* form = spell_id ? RE::TESForm::LookupByID(spell_id) : nullptr;
+            if (!form || form->GetFormType() != RE::FormType::kSPEL) return std::format("{:08X} is not a spell", spell_id);
+            using req_t = bool (*)(void*, RE::TESForm*, void*, bool);
+            const bool ok = reinterpret_cast<req_t>(REL::ID(mc::kIdRequestCast).address())(caster, form, nullptr, false);
+            return std::format("request {:08X}: {} (state {} -> {})", spell_id, ok ? "accepted" : "refused", state,
+                               At<std::int32_t>(caster, mc::kState));
+        }
+        case 2: {
+            if (state != 3) return std::format("fire skipped: state {} (not Ready)", state);
+            using start_t = void (*)(void*);
+            reinterpret_cast<start_t>(REL::ID(mc::kIdStartCast).address())(caster);
+            return std::format("fire: state 3 -> {}", At<std::int32_t>(caster, mc::kState));
+        }
+        case 3: {
+            using stop_t = void (*)(void*, bool);
+            reinterpret_cast<stop_t>(REL::ID(mc::kIdInterruptCast).address())(caster, false);
+            return std::format("interrupt: state {} -> {}", state, At<std::int32_t>(caster, mc::kState));
+        }
+        default: return "unknown action";
+    }
+}
+
 }  // namespace s2s::sfse::game

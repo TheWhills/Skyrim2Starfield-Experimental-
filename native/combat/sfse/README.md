@@ -108,3 +108,9 @@ Build: `xmake build S2SGrass`. Installed by `tools\owner\grass_hook.ps1` into th
 docs/re/ground-cover-density.md, route B. Log: `S2SGrass.log` ("overlay palette (world ...): N entries, M given our
 ground cover"; "hook installed"; "K of L ground textures have a ground cover"). Inactive (logged) on another game
 version: it checks the call bytes before patching.
+
+## Hand casting probe (2026-12-08)
+`[Casting]` in S2SCombat.ini: each hand's spell caster read every frame and its state changes logged (`casting:`
+lines); Numpad 1 / Numpad 3 cast from the left / right hand through the game's own casters. Code: `s2s/hand_cast.h`
+(tests/test_hand_cast.cpp), Game.cpp "Hand casting", Plugin::TickCasting. Layout, IDs, what to look for:
+docs/magic/README.md "Hand casting", step 2.

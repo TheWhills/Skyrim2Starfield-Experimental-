@@ -75,3 +75,40 @@ player.cf "Actor.GetEquippedSpell" 1
 ```
 Then draw, press and hold attack, let go. Note: is the right weapon replaced; does GetEquippedSpell return the
 spell; does attack charge / fire it (laser from the hand?), or nothing; same with `0` (left hand) instead of `1`.
+
+### Step 2: the casters in the code (Ghidra, 2026-12-08)
+Headless Ghidra (`scripts/re/ghidra_query.py`, project `Starfiled 44`, program `Starfield.exe.1`, MD5 0a73ecdc =
+the installed 1.16.244); Address Library IDs from `versionlib-1-16-244-0.bin`. Each function names itself in the game's
+own magic debug log strings (FUN_1404fc550 "Request Cast", "Start Charge", ...). **Verified** (code):
+- `Actor +0x308`: `ActorMagicCaster* [4]` by casting source (0 left, 1 right, 2 other); 0x141995d30 (ID 101844)
+  returns one, making it (0x260 bytes) on first use.
+- `ActorMagicCaster` (vtable 0x144ca2c98, ID 448530, = CommonLibSF's): +0x128 the spell being cast, +0x130 state,
+  +0x134 timer, +0x140 next concentration tick, +0x1C0 the actor, +0x254 source byte, +0x168 its animation-event sink
+  (vtable ID 448524, ProcessEvent 0x141748410 ID 96405).
+- States: 0 none, 1 Request Cast, 2 Start Charge, 3 Start Ready, 4 Start Cast, 5 Release Cast, 6 concentrating,
+  7 spell disabled, 8 "Already Casting a different spell", 9 interrupted.
+- 0x141756e70 (ID 96607) `(caster, spell, target, flag)`: sets the spell, state 1, calls vtable +0x20 (0x141747ac0):
+  the spell check (cost etc.; on failure "Cast Fail Reason") then graph `bWantCast<hand>` = true (0x1418ec580, ID
+  100597) and Start Charge. The caster's update 0x141757660 counts the charge time down to Start Ready, interrupts a
+  spell kept Ready too long, and while concentrating casts again at intervals (Release Cast 0x141757a50).
+- 3 -> 4 only on the animation event `SpellFireLeftHand` / `SpellFireRightHand` (the sink: tag == the hand's event and
+  state 3 -> Start Cast 0x141757380, ID 96610). Interrupt: 0x141757ef0 (ID 96617). The finish (vtable +0x40)
+  sets `bWantCast<hand>` back to false.
+- The game's own left-hand cast (0x14199c6c0, likely the Starborn power) asks caster 0 for the spell at Actor +0x328.
+  **Supported hypothesis**: Actor +0x328 .. +0x340 are Skyrim's selected spells (left, right, other, power).
+
+So the engine charges, fires, concentrates and spends by itself; what the player lacks is the graph that answers
+`bWantCast<hand>` and sends `SpellFire<hand>` (**supported hypothesis**, step 2's probe checks it).
+
+### Step 2 probe: S2SCombat [Casting] (branch claude/hand-casting)
+`s2s/hand_cast.h` (tests/test_hand_cast.cpp) decides per hand from the key and the caster state; Plugin::TickCasting
+calls the three functions above (Game.cpp "Hand casting"). In S2SCombat.ini `[Casting]`: `bCastProbe = 1`,
+Numpad 1 = left hand, Numpad 3 = right hand (hold to charge, let go to fire; concentration: hold to keep casting),
+`uCastSpellRight = 0021C90D` (the laser test spell), left = the spell the game holds for the left hand.
+In game: optionally `player.cf "Actor.EquipSpell" 0021C90D 0` for the left hand; hold Numpad 3, let go; hold
+Numpad 1, let go. Log lines start `casting:` (S2SCombat.log). What they answer:
+- `request ...: accepted (state 0 -> 2)` and `Charging -> Ready` on its own: the engine charges for the player.
+  `refused` / state stays 0: the spell check failed (Magicka? Starfield.esm has no Magicka actor value).
+- `fire: state 3 -> 4`, then Casting / Released: the cast went out (a laser from the hand, or from where?).
+- `graph: bWantCastRight 1` while charging: the caster set the graph variable (the player's graph has it).
+- `player's spell pointers:` lines after an EquipSpell: where the game keeps each hand's spell.

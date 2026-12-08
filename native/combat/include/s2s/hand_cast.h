@@ -1,0 +1,48 @@
+// Skyrim-style casting from each hand, driven through Starfield's own per-hand magic casters (docs/magic/README.md,
+// "Hand casting"). Game-independent: the plugin reads each caster's state and carries out the actions returned here.
+//
+// The caster's states are the game's (ActorMagicCaster +0x130, Starfield 1.16.244; named after the debug log strings
+// next to each write, read in Ghidra 2026-12-08):
+//   0 none, 1 "Request Cast", 2 "Start Charge", 3 "Start Ready", 4 "Start Cast", 5 "Release Cast",
+//   6 concentrating (the caster's update casts again at intervals while in it), 7 "Spell is Disabled",
+//   8 "Already Casting a different spell", 9 interrupted.
+// The game moves 2 -> 3 itself when the charge time runs out, and interrupts a spell left in 3 too long. 3 -> 4 needs
+// the hand's SpellFire animation event, which the player's graph does not send (supported hypothesis): the Fire
+// action stands in for it.
+#pragma once
+
+namespace s2s::combat {
+
+enum class CasterState : int {
+    None = 0, Requested = 1, Charging = 2, Ready = 3, Casting = 4, Released = 5, Concentrating = 6,
+    FailedDisabled = 7, FailedBusy = 8, Interrupted = 9
+};
+
+const char* caster_state_name(int state);   // "Charging", ...; "state N" outside 0..9
+
+// The spell's casting type (SPEL SPIT, as Skyrim): 0 constant effect, 1 fire and forget, 2 concentration.
+enum class CastType : int { Constant = 0, FireAndForget = 1, Concentration = 2 };
+
+enum class CastAction { None, Request, Fire, Interrupt };
+const char* cast_action_name(CastAction a);
+
+// One hand. step() runs every frame with the hand's button and its caster's state:
+//  - a press with the caster idle asks for the cast (Request); holding charges it (the game counts the charge time);
+//  - fire and forget: letting go when Ready fires (Fire); letting go before Ready cancels (Interrupt);
+//  - concentration: Ready while held fires at once and keeps casting; letting go stops it (Interrupt);
+//  - after a cast the button must be let go before the next one (no repeat from a held button).
+class HandCast {
+public:
+    CastAction step(bool held, int state, CastType type, double now);
+    bool active() const { return active_; }
+    // Requested, and the caster is still at Requested / None after `seconds`: the cast never started charging.
+    bool stalled(int state, double now, double seconds = 1.0) const;
+
+private:
+    bool active_ = false;       // a cast asked for by this button press
+    bool fired_ = false;
+    bool stopped_ = false;      // Interrupt sent for this press
+    double requested_at_ = 0.0;
+};
+
+}  // namespace s2s::combat

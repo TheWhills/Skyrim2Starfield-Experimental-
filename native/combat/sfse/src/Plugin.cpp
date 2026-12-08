@@ -100,6 +100,25 @@ void Plugin::LoadSettings(const std::string& ini_path) {
     if (auto it = plugin.find("sblockingmenus"); it != plugin.end() && !it->second.empty())
         menus_ = combat::MenuGate(combat::MenuGate::parse_list(it->second));
 
+    const auto cast = combat::ini_section(ini, "Casting");
+    auto form_id = [&](const char* key, std::uint32_t& out) {   // hex, as the console shows them ("0021C90D", "0x...")
+        if (auto it = cast.find(key); it != cast.end() && !it->second.empty()) {
+            try {
+                out = static_cast<std::uint32_t>(std::stoul(it->second, nullptr, 16));
+            } catch (...) { REX::WARN("[Casting] {} = {}: not a form ID", key, it->second); }
+        }
+    };
+    settings_.cast_probe = to_int(cast, "bcastprobe", 0) != 0;
+    settings_.cast_key[0] = static_cast<std::uint32_t>(to_int(cast, "icastleftkey", 0));
+    settings_.cast_key[1] = static_cast<std::uint32_t>(to_int(cast, "icastrightkey", 0));
+    form_id("ucastspellleft", settings_.cast_spell[0]);
+    form_id("ucastspellright", settings_.cast_spell[1]);
+    settings_.cast_hide_keys = to_int(cast, "bcasthidekeys", 1) != 0;
+    settings_.cast_log = to_int(cast, "icastlog", settings_.cast_log);
+    if (settings_.cast_probe)
+        REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own)",
+                  settings_.cast_key[0], settings_.cast_key[1], settings_.cast_spell[0], settings_.cast_spell[1]);
+
     const auto lk = combat::ini_section(ini, "Lock");
     LockSettings ls;
     auto f = [&](const char* key, float& out) {
@@ -203,6 +222,15 @@ bool Plugin::OnButton(std::uint32_t key, bool down, std::string_view user_event,
             });
         }
         return true;                                   // the preview keys do nothing else
+    }
+    // hand casting probe: a hand's key held charges its spell (TickCasting does the rest on the next frame)
+    if (settings_.cast_probe) {
+        for (int i = 0; i < 2; ++i) {
+            if (settings_.cast_key[i] == 0 || key != settings_.cast_key[i]) continue;
+            cast_held_[i] = down;
+            if (down) cast_pressed_ = true;
+            return settings_.cast_hide_keys;
+        }
     }
     // the weapon clash add-on takes the keys while a clash runs (the attack key pushes its meter)
     if (auto* c = clash_.load(); c && c->on_button(key, down, std::string(user_event).c_str())) return true;
@@ -349,6 +377,7 @@ void Plugin::Tick() {
         c->tick();
         if (c->wants_ghost()) invulnerable = true;
     }
+    if (settings_.cast_probe) TickCasting(now);
     // Dual wield: is the left blade (sDualWornKeyword) worn? Asked every 0.5 s; a change switches the stance group
     // (the controller), the moveset following on the re-equip. The blade put away while sheathed counts as worn.
     const auto& dual_kw = controller_.config().dual_worn_keyword;
@@ -670,6 +699,84 @@ const api::CombatServices* Services() {
         return s;
     }();
     return &services;
+}
+
+void Plugin::CastLog(const std::string& line) {
+    if (cast_lines_ >= settings_.cast_log) return;
+    if (++cast_lines_ == settings_.cast_log) REX::INFO("casting: log limit (iCastLog) reached");
+    REX::INFO("casting: {}", line);
+}
+
+// Hand casting probe (docs/magic/README.md "Hand casting"): every frame, each hand's caster is read and its state
+// changes logged; with a cast key held the hand's HandCast decides what to ask the game's caster for.
+void Plugin::TickCasting(double now) {
+    static const char* hand_name[2] = {"left", "right"};
+    if (cast_pressed_.exchange(false) && cast_dumps_ < 20) {
+        ++cast_dumps_;
+        CastLog("player's spell pointers:" + game::DumpSpellSlots());
+    }
+    for (int i = 0; i < 2; ++i) {
+        const auto c = game::ReadCaster(i);
+        const int state = c.ok ? c.state : -1;
+        if (state != cast_state_[i] || (!c.ok && c.why != cast_why_[i])) {
+            if (c.ok)
+                CastLog(std::format("{} hand {} -> {} (casting {:08X}, timer {:.2f})", hand_name[i],
+                                    combat::caster_state_name(cast_state_[i]), combat::caster_state_name(state),
+                                    c.casting, c.timer));
+            else
+                CastLog(std::format("{} hand: {}", hand_name[i], c.why));
+            cast_state_[i] = state;
+            cast_why_[i] = c.why;
+        }
+        if (settings_.cast_key[i] == 0) continue;
+        if (!c.ok && c.why != "no caster yet") continue;          // something unexpected: read only
+        const bool held = cast_held_[i];
+        if (!held && !hands_[i].active()) continue;               // nothing to do: no spell lookups every frame
+        std::uint32_t spell = settings_.cast_spell[i] ? settings_.cast_spell[i] : game::SelectedSpell(i);
+        int type = 1;
+        std::string name;
+        if (spell && !game::SpellInfo(spell, &type, &name)) spell = 0;
+        if (held && !hands_[i].active() && !spell) {
+            if (!cast_stall_logged_[i]) CastLog(std::format("{} hand: no spell to cast (uCastSpell{} or EquipSpell)",
+                                                            hand_name[i], i ? "Right" : "Left"));
+            cast_stall_logged_[i] = true;
+            continue;
+        }
+        const auto action = hands_[i].step(held, c.ok ? c.state : 0, static_cast<combat::CastType>(type), now);
+        if (action == combat::CastAction::Request) cast_stall_logged_[i] = false;
+        if (action != combat::CastAction::None) {
+            const int code = action == combat::CastAction::Request ? 1 : action == combat::CastAction::Fire ? 2 : 3;
+            std::string r = game::CasterCommand(i, code, spell);
+            // the caster still holds the last cast's spell ("Already Casting a different spell"): clear it, ask again
+            if (code == 1) {
+                if (const auto after = game::ReadCaster(i); after.ok && after.state == 8) {
+                    r += "; busy, interrupt: " + game::CasterCommand(i, 3, 0);
+                    r += "; again: " + game::CasterCommand(i, 1, spell);
+                }
+            }
+            CastLog(std::format("{} hand {} {:08X} {} (type {}): {}", hand_name[i], combat::cast_action_name(action),
+                                spell, name, type, r));
+        }
+        if (!cast_stall_logged_[i] && c.ok && hands_[i].stalled(c.state, now)) {
+            cast_stall_logged_[i] = true;
+            CastLog(std::format("{} hand: requested 1 s ago, still {} (never started charging)", hand_name[i],
+                                combat::caster_state_name(c.state)));
+        }
+    }
+    // the casting graph variables the caster sets (RequestCastImpl: bWantCast<hand>) and the graph would set
+    bool v[4] = {};
+    int sig = 0;
+    static const char* vars[4] = {"bWantCastLeft", "bWantCastRight", "bLeftHandCasting", "bRightHandCasting"};
+    for (int k = 0; k < 4; ++k) sig |= (game::GraphBool(vars[k], v[k]) ? (v[k] ? 2 : 1) : 0) << (2 * k);
+    if (sig != cast_graph_) {
+        cast_graph_ = sig;
+        std::string s;
+        for (int k = 0; k < 4; ++k) {
+            const int b = (sig >> (2 * k)) & 3;
+            s += std::format(" {} {}", vars[k], b == 0 ? "(none)" : b == 2 ? "1" : "0");
+        }
+        CastLog("graph:" + s);
+    }
 }
 
 }  // namespace s2s::sfse

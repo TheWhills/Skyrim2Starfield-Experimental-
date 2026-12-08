@@ -3,6 +3,18 @@
 New findings go here (newest first). Each entry: question, method, evidence, **status**: verified /
 supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and docs/spikes/; link, don't copy.
 
+## 2026-12-08 Claude: how Starfield's hand casters work (step 2)
+- Question: what moves a hand's caster from a request to a fired spell, and what can a plugin call?
+- Method: headless Ghidra (scripts/re/ghidra_query.py) on the owner's analysed 1.16.244 project: the users of
+  bWantCastLeft/Right and SpellFire*Hand, ActorMagicCaster's vtable and constructor, every write of its state field;
+  Address Library IDs from versionlib-1-16-244-0.bin. Details: docs/magic/README.md "Step 2".
+- Evidence: Actor +0x308 casters by source; states 0-9 named by the game's own debug strings; request -> spell
+  check -> bWantCast<hand> -> charge (the caster's update moves it to Ready); Ready -> Start Cast only on the hand's
+  SpellFire animation event; concentration recast by the update.
+- Status: layout, states and functions **verified** (code); "the player's graph never sends SpellFire" and "Actor
+  +0x328 holds the hands' selected spells" **supported hypothesis**; whether the probe's casts fire in game
+  **unresolved** (S2SCombat [Casting] probe).
+
 ## 2026-12-08 Claude: does Starfield keep Skyrim's per-hand spell casting
 - Question: can the player equip a spell per hand and cast it Skyrim's way (concentration, charged projectiles), or
   is everything Starborn-power style?

@@ -2,6 +2,15 @@
 
 Format: date, decision, why, alternatives considered.
 
+## 2026-12-08 Spells cast through Starfield's own per-hand casters (Claude)
+Skyrim's casting (a spell per hand, charge and release, concentration, later dual cast and wards) is driven through
+the engine's ActorMagicCaster for each hand: S2SCombat asks a hand's caster to cast, stands in for the missing
+SpellFire<hand> animation event, and interrupts it (docs/magic/README.md "Hand casting"). Why: the casters,
+their state machine, Magicka cost, concentration and the projectile types are all still in Starfield.exe; only the
+player's animation graph side is missing. Alternatives: spells as hand weapons (the 2026-11-09 route; it would
+rebuild what the engine already has), Starborn powers (one gesture, no per-hand charge or concentration; owner: not
+a workaround like Starborn powers).
+
 ## 2026-12-07 The looks menu adds what sets a face apart that its own head lacks (Claude)
 face_fit --feature-fit: per adult with an own head, the looks menu's sliders (Cheeks, Chin, Eyebrows, Eyes, Forehead,
 Jaw, Mouth, Nose; not left - right) and shape blends (those sections, each section's nine at most 100 % together)
