@@ -202,7 +202,8 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep
     Our renamed root (gate 1, first form) left the chicken in its rest pose; a vanilla graph edited under its own name
     still played. Raises ValueError when the template has no wrapped graph ref.
 
-    output: a node (text) of ours put before the template's last node (its merge, the graph's output) and linked into
+    output: a node (text) of ours put before the template's output merge when that is its last node (FloaterA), else
+    after its last node (SwimmerA's merge is node 1), and linked into
     the merge where the wrapped graph ref was (Input1), the wrapped ref moved to a new last merge input. Every vanilla
     wrapper keeps its wrapped ref on the path to the output (MiniBot's: merge -> switch -> wrapped ref, its own
     additive state machine and blend tree beside it; verified, SFBGS050 - Main.ba2); our first form left it unlinked and
@@ -232,10 +233,17 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep
                     if "NT_GRAPH_REF" in text[s:e] and "<value>Wrapped Graph</value>" in text[s:e]
                     and re.search(r"Wrapped Graph</value> </prop>\s*<prop> <type>\d+</type> <value>True", text[s:e])),
                    None)
-        ms, me = spans[-1]
-        if ref is None or "NT_MERGE_NODE" not in text[ms:me]:
-            raise ValueError("the template is not a wrapped graph ref merged in a last merge node")
-        new_index = len(spans)                     # 1-based index of the inserted node: right before the merge
+        # the output merge: the merge node no other node links (FloaterA's is the last node, SwimmerA's the first)
+        linked = {int(x) for s, e in spans for x in re.findall(r"<link>\s*<node>(\d+)</node>", text[s:e])}
+        merges = [i for i, (s, e) in enumerate(spans) if "<node_type>NT_MERGE_NODE</node_type>" in text[s:e]
+                  and i + 1 not in linked]
+        if ref is None or len(merges) != 1:
+            raise ValueError("the template is not a wrapped graph ref merged in an output merge node")
+        ms, me = spans[merges[0]]
+        if merges[0] == len(spans) - 1:
+            new_index, at = len(spans), ms         # ours right before the last-node merge (its index moves up one)
+        else:
+            new_index, at = len(spans) + 1, spans[-1][1]   # ours after the last node: no index of the template moves
         first = new_index + 1 if switch else new_index      # what the merge's Input1 links: the switch, or our node
         if ours_last and not switch:                        # the wrapped ref keeps Input1, ours goes in last
             merge, appended = text[ms:me], new_index
@@ -264,7 +272,10 @@ def wrapper(template: bytes, new_stem: str, wrapped: str, output: str = "", keep
                                  [("S2SOwn", new_index, True, "S2S_OwnGraphStart"),
                                   ("S2SVanilla", ref, False, "S2S_VanillaGraphStart")],
                                  str(uuid.uuid5(uuid.NAMESPACE_URL, "s2s/" + new_stem + "/switch")), nl)
-        text = text[:ms] + node + merge + text[me:]
+        if at == ms:
+            text = text[:ms] + node + merge + text[me:]
+        else:
+            text = text[:ms] + merge + text[me:at] + node + text[at:]   # a span ends with its line end
     return text.encode("utf-8")
 
 

@@ -308,6 +308,16 @@ class names, plain names). Output read from the owner's install; labels per docs
   and the earlier "broken graph" reading is withdrawn for C. Unresolved: why B's switch ignores our own event
   (S2S_VanillaGraphStart); whether the lying / hunched pose is Death_Left01 itself. Next: embed a clip that cannot
   pass for a ragdoll (Idle_Flavor01, upright: a chicken gliding along while doing its idle = our clip).
+* **Wolf test (built, gate1m, 2026-12-07):** the chicken is too hard to read in game (owner), so gate 1 moves to the
+  wolf, whose template (QuadrupedA) is the ground dragon's too. QuadrupedARace: NAM6 Creature_Root, SGNM
+  Creature_NonStrafing (verified, Starfield.esm); FlyerA and MantaA (the flying races) share Creature_Root. Template
+  wrapper: SwimmerARace's Creature_Wrapping_SwimmerA (merge as node 1 of wrapped ref Creature_Flying + two assigns;
+  graph_fork.wrapper now finds the output merge as the merge no node links, and puts ours after the last node when
+  that merge is not last). wolfb (slot 4, NPC 0x813): embed-merge with Threat_Intimidate01 (Skyrim's AggroWarning1
+  snarl, an unprefixed tag) merged after the wrapped graph; the plain wolf (0x807) is the control; the chickens go
+  back to the plain wrapper. Readings: wolf B snarling in place or gliding along while snarling = our clip owns the
+  pose (gate 1 passes in the wrapper form); moving like the plain wolf = not shown; frozen / limp = broken. Console:
+  `sae StaggerStart` on each (taken once then stuck = vanilla clips not playing under ours, as chicken C).
   CK warnings for the gate1l run (EditorWarnings.txt, 15:14): nothing about our graphs (only vanilla ANIMATION
   notes). Critter_Root / Critter_NonStrafing animation nodes all leave Speed Multiplier empty (no Speed variable).
   Diff against MiniBot's (Creature_Strafing_MinibotG_Wrapping, the smallest top-level embedded tree in a shipped

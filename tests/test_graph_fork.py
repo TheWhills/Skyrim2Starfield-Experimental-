@@ -97,6 +97,24 @@ class GraphForkTests(unittest.TestCase):
         self.assertIn("<value>Critter_NonStrafing</value>", out[spans[0][0]:spans[0][1]])  # the slot still wrapped
         with self.assertRaisesRegex(ValueError, "no property"):
             G.set_prop(ours, "Graph Ref", "X")
+        # SwimmerA's shape: the output merge is node 1 (links 4, 2, 3), the wrapped ref node 4. Our node goes after
+        # the last node (5) and no template index moves; ours_last merges it as a fourth input
+        tpl2 = ("<root>\r\n" + NAME.format("Creature_Wrapping_SwimmerA")
+                + node("NT_MERGE_NODE", link.format(4, 0).replace("Input4", "Input1").replace("<id>4</id>", "<id>1</id>")
+                       + link.format(2, 1) + link.format(3, 2) + outp)
+                + node("NT_ASSIGN_VARIABLE", "") + node("NT_ASSIGN_VARIABLE", "") + node("NT_GRAPH_REF", ref)
+                + "</root>\r\n").encode()
+        out = G.wrapper(tpl2, "S2S_WolfB_Wrapping", "Creature_NonStrafing", ours, ours_last=True).decode()
+        spans = G.top_nodes(out)
+        self.assertEqual([out[s:e].split("<node_type>")[1].split("<")[0] for s, e in spans],
+                         ["NT_MERGE_NODE", "NT_ASSIGN_VARIABLE", "NT_ASSIGN_VARIABLE", "NT_GRAPH_REF",
+                          "NT_ANIMATION_NODE"])
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", out[spans[0][0]:spans[0][1]]), ["4", "2", "3", "5"])
+        self.assertIn("<value>Creature_NonStrafing</value>", out[spans[3][0]:spans[3][1]])
+        self.assertTrue(out.endswith("</node>\r\n</root>\r\n"))
+        # the default form: ours takes Input1, the wrapped ref merged last
+        out = G.wrapper(tpl2, "S2S_WolfB_Wrapping", "Creature_NonStrafing", ours).decode()
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", out[slice(*G.top_nodes(out)[0])]), ["5", "2", "3", "4"])
 
     def test_tolink(self):
         _o, mapping, _c = G.fork(GRAPHS, "S2S_Chicken_")
