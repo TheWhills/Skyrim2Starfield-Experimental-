@@ -32,6 +32,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, "src"))
 
 from fo4sf import sfplugin, subgraph  # noqa: E402
+from fo4sf.lstrings import delocalize, load_lstrings  # noqa: E402
 
 # Stances - Dynamic Weapon Movesets: up = high, left = mid, down = low, right = neutral (no keyword); LoreRim's tiers
 # Expert / Adept / Apprentice / Novice are these stances (verified on its DAR conditions).
@@ -266,8 +267,11 @@ def race_with_stances(subs, keywords: dict, first_person: bool = False, table_ro
 
 
 def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text=None, common: bool = True,
-          weapon_types=WEAPON_TYPES, furniture_sets=FURNITURE_SETS, prop_objects=PROP_OBJECTS):
-    """(plugin bytes, report) from Starfield.esm (+ the generated HumanRace table text, read from the archives)."""
+          weapon_types=WEAPON_TYPES, furniture_sets=FURNITURE_SETS, prop_objects=PROP_OBJECTS, strings=None):
+    """(plugin bytes, report) from Starfield.esm (+ the generated HumanRace table text, read from the archives).
+    strings: Starfield.esm's string tables (lstrings.load_lstrings). The HumanRace override carries the looks menu's
+    row names, which the esm holds as string ids; this plugin is not localized, so they must be written as text
+    (2026-12-07, owner: looks-menu rows read "Z", "I%I" with S2SStances.esm on)."""
     info = sfplugin.header_info(esm_path)
     recs = sfplugin.records(esm_path, [b"KYWD", b"RACE", b"ANIO"])
     kywd = next((r for r in recs if r[0] == b"KYWD"), None)
@@ -276,6 +280,7 @@ def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text
     race = next((r for r in recs if r[0] == b"RACE" and sfplugin.edid(r[2]) == RACE_EDID), None)
     if kywd is None or race is None:
         raise SystemExit(f"{esm_path}: no KYWD / no RACE {RACE_EDID}")
+    race = (race[0], race[1], delocalize(race[2], strings), race[3])
     out, keywords = [], {}
     for i, stance in enumerate(stances):
         fid = sfplugin.new_form_id(i)
@@ -374,9 +379,13 @@ def main(argv=None):
             table = read_table(os.path.dirname(esm))
             if table is None:
                 print(f"{GENERATED_TABLE} not found in the archives: falling back to the esm's melee entries")
+    strings = load_lstrings(os.path.dirname(esm))
+    if not strings:
+        sys.exit("no Starfield string tables found (Data\Strings or the localization archives): the HumanRace "
+                 "override would garble the looks menu's names")
     data, rep = build(esm, stances=STANCES if a.no_dual else STANCES_DUAL, first_person=a.first_person,
                       table_text=table, common=not a.no_common, weapon_types=() if a.no_types else WEAPON_TYPES,
-                      furniture_sets=() if a.no_furniture else FURNITURE_SETS)
+                      furniture_sets=() if a.no_furniture else FURNITURE_SETS, strings=strings)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, PLUGIN), "wb") as fh:
         fh.write(data)

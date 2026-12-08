@@ -71,6 +71,30 @@ class StancePluginTests(unittest.TestCase):
             data1, rep1 = SP.build(esm, first_person=True)
             self.assertEqual(rep1["added_entries"], 6)
 
+    def test_race_labels_written_as_text(self):
+        # 2026-12-07: the HumanRace override copied the esm's string ids (looks-menu rows read "Z", "I%I")
+        I = lambda v: struct.pack("<I", v)  # noqa: E731
+        with tempfile.TemporaryDirectory() as d:
+            esm = os.path.join(d, "Starfield.esm")
+            starfield_esm(esm)
+            recs = sfplugin.records(esm, [b"KYWD", b"RACE"])
+            race = next(r for r in recs if r[0] == b"RACE")
+            labels = [(b"FULL", I(11)), (b"FMRN", I(12)), (b"FDSL", I(13)), (b"FDSL", I(99)), (b"MPPN", I(0))]
+            recs = [r if r[0] != b"RACE" else (r[0], r[1], [r[2][0]] + labels + list(r[2][1:]), r[3]) for r in recs]
+            with open(esm, "wb") as fh:
+                fh.write(sfplugin.build(recs, {"hedr_version": 0.96, "form_version": 555}, masters=()))
+            tables = {"strings": {11: "Human", 12: "Eye Color", 13: "Nose"}}
+            data, _rep = SP.build(esm, furniture_sets=(), strings=tables)
+            out = os.path.join(d, SP.PLUGIN)
+            with open(out, "wb") as fh:
+                fh.write(data)
+            subs = [(s, bytes(v)) for s, v in sfplugin.records(out, [b"RACE"])[0][2]]
+            got = [(s, v) for s, v in subs if s in (b"FULL", b"FMRN", b"FDSL", b"MPPN")]
+            self.assertEqual(got, [(b"FULL", z_("Human")), (b"FMRN", z_("Eye Color")), (b"FDSL", z_("Nose")),
+                                   (b"FDSL", z_("")), (b"MPPN", I(0))])
+            self.assertTrue(subgraph.parse(subs))                              # the animation entries still parse
+            _data, _rep = SP.build(esm, furniture_sets=())                     # no tables: ids kept (old behaviour)
+
     def test_dual_stance_keeps_the_three_stance_ids(self):
         with tempfile.TemporaryDirectory() as d:
             esm = os.path.join(d, "Starfield.esm")
