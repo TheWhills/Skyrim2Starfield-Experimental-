@@ -76,6 +76,14 @@ TEMPLATES: Dict[str, Template] = {t.key: t for t in (
              "meshes/actors/quadrupeda/animations/",
              "meshes/actors/quadrupeda/mesh/quadrupeda_akilaapex/quadrupeda_akilaapex.nif",
              "Actors\\QuadrupedA", 0x2C180F, body_level=4,
+             # NAM6 Creature_Root -> SGNM Creature_NonStrafing (twice, beside Furniture) -> graph ref
+             # Creature_NonStrafing_Pathing -> Creature_NonStrafing_IdleLocomotion, 2026-12-07 (Starfield.esm,
+             # Starfield - Animations.ba2)
+             graph_chain=("Creature_Root", "Creature_NonStrafing", "Creature_NonStrafing_Pathing",
+                          "Creature_NonStrafing_IdleLocomotion"),
+             # SwimmerARace: NAM6 Creature_Root, SGNM Creature_Wrapping_SwimmerA (graph ref Creature_Flying, Wrapped
+             # Graph True, two variable assignments, merged), 2026-12-07
+             wrapper="Creature_Wrapping_SwimmerA",
              notes="NPC borrowed from CritterRace (Traits_Critter_Trilobite); no vanilla QuadrupedA NPC to place, so "
                    "only --own-race is tested this way"),
 )}

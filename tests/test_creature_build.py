@@ -387,6 +387,22 @@ class MainTests(unittest.TestCase):
         self.assertEqual([w[s:e].split("<node_type>")[1].split("<")[0] for s, e in spans][3:],
                          ["NT_BLEND_TREE_EMBEDDED", "NT_MERGE_NODE"])
         self.assertEqual(re.findall(r"<node>(\d+)</node>", w[spans[4][0]:spans[4][1]]), ["1", "2", "3", "4"])
+        self.assertIn("<value>Death_Left01</value>", w)                                     # the default clip
+        # embed_tag picks the embedded tree's clip (--embed-tag; the wolf's snarl), the default one gone
+        written, rep = {}, {}
+        B.own_graphs(prof, by_key.__getitem__, written.__setitem__, rep, None, "embed-merge", "Threat_Intimidate01")
+        w = written[G.key_of("S2S_ChickenC_Wrapping")].decode()
+        inner = w.split("<graph>")[1]
+        self.assertIn("<value>Threat_Intimidate01</value>", inner)
+        self.assertNotIn("Death_Left01", w)
+        self.assertIn("Threat_Intimidate01", rep["graphs"]["output"])
+
+    def test_quadrupeda_template_wraps(self):
+        """QuadrupedA names its graph chain and a vanilla wrapper on the same root, so --own-graph works for the wolf
+        (Creature_Root -> Creature_NonStrafing, wrapper Creature_Wrapping_SwimmerA)."""
+        t = CP.TEMPLATES["quadrupeda"]
+        self.assertEqual(t.graph_chain[:2], ("Creature_Root", "Creature_NonStrafing"))
+        self.assertEqual(t.wrapper, "Creature_Wrapping_SwimmerA")
 
 
 if __name__ == "__main__":

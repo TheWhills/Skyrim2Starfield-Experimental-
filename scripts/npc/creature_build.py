@@ -379,7 +379,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                              [round(float(v), 3) for v in rt[-1]] + [round(rootmotion.yaw_degrees(rq[-1]), 1)]})
     modes = getattr(a, "own_graph_modes", None) or {}
     if p.name in modes:
-        own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None, modes[p.name])
+        own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None, modes[p.name],
+                   getattr(a, "embed_tag", None) or EMBED_TEST_TAG)
     return rep
 
 
@@ -426,10 +427,12 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
 GRAPH_MODES = ("rename", "wrap", "wrap-copy", "wrap-anim", "wrap-ref", "wrap-own", "wrap-switch",
                "embed-switch", "embed-merge")
 GRAPH_TEST_TAG = "WalkForward"      # wrap-anim's one animation node: the chicken walks in place when it plays
-EMBED_TEST_TAG = "Death_Left01"    # embed-*: the embedded blend tree's one clip: the chicken keels over when it plays
+EMBED_TEST_TAG = "Death_Left01"    # embed-*: the embedded blend tree's one clip (default; --embed-tag): the chicken
+                                   # keels over when it plays
 
 
-def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "rename"):
+def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "rename",
+               embed_tag: str = EMBED_TEST_TAG):
     """Graphs of our own for the race (docs/spikes/dragon-flight.md, gate 1), rep["graph_paths"] for its NAM6 / SGNM.
     mode rename: the template's whole chain (Template.graph_chain) copied as S2S_<Name>_<graph>.agx, root included
       (froze in game, 2026-12-01: no race of Bethesda's has a root of its own);
@@ -449,7 +452,8 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
       output path at zero weight. In game our copy fed the chicken's movement but never its pose; a set table
       naming our copy froze it (2026-12-06);
     mode embed-switch: no copies; an embedded blend tree (graph_fork.embed_blend_tree, MiniBot's form) holding one
-      animation node (EMBED_TEST_TAG) inside the wrapper, behind the event switch as wrap-switch;
+      animation node (embed_tag, an unprefixed descriptor tag of the creature) inside the wrapper, behind the event
+      switch as wrap-switch;
     mode embed-merge: the same blend tree merged after the wrapped graph (wrapped ref Input1, ours last:
       SFBGS050_Player_Revolver_Wrapping's order).
     swap: (tag a, tag b) exchanged in the copies, the visible sign that they play."""
@@ -480,7 +484,7 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
                                          "TagName", GRAPH_TEST_TAG)
         elif mode in ("embed-switch", "embed-merge"):
             anim = graph_fork.set_prop(graph_fork.node_of(sf_read(graph_fork.key_of(slot)), "NT_ANIMATION_NODE"),
-                                       "TagName", EMBED_TEST_TAG)
+                                       "TagName", embed_tag)
             anim = re.sub(r"<guid>[^<]*</guid>", "<guid>" + str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{wrap}/anim"))
                           + "</guid>", anim, count=1)
             output = graph_fork.embed_blend_tree(prefix + "Own", anim, "", "\r\n" if "\r\n" in anim else "\n")
@@ -502,8 +506,8 @@ def own_graphs(p: CP.Profile, sf_read, put, rep: dict, swap=None, mode: str = "r
                                     "wrap-own": f"graph ref {mapping.get(slot)} only",
                                     "wrap-switch": f"event switch: graph ref {mapping.get(slot)} (default) / "
                                                    "the wrapped graph",
-                                    "embed-switch": f"event switch: embedded blend tree ({EMBED_TEST_TAG}, default) / the wrapped graph",
-                                    "embed-merge": f"the wrapped graph, then an embedded blend tree ({EMBED_TEST_TAG})"}.get(mode, "the wrapped graph"),
+                                    "embed-switch": f"event switch: embedded blend tree ({embed_tag}, default) / the wrapped graph",
+                                    "embed-merge": f"the wrapped graph, then an embedded blend tree ({embed_tag})"}.get(mode, "the wrapped graph"),
                          "references_rewritten": counts,
                          "tags_swapped": {k: v for k, v in swapped.items() if v} if swap and mapping else None}
         return
@@ -556,6 +560,9 @@ def main(argv=None):
     ap.add_argument("--graph-test-swap", default="", metavar="TAG_A,TAG_B",
                     help="with --own-graph: exchange two animation tags in the copies, a visible sign that the "
                          "game plays our graph (gate 1: WalkForward,RunForward)")
+    ap.add_argument("--embed-tag", default=EMBED_TEST_TAG, metavar="TAG",
+                    help="with --own-graph X=embed-*: the embedded blend tree's clip, an unprefixed tag of the "
+                         "creature's descriptors (chicken: Death_Left01; wolf: Threat_Intimidate01, its snarl)")
     ap.add_argument("--own-race", action="store_true",
                     help="each creature as a race of its own (S2SCreatures.esm, files under actors\\s2s\\<name>) "
                          "instead of in the template's place; needs the Creation Kit's GenerateAnimInfo run after")

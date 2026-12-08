@@ -1,0 +1,18 @@
+{
+ "name": "wolfb",
+ "display": "WolfB",
+ "template": "quadrupeda",
+ "form_slot": 4,
+ "notes": "a second wolf race for side-by-side graph tests (dragon-flight gate 1, 2026-12-07): the same Skyrim wolf as wolf.json, its own race / folder (Actors\\S2S\\WolfB) / graphs, so a graph variant can be compared with the plain wolf in one game session; the wolf reads better in game than the chicken",
+ "skyrim": {
+  "race": "WolfRace",
+  "com": "Canine_COM",
+  "suffixes": "_Wolf"
+ },
+ "ai": {"aggression": 1, "confidence": 4, "assistance": 1},
+ "factions": ["PredatorAFaction", "PlayerEnemyFaction"],
+ "clips": [
+  ["relaxed_idle_flavor01", ["Wolf_Idle_Spice"]],
+  ["ready_idle_taunt01", ["IdleCombat1"]]
+ ]
+}
