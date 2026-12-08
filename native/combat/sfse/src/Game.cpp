@@ -1917,21 +1917,41 @@ std::string MagicNodeReport(void* caster, RE::Actor* player) {
     } else {
         out += "caster's node: none (launches from the actor)";
     }
-    auto* root = Player3D();
-    if (!root) return out + "; no player 3D";
-    const char* rn = root->name.c_str();
-    out += std::format("; player 3D '{}':", rn ? rn : "?");
-    int budget = 4000, found = 0;
-    Walk(root, 0, budget, [&](RE::NiAVObject* o, int) {
-        const char* n = o->name.c_str();
-        if (!n) return;
-        const std::string_view v(n);
-        if (v.find("MagicNode") != std::string_view::npos || v == "L_Wrist" || v == "R_Wrist") {
-            ++found;
-            out += std::format(" '{}' {}", n, world(o));
+    // both of the player's 3Ds the way the lookup asks for one: actor vtable +0x558 (actor, &holder, flag), the flag
+    // being "not +0x568" for the player; the holder is a counted reference (count at +8, vtable slot 1 frees it)
+    const auto* avt = At<const std::uintptr_t*>(player, 0);
+    const bool v568 = reinterpret_cast<bool (*)(RE::Actor*)>(avt[0x568 / 8])(player);
+    out += std::format("; actor +0x568 = {} (the lookup asks for 3D flag {})", v568, !v568);
+    for (const bool flag : {false, true}) {
+        void* holder = nullptr;
+        auto** got = reinterpret_cast<void** (*)(RE::Actor*, void**, bool)>(avt[0x558 / 8])(player, &holder, flag);
+        auto* root = got ? static_cast<RE::NiAVObject*>(*got) : nullptr;
+        if (!root || !Readable(root, 0x120)) {
+            out += std::format("; 3D flag {}: none", flag);
+        } else {
+            const char* rn = root->name.c_str();
+            out += std::format("; 3D flag {} '{}'{}:", flag, rn ? rn : "?", root == Player3D() ? " (= loadedData)" : "");
+            int budget = 6000, found = 0, seen = 0;
+            Walk(root, 0, budget, [&](RE::NiAVObject* o, int) {
+                ++seen;
+                const char* n = o->name.c_str();
+                if (!n) return;
+                const std::string_view v(n);
+                if (v.find("MagicNode") != std::string_view::npos || v == "L_Wrist" || v == "R_Wrist") {
+                    ++found;
+                    out += std::format(" '{}' {}", n, world(o));
+                }
+            });
+            out += std::format(" ({} nodes walked{})", seen, found ? "" : ", no MagicNode or wrist");
         }
-    });
-    if (!found) out += " no MagicNode or wrist nodes";
+        if (holder) {
+            auto* rc = reinterpret_cast<volatile long*>(static_cast<std::byte*>(holder) + 8);
+            if (_InterlockedDecrement(rc) == 0) {
+                const auto* hvt = At<const std::uintptr_t*>(holder, 0);
+                reinterpret_cast<void (*)(void*)>(hvt[1])(holder);
+            }
+        }
+    }
     return out;
 }
 
