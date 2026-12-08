@@ -113,10 +113,28 @@ class BuildScriptTests(unittest.TestCase):
     def test_other_towns_keep_every_towns_guards_and_children(self):
         with open(os.path.join(ROOT, "tools", "owner", "whiterun_npcs.ps1"), encoding="utf-8") as fh:
             ps = fh.read()
-        self.assertIn('[ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth")][string]$Town = "Whiterun"', ps)
+        self.assertIn('[ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth", "All")][string]$Town = "Whiterun"', ps)
         self.assertIn('foreach ($t in $townLists) { if (Test-Path $t) { $ga += @("--town-npcs", $t) } }', ps)
         self.assertIn("Where-Object { $_.child }", ps)                 # children fitted before keep their shape
-        self.assertIn('"-Plugin", "Skyrim$Town.esm", "-FromWorld", $World', ps)
+        self.assertIn('"-Plugin", "Skyrim$t.esm", "-FromWorld", $d.World', ps)
+        # -Town All (2026-12-08): every town's list, then ONE outfit / face_fit / guards run, then each town's build
+        self.assertIn('$Towns = @(if ($Town -eq "All") { $AllTowns } else { $Town })', ps)
+        self.assertEqual(ps.count(r"scripts\npc\face_fit.py"), 1)
+        self.assertEqual(ps.count(r"scripts\npc\guard_convert.py @ga"), 1)
+        # 2026-12-08 (spacesuits, Starfield voices): after face_fit every town plugin built before takes the new face
+        # records; the townsfolk's Skyrim lines are converted for every town's NPCs, the ones converted before kept
+        self.assertIn(r'& python -I scripts\npc\refresh_town_npcs.py --face "$face\S2SFaceTest.esm" @gp @townPlugins', ps)
+        self.assertLess(ps.index(r"scripts\npc\face_fit.py"), ps.index(r"scripts\npc\refresh_town_npcs.py"))
+        self.assertLess(ps.index(r"scripts\npc\skyrim_voice.py"), ps.index(r"scripts\npc\face_fit.py"))
+        self.assertIn("(@($voiceDone) + $voiceNew | Select-Object -Unique)", ps)
+        self.assertIn("--voice-lines $voiceDir", ps)
+        # 2026-12-08 (owner: "other guards dont have voices?"): every town's guards get their own greetings pick
+        self.assertIn('foreach ($q in @("DialogueGuardsGeneral", "Dialogue$tn", "DialogueGuardsHBlocker"))', ps)
+        self.assertIn('if (Test-Path (Join-Path $gvOut "lines.json")) { $ga += @("--voice-lines", $gvOut) }', ps)
+        self.assertNotIn("Skyrim greetings are Whiterun Hold's only for now", ps)
+        # Whiterun's commander speaks MaleCommander: every town's pick takes its guards' face voices, Whiterun's too
+        self.assertLess(ps.index('$vo = @("MaleGuard=EncGuardImperialM05MaleGuard"'), ps.index("guards' greetings: $tn"))
+        self.assertNotIn('if ($tn -ne "Whiterun") {\n                $vo', ps)
         # PowerShell's names ignore case: $town (the list) once took -Town's ValidateSet and stopped the Solitude run
         import re
         spellings = {}

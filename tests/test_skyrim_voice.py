@@ -166,6 +166,31 @@ class StartStateTests(unittest.TestCase):
         self.assertEqual(self.v([cond("GetPCInFaction", 0xDB1)]), "keep")
         self.assertEqual(self.v([cond("GetIsAliasRef", 3)]), "drop")
 
+    def test_generic_greetings_only_when_nothing_else(self):
+        """2026-12-08 (owner: Elda Early-Dawn spoke only her trade line): DialogueGeneric's gate (function 700 == 0)
+        and GetTalkedToPC == 1 are 'fallback': kept only for an NPC with no other greeting."""
+        self.assertEqual(SD.evaluate(cond("GetTalkedToPC", 0, 1.0), self.ralof, self.world), (None, "fallback"))
+        gate = {"function": 700, "param1": 0, "value": 0.0, "op": 0, "run_on": 0, "or": False, "use_global": False,
+                "reference": 0}
+        self.assertEqual(SD.evaluate(gate, self.ralof, self.world), (None, "fallback"))
+        self.assertEqual(SD.verdict({"conditions": [gate]}, self.ralof, self.world, 0x600)[0], "drop")   # as before
+        code = next(iter(SV.GREETING_CODES))
+
+        def info(fid, conds, text):
+            for c in conds:
+                c["name"] = SD.NAME_OF.get(c["function"], str(c["function"]))
+            return {"form_id": fid, "conditions": conds, "responses": [{"number": 1, "text": text, "text_id": None}]}
+        generic = {"edid": "DialogueGenericHello", "subtype_code": code, "quest": 0x600,
+                   "infos": [info(0xA01, [dict(gate), cond("GetIsVoiceType", 5)], "Yeah? What?")]}
+        own = {"edid": "TownHellos", "subtype_code": code, "quest": 0x600,
+               "infos": [info(0xA02, [cond("GetIsID", 0x2BF9F)], "Welcome.")]}
+        skipped = {}
+        rows = SV.lines_for(self.ralof, [generic], {}, "MaleNord", "greetings", skipped=skipped, world=self.world)
+        self.assertEqual([r["text"] for r in rows], ["Yeah? What?"])
+        rows = SV.lines_for(self.ralof, [generic, own], {}, "MaleNord", "greetings", skipped=skipped, world=self.world)
+        self.assertEqual([r["text"] for r in rows], ["Welcome."])
+        self.assertEqual(skipped["generic_greetings_not_needed"], 1)
+
     def test_player_sex_decided_in_game(self):
         """2026-12-05 (owner: "Should sigrid have dialogue", "Yes, body sex"): Sigrid's lines to a man or a woman
         (Skyrim.esm INFO 000453F4: GetDead Alvor == 0, GetPCIsSex 1, GetIsID Sigrid) are kept with the condition."""

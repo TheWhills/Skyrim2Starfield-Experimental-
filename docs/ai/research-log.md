@@ -733,3 +733,44 @@ Owner: "can we do the npcs for the other city", then "just go down the list" (So
   0x40000C00) read as an old hide - now left closed. Build times: Solitude 49 min, Windhelm 48, Riften 23 (rerun),
   Markarth 80 (its face step writes all 334 NPCs).
 - **Unresolved:** each city in game.
+
+## 2026-12-08 Spacesuits and Starfield voices after the city runs (Claude)
+Owner in game: Gerdur, Embry, Anoriath, Irileth in spacesuits; people with Starfield voices; Elda Early-Dawn says
+her trade line but nothing else.
+- **Verified (plugin reads, offline):** each town plugin holds an override of every face NPC it places (PluginSpike:
+  a deep copy with the same FormKey, then the town's packages / factions / flags). face_fit numbers its own head /
+  hair / outfit / voice records by position (`new_form_id(len(recs))`), so each later city run (more NPCs) moved
+  them; the overrides of towns built earlier pointed at other records: Gerdur's and Embry's outfits at head parts
+  (S2S_Head_IngeSixFingers, S2S_Head_AtAfAlan), Irileth's at S2S_Head_Freir, Riften's nine Thieves Guild outfits at
+  nothing. Stale: Riverwood 5 of 14, Whiterun 22 of 63, Solitude 14 of 56, Windhelm 18 of 41, Riften 30 of 66;
+  Markarth (built after the last face_fit run) 0 of 61. An outfit link that is not an outfit gives the default
+  spacesuit (as 2026-11-06 with no outfit).
+- **Verified:** the town build sets only PKID, SNAM and ACBS's flags on those overrides (Markarth's against the face
+  plugin); links from them into other plugins are PNAM, DOFT, SOFT, RNAM, VTCK (Starfield.esm, S2SClothes.esm,
+  S2SRaceTest.esm, S2SFaceTest.esm). PRPS entries are 12 bytes (actor value, f32, curve table).
+- **Verified:** the four new cities' townsfolk had no Skyrim lines (0 of 224 fitted NPCs; Riverwood 12 of 12,
+  Whiterun 58 of 63): skyrim_voice.py ran by hand for Riverwood / Whiterun only. Vendors' trade lines are converted by
+  the town build itself (OfferServicesTopic per voice type), hence Elda's.
+- Fix: scripts/npc/refresh_town_npcs.py (after every face_fit, whiterun_npcs.ps1 step 3c) and step 2b (voice lines for
+  every town's NPCs). The guards plugin keeps its own ids (guard_convert reuses the previous run's), but the towns
+  override its guards the same way and those copies froze its links into the face plugin: **verified** stale
+  Riverwood 9 of 12, Whiterun 14 of 15, Solitude 5 of 10 (sleep outfits, heads); Windhelm, Riften, Markarth none.
+  refresh_town_npcs.py --guards does them too (on copies: a second run finds nothing stale).
+- **Verified (the voice run's lines.json):** after converting the four cities' 230 NPCs, 83 of the 308 still had no
+  greeting (Elda, Calixto, most of Windhelm): their only start-of-game greetings are Skyrim's generic ones, whose quest
+  conditions were 'unknown' to skyrimdialog and so dropped - DialogueGenericHello: function 700 == 0 (no parameter;
+  name unresolved) and GetIsVoiceType DefaultNPCVoiceTypes; DialoguePlayerRelationshipHellos: function 50 == 1
+  (GetTalkedToPC, Oblivion's index: supported hypothesis) and GetIsID player on the target. Both now verdict kind
+  'fallback': skyrim_voice keeps those lines only for an NPC with no other greeting (Skyrim plays its low-priority
+  generic greetings when nothing more specific applies); vendors.py leaves them out as before. Riften's jarl lines
+  (function 606, the hold's ruler) stay out.
+- **Verified (owner: "other guards dont have voices?"; built and installed 16:03, Starfield closed):** the guards'
+  greetings had been picked for Whiterun Hold only, so the 65 guards of the four cities had none. whiterun_npcs.ps1 3b
+  now picks per town (its location, DialogueGuardsGeneral + Dialogue<Town> + DialogueGuardsHBlocker, its own guards,
+  the voices its guards' faces have) into voice_guards_<town>; guard_convert joins the folders. Picks: Solitude
+  MaleGuard / MaleNordCommander 21, MaleSoldier 8, MaleCommander 2; Windhelm 24 per voice (FemaleNord too); Riften 17;
+  Markarth 14, MaleCommoner 0 (no audio). S2SGuards.esm: 90 of 91 guards greet (lines per guard 2-24, 135 .wem); the
+  one without is TreasCorpseMarkarthGuard, a corpse. The five civil-war commanders have 2 lines each (their voices'
+  lines are mostly quest ones). Guard ids kept: the refresh afterwards found all six town plugins up to date.
+  Run: 24 min, of it face_fit 987 s (nothing changed for it; the script has no switch to skip it), guards 385 s.
+- **Unresolved:** in game after the refresh and the voice run.

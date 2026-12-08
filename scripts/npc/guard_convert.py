@@ -285,24 +285,42 @@ def baked_textures(face_dir, fid: int, plugin: str = FACE_PLUGIN) -> dict:
 
 def add_greetings(rows, voice_dir, out_dir, quest_tpl, new_fid, notes):
     """Stage 3 (module doc): ([the quest], {quest: its topic, topic: its responses}) of the guards' Skyrim greetings
-    from guard_voice.py's --out; copies each line's .wem / .ffxanim under out_dir. Sets row["greetings"]."""
+    from guard_voice.py's --out (one folder, or a list: 2026-12-08, owner "other guards dont have voices?" - one per
+    town, each picked for its own town's guards, merged here); copies each line's .wem / .ffxanim under out_dir. Sets
+    row["greetings"]."""
     import npc_voice
-    with open(os.path.join(voice_dir, "lines.json"), encoding="utf-8") as fh:
-        rep = json.load(fh)
+    dirs = [voice_dir] if isinstance(voice_dir, str) else list(voice_dir)
     # guard_voice.py's per-guard pick (--guards-from): {Skyrim voice type lower: {guard EditorID: {INFO hex}}}. With a
     # pick, a guard not in it says nothing (2026-12-08: the lines are Whiterun's, picked for Whiterun Hold's guards;
-    # Solitude's guards would otherwise greet with "Dragonsreach" tips); with none at all, every guard says every line
+    # Solitude's guards would otherwise greet with "Dragonsreach" tips); with none at all, every guard says every line.
+    # Several folders: the picks are joined (each town's guards are in their own town's pick only)
     said = {}
-    try:
-        with open(os.path.join(voice_dir, "guard_lines.json"), encoding="utf-8") as fh:
-            for vt, v in (json.load(fh).get("voices") or {}).items():
-                said[vt.lower()] = {g: set(i) for g, i in (v.get("by_guard") or {}).items()}
-    except (OSError, ValueError):
-        pass
     by_voice = {}
-    for n in rep.get("npcs", []):
-        if n.get("voice_type") and n.get("lines"):
-            by_voice.setdefault(n["voice_type"].lower(), n)
+    for vd in dirs:
+        try:
+            with open(os.path.join(vd, "lines.json"), encoding="utf-8") as fh:
+                rep = json.load(fh)
+        except (OSError, ValueError):
+            notes.append(f"{vd}: no lines.json")
+            continue
+        try:
+            with open(os.path.join(vd, "guard_lines.json"), encoding="utf-8") as fh:
+                for vt, v in (json.load(fh).get("voices") or {}).items():
+                    per = said.setdefault(vt.lower(), {})
+                    for g, i in (v.get("by_guard") or {}).items():
+                        per[g] = per.get(g, set()) | set(i)
+        except (OSError, ValueError):
+            pass
+        for n in rep.get("npcs", []):
+            if not (n.get("voice_type") and n.get("lines")):
+                continue
+            e = by_voice.setdefault(n["voice_type"].lower(), {"voice_type": n["voice_type"], "lines": [], "keys": set()})
+            for ln in n["lines"]:
+                k = (ln.get("info"), ln.get("number"))
+                if k not in e["keys"] and ln.get("result") == "wem":
+                    e["keys"].add(k)
+                    e["lines"].append(dict(ln, src=os.path.join(vd, "lines", n["voice_type"])))
+    voice_dir = ", ".join(dirs)
     header = quest_tpl[1]
     groups = {}
     for r in rows:
@@ -319,7 +337,6 @@ def add_greetings(rows, voice_dir, out_dir, quest_tpl, new_fid, notes):
     cleared = set()
     for (sv, fv), members in sorted(groups.items()):
         entry = by_voice[sv]
-        src = os.path.join(voice_dir, "lines", entry["voice_type"])
         folder = os.path.join(out_dir, "Sound", "Voice", PLUGIN, fv)
         if folder not in cleared and os.path.isdir(folder):
             # our own folder: last run's lines go (their ids change when guards are added), this run's are copied
@@ -340,6 +357,7 @@ def add_greetings(rows, voice_dir, out_dir, quest_tpl, new_fid, notes):
             for m in speakers:
                 heard[m["edid"]] = heard.get(m["edid"], 0) + 1
             stem = f"{ln['info']}_{ln['number']}"
+            src = ln["src"]
             ifid = new_fid()
             name = f"{ifid & 0xFFFFFF:08x}"
             os.makedirs(folder, exist_ok=True)
@@ -393,8 +411,9 @@ def main(argv=None):
     ap.add_argument("--voice-male", default=VOICES["male"], help="Starfield voice type of male guards")
     ap.add_argument("--voice-female", default=VOICES["female"], help="Starfield voice type of female guards")
     ap.add_argument("--strings-language", default="english")
-    ap.add_argument("--voice-lines", default="", help="guard_voice.py's --out (lines.json + converted .wem): the "
-                                                     "guards' Skyrim greetings")
+    ap.add_argument("--voice-lines", action="append", default=[],
+                    help="guard_voice.py's --out (lines.json + converted .wem): the guards' Skyrim greetings; "
+                         "repeatable, one per town (2026-12-08)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     notes = []
