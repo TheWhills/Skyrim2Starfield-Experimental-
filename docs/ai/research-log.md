@@ -3,6 +3,17 @@
 New findings go here (newest first). Each entry: question, method, evidence, **status**: verified /
 supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and docs/spikes/; link, don't copy.
 
+## 2026-12-08 Claude: does Starfield keep Skyrim's per-hand spell casting
+- Question: can the player equip a spell per hand and cast it Skyrim's way (concentration, charged projectiles), or
+  is everything Starborn-power style?
+- Method: Starfield.exe 1.16 scanned for casting strings; Data\Scripts\Source\Actor.psc; scripts/magic/
+  magic_survey.py and a SPEL listing on Starfield.esm. Details and the plan: docs/magic/README.md "Hand casting".
+- Evidence: Actor.EquipSpell(spell, 0 left / 1 right / 2 other); exe names bWantCastLeft / bWantCastRight,
+  SpellFireLeftHand / SpellFireRightHand, NPC L / R MagicNode, ActorMagicCaster, FlameProjectile, dual-cast and ward
+  settings, Magicka texts; Starborn powers are LeftHand-slot spells. Skyrim's graph event names are absent.
+- Status: casters and API **verified** present; "the player graph lacks hand-casting states" **supported
+  hypothesis**; whether the right hand takes and fires a spell **unresolved** (console probe, step 1).
+
 ## 2026-11-24 Claude: which grass model paths Starfield loads
 - Question: why does a grass model load only at a path the game ships (owner's 2026-11-23 tests)?
 - Method: Starfield.exe in Ghidra (ghidra_query.py): FUN_140625d40 (grass model load), FUN_140621660
