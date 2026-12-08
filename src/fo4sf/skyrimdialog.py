@@ -209,7 +209,8 @@ def voice_index(names: Iterable[str], plugin: str = "skyrim.esm") -> Dict[Tuple[
 # the main quest, Embry as if the player had romanced him). Starfield has none of Skyrim's quests, globals or
 # relationships, so a line keeps its Skyrim conditions only as a decision made here: would it pass at the start of a
 # new Skyrim game? Function indices from xEdit's wbDefinitionsTES5 condition table.
-F = {"GetDistance": 1, "GetCurrentTime": 18, "GetDead": 46, "GetItemCount": 47, "GetQuestRunning": 56,
+F = {"GetDistance": 1, "GetCurrentTime": 18, "GetDead": 46, "GetItemCount": 47, "GetTalkedToPC": 50,
+     "GetQuestRunning": 56,
      "GetStage": 58, "GetStageDone": 59, "IsRaining": 62, "GetInCell": 67, "GetIsRace": 69, "GetIsSex": 70,
      "GetInFaction": 71, "GetIsID": 72, "GetFactionRank": 73, "GetGlobalValue": 74, "IsSnowing": 75,
      "GetRandomPercent": 77, "GetQuestVariable": 79, "GetLevel": 80, "GetDeadCount": 84, "GetCurrentAIPackage": 110,
@@ -238,6 +239,14 @@ AMBIENT = {F[n] for n in ("GetDistance", "GetCurrentTime", "IsRaining", "IsSnowi
                           "GetInWorldspace", "GetWithinPackageLocation", "GetInCurrentLoc", "LocationHasKeyword",
                           "IsInDialogueWithPlayer", "GetHealthPercentage", "IsPCSleeping", "IsInSameCurrentLocAsRef",
                           "HasMagicEffect", "GetIsEditorLocation")}
+# the gates of Skyrim's generic greetings (2026-12-08, owner: Elda Early-Dawn and most of the new cities' townsfolk
+# with Starfield voices: 83 of 308 NPCs had no greeting). DialogueGeneric's quest condition: function 700 == 0, no
+# parameter (its name: unresolved; a state check, vendors.py already left it out); DialoguePlayerRelationshipHellos':
+# GetTalkedToPC (50, Oblivion's index kept by Skyrim: supported hypothesis) == 1 and the target is the player
+# (verified 2026-12-08, Skyrim.esm quest conditions). They change in play, not with the story. Skyrim plays these
+# low-priority greetings when an NPC has no more specific one: verdict kind 'fallback', which skyrim_voice keeps only
+# for an NPC with no other greeting
+FALLBACK = {F["GetTalkedToPC"], 700}
 # what is 0 / false at the start of a new game: quests not begun, nobody dead, no crime, no followers, no misc stats
 START_ZERO = {F[n] for n in ("GetStage", "GetStageDone", "GetQuestCompleted", "GetDead", "GetDeadCount",
                              "GetLocationCleared", "GetCrimeGold", "GetCrimeGoldViolent", "GetCrimeGoldNonviolent",
@@ -355,6 +364,8 @@ def evaluate(c: Dict, speaker: Dict, world: World) -> Tuple[Optional[bool], str]
             return op(1.0 if v else 0.0, want), "place"
     if f in AMBIENT:
         return None, "ambient"
+    if f in FALLBACK:
+        return None, "fallback"
     if f == F["GetPCIsSex"]:
         # 2026-12-05 (owner: "Should sigrid have dialogue", then "Yes, body sex"): decided in game instead, as
         # Starfield's GetIsSex on the player (player_sex_conditions)

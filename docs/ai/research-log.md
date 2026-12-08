@@ -756,4 +756,12 @@ her trade line but nothing else.
   override its guards the same way and those copies froze its links into the face plugin: **verified** stale
   Riverwood 9 of 12, Whiterun 14 of 15, Solitude 5 of 10 (sleep outfits, heads); Windhelm, Riften, Markarth none.
   refresh_town_npcs.py --guards does them too (on copies: a second run finds nothing stale).
+- **Verified (the voice run's lines.json):** after converting the four cities' 230 NPCs, 83 of the 308 still had no
+  greeting (Elda, Calixto, most of Windhelm): their only start-of-game greetings are Skyrim's generic ones, whose quest
+  conditions were 'unknown' to skyrimdialog and so dropped - DialogueGenericHello: function 700 == 0 (no parameter;
+  name unresolved) and GetIsVoiceType DefaultNPCVoiceTypes; DialoguePlayerRelationshipHellos: function 50 == 1
+  (GetTalkedToPC, Oblivion's index: supported hypothesis) and GetIsID player on the target. Both now verdict kind
+  'fallback': skyrim_voice keeps those lines only for an NPC with no other greeting (Skyrim plays its low-priority
+  generic greetings when nothing more specific applies); vendors.py leaves them out as before. Riften's jarl lines
+  (function 606, the hold's ruler) stay out.
 - **Unresolved:** in game after the refresh and the voice run.

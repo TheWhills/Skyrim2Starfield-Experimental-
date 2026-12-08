@@ -125,6 +125,7 @@ def lines_for(npc, topics, texts, voice_edid, scope: str, keep_player_lines: boo
                 # its condition (player_sex, npc_voice writes it as GetIsSex on the player); race / class only with
                 # keep_player_lines
                 lenient = {"ambient", "player_sex", "player"} if keep_player_lines else {"ambient", "player_sex"}
+                lenient.add("fallback")         # the generic greetings: kept below only for an NPC with no other
                 start, why = skyrimdialog.verdict(info, npc, world, t.get("quest"), lenient)
                 if start != "drop":
                     sex = skyrimdialog.player_sex_conditions(info, npc, world, t.get("quest"))
@@ -149,7 +150,15 @@ def lines_for(npc, topics, texts, voice_edid, scope: str, keep_player_lines: boo
                 out.append({"topic": t["edid"], "subtype": t["subtype_code"], "how": how,
                             "info": f"{info['form_id'] & 0xFFFFFF:08X}", "number": r["number"], "text": text,
                             "voice_type": voice_edid, "conditions": conds, "start": start, "why": why[:4],
-                            "player_sex": sex})
+                            "player_sex": sex, "fallback": any(w.endswith(" fallback") for w in why)})
+    # Skyrim's generic greetings (skyrimdialog.FALLBACK, 2026-12-08) play when the NPC has no more specific one: kept
+    # only for an NPC whose other greetings all stayed out (Elda Early-Dawn's "Yeah? What?"); the NPCs converted before
+    # keep exactly their lines
+    if any(not r.get("fallback") for r in out):
+        dropped = [r for r in out if r.get("fallback")]
+        if dropped and skipped is not None:
+            skipped["generic_greetings_not_needed"] = len(dropped)
+        out = [r for r in out if not r.get("fallback")]
     return out
 
 

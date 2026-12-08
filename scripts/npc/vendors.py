@@ -86,7 +86,7 @@ def answer_lines(npc, voice_edid, topic, world, texts, files, skyrimdialog):
     # the quest's dialogue conditions (DialogueGeneric: function 700 == 0, not modelled, and GetIsVoiceType
     # DefaultNPCVoiceTypes) with the INFO's: the ones skyrimdialog cannot decide at all ('unknown') left out
     qconds = [c for c in world.quest_conditions.get(quest, [])
-              if skyrimdialog.evaluate(c, npc, world)[1] != "unknown"]
+              if skyrimdialog.evaluate(c, npc, world)[1] not in ("unknown", "fallback")]
     for info in topic["infos"]:
         if skyrimdialog.speaks(info, npc["form_id"], npc.get("voice")) is None:
             continue
