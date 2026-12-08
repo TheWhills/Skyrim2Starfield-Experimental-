@@ -24,7 +24,7 @@
 #     watchtowers, Rorikstead, Whitewatch); the Riverwood build places them, and the gate guards and the stables guard
 #     outside the gate, each at its Skyrim post. FO4Port.esm then masters S2SGuards.esm: MO2 must load S2SWeapons.esm
 #     and S2SGuards.esm before FO4Port.esm (checked below).
-# -NoRiverwood / -NoWhiterun skip a build; -ListOnly stops after step 1.
+# -NoRiverwood skips Riverwood's build, -NoWhiterun the towns' builds; -ListOnly stops after step 1.
 # 2026-12-08 (owner: "can we do the npcs for the other city", then "just go down the list"): -Town Solitude / Windhelm /
 #     Riften / Markarth does another walled city the same way. Step 1 lists its interiors before they are built (the
 #     ones riverwood_doors.ps1 -FromWorld <Town>World -Depth 1 converts; for Whiterun the same 26 as built, verified);
@@ -34,8 +34,13 @@
 #     guards in S2SGuards.esm (guard_convert.py --town-npcs, once per town built); the guards' Skyrim greetings are
 #     Whiterun Hold's only for now, other towns' guards are silent. Needs the city staged (tools\owner\cities.ps1).
 #   powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1 -Town Solitude
+# 2026-12-08 (owner: "if anything ever needs to be rebuilt it will be much faster?"): -Town All rebuilds every town in
+#     one run: each town's list, then ONE outfit run, ONE face_fit run and ONE guards run for all of them, then Riverwood
+#     and each town's interiors (before: one whole run per town, the outfits / faces / guards redone in each). The step
+#     times print at the end (docs/ai/optimization.md has the measured before / after).
+#   powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1 -Town All
 param(
-    [ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth")][string]$Town = "Whiterun",
+    [ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth", "All")][string]$Town = "Whiterun",
     [string]$SKY = "C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data",
     [string]$SF = "D:\SteamLibrary\steamapps\common\Starfield",
     [string]$Work = "C:\Modding\work\s2s\whiterun_npcs",
@@ -62,22 +67,53 @@ $Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $Repo
 $env:PYTHONUNBUFFERED = "1"
 function Fail($m) { Write-Host $m -ForegroundColor Red; exit 1 }
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$stepTimes = [ordered]@{}
+$lastStep = $null; $lastAt = 0
+function Step($name) {
+    # each step's time, printed at the end (2026-12-08: the measured before / after of -Town All)
+    if ($lastStep) { $stepTimes[$lastStep] = $clock.Elapsed.TotalSeconds - $script:lastAt }
+    $script:lastStep = $name; $script:lastAt = $clock.Elapsed.TotalSeconds
+    Write-Host $name -ForegroundColor Cyan
+}
+function Times {
+    if ($lastStep) { $stepTimes[$lastStep] = $clock.Elapsed.TotalSeconds - $script:lastAt; $script:lastStep = $null }
+    Write-Host "step times:"
+    foreach ($k in $stepTimes.Keys) { Write-Host ("{0,8:N0} s  {1}" -f $stepTimes[$k], $k) }
+    Write-Host ("all: {0:N0} s" -f $clock.Elapsed.TotalSeconds)
+}
 # each town's city navmesh area: Skyrim's <Town>World navmesh covers these cells (verified 2026-12-08, Skyrim.esm:
 # Whiterun x 4..7 y -3..0, Solitude -17..-13 / 24..27, Windhelm 31..34 / 8..10, Riften 41..43 / -25..-23, Markarth
 # -44..-43 / -1..1); -NavRadius 2 around these covers each
-$NavAround = @{ Whiterun = "6,-1"; Solitude = "-15,25"; Windhelm = "32,9"; Riften = "42,-24"; Markarth = "-43,0" }[$Town]
-$World = "$($Town)World"
-$lowTown = $Town.ToLower()
-if ($Town -ne "Whiterun") {
-    if (-not $PSBoundParameters.ContainsKey("Work")) { $Work = "C:\Modding\work\s2s\$($lowTown)_npcs" }
-    if (-not $PSBoundParameters.ContainsKey("Interiors")) { $Interiors = "C:\Modding\work\s2s\$($lowTown)_interiors" }
-    if (-not $PSBoundParameters.ContainsKey("City")) { $City = "C:\Modding\staging\sky_$($lowTown)world" }
-    $NoRiverwood = $true
+$NavAt = @{ Whiterun = "6,-1"; Solitude = "-15,25"; Windhelm = "32,9"; Riften = "42,-24"; Markarth = "-43,0" }
+$AllTowns = @("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth")
+$Towns = @(if ($Town -eq "All") { $AllTowns } else { $Town })
+$bound = $PSBoundParameters
+function Get-TownDirs($name) {
+    # a town's folders: Whiterun's are this script's -Work / -Interiors / -City (their defaults); another town's are
+    # C:\Modding\work\s2s\<town>_npcs / _interiors and C:\Modding\staging\sky_<town>world, or -Work / -Interiors /
+    # -City when it is the only town of the run
+    $low = $name.ToLower()
+    $d = @{ Name = $name; World = "$($name)World"; Nav = $NavAt[$name]
+            Work = "C:\Modding\work\s2s\$($low)_npcs"; Interiors = "C:\Modding\work\s2s\$($low)_interiors"
+            City = "C:\Modding\staging\sky_$($low)world" }
+    if ($name -eq "Whiterun") { $d.Work = $Work; $d.Interiors = $Interiors; $d.City = $City }
+    elseif ($Towns.Count -eq 1) {
+        if ($bound.ContainsKey("Work")) { $d.Work = $Work }
+        if ($bound.ContainsKey("Interiors")) { $d.Interiors = $Interiors }
+        if ($bound.ContainsKey("City")) { $d.City = $City }
+    }
+    $d
 }
-if (-not (Test-Path (Join-Path $City "formids.json"))) { Fail "no staged $World at $City (tools\owner\cities.ps1 -Cities $World first)" }
-# every town's list (town_npcs.json): guard_convert.py keeps all their guards in S2SGuards.esm
-$townLists = @(@($Work) + @("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth" | ForEach-Object {
-        if ($_ -eq "Whiterun") { "C:\Modding\work\s2s\whiterun_npcs" } else { "C:\Modding\work\s2s\$($_.ToLower())_npcs" } }) |
+$dirs = [ordered]@{}
+foreach ($t in $Towns) {
+    $dirs[$t] = Get-TownDirs $t
+    if (-not (Test-Path (Join-Path $dirs[$t].City "formids.json"))) {
+        Fail "no staged $($dirs[$t].World) at $($dirs[$t].City) (tools\owner\cities.ps1 -Cities $($dirs[$t].World) first)"
+    }
+}
+# every town's list (town_npcs.json), this run's and the ones built before: guard_convert.py keeps all their guards
+$townLists = @(@($AllTowns | ForEach-Object { if ($dirs.Contains($_)) { $dirs[$_].Work } else { (Get-TownDirs $_).Work } }) |
     ForEach-Object { Join-Path $_ "town_npcs.json" } | Select-Object -Unique)
 if (-not $ListOnly -and (Get-Process Starfield -ErrorAction SilentlyContinue)) {
     Fail "Starfield is running: close it, then run again (fits already made are kept)"
@@ -85,7 +121,6 @@ if (-not $ListOnly -and (Get-Process Starfield -ErrorAction SilentlyContinue)) {
 $mods = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods"
 $face = "$mods\S2S Face Test"
 if (-not (Test-Path (Join-Path (Split-Path $Races) "race_heads.json"))) { $Races = "$mods\S2S Race Test\S2SRaceTest.esm" }
-New-Item -ItemType Directory -Force $Work | Out-Null
 
 # the children mods, found as docs/OWNER-SETUP.md 7k does
 $skymods = "$env:LOCALAPPDATA\ModOrganizer\Skyrim Special Edition\mods"; $childmods = "C:\Modding\work\child mods"
@@ -95,18 +130,29 @@ $rrsc47 = @(Get-ChildItem $skymods, $childmods -Directory -ErrorAction SilentlyC
 $ks = @(Get-ChildItem -LiteralPath $childmods -Recurse -Depth 4 -Filter "KS*Hairdo*.es?" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch "SMP|Wigs" } | ForEach-Object DirectoryName | Select-Object -Unique)
 $skyargs = @("--skyrim-mods-dir", $skymods); foreach ($m in @($ks) + @($rsc, $rrsc, $rrsc47)) { if ($m) { $skyargs += "--skyrim-mod"; $skyargs += $m } }
 
-Write-Host "1. who lives in $Town, and what is missing" -ForegroundColor Cyan
-# Whiterun's list also has Whiterun Hold's guards outside (Riverwood, the farms, the watchtowers), placed by Riverwood's build
-$outside = @(); if ($Town -eq "Whiterun") { $outside = @("--outside-guards", "Tamriel") }
-& python -I scripts\npc\town_npcs.py --skyrim-data $SKY --work $Interiors --from-world $World --exterior $City `
-    --clothes "$mods\S2S Clothes" --faces "$face\faces.json" --out $Work @outside @skyargs |
-    Select-String -Pattern "^(Status|New items|Items already|Adults whose|Children per|-Actors)"
-if ($LASTEXITCODE -ne 0) { Fail "town_npcs" }
-$plan = (Get-Content (Join-Path $Work "town_npcs.json") -Raw | ConvertFrom-Json).plan
-if ($ListOnly) { Write-Host "-> $Work\town_npcs.md"; exit 0 }
+$plans = @{}; $rows = @{}
+foreach ($t in $Towns) {
+    $d = $dirs[$t]
+    New-Item -ItemType Directory -Force $d.Work | Out-Null
+    Step "1. who lives in $t, and what is missing"
+    # Whiterun's list also has Whiterun Hold's guards outside (Riverwood, the farms, the watchtowers), placed by Riverwood's build
+    $outside = @(); if ($t -eq "Whiterun") { $outside = @("--outside-guards", "Tamriel") }
+    & python -I scripts\npc\town_npcs.py --skyrim-data $SKY --work $d.Interiors --from-world $d.World --exterior $d.City `
+        --clothes "$mods\S2S Clothes" --faces "$face\faces.json" --out $d.Work @outside @skyargs |
+        Select-String -Pattern "^(Status|New items|Items already|Adults whose|Children per|-Actors)"
+    if ($LASTEXITCODE -ne 0) { Fail "town_npcs ($t)" }
+    $doc = Get-Content (Join-Path $d.Work "town_npcs.json") -Raw | ConvertFrom-Json
+    $plans[$t] = $doc.plan; $rows[$t] = @($doc.npcs)
+    if ($ListOnly) { Write-Host "-> $($d.Work)\town_npcs.md" }
+}
+if ($ListOnly) { exit 0 }
+$allPlans = @($Towns | ForEach-Object { $plans[$_] })
+$allRows = @($Towns | ForEach-Object { $rows[$_] })
 
-Write-Host "2. outfits not converted yet ($($plan.new_items.Count) new items; converted ones reused)" -ForegroundColor Cyan
-$adults = @($plan.item_convert_npcs)
+$newItems = @($allPlans | ForEach-Object { @($_.new_items) } | Select-Object -Unique)
+Step "2. outfits not converted yet ($($newItems.Count) new items; converted ones reused)"
+# one item_convert run for every town's adults (2026-12-08: -Town All), one for the guards' outfits, one for children
+$adults = @($allPlans | ForEach-Object { @($_.item_convert_npcs) } | Select-Object -Unique)
 if ($adults.Count -gt 0) {
     $ia = @(); foreach ($n in $adults) { $ia += @("--npc", $n) }
     & python -I scripts\armor\item_convert.py --skyrim-data $SKY --starfield $SF --out "$mods\S2S Clothes" --reuse-staged @ia
@@ -116,14 +162,15 @@ if ($adults.Count -gt 0) {
 # Whiterun helmet ArmorGuardHelmetFullWhiterun comes through OutfitListHoldGuardHelmetsWhiterun); their other items are
 # reused. 2026-12-07: no --helmets any more - that sent the helmet through the body-armour fit (the face showed through
 # its face guard); head gear now goes item_convert's default helmet path (helmet_pack: worn like Starfield's hats)
-$guardOutfits = @((Get-Content (Join-Path $Work "town_npcs.json") -Raw | ConvertFrom-Json).npcs |
-    Where-Object { $_.status -eq "guard" -and $_.outfit -and $_.outfit.edid } | ForEach-Object { $_.outfit.edid } | Select-Object -Unique)
+$guardOutfits = @($allRows | Where-Object { $_.status -eq "guard" -and $_.outfit -and $_.outfit.edid } |
+    ForEach-Object { $_.outfit.edid } | Select-Object -Unique)
 if ($guardOutfits.Count -gt 0) {
     $go = @(); foreach ($o in $guardOutfits) { $go += @("--outfit", $o) }
     & python -I scripts\armor\item_convert.py --skyrim-data $SKY --starfield $SF --out "$mods\S2S Clothes" --reuse-staged @go
     if ($LASTEXITCODE -ne 0) { Fail "item_convert (guards' helmets)" }
 }
-$kids = @(); foreach ($p in $plan.item_convert_child_npcs.PSObject.Properties) { $kids += @($p.Value) }
+$kids = @(); foreach ($p in $allPlans) { foreach ($k in $p.item_convert_child_npcs.PSObject.Properties) { $kids += @($k.Value) } }
+$kids = @($kids | Select-Object -Unique)
 if ($kids.Count -gt 0) {
     # every child race through Skyrim's NordRaceChild addons, as Riverwood's children (their items are the same meshes)
     $ic = @(); foreach ($n in $kids) { $ic += @("--npc", $n) }
@@ -131,28 +178,62 @@ if ($kids.Count -gt 0) {
     if ($LASTEXITCODE -ne 0) { Fail "item_convert (children)" }
 }
 
-Write-Host "3. faces, hair, outfits, voices: the NPCs fitted before first, then $Town's ($($plan.face_fit_npcs.Count))" -ForegroundColor Cyan
-$townRows = (Get-Content (Join-Path $Work "town_npcs.json") -Raw | ConvertFrom-Json).npcs
+# ffmpeg and Wwise for the voice lines (steps 2b and 3b)
+$ffmpegG = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+if (-not $ffmpegG) {
+    $ffmpegG = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe" -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+$wwiseG = "C:\Audiokinetic\Wwise_2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe"
+# 2b. the townsfolk's own Skyrim lines (2026-12-08, owner: people "have starfield voices too"; Elda Early-Dawn spoke
+# only her trade line, which the town build converts itself): skyrim_voice.py for every NPC a town places (guards:
+# guard_voice.py, 3b) not converted yet. Its lines.json holds only the NPCs of its last run, so the run lists the ones
+# converted before as well (their audio is reused, not converted again). face_fit (3) attaches them.
+$voiceDir = "C:\Modding\work\voice"
+$voiceDone = @()
+if (Test-Path "$voiceDir\lines.json") { $voiceDone = @((Get-Content "$voiceDir\lines.json" -Raw | ConvertFrom-Json).npcs | ForEach-Object npc) }
+$voiceWant = @(foreach ($t in $Towns) {
+    $townGuards = @($rows[$t] | Where-Object { $_.status -eq "guard" } | ForEach-Object edid)
+    @($plans[$t].actors) | Where-Object { $_ -and $townGuards -notcontains $_ }
+})
+$voiceNew = @($voiceWant | Where-Object { $voiceDone -notcontains $_ } | Select-Object -Unique)
+if ($voiceNew.Count -gt 0) {
+    Step "2b. Skyrim voice lines for $($voiceNew.Count) NPCs (the $($voiceDone.Count) converted before are kept)"
+    if ($ffmpegG -and (Test-Path $wwiseG)) {
+        $va = @(); foreach ($n in (@($voiceDone) + $voiceNew | Select-Object -Unique)) { $va += @("--npc", $n) }
+        & python -I scripts\npc\skyrim_voice.py --skyrim-data $SKY --out $voiceDir @va --ffmpeg $ffmpegG --starfield $SF --wwise $wwiseG --lips |
+            Select-String -Pattern "^report|error"
+        if ($LASTEXITCODE -ne 0) { Fail "skyrim_voice" }
+    } else {
+        Write-Host "no ffmpeg / Wwise found: $($voiceNew.Count) NPCs keep Starfield's voices" -ForegroundColor Yellow
+    }
+}
+
+# one face_fit run for every town (2026-12-08: -Town All): each plan lists the NPCs fitted before first (faces.json's
+# order: their record ids stay), then its town's new ones
+$faceNpcs = @($allPlans | ForEach-Object { @($_.face_fit_npcs) } | Select-Object -Unique)
+Step "3. faces, hair, outfits, voices: the NPCs fitted before first, then $($Towns -join ', ')'s ($($faceNpcs.Count))"
 # every child fitted before keeps its child shape (2026-12-08: a run for one town fits every town's NPCs again from
 # the cache; without this another town's children would be fitted as adults)
 $fittedChildren = @()
 if (Test-Path "$face\faces.json") {
     $fittedChildren = @((Get-Content "$face\faces.json" -Raw | ConvertFrom-Json).npcs | Where-Object { $_.child } | ForEach-Object edid)
 }
-$children = @("Frodnar", "Dorthe") + $fittedChildren + @($townRows | Where-Object { $_.status -eq "child" } | ForEach-Object edid)
-$fa = @(); foreach ($n in $plan.face_fit_npcs) { $fa += @("--npc", $n) }
+$children = @("Frodnar", "Dorthe") + $fittedChildren + @($allRows | Where-Object { $_.status -eq "child" } | ForEach-Object edid)
+$fa = @(); foreach ($n in $faceNpcs) { $fa += @("--npc", $n) }
 foreach ($n in ($children | Select-Object -Unique)) { $fa += @("--child-shape-npc", $n) }
 foreach ($n in (($ShapeNpcs -join ",").Split(",") | Where-Object { $_.Trim() })) { $fa += @("--shape-npc", $n.Trim()) }
 & python -I scripts\npc\face_fit.py --skyrim-data $SKY --starfield $SF --out $face @fa --test-plugin `
     --hairs-plugin "$mods\S2S Skyrim Hairs\S2SSkyrimHairs.esm" --items-plugin "$mods\S2S Clothes\S2SClothes.esm" `
     --outfits-plugin "$mods\S2S Armor Test\S2SArmorTest.esm" --beard-map C:\Modding\work\beards\beard_match.json `
-    --voice-lines C:\Modding\work\voice --races-plugin $Races `
+    --voice-lines $voiceDir --races-plugin $Races `
     --texconv C:\Modding\tools\texconv.exe @skyargs
 if ($LASTEXITCODE -ne 0) { Fail "face_fit" }
 
 $guardFaces = ""
-if (@($plan.guards).Count -gt 0) {
-    Write-Host "3b. guards ($(@($plan.guards).Count)): $(@($plan.guards) -join ', ')" -ForegroundColor Cyan
+$guards = @($allPlans | ForEach-Object { @($_.guards) } | Select-Object -Unique)
+if ($guards.Count -gt 0) {
+    Step "3b. guards ($($guards.Count)): $($guards -join ', ')"
     $ga = @("--skyrim-data", $SKY, "--starfield", $SF, "--faces", "$face\faces.json", "--clothes", "$mods\S2S Clothes",
             "--out", "$mods\S2S Guards")
     foreach ($t in $townLists) { if (Test-Path $t) { $ga += @("--town-npcs", $t) } }
@@ -161,18 +242,12 @@ if (@($plan.guards).Count -gt 0) {
     # their Skyrim greetings (2026-12-07, owner: "none of them have voicelines"; docs/npc/guards.md stage 3): the lines
     # of DialogueGuardsGeneral / DialogueWhiterun a Whiterun guard says at the start of a game, per guard voice,
     # converted as the townsfolk's (ffmpeg, Wwise, lips; reused when already there)
-    $ffmpegG = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
-    if (-not $ffmpegG) {
-        $ffmpegG = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe" -ErrorAction SilentlyContinue |
-            Select-Object -First 1 -ExpandProperty FullName
-    }
-    $wwiseG = "C:\Audiokinetic\Wwise_2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe"
-    if ($Town -ne "Whiterun") {
-        # the greetings are picked for Whiterun Hold (guard_voice.py's location and quests); this town's guards get none
-        Write-Host "guards: Skyrim greetings are Whiterun Hold's only for now; $Town's guards are silent" -ForegroundColor Yellow
+    if (-not $dirs.Contains("Whiterun")) {
+        # the greetings are picked for Whiterun Hold (guard_voice.py's location and quests); other towns' guards get none
+        Write-Host "guards: Skyrim greetings are Whiterun Hold's only for now; $($Towns -join ', ')'s guards are silent" -ForegroundColor Yellow
     } elseif ($ffmpegG -and (Test-Path $wwiseG)) {
         # each guard's own lines (--guards-from: Riverwood's guards are not in GuardFactionWhiterun, so no shop tips)
-        & python -I scripts\npc\guard_voice.py --skyrim-data $SKY --out $GuardVoice --guards-from (Join-Path $Work "town_npcs.json") `
+        & python -I scripts\npc\guard_voice.py --skyrim-data $SKY --out $GuardVoice --guards-from (Join-Path $dirs["Whiterun"].Work "town_npcs.json") `
             --ffmpeg $ffmpegG --starfield $SF --wwise $wwiseG --lips
         if ($LASTEXITCODE -ne 0) { Fail "guard_voice" }
     } else {
@@ -196,34 +271,50 @@ if ($guardFaces) {
         }
     }
 }
-if (-not $NoRiverwood) {
-    Write-Host "4a. Riverwood (after face_fit; beds now along x), and the guards outside the city" -ForegroundColor Cyan
+# 3c. every town plugin built before takes the new face records (2026-12-08, owner: Gerdur, Embry, Anoriath, Irileth
+# "in a spacesuit", then "why do we always have to rebuild EVERYTHING"): a town plugin holds an override of each face
+# NPC it places; face_fit numbers its head / hair / outfit / voice records by position, so a later run left the old
+# overrides pointing at other records. refresh_town_npcs.py rewrites only those overrides (the face record, the town's
+# schedule / factions / flags kept; verified on Markarth: no change where nothing was stale) - seconds, not a rebuild
+Step "3c. town plugins built before: their face NPCs brought up to date"
+$townPlugins = @(@("$SF\Data\FO4Port.esm") + @($AllTowns | ForEach-Object { "$SF\Data\Skyrim$($_).esm" }) | Where-Object { Test-Path $_ })
+if ($townPlugins.Count -gt 0) {
+    & python -I scripts\npc\refresh_town_npcs.py --face "$face\S2SFaceTest.esm" @townPlugins
+    if ($LASTEXITCODE -ne 0) { Write-Host "refresh: some NPCs link into a master their town lacks: rebuild that town (above)" -ForegroundColor Yellow }
+}
+# Riverwood's build places Whiterun Hold's guards outside the city: rebuilt with Whiterun, not for another town
+if ($dirs.Contains("Whiterun") -and -not $NoRiverwood) {
+    Step "4a. Riverwood (after face_fit; beds now along x), and the guards outside the city"
     $ra = @("-Find", "^Riverwood")
     if ($guardFaces) {
-        $ra += @("-GuardFaces", $guardFaces, "-PostsElsewhere", "WhiterunWorld", "-MoreActors", (@($plan.outside_actors) -join ","))
+        $ra += @("-GuardFaces", $guardFaces, "-PostsElsewhere", "WhiterunWorld", "-MoreActors", (@($plans["Whiterun"].outside_actors) -join ","))
     }
     & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") @ra -Navmesh -Furniture -Items
     if ($LASTEXITCODE -ne 0) { Fail "Riverwood build" }
 }
-if (-not $NoWhiterun -and $Town -ne "Whiterun") {
-    Write-Host "4b. $Town's interiors with its people (Skyrim$Town.esm)" -ForegroundColor Cyan
-    # as whiterun_interiors.ps1: the interiors with load doors into the city and one door further, their furniture,
-    # items, containers, the city's navmesh and outdoor furniture / items around -NavAround; the guards whose post is
-    # in Tamriel are another build's
-    $ta = @("-Plugin", "Skyrim$Town.esm", "-FromWorld", $World, "-Depth", "1", "-Exterior", $City, "-Work", $Interiors,
-            "-NavWorld", $World, "-NavAround", $NavAround, "-NavRadius", "2", "-Actors", (@($plan.actors) -join ","))
-    if ($guardFaces) { $ta += @("-GuardFaces", $guardFaces, "-PostsElsewhere", "Tamriel") }
-    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") @ta -NoSpin -Furniture -Items -Navmesh
-    if ($LASTEXITCODE -ne 0) { Fail "$Town build" }
-    Write-Host "`nDone. In MO2: refresh, tick Skyrim$Town.esm (after SkyrimWhiterun.esm); in game walk into $Town through its gate." -ForegroundColor Green
-    exit 0
+$built = @()
+foreach ($t in $Towns) {
+    if ($NoWhiterun) { break }
+    $d = $dirs[$t]
+    if ($t -eq "Whiterun") {
+        Step "4b. Whiterun with its people"
+        $wa = @("-Actors", (@($plans[$t].actors) -join ","))
+        if ($guardFaces) { $wa += @("-GuardFaces", $guardFaces) }
+        & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "whiterun_interiors.ps1") @wa
+        if ($LASTEXITCODE -ne 0) { Fail "Whiterun build" }
+    } else {
+        Step "4b. $t's interiors with its people (Skyrim$t.esm)"
+        # as whiterun_interiors.ps1: the interiors with load doors into the city and one door further, their furniture,
+        # items, containers, the city's navmesh and outdoor furniture / items around -NavAround; the guards whose post
+        # is in Tamriel are another build's
+        $ta = @("-Plugin", "Skyrim$t.esm", "-FromWorld", $d.World, "-Depth", "1", "-Exterior", $d.City, "-Work", $d.Interiors,
+                "-NavWorld", $d.World, "-NavAround", $d.Nav, "-NavRadius", "2", "-Actors", (@($plans[$t].actors) -join ","))
+        if ($guardFaces) { $ta += @("-GuardFaces", $guardFaces, "-PostsElsewhere", "Tamriel") }
+        & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") @ta -NoSpin -Furniture -Items -Navmesh
+        if ($LASTEXITCODE -ne 0) { Fail "$t build" }
+    }
+    $built += "Skyrim$t.esm"
 }
-if (-not $NoWhiterun) {
-    Write-Host "4b. Whiterun with its people" -ForegroundColor Cyan
-    $wa = @("-Actors", (@($plan.actors) -join ","))
-    if ($guardFaces) { $wa += @("-GuardFaces", $guardFaces) }
-    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "whiterun_interiors.ps1") @wa
-    if ($LASTEXITCODE -ne 0) { Fail "Whiterun build" }
-}
-Write-Host "`nDone. In game (MO2 refresh first): coc SKY_TamrielRiverwoodSpawn for Riverwood's beds; Whiterun through its gate." -ForegroundColor Green
-if ($guardFaces) { Write-Host "Guards: 'S2S Guards' enabled in MO2 (after S2S Face Test, before FO4Port.esm); Whiterun's guards at their posts, the gate guards outside the gate; Riverwood's, the farms' and the watchtowers' at theirs." -ForegroundColor Green }
+Times
+Write-Host "`nDone. In MO2: refresh (F5); $($built -join ', ') ticked, the cities after SkyrimWhiterun.esm. In game: Riverwood (coc SKY_TamrielRiverwoodSpawn), each city through its gate." -ForegroundColor Green
+if ($guardFaces) { Write-Host "Guards: 'S2S Guards' enabled in MO2 (after S2S Face Test, before FO4Port.esm); each town's guards at their posts, Whiterun Hold's outside the walls." -ForegroundColor Green }
