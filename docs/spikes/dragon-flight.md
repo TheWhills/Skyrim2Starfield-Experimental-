@@ -351,6 +351,11 @@ class names, plain names). Output read from the owner's install; labels per docs
   resolve) or because the SwimmerA-based wrapper itself stops it (its two assigns are only look-at limits and blend
   times, verified). Next: wolf B embeds RunForward (forward motion, in the set): sliding forward all the time = our
   clip's motion is used (gate 1 passes); and a plain-wrapper wolf (no node of ours) as the control for the wrapper.
+* **Gate 1n (built and installed 2026-12-07 21:52):** wolf B embed-merge with RunForward; wolf C (slot 5, NPC 0x817)
+  the plain QuadrupedA wrapper (SwimmerA-based, no node of ours) over Creature_NonStrafing. CK run (verified): wolf
+  C's AnimEventInfo / ClipGeneratorData 2613819908 and set 5789627587047963140 (114 clips) written. Readings: wolf C
+  stands still = the wrapper stops travel (our node not to blame); wolf C runs and wolf B slides forward all the time
+  = our clip's motion is used (gate 1 passes); wolf C runs and wolf B still stands = our clip does not resolve.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
