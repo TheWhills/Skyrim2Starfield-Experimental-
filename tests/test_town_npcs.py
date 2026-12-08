@@ -117,6 +117,12 @@ class BuildScriptTests(unittest.TestCase):
         self.assertIn('foreach ($t in $townLists) { if (Test-Path $t) { $ga += @("--town-npcs", $t) } }', ps)
         self.assertIn("Where-Object { $_.child }", ps)                 # children fitted before keep their shape
         self.assertIn('"-Plugin", "Skyrim$Town.esm", "-FromWorld", $World', ps)
+        # PowerShell's names ignore case: $town (the list) once took -Town's ValidateSet and stopped the Solitude run
+        import re
+        spellings = {}
+        for m in re.finditer(r"[$]([A-Za-z_][A-Za-z0-9_]*)", ps):
+            spellings.setdefault(m.group(1).lower(), set()).add(m.group(1))
+        self.assertEqual({k: v for k, v in spellings.items() if len(v) > 1}, {})
 
     def test_whiterun_build_places_npcs_and_the_city_navmesh(self):
         with open(os.path.join(ROOT, "tools", "owner", "whiterun_interiors.ps1"), encoding="utf-8") as fh:

@@ -132,14 +132,14 @@ if ($kids.Count -gt 0) {
 }
 
 Write-Host "3. faces, hair, outfits, voices: the NPCs fitted before first, then $Town's ($($plan.face_fit_npcs.Count))" -ForegroundColor Cyan
-$town = (Get-Content (Join-Path $Work "town_npcs.json") -Raw | ConvertFrom-Json).npcs
+$townRows = (Get-Content (Join-Path $Work "town_npcs.json") -Raw | ConvertFrom-Json).npcs
 # every child fitted before keeps its child shape (2026-12-08: a run for one town fits every town's NPCs again from
 # the cache; without this another town's children would be fitted as adults)
 $fittedChildren = @()
 if (Test-Path "$face\faces.json") {
     $fittedChildren = @((Get-Content "$face\faces.json" -Raw | ConvertFrom-Json).npcs | Where-Object { $_.child } | ForEach-Object edid)
 }
-$children = @("Frodnar", "Dorthe") + $fittedChildren + @($town | Where-Object { $_.status -eq "child" } | ForEach-Object edid)
+$children = @("Frodnar", "Dorthe") + $fittedChildren + @($townRows | Where-Object { $_.status -eq "child" } | ForEach-Object edid)
 $fa = @(); foreach ($n in $plan.face_fit_npcs) { $fa += @("--npc", $n) }
 foreach ($n in ($children | Select-Object -Unique)) { $fa += @("--child-shape-npc", $n) }
 foreach ($n in (($ShapeNpcs -join ",").Split(",") | Where-Object { $_.Trim() })) { $fa += @("--shape-npc", $n.Trim()) }
