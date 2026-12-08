@@ -197,8 +197,8 @@ def main(argv=None):
             print(f"{t}: not there, skipped")
             continue
         r = refresh(t, src, write=not a.check, face=recs)
-        what = "refreshed" if r["written"] else ("stale" if r["stale"] else "up to date")
-        print(f"{r['plugin']}: {r['overrides']} {kind}, {len(r['stale'])} {what}"
+        what = "refreshed" if r["written"] else "stale"
+        print(f"{r['plugin']}: {r['overrides']} {kind}, " + (f"{len(r['stale'])} {what}" if r["stale"] else "all up to date")
               + (f" ({', '.join(r['stale'][:8])}{' ...' if len(r['stale']) > 8 else ''})" if r["stale"] else "")
               + (f"; {r['note']}" if r.get("note") else ""))
         for n, m in r["kept"].items():

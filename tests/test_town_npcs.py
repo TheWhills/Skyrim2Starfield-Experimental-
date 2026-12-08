@@ -132,6 +132,9 @@ class BuildScriptTests(unittest.TestCase):
         self.assertIn('foreach ($q in @("DialogueGuardsGeneral", "Dialogue$tn", "DialogueGuardsHBlocker"))', ps)
         self.assertIn('if (Test-Path (Join-Path $gvOut "lines.json")) { $ga += @("--voice-lines", $gvOut) }', ps)
         self.assertNotIn("Skyrim greetings are Whiterun Hold's only for now", ps)
+        # Whiterun's commander speaks MaleCommander: every town's pick takes its guards' face voices, Whiterun's too
+        self.assertLess(ps.index('$vo = @("MaleGuard=EncGuardImperialM05MaleGuard"'), ps.index("guards' greetings: $tn"))
+        self.assertNotIn('if ($tn -ne "Whiterun") {\n                $vo', ps)
         # PowerShell's names ignore case: $town (the list) once took -Town's ValidateSet and stopped the Solitude run
         import re
         spellings = {}

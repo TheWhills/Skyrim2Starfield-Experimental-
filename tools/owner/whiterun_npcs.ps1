@@ -265,9 +265,12 @@ if ($guards.Count -gt 0) {
                 $speaker = @($tGuards | Where-Object { $_ -like "Guard*" }) + $tGuards | Select-Object -First 1
                 $gva += @("--location", "$($tn)Location", "--speaker", $speaker)
                 foreach ($q in @("DialogueGuardsGeneral", "Dialogue$tn", "DialogueGuardsHBlocker")) { $gva += @("--quest", $q) }
-                $vo = @(@("MaleGuard", "MaleNordCommander") + @($tGuards | ForEach-Object { $faceVoices[$_] } | Where-Object { $_ }) | Select-Object -Unique)
-                foreach ($v in $vo) { $gva += @("--voice", $v) }
             }
+            # guard_voice.py's two (each with the Skyrim NPC that speaks it), then the other voices this town's guards'
+            # faces have (Whiterun's commander CWFieldCOImperialWhiterun: MaleCommander, 0 lines with the two alone)
+            $vo = @("MaleGuard=EncGuardImperialM05MaleGuard", "MaleNordCommander=EncGuardImperialM01MaleNordCommander")
+            $vo += @($tGuards | ForEach-Object { $faceVoices[$_] } | Where-Object { $_ -and $_ -notin @("MaleGuard", "MaleNordCommander") } | Select-Object -Unique)
+            foreach ($v in $vo) { $gva += @("--voice", $v) }
             Write-Host "guards' greetings: $tn" -ForegroundColor Cyan
             & python -I scripts\npc\guard_voice.py @gva --ffmpeg $ffmpegG --starfield $SF --wwise $wwiseG --lips |
                 Select-String -Pattern "greetings|per guard|report"

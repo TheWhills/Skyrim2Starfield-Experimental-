@@ -764,4 +764,13 @@ her trade line but nothing else.
   'fallback': skyrim_voice keeps those lines only for an NPC with no other greeting (Skyrim plays its low-priority
   generic greetings when nothing more specific applies); vendors.py leaves them out as before. Riften's jarl lines
   (function 606, the hold's ruler) stay out.
+- **Verified (owner: "other guards dont have voices?"; built and installed 16:03, Starfield closed):** the guards'
+  greetings had been picked for Whiterun Hold only, so the 65 guards of the four cities had none. whiterun_npcs.ps1 3b
+  now picks per town (its location, DialogueGuardsGeneral + Dialogue<Town> + DialogueGuardsHBlocker, its own guards,
+  the voices its guards' faces have) into voice_guards_<town>; guard_convert joins the folders. Picks: Solitude
+  MaleGuard / MaleNordCommander 21, MaleSoldier 8, MaleCommander 2; Windhelm 24 per voice (FemaleNord too); Riften 17;
+  Markarth 14, MaleCommoner 0 (no audio). S2SGuards.esm: 90 of 91 guards greet (lines per guard 2-24, 135 .wem); the
+  one without is TreasCorpseMarkarthGuard, a corpse. The five civil-war commanders have 2 lines each (their voices'
+  lines are mostly quest ones). Guard ids kept: the refresh afterwards found all six town plugins up to date.
+  Run: 24 min, of it face_fit 987 s (nothing changed for it; the script has no switch to skip it), guards 385 s.
 - **Unresolved:** in game after the refresh and the voice run.
