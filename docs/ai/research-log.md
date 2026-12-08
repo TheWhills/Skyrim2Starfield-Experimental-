@@ -792,3 +792,17 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
 - Correction (owner: "i thought we had it as a weapon now?"): the left blade is a native LeftHand weapon on the
   unmerged branch claude/left-hand-copy-test, not main's ARMO; that branch verified that a BothHands weapon is bumped by
   a LeftHand equip and sets per-hand slots in memory. README updated.
+
+## 2026-12-08 In-game probe: hand requests refused by the caster's cast check
+- **verified** (S2SCombat.log 17:37-17:38, Numpad 1/3 with 0021C90D, sheathed and drawn): every RequestCast returned
+  false, state None -> None, the caster made on demand; the player heard a sound each time.
+- **verified** (Ghidra, Starfield.exe 1.16.244): RequestCast 0x141756e70 sets state 1, then calls vtable +0x20
+  (0x141747ac0), which runs the cast check vtable +0x58 (0x141746f30); on failure 0x1417453e0 interrupts with a reason
+  (for the player, 0x141a52790 gets the reason: the fail feedback) and the request returns false.
+- **verified**: reason strings (0x1404fc490) are Skyrim's 1-7 (magicka, power once a day, ranged under water, multiple
+  casts, item charge, casting while shouting, shouting while casting) plus 8 "Insufficient Star Power".
+- **verified**: the cost actor value (0x14176bb20) for spell types 0 and 3 is default object +0x4a0, the one whose
+  shortfall gives reason 8, so plain spells spend star power; staff/scroll types use +0x158 / +0x238 (reason 5).
+- **unresolved**: which part of the check fails for 0021C90D (cost, or a per-effect archetype check at 0x145fb4e00).
+  The probe now logs the check's reason, the cost and the player's value; bCastSkipChecks sets caster +0x258 bit 1
+  (the check's own early pass) to see the rest of the cast.
