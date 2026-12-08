@@ -274,3 +274,8 @@ refresh of all six 0.7 s (99 stale overrides fixed). The rebuild it replaces: Ri
 top group byte-identical; PKID / SNAM / VMAD / ACBS flags unchanged on all NPCs. Tests: tests/test_refresh_town_npcs.py.
 Not yet measured: `-Town All` against one run per town on the same input (the owner's game was running; next
 rebuild prints the step times).
+The fix run itself (owner's PC, 2026-12-08 13:46-14:07, `whiterun_npcs.ps1 -Town All -NoRiverwood -NoWhiterun`: the
+five towns' lists, outfits, one face_fit run for 340 NPCs with 994 greeting lines attached, guards, the refresh):
+21 min; step times lists 17 s, outfits 70 s, face_fit 1154 s, guards 7 s, refresh of six plugins 1 s (all 301 face
+NPCs and 33 guards updated, afterwards 0 stale). The same repair by rebuilding: the six towns' builds on top of the
+face run (today's per-town runs 23-80 min each).

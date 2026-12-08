@@ -318,5 +318,9 @@ foreach ($t in $Towns) {
     $built += "Skyrim$t.esm"
 }
 Times
-Write-Host "`nDone. In MO2: refresh (F5); $($built -join ', ') ticked, the cities after SkyrimWhiterun.esm. In game: Riverwood (coc SKY_TamrielRiverwoodSpawn), each city through its gate." -ForegroundColor Green
+if ($built.Count -gt 0) {
+    Write-Host "`nDone. In MO2: refresh (F5); $($built -join ', ') ticked, the cities after SkyrimWhiterun.esm. In game: Riverwood (coc SKY_TamrielRiverwoodSpawn), each city through its gate." -ForegroundColor Green
+} else {
+    Write-Host "`nDone. No town rebuilt; the installed towns' people and guards took the new faces / outfits / voices (3c). In MO2: refresh (F5)." -ForegroundColor Green
+}
 if ($guardFaces) { Write-Host "Guards: 'S2S Guards' enabled in MO2 (after S2S Face Test, before FO4Port.esm); each town's guards at their posts, Whiterun Hold's outside the walls." -ForegroundColor Green }
