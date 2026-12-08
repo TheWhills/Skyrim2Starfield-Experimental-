@@ -121,7 +121,11 @@ def guard_subs(face_subs, tpl_subs, edid: str, name: str, factions, crime_factio
     if crime_faction is not None:
         subs = put(subs, b"CRIF", [struct.pack("<I", crime_faction)])
     if outfit is not None:
+        # SOFT too, as face_fit does (DOFT = SOFT): 2026-12-08, owner's screenshot of a Markarth City Guard in Imperial
+        # light armour - his inventory had the Reach outfit (DOFT) unworn and S2S_GuardImperialOutfit worn, the SOFT
+        # left from the face NPC (EncGuardImperialM07MaleGuard's own outfit). Every town's guards had their face's SOFT
         subs = put(subs, b"DOFT", [struct.pack("<I", outfit)])
+        subs = put(subs, b"SOFT", [struct.pack("<I", outfit)])
     if weapon is not None:
         items = [d for s, d in subs if s == b"CNTO"]
         items = [d for d in items if struct.unpack_from("<I", d)[0] != weapon] + [struct.pack("<Ii", weapon, 1)]

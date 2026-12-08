@@ -56,7 +56,8 @@ class PutTests(unittest.TestCase):
 
 class GuardRecordTests(unittest.TestCase):
     def test_guard_subs(self):
-        face = [(b"EDID", b"S2SFace_EncGuard\0"), (b"DOFT", u32(0x03000900)), (b"FULL", b"Guard face\0"),
+        face = [(b"EDID", b"S2SFace_EncGuard\0"), (b"DOFT", u32(0x03000900)), (b"SOFT", u32(0x03000900)),
+                (b"FULL", b"Guard face\0"),
                 (b"ACBS", bytes(16)), (b"VTCK", u32(0x13AD2)), (b"RNAM", u32(0x347D)), (b"PRPS", b"own"),
                 (b"AIDT", b"own"), (b"KSIZ", u32(1)), (b"KWDA", u32(0x30774)), (b"CNAM", u32(0x111)),
                 (b"DNAM", b"d"), (b"PNAM", u32(1)), (b"NAM5", b"\xff\0"), (b"DPLT", u32(2)), (b"EDCT", b"\1"),
@@ -74,6 +75,8 @@ class GuardRecordTests(unittest.TestCase):
         self.assertEqual(d[b"SNAM"], [struct.pack("<Ib", 0xA179C, 0), struct.pack("<Ib", 0x08000802, 0)])
         self.assertEqual(d[b"CRIF"], [u32(0x08000802)])
         self.assertEqual(d[b"DOFT"], [u32(0x03000A00)])
+        # not the face NPC's own outfit (2026-12-08: Markarth's guards wore EncGuardImperial's Imperial light armour)
+        self.assertEqual(d[b"SOFT"], [u32(0x03000A00)])
         self.assertEqual(d[b"CNTO"], [struct.pack("<Ii", 0x07000801, 1)])
         self.assertEqual(d[b"COCT"], [u32(1)])
         # not the template's UC voice (2026-12-06, owner: "they all have UC lines"): the generic one given

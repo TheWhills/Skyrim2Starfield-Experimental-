@@ -308,6 +308,11 @@ if ($townPlugins.Count -gt 0) {
     $gp = @(); if (Test-Path "$mods\S2S Guards\S2SGuards.esm") { $gp = @("--guards", "$mods\S2S Guards\S2SGuards.esm") }
     & python -I scripts\npc\refresh_town_npcs.py --face "$face\S2SFaceTest.esm" @gp @townPlugins
     if ($LASTEXITCODE -ne 0) { Write-Host "refresh: some NPCs link into a master their town lacks: rebuild that town (above)" -ForegroundColor Yellow }
+    # and their voiced answers (vendors' trade lines, small talk) moved under the voice type their speaker has now
+    # (2026-12-08, owner: the other cities' shopkeepers "i hear their generic lines": the cities were built before
+    # their people had their own voice types, so the audio sat under the old ones; refresh_town_voices.py, Archive2)
+    & python -I scripts\npc\refresh_town_voices.py --face "$face\S2SFaceTest.esm" --mods $mods --starfield $SF @townPlugins
+    if ($LASTEXITCODE -ne 0) { Fail "refresh_town_voices" }
 }
 # Riverwood's build places Whiterun Hold's guards outside the city: rebuilt with Whiterun, not for another town
 if ($dirs.Contains("Whiterun") -and -not $NoRiverwood) {

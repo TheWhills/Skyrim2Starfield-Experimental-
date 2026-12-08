@@ -773,4 +773,17 @@ her trade line but nothing else.
   one without is TreasCorpseMarkarthGuard, a corpse. The five civil-war commanders have 2 lines each (their voices'
   lines are mostly quest ones). Guard ids kept: the refresh afterwards found all six town plugins up to date.
   Run: 24 min, of it face_fit 987 s (nothing changed for it; the script has no switch to skip it), guards 385 s.
+- **Verified (owner's screenshot + console inventory, Markarth City Guard):** guards wore Imperial light armour: the
+  Reach outfit (06000C17, DOFT) unworn, S2S_GuardImperialOutfit (06000ADE) worn - the SOFT guard_convert left from
+  the face NPC (EncGuardImperialM07MaleGuard's outfit). guard_convert now writes the guard's outfit as SOFT too (as
+  face_fit does); S2SGuards.esm rebuilt 17:57, 91 of 91 guards SOFT = DOFT, 69 town guard overrides refreshed.
+- **Verified (owner: the other cities' shopkeepers "i hear their generic lines"):** a town build packs each vendor
+  trade answer / small-talk answer under sound\voice\<plugin>\<speaker's voice type at build time>. The four
+  cities were built before their people had S2S_ voice types: their archives held everything under Starfield's
+  generic types (Solitude 88 files, Windhelm 96, Riften 136, Markarth 104), while the NPCs now speak with
+  S2S_<voice>_<NPC>, the folder the game looks in. refresh_town_voices.py moved 402 files (Riften's 22 for its three
+  Argonian vendors stay: no face NPC, voice type unchanged) and repacked the four archives with Archive2 (3 s);
+  Whiterun's and Riverwood's were already right. Also found: refresh_town_npcs had left the installed .esm files no
+  longer matching their install manifests (uninstall keeps changed files, so a rebuild would have stopped); both
+  tools now update the manifest; all six towns' manifests match again.
 - **Unresolved:** in game after the refresh and the voice run.
