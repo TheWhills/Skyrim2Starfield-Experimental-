@@ -112,3 +112,64 @@ Numpad 1, let go. Log lines start `casting:` (S2SCombat.log). What they answer:
 - `fire: state 3 -> 4`, then Casting / Released: the cast went out (a laser from the hand, or from where?).
 - `graph: bWantCastRight 1` while charging: the caster set the graph variable (the player's graph has it).
 - `player's spell pointers:` lines after an EquipSpell: where the game keeps each hand's spell.
+
+### One arm casts, the other holds something: research (2026-12-08, reading only)
+Owner: "Are there things we need to research before we'd be able to cast one arm while the other holds something
+else?" Items 1 to 4 of that list (masks, layer order, which graph runs, Skyrim's way), read from the game files and
+the exe; nothing changed in game.
+
+**Starfield's layering (Player_Melee.agx, NPC_Melee.agx, Starfield - Animations.ba2):**
+- **Verified** (graph tree): in Player_Melee the arm layer is one `Copy Bone Weights` node (Control Variable
+  `BoneWeightsAction`): base = locomotion (`Biped_IdleLocomotion`, `SprintEvents`, `Jumping`), layered =
+  `MeleeActions` (block, equip, grenade, **CastSelf / CastTarget**), masks = the `BoneWeights` graph. It sits under
+  `Switch Idle / Attacking`; the `Attacking` side is `MeleeAttacks` **full body, with no layer above it**. The same
+  in NPC_Melee.
+- **Verified** (exe, Copy Bone Weights evaluate 0x14229edb0, weights 0x1422a02e0): each pose carries a float per
+  bone (pose +8, count +0xcc). The node sums the mask inputs' per-bone floats (each times its blend weight), then
+  multiplies the layered pose's per-bone floats by that sum before blending it over the base.
+- **Verified** (Calumi read of the clips): the masks are ordinary one-frame clips, found by tag through the item's
+  animation folders (`UpperBody_BoneWeights` exists both in `common` and in `melee\unarmed`). `upperbody` lists
+  Weapon, WeaponLeft, R_HandIk, L_HandIk, DirectAt, C_Waist; `spine` adds C_Spine..C_Spine2; `zerog` adds COM, hips,
+  thighs; `unarmed upperbody` lists spine, chest, both wrists, all fingers. No clavicle or arm bone in any of them.
+- **Supported hypothesis:** a bone's mask weight is 1 when the mask clip lists it (key values unused), and the arms
+  follow by IK to Weapon / the hand IK targets. Not checked: what a bone the clip leaves out gets (0 assumed).
+- **Verified** (clips): Starfield's own Starborn cast clips exist per grip - `melee\onehanded\player`,
+  `melee\unarmed\player`, `gun\grippistol|griprifle|gripheavy\player`, `sneak_` and `zerog_` variants, 1st person
+  per grip - so the game already casts with a weapon in hand. Each is a **full-body** clip (63 bones, legs included),
+  narrowed by the upper-body mask; so the right arm moves too. Not a one-arm cast.
+- **Verified** (NPC_Melee tree + clips): Starfield has a real one-arm layer: `Blend 'PartialBody' (Type=Layer)` over
+  the NPC's idle / walking with `NPC_IdlePartialBody` (event controller on `iSyncPartialBodyState`; suffixes
+  DataSlate, Artifact, CoffeeCup, Briefcase, ...). Its clips hold one arm only: `relaxed_idlepartialbody_artifact`
+  = 23 bones, L_Clavicle, L_Biceps, L_Forearm, L_Wrist, L_Arm, left fingers, L_AnimObject1/2; `_coffeecup` = the
+  same for the right arm. **Supported hypothesis:** the Layer blend takes per-bone weights from the bones a clip
+  holds, so a clip with only the casting arm's bones masks itself. Player_Melee has no such node.
+
+**Which graph runs (HumanRace generated subgraph table, 1,607 rows):**
+- **Verified:** player rows are chosen by the equipped weapon's keywords only: AnimOneHanded / AnimKnife / AnimSword
+  / AnimUnarmed (and bulky armour, female, zero-G variants) -> Player_Melee.agx (ZeroG: Player_Melee_ZeroG_Wrapping);
+  guns -> Player_Gun.agx. No row names a spell or magic keyword.
+- **Supported hypothesis:** with a spell in a hand the graph is still the weapon's (empty hand = AnimUnarmed ->
+  Player_Melee), so the casting layer has to live in Player_Melee (and Player_Gun later), not in a graph of its own.
+
+**Skyrim's way (Skyrim - Animations.bsa, character behaviours, hkbBoneWeightArray decoded at +48, 99 bones):**
+- **Verified:** one arm is masked by per-bone weight arrays on blend children: e.g. `MLh_1HM_Idle_Blend` (spell in
+  left hand, sword in right): one child = right clavicle / arm 0.5, forearm, hand, fingers, RMag, Weapon; the other =
+  the rest of the body. `MLh_1HM_AttackState_Blend` (sword attack with a spell held): left hand, fingers, LMag and
+  the shield node from the magic pose, everything else from the attack. `MRh_Shd_Blend`, `MRh_Torch_Blend`, the staff
+  turns and `Equal_Magic_Blend` (dual: each side's arm, spine / head 0.5 each) work the same way; the torch arm fades
+  0.5 at the clavicle to 0.85 at the hand.
+- **Unresolved:** the BSBoneSwitchGenerator bone data (e.g. `MagicCast_UpperBody_BoneSwitchGen`, the cast-while-
+  walking switch) - its weight arrays did not decode at the same offset.
+
+**What this means for the build:**
+1. The arm mask is solved by clip content: casting clips hold only the casting arm's bones (clavicle to fingers,
+   the AnimObject and magic node), like Starfield's artifact clip. No new mask format needed.
+2. The layer has to go **above** `Switch Idle / Attacking` in Player_Melee, so a sword attack in one hand and a held
+   or casting spell in the other both play (Skyrim's `MLh_1HM_AttackState_Blend`). That is a graph edit
+   (agx_write writes these graphs; docs/armor/animation-port.md), driven by the caster state from S2SCombat through
+   graph variables.
+3. Starfield's own `CastTarget` / `CastSelf` stay for Starborn powers; ours are separate states.
+
+Still to research before building (items 5 to 7): turning off the grip / aim IK for the casting arm (the masks show
+the arms follow IK targets), the BothHands equip slot knocking off the other hand's item, and where LMag / RMag are on
+Starfield's skeleton (no such node in the 97-bone rig: the spell's projectile would start elsewhere).

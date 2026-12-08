@@ -750,3 +750,21 @@ Owner: "can we do the npcs for the other city", then "just go down the list" (So
   a guard the pick does not name now says none of them (before: all, so Solitude's guards would have given Whiterun's
   tips).
 - **Unresolved:** each city in game.
+
+## 2026-12-08 One-arm casting: masks, layer order, Skyrim's arm weights (Claude)
+
+Owner: "Are there things we need to research before we'd be able to cast one arm while the other holds something
+else?" Details: docs/magic/README.md "One arm casts, the other holds something".
+
+- **Verified (Player_Melee.agx):** the only arm layer is Copy Bone Weights (BoneWeightsAction) under Switch
+  Idle / Attacking; MeleeAttacks is full body with nothing above it. Same in NPC_Melee.
+- **Verified (exe 0x14229edb0):** Copy Bone Weights multiplies the layered pose's per-bone floats by the summed mask
+  poses' per-bone floats. **Supported hypothesis:** a bone listed in a mask clip has weight 1.
+- **Verified (clips):** Starfield's mask clips list no arm bones (Weapon, hand IK targets, spine); its Starborn cast
+  clips are full body per grip; its NPC partial-body clips (artifact, coffee cup) hold one arm only and are layered
+  by a Layer blend in NPC_Melee, not in Player_Melee.
+- **Verified (subgraph table):** the player's graph follows the weapon's keywords only (no magic rows).
+- **Verified (Skyrim behaviours):** per-arm masks are hkbBoneWeightArray (99 floats, +48) on blend children, e.g.
+  MLh_1HM_AttackState_Blend keeps the left hand / LMag from the magic pose during a sword attack.
+- **Unresolved:** Skyrim's BSBoneSwitchGenerator bone data; what Copy Bone Weights gives a bone a mask omits; the
+  grip IK on the casting arm; LMag / RMag on Starfield's rig.
