@@ -367,6 +367,16 @@ class names, plain names). Output read from the owner's install; labels per docs
   animating under tai). **Status of gate 1:** our content has changed movement (gate1i / 1j / 1m) and once the pose
   (gate1l, chickens on their backs: a death clip, so a ragdoll is not excluded); an upright pose made by our clip
   has not been seen.
+* **Gate 1o (built and installed 2026-12-08 18:03):** both test wolves embed JumpRunForwardFallLoop (the mid-air
+  fall loop: upright, legs stretched, nothing a ragdoll or a normal wolf shows on the ground; in both sets). Wolf B
+  embed-switch (our tree the switch's default, the wrapped graph behind S2S_VanillaGraphStart), wolf C embed-merge;
+  the plain wolf is the control. CK run twice: the first left the wolves' AnimEventInfo / ClipGeneratorData from
+  earlier rounds (it does not rewrite existing ones); those were set aside (C:\Modding\work\s2s\animinfo_stale\
+  2026-12-08_gate1o_wolf_events) and the second run wrote them fresh (18:03). **Verified:** the fresh tables equal the
+  old ones (AnimEventInfo identical; ClipGeneratorData the same entries in another order), so the event tables do
+  not depend on the wrapper's content (merge or switch, embedded clip); the 1m confound is only AnimationOffsets.
+  Readings: a test wolf in the mid-air pose on the ground = our clip draws the pose (gate 1 passes, in that form);
+  both normal = our clip does not draw the pose in either form.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
