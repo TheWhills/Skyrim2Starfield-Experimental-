@@ -86,6 +86,24 @@ TEMPLATES: Dict[str, Template] = {t.key: t for t in (
              wrapper="Creature_Wrapping_SwimmerA",
              notes="NPC borrowed from CritterRace (Traits_Critter_Trilobite); no vanilla QuadrupedA NPC to place, so "
                    "only --own-race is tested this way"),
+    # dragon-flight gate 2 (2026-12-08, owner: "Yes, start gate 2"): the flying template. Read from the game files
+    # (creature_probe --sf-race FlyerARace / --rig, Starfield.esm + Animations.ba2), not yet tested in game: shell
+    # FlyerA_mrRigRoot > Root > COM plus the three bumper / controller nodes; rig 75 records (Root 5, COM 4, spine,
+    # wings, legs and tail 4, head and feathers 3); 38 descriptors (Idle, Walk / Run four ways with starts,
+    # SoarForward, PitchUp / PitchDown, TurnLeft / TurnRight, LeanRight, melee, staggers, deaths, getups) plus the
+    # perch furniture (EnterFromStand / Idle / ExitToStand); one movement type FlyerA_Default_MT for walk and fly;
+    # RACE WNAM Skin_FlyerA_Cassowary -> AA_FlyerA_Cassowary. Its 14 NPC_ are audio templates; the Bat's is borrowed
+    # (a real FlyerA NPC, unlike the trilobite, so the flying AI keeps a flyer's combat style).
+    Template("flyera", "FlyerARace", "FlyerA_mrRigRoot",
+             "meshes/actors/flyera/characterassets/skeleton.nif",
+             "meshes/actors/flyera/characterassets/skeleton.rig",
+             "meshes/actors/flyera/animations/",
+             "meshes/actors/flyera/mesh/flyera_cassowary/flyera_cassowary.nif",
+             "Actors\\FlyerA", 0x229011, body_level=4,
+             # NAM6 Creature_Root -> SGNM Creature_Flying (beside Furniture) -> Creature_Flying_Walk and the shared
+             # Creature_* action graphs, 2026-12-08
+             graph_chain=("Creature_Root", "Creature_Flying"),
+             notes="NPC borrowed from AudioTemplate_Creature_FlyerA_Bat (0x229011)"),
 )}
 
 

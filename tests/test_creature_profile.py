@@ -44,6 +44,23 @@ class ProfileTests(unittest.TestCase):
         for d in ("meleeattack_claw01", "meleeattack_tail02", "meleeattack_left180", "meleeattackpower_head01"):
             self.assertTrue(q[d][-1].startswith("Attack"), d)
 
+    def test_dragon_on_the_flying_template(self):
+        # dragon-flight gate 2: the dragon rides FlyerA's vanilla graph (gate 1: own wrapper content never drew the
+        # pose); its descriptors are FlyerA's flat names (a furniture/... descriptor would collide with Idle)
+        t = CP.TEMPLATES["flyera"]
+        self.assertEqual((t.race, t.root_node, t.npc), ("FlyerARace", "FlyerA_mrRigRoot", 0x229011))
+        self.assertEqual(t.graph_chain, ("Creature_Root", "Creature_Flying"))
+        self.assertEqual(t.wrapper, "")
+        d = CP.load_dir(PROFILES)["dragon"]
+        self.assertEqual(d.template, "flyera")
+        self.assertEqual(d.own_prefix(), ("meshes/actors/flyera/", "meshes/actors/s2s/dragon/"))
+        plan = dict(d.clip_plan_entries())
+        self.assertEqual(plan["idle"], ["MTIdle_Hover"])
+        self.assertEqual(plan["soarforward"], ["MTForward_Glide"])
+        self.assertEqual((plan["pitchup"], plan["pitchdown"]), (["MTAscend_Climb"], ["MTDescend_Dive"]))
+        self.assertFalse([k for k in plan if "/" in k])
+        self.assertFalse(d.template_clips)
+
     def test_load_dir_refuses_shared_slot(self):
         with tempfile.TemporaryDirectory() as d:
             for name in ("a", "b"):
