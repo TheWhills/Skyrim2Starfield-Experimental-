@@ -219,3 +219,23 @@ Items 5 to 7 (grip IK, equip slots, magic nodes) follow below.
 
 Next to build, in order: the S2SCombat probe in game (answers the open checks above), then the magic nodes, then the
 first one-arm clip set with its layer in Player_Melee.
+
+## Hand magic nodes (step 1, 2026-12-08)
+
+The probe in game (research log 2026-12-08) showed both hands' casters cast once the cast check is skipped: Starfield's
+spells cost star power (reason 8); the laser test spell hit where the crosshair pointed, its bolt unseen.
+
+- `fo4sf/magicnodes.py` + `scripts/magic/magic_nodes.py` add `NPC L MagicNode [LMag]` / `NPC R MagicNode [RMag]` as
+  leaf NiNodes under L_Wrist / R_Wrist of Starfield's six human skeletons (3rd and 1st person, male and female, crowd),
+  written as the loose-file mod `S2S Magic Nodes`:
+
+      python -I scripts\magic\magic_nodes.py --skyrim-data $sky --starfield-data "$sf\Data" --out "$mods\S2S Magic Nodes"
+
+- Placement by the hand's own shape, not world axes (the rest poses differ): a frame from the wrist, the middle
+  knuckle, and index minus ring knuckle; Skyrim's node in that frame, in hand lengths, rebuilt on Starfield's hand.
+  Skyrim's node sits 1.06 hand lengths along the fingers and 0.5 out from the palm (3rd person; 0.96 / 0.37 in 1st);
+  on Starfield's male skeleton that is 14.3 cm from the wrist (Skyrim's: 13.9 cm). Offsets in magic_nodes.json.
+- Test spell now ArtifactPowerSolarFlare_Spell 002C5A59 (Starfield's own, a visible fire missile), with
+  `bCastSkipChecks = 1` in the installed ini (the star power cost).
+- **Unresolved, the in-game check:** whether the casts now leave the matching hand (3rd person shows it), in 1st
+  person too, and whether the game reads a loose skeleton.nif override at all.
