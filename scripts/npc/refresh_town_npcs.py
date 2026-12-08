@@ -16,9 +16,11 @@ clears IsCharGenFacePreset); scripts (VMAD) stay dropped. Every other record of 
 byte for byte. Record links are moved from the face plugin's master list to the town's by master name: the face
 records link into Starfield.esm, S2SClothes.esm, S2SRaceTest.esm and S2SFaceTest.esm itself (measured: PNAM, DOFT,
 SOFT, RNAM, VTCK); a link into a master the town plugin lacks is reported and that NPC left as it is (rebuild it).
+The towns' guards are overrides of S2SGuards.esm's records the same way (--guards; verified 2026-12-08: Riverwood 9
+of 12, Whiterun 14 of 15, Solitude 5 of 10 stale - sleep outfits, heads; Windhelm, Riften, Markarth none).
 
     python -I scripts\\npc\\refresh_town_npcs.py --face "<mods>\\S2S Face Test\\S2SFaceTest.esm" <town.esm> ...
-        [--check]   (only report what is stale; writes nothing)
+        [--guards "<mods>\\S2S Guards\\S2SGuards.esm"] [--check]   (only report what is stale; writes nothing)
 """
 import argparse
 import os
@@ -182,18 +184,21 @@ def refresh(town_path, face_path, write=True, face=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--face", required=True, help="S2SFaceTest.esm (the face plugin the towns master)")
+    ap.add_argument("--guards", help="S2SGuards.esm: the towns' guard overrides as well (same fields kept)")
     ap.add_argument("town", nargs="+", help="built town plugins (FO4Port.esm, Skyrim<Town>.esm)")
     ap.add_argument("--check", action="store_true", help="report only; write nothing")
     a = ap.parse_args(argv)
-    face = face_records(a.face)
+    sources = [(a.face, "face NPCs", face_records(a.face))]
+    if a.guards:
+        sources.append((a.guards, "guards", face_records(a.guards)))
     bad = 0
-    for t in a.town:
+    for t, (src, kind, recs) in ((t, s) for t in a.town for s in sources):
         if not os.path.isfile(t):
             print(f"{t}: not there, skipped")
             continue
-        r = refresh(t, a.face, write=not a.check, face=face)
+        r = refresh(t, src, write=not a.check, face=recs)
         what = "refreshed" if r["written"] else ("stale" if r["stale"] else "up to date")
-        print(f"{r['plugin']}: {r['overrides']} face NPCs, {len(r['stale'])} {what}"
+        print(f"{r['plugin']}: {r['overrides']} {kind}, {len(r['stale'])} {what}"
               + (f" ({', '.join(r['stale'][:8])}{' ...' if len(r['stale']) > 8 else ''})" if r["stale"] else "")
               + (f"; {r['note']}" if r.get("note") else ""))
         for n, m in r["kept"].items():

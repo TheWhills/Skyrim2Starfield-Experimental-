@@ -279,7 +279,9 @@ if ($guardFaces) {
 Step "3c. town plugins built before: their face NPCs brought up to date"
 $townPlugins = @(@("$SF\Data\FO4Port.esm") + @($AllTowns | ForEach-Object { "$SF\Data\Skyrim$($_).esm" }) | Where-Object { Test-Path $_ })
 if ($townPlugins.Count -gt 0) {
-    & python -I scripts\npc\refresh_town_npcs.py --face "$face\S2SFaceTest.esm" @townPlugins
+    # and their guards (overrides of S2SGuards.esm's records the same way; guard_convert ran in 3b)
+    $gp = @(); if (Test-Path "$mods\S2S Guards\S2SGuards.esm") { $gp = @("--guards", "$mods\S2S Guards\S2SGuards.esm") }
+    & python -I scripts\npc\refresh_town_npcs.py --face "$face\S2SFaceTest.esm" @gp @townPlugins
     if ($LASTEXITCODE -ne 0) { Write-Host "refresh: some NPCs link into a master their town lacks: rebuild that town (above)" -ForegroundColor Yellow }
 }
 # Riverwood's build places Whiterun Hold's guards outside the city: rebuilt with Whiterun, not for another town

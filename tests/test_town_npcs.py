@@ -123,7 +123,7 @@ class BuildScriptTests(unittest.TestCase):
         self.assertEqual(ps.count(r"scripts\npc\guard_convert.py @ga"), 1)
         # 2026-12-08 (spacesuits, Starfield voices): after face_fit every town plugin built before takes the new face
         # records; the townsfolk's Skyrim lines are converted for every town's NPCs, the ones converted before kept
-        self.assertIn(r'& python -I scripts\npc\refresh_town_npcs.py --face "$face\S2SFaceTest.esm" @townPlugins', ps)
+        self.assertIn(r'& python -I scripts\npc\refresh_town_npcs.py --face "$face\S2SFaceTest.esm" @gp @townPlugins', ps)
         self.assertLess(ps.index(r"scripts\npc\face_fit.py"), ps.index(r"scripts\npc\refresh_town_npcs.py"))
         self.assertLess(ps.index(r"scripts\npc\skyrim_voice.py"), ps.index(r"scripts\npc\face_fit.py"))
         self.assertIn("(@($voiceDone) + $voiceNew | Select-Object -Unique)", ps)

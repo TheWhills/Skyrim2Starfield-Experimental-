@@ -752,5 +752,8 @@ her trade line but nothing else.
   Whiterun 58 of 63): skyrim_voice.py ran by hand for Riverwood / Whiterun only. Vendors' trade lines are converted by
   the town build itself (OfferServicesTopic per voice type), hence Elda's.
 - Fix: scripts/npc/refresh_town_npcs.py (after every face_fit, whiterun_npcs.ps1 step 3c) and step 2b (voice lines for
-  every town's NPCs). The guards plugin keeps its ids (guard_convert reuses the previous run's), so it was not stale.
+  every town's NPCs). The guards plugin keeps its own ids (guard_convert reuses the previous run's), but the towns
+  override its guards the same way and those copies froze its links into the face plugin: **verified** stale
+  Riverwood 9 of 12, Whiterun 14 of 15, Solitude 5 of 10 (sleep outfits, heads); Windhelm, Riften, Markarth none.
+  refresh_town_npcs.py --guards does them too (on copies: a second run finds nothing stale).
 - **Unresolved:** in game after the refresh and the voice run.
