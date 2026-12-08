@@ -88,7 +88,36 @@ class PlanTests(unittest.TestCase):
         self.assertIn("-Actors (5)", md)
 
 
+class TownCellTests(unittest.TestCase):
+    def test_built_batch_wins_else_the_world_doors(self):
+        # 2026-12-08: another city's people are listed before its interiors are built (riverwood_doors -FromWorld)
+        calls = []
+        orig = T.world_cell_names
+        T.world_cell_names = lambda esm, world, depth=1: calls.append((world, depth)) or {"SolitudeBluePalace"}
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self.assertEqual(T.town_cell_names(d, "Skyrim.esm", "SolitudeWorld"), {"SolitudeBluePalace"})
+                self.assertEqual(T.town_cell_names(d, "Skyrim.esm"), set())
+                cell = os.path.join(d, "WhiterunBreezehome.json")
+                with open(cell, "w", encoding="utf-8") as fh:
+                    json.dump({"cell": "WhiterunBreezehome"}, fh)
+                with open(os.path.join(d, "cells.txt"), "w", encoding="utf-8") as fh:
+                    fh.write(cell + chr(10))
+                self.assertEqual(T.town_cell_names(d, "Skyrim.esm", "SolitudeWorld"), {"WhiterunBreezehome"})
+        finally:
+            T.world_cell_names = orig
+        self.assertEqual(calls, [("SolitudeWorld", 1)])
+
+
 class BuildScriptTests(unittest.TestCase):
+    def test_other_towns_keep_every_towns_guards_and_children(self):
+        with open(os.path.join(ROOT, "tools", "owner", "whiterun_npcs.ps1"), encoding="utf-8") as fh:
+            ps = fh.read()
+        self.assertIn('[ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth")][string]$Town = "Whiterun"', ps)
+        self.assertIn('foreach ($t in $townLists) { if (Test-Path $t) { $ga += @("--town-npcs", $t) } }', ps)
+        self.assertIn("Where-Object { $_.child }", ps)                 # children fitted before keep their shape
+        self.assertIn('"-Plugin", "Skyrim$Town.esm", "-FromWorld", $World', ps)
+
     def test_whiterun_build_places_npcs_and_the_city_navmesh(self):
         with open(os.path.join(ROOT, "tools", "owner", "whiterun_interiors.ps1"), encoding="utf-8") as fh:
             ps = fh.read()

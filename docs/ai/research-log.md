@@ -708,3 +708,22 @@ them an eyebrow color thats too light".
 - **Verified (in game, owner):** a standalone test mod (10 NPCs - Ralof, Aela, Skjor, Fralia, Eorlund, Olfina, Kodlak,
   Ysolda, Nazeem, Hulda - each beside an "old brows" copy with the shared brow in the hair colour): "they all look
   okay for now".
+
+## 2026-12-08 The other walled cities' people (Claude)
+
+Owner: "can we do the npcs for the other city", then "just go down the list" (Solitude, Windhelm, Riften, Markarth).
+
+- **Verified (Skyrim.esm, fo4sf.exteriornavmesh.read_skyrim):** each city world's navmesh cells - WhiterunWorld 44
+  navmeshes x 4..7 y -3..0, SolitudeWorld 47 x -17..-13 y 24..27, WindhelmWorld 17 x 31..34 y 8..10, RiftenWorld 23
+  x 41..43 y -25..-23, MarkarthWorld 20 x -44..-43 y -1..1; none unreadable. -NavAround / -NavRadius 2 cover each.
+- **Verified (Skyrim.esm):** skyriminterior.Source.from_world(<Town>World, 1), the cells riverwood_doors -FromWorld
+  converts, gives for Whiterun exactly the 26 cells of the built batch (C:\Modding\work\s2s\whiterun_interiors\cells.txt);
+  Solitude 24, Windhelm 22, Riften 28, Markarth 23. town_npcs.py --from-world lists a town's people from them before
+  its interiors are built (Solitude: 71 placed, against 81 from the location-based list of 2026-12-07, which also had
+  ships and other cells without a door into the city).
+- Found in the scripts (no in-game check needed): a run for one town would have undone the others - guard_convert.py
+  wrote S2SGuards.esm from one town's list (now --town-npcs once per town), and face_fit gave the child shape only to
+  that town's children (now every child faces.json holds). The guards' Skyrim greetings were picked for Whiterun Hold;
+  a guard the pick does not name now says none of them (before: all, so Solitude's guards would have given Whiterun's
+  tips).
+- **Unresolved:** each city in game.

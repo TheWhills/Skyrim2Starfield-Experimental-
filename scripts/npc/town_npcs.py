@@ -191,6 +191,23 @@ def batch_cell_names(work):
     return out
 
 
+def world_cell_names(esm, world, depth=1):
+    """EditorIDs of the interiors whose load doors open on `world` and `depth` doors further: the cells
+    riverwood_doors.ps1 -FromWorld converts (skyriminterior.Source.from_world), for a town not built yet."""
+    from fo4sf import fo4land, skyriminterior
+    with fo4land.Plugin(esm) as p:
+        return set(skyriminterior.Source(p).from_world(world, depth))
+
+
+def town_cell_names(work, esm, from_world="", depth=1):
+    """The batch's cells (<work>\\cells.txt) or, with none there yet and a --from-world, the cells that build will
+    convert (2026-12-08: another city's people listed before its interiors are built)."""
+    cells = batch_cell_names(work)
+    if not cells and from_world:
+        cells = world_cell_names(esm, from_world, depth)
+    return cells
+
+
 def converted_ids(clothes_dir):
     """{EditorID lower} of every record S2SClothes holds (its ids file), or None without one."""
     path = os.path.join(clothes_dir or "", IDS)
@@ -295,6 +312,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True, help="Skyrim's Data folder (Skyrim.esm)")
     ap.add_argument("--work", required=True, help="the interior batch work folder (cells.txt)")
+    ap.add_argument("--from-world", default="", metavar="WORLD",
+                    help="with no cells.txt in --work yet: the interiors whose load doors open on WORLD (and --depth "
+                         "doors further), as riverwood_doors.ps1 -FromWorld will build them")
+    ap.add_argument("--depth", type=int, default=1)
     ap.add_argument("--exterior", default="", help="the town's staged exterior (formids.json): NPCs placed outdoors too")
     ap.add_argument("--clothes", default="", help="the S2S Clothes mod folder (S2SClothes_ids.json)")
     ap.add_argument("--faces", default="", help="face_fit.py's faces.json")
@@ -310,9 +331,10 @@ def main(argv=None):
     import item_convert as IC
     esm = os.path.join(a.skyrim_data, "Skyrim.esm")
     notes = []
-    cells = batch_cell_names(a.work)
+    cells = town_cell_names(a.work, esm, a.from_world, a.depth)
     if not cells:
-        ap.error(f"no cells in {a.work}\\cells.txt")
+        ap.error(f"no cells in {a.work}\\cells.txt" + (f" and no interiors with doors into {a.from_world}"
+                                                      if a.from_world else ""))
     have = converted_ids(a.clothes)
     if have is None:
         notes.append("no S2SClothes_ids.json: which outfits are converted is unknown")
