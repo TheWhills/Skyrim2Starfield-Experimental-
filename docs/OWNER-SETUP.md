@@ -559,6 +559,14 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    S2S Face Test and its guards into S2S Guards (Whiterun's kept). Lists: C:\Modding\work\s2s\<town>_npcs\town_npcs.md.
    Other towns' guards don't greet yet (the greetings are Whiterun Hold's). Undo one town:
    `python -I scripts\deploy_starfield.py uninstall --starfield $sf --plugin SkyrimSolitude.esm`.
+   2026-12-08 (spacesuits, Starfield voices): **every town in one run** - each town's list, one outfit / face /
+   guards run for all, the townsfolk's Skyrim lines (step 2b, only NPCs not converted yet), then every town plugin
+   already installed takes the new faces in seconds (step 3c, refresh_town_npcs.py), then each town's build:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1 -Town All
+   ```
+   Faces / outfits / voices changed but no town's interiors: add `-NoRiverwood -NoWhiterun` (no town is rebuilt;
+   step 3c updates their people). The step times print at the end.
 7e. C (2026-12-06): **containers you can open** (docs/interior/containers.md). Verified 2026-12-06: Riverwood's outdoor barrel and the Trader's owned chest open with their contents; still to check: storing, locks, sounds, Whiterun. Claude rebuilt and installed
    Riverwood (FO4Port.esm) and Whiterun (SkyrimWhiterun.esm) with Starfield closed, from branch claude/containers
    (it includes the interior names). Nothing to run; MO2 refresh (F5). In game, Riverwood: the Sleeping Giant Inn's

@@ -260,3 +260,17 @@ running during both): one after another 737 s (92 s a face) -> 8 at once 227 s (
 64 files written (heads, _facebones twins, .mesh, paint and frame .npz, previews) byte-identical; the report differs
 only in the last digits of the dial fit's diagnostics (rms_after, max_change_m: BLAS summation order).
 Tests: tests/test_face_fit_jobs.py. Fit cache keys unchanged (no fit code moved into the key).
+
+### 2026-12-08 Claude: town NPCs refreshed after face_fit instead of rebuilt (refresh_town_npcs.py)
+Owner, after Gerdur, Embry, Anoriath and Irileth showed up in spacesuits: "why do we always have to rebuild
+EVERYTHING". A town plugin overrides each face NPC it places, so any face_fit change (here: face_fit's head / hair /
+outfit records renumbered when a later city's people were added) needed every town holding those NPCs rebuilt.
+refresh_town_npcs.py rewrites only those overrides from the current face plugin, keeping the town's schedule,
+factions and flags; whiterun_npcs.ps1 runs it after every face_fit (step 3c) for every town plugin installed.
+Measured (owner's PC, same input: copies of the six installed town plugins, the S2SFaceTest.esm of 12:08):
+refresh of all six 0.7 s (99 stale overrides fixed). The rebuild it replaces: Riften's town build alone 369 s
+(today's rerun), the four cities' whole runs 49 + 48 + 23 + 80 min. Correctness (verified on the copies): Markarth
+(built from that face plugin) unchanged byte for byte; afterwards every override matches the face plugin; every other
+top group byte-identical; PKID / SNAM / VMAD / ACBS flags unchanged on all NPCs. Tests: tests/test_refresh_town_npcs.py.
+Not yet measured: `-Town All` against one run per town on the same input (the owner's game was running; next
+rebuild prints the step times).
