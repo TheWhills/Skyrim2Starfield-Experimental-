@@ -293,6 +293,14 @@ class names, plain names). Output read from the owner's install; labels per docs
   **Open confound:** a dead actor's root sits in Critter_Root's Dead branch, which would leave Stagger and our
   wrapper inactive too, and the owner had punched B and C before (a chicken dies of one punch). Next: a fresh,
   untouched C, `getdead`, then `sae StaggerStart`.
+  Fresh C (FF019B28, 2026-12-07, owner's console): `GetDead >> 0.00`; the **first** `sae StaggerStart` printed no
+  error (processed) but showed nothing (on A the stagger shakes the screen); the **second** was "not processed".
+  So C's graph runs and its vanilla part takes events: the broken-graph reading is **not** supported for C, and the
+  earlier rejections may be repeat sends (Critter_NonStrafing's switch stays in Stagger until StaggerStop /
+  StaggerEnd). Unresolved: whether A also rejects a second StaggerStart; B's first event on a fresh spawn. C's pose
+  in the shot: upright but hunched forward, head down.
+  CK warnings for the gate1l run (EditorWarnings.txt, 15:14): nothing about our graphs (only vanilla ANIMATION
+  notes). Critter_Root / Critter_NonStrafing animation nodes all leave Speed Multiplier empty (no Speed variable).
   Diff against MiniBot's (Creature_Strafing_MinibotG_Wrapping, the smallest top-level embedded tree in a shipped
   wrapper; verified, scratch embed_diff.py): container identical (header, Out id 1, Blend Tree Name sheet, `<graph>`,
   Link_Style 0, empty Blend Tree Name and Swap Graph Events sheets, CRLF throughout); inner animation node identical
