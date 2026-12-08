@@ -768,3 +768,18 @@ else?" Details: docs/magic/README.md "One arm casts, the other holds something".
   MLh_1HM_AttackState_Blend keeps the left hand / LMag from the magic pose during a sword attack.
 - **Unresolved:** Skyrim's BSBoneSwitchGenerator bone data; what Copy Bone Weights gives a bone a mask omits; the
   grip IK on the casting arm; LMag / RMag on Starfield's rig.
+
+## 2026-12-08 One-arm casting: grip IK, equip slots, magic nodes (Claude)
+
+Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots, where the spell starts".
+
+- **Verified (graphs):** third-person Player_Melee has no arm IK; Player_Gun's Two Bone IK per arm turns off with
+  bNoLeftHandIK / bNoRightHandIK, which clips set in their .afx variable windows.
+- **Verified (.afx):** Starfield's power cast clip sends SpellFireLeftHand at frame 7 and sets bLeftHandCasting and
+  bNoLeftHandIK: the clip fires the hand's caster, Skyrim's way.
+- **Verified (Starfield.esm):** guns use BothHandsLeftOptional (RightHand + LeftHandOptional), blades and unarmed
+  BothHands (RightHand + LeftHand), powers LeftHand; our 8 converted weapons BothHands. **Supported hypothesis:** a
+  left-hand spell can knock off a BothHands weapon; not checked in game.
+- **Verified (exe 0x1417455d0, 0x141758740):** the caster finds `NPC L/R MagicNode [LMag/RMag]` by name in the
+  actor's 3D and launches from it, else from the actor; Starfield's human skeleton NIFs have no such node.
+- **Unresolved:** where a spell starts today (the probe shows it); whether EquipSpell(left) unequips a BothHands blade.

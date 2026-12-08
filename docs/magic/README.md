@@ -170,6 +170,47 @@ the exe; nothing changed in game.
    graph variables.
 3. Starfield's own `CastTarget` / `CastSelf` stay for Starborn powers; ours are separate states.
 
-Still to research before building (items 5 to 7): turning off the grip / aim IK for the casting arm (the masks show
-the arms follow IK targets), the BothHands equip slot knocking off the other hand's item, and where LMag / RMag are on
-Starfield's skeleton (no such node in the 97-bone rig: the spell's projectile would start elsewhere).
+Items 5 to 7 (grip IK, equip slots, magic nodes) follow below.
+
+### Grip IK, equip slots, where the spell starts (2026-12-08, reading only)
+**Grip IK and aim (item 5):**
+- **Verified** (all graphs in Starfield - Animations.ba2): third-person Player_Melee has **no** arm IK node; its arm
+  bones come from the clips. Player_Gun has `Two Bone IK 'RightArm IK'` (R_Biceps / R_Forearm / R_Wrist to
+  R_HandIk, off while `bNoRightHandIK`) and `'LeftArm IK'` (the same on the left, `bNoLeftHandIK`); 1stPerson_Melee
+  has the right one only. NPC_Gun and the furniture / vehicle wrappers have them too.
+- **Verified** (.afx descriptors): clips switch these off themselves through their variable windows (367 clips set
+  `bNoLeftHandIK`, 91 `bNoRightHandIK`). Starfield's own power cast `gun\grippistol\player\casttarget.afx`:
+  event **`SpellFireLeftHand` at frame 7**, `bLeftHandCasting` frames 0-47, `bNoLeftHandIK` 0-35,
+  `bWeaponLeftToLAnimObject` 0-30 (the melee one has the same, less the IK line).
+- So: Starfield's power clip is Skyrim's pipeline already: the clip's SpellFire event moves the hand's caster from
+  Ready to Start Cast (the step the S2SCombat probe does by hand). Our casting clips carry the same descriptor lines
+  (`SpellFireLeftHand` / `SpellFireRightHand` at the release frame, `bLeft/RightHandCasting`, `bNoLeft/RightHandIK`
+  over the cast; af_writer already writes events and variable windows). Nothing to turn off by code.
+
+**Equip slots (item 6), Starfield.esm EQUP / WEAP / SPEL:**
+- **Verified:** `BothHands` (00013F45) = RightHand + LeftHand; `BothHandsLeftOptional` (0004334D) = RightHand +
+  `LeftHandOptional` (0004334E), a slot of its own. Vanilla guns and a few melee weapons use BothHandsLeftOptional
+  (94: Razorback, Cutter, Grendel, Eon, Breach, Kodama, Coachman, Maelstrom, ...); vanilla blades (Wakizashi, Tanto,
+  Cutlass), `UnarmedHuman` and 13 others BothHands; 184 DefaultSlot (ship and turret weapons). Spells: EitherHand
+  478, **LeftHand 69** (the powers), Voice 35. **Our 8 converted weapons (S2SWeapons.esm) are all BothHands.**
+- **Supported hypothesis** (slots, not the equip code): a gun leaves the LeftHand slot free, which is why powers sit
+  in the left hand with a gun out; a BothHands blade (ours) claims it, so `EquipSpell(left)` may knock the blade off.
+  Fix if it does: give our one-handed weapons BothHandsLeftOptional, as the guns have. A right-hand spell takes the
+  weapon's RightHand: spell right means no weapon right, as in Skyrim. Our left blade is an ARMO (dual wield), so a
+  right-hand spell with a left blade does not touch the slots.
+- Check in game with the probe: sword drawn, `player.cf "Actor.EquipSpell" 0021C90D 0`, see whether the sword stays.
+
+**Where the spell starts (item 7):**
+- **Verified** (exe): `ActorMagicCaster` vtable slot +0x78 (0x1417455d0) finds the hand's node **by name in the
+  actor's 3D**: source 0 -> `NPC L MagicNode [LMag]`, 1 -> `NPC R MagicNode [RMag]`, else the head's; the result is
+  cached at caster +0x1C8 (slot +0x80 clears it). The cast (0x141758740) takes the launch point from that node's
+  world position; when there is none it takes a position from the caster's reference (+0x70: the actor).
+- **Verified** (Starfield - Meshes01.ba2): `actors\human\characterassets\skeleton.nif` and `skeleton_facebones.nif`
+  hold no node with "MagicNode" in its name. **Supported hypothesis:** today the player's spells start at the
+  actor's position, not the hand. The probe's laser will show where.
+- Fix: two empty nodes named `NPC L MagicNode [LMag]` / `NPC R MagicNode [RMag]` under L_Wrist / R_Wrist (Skyrim has
+  them in the palms), in the 3rd- and 1st-person skeletons. Any node with that name in the 3D works, since the lookup
+  is by name.
+
+Next to build, in order: the S2SCombat probe in game (answers the open checks above), then the magic nodes, then the
+first one-arm clip set with its layer in Player_Melee.
