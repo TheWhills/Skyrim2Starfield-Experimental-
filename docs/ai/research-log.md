@@ -813,7 +813,9 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
   charge time), StartCast on key up: Ready -> None, star power spent each cast (60 -> 2.4 -> -6.5 -> -73 -> -138),
   bWantCastLeft/Right set and cleared by the caster. Both hands, sheathed and drawn.
 - **verified**: every fire was followed within 20 ms by a TESHitEvent with the player as attacker (targets 23000E75,
-  19005477, or none); the owner saw no bolt but an NPC was injured: the projectile launches and hits, with no visible art.
+  19005477, or none); an NPC was injured. The owner's first-person screenshot (sword drawn): no bolt in flight, but an
+  orange-brown smoke cloud where the crosshair pointed, for Numpad 1 and 3 alike. Supported hypothesis: that is the
+  spell's impact (or explosion) art, and the cast aims along the camera as the player's casters should.
 - **verified**: the skip bit does not stay set (flags read 0 at each later request).
 - **unresolved**: why some requests were refused even with the skip bit (the first right press; three left presses
   during IdleFlavorLarge). Supported hypothesis: the graph does not take bWantCast in some states (0x1418ec580).
