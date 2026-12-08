@@ -726,4 +726,10 @@ Owner: "can we do the npcs for the other city", then "just go down the list" (So
   that town's children (now every child faces.json holds). The guards' Skyrim greetings were picked for Whiterun Hold;
   a guard the pick does not name now says none of them (before: all, so Solitude's guards would have given Whiterun's
   tips).
+- **Verified (built and installed 2026-12-08, Starfield closed, from main):** Solitude 71 people placed (13 guards, 3
+  children), Windhelm 50 (9, 2), Riften 100 (30, 4), Markarth 74 (13, 1); S2SFaceTest.esm 334 NPCs (18 children),
+  S2SGuards.esm 91 guards (Whiterun's 26 kept). Two stops on the way, both fixed: PowerShell's names ignore case
+  ($town took -Town's ValidateSet), and Riften's Ratway porthole (02D2DD, Initially Disabled in Skyrim.esm, flags
+  0x40000C00) read as an old hide - now left closed. Build times: Solitude 49 min, Windhelm 48, Riften 23 (rerun),
+  Markarth 80 (its face step writes all 334 NPCs).
 - **Unresolved:** each city in game.
