@@ -183,6 +183,18 @@ def assign_faces(guards, keep=None) -> dict:
     return out
 
 
+def town_guards(towns) -> list:
+    """The guard rows (status 'guard') of several town_npcs.json contents, in order, each EditorID once (the first):
+    one S2SGuards.esm holds every town's guards (2026-12-08, the other cities' people)."""
+    out, seen = [], set()
+    for town in towns:
+        for r in town.get("npcs", []):
+            if r.get("status") == "guard" and r["edid"].lower() not in seen:
+                seen.add(r["edid"].lower())
+                out.append(r)
+    return out
+
+
 def previous_run(out_dir):
     """({guard EditorID: face}, {guard EditorID: FormID low 24 bits}, {crime faction EditorID: low 24 bits}) of the
     guards.json already in out_dir (empty without one): records keep their ids and faces when guards are added."""
@@ -277,8 +289,9 @@ def add_greetings(rows, voice_dir, out_dir, quest_tpl, new_fid, notes):
     import npc_voice
     with open(os.path.join(voice_dir, "lines.json"), encoding="utf-8") as fh:
         rep = json.load(fh)
-    # guard_voice.py's per-guard pick (--guards-from): {Skyrim voice type lower: {guard EditorID: {INFO hex}}}; a guard
-    # without one says every line
+    # guard_voice.py's per-guard pick (--guards-from): {Skyrim voice type lower: {guard EditorID: {INFO hex}}}. With a
+    # pick, a guard not in it says nothing (2026-12-08: the lines are Whiterun's, picked for Whiterun Hold's guards;
+    # Solitude's guards would otherwise greet with "Dragonsreach" tips); with none at all, every guard says every line
     said = {}
     try:
         with open(os.path.join(voice_dir, "guard_lines.json"), encoding="utf-8") as fh:
@@ -320,7 +333,7 @@ def add_greetings(rows, voice_dir, out_dir, quest_tpl, new_fid, notes):
             if ln.get("result") != "wem":
                 continue
             per = said.get(sv, {})
-            speakers = [m for m in members if m["edid"] not in per or ln["info"] in per[m["edid"]]]
+            speakers = [m for m in members if (not per) or ln["info"] in per.get(m["edid"], ())]
             if not speakers:
                 continue
             who = [int(m["test_npc"]["form_id"], 16) for m in speakers]
@@ -365,7 +378,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True)
     ap.add_argument("--starfield", required=True, help="Starfield install folder")
-    ap.add_argument("--town-npcs", required=True, help="town_npcs.py's town_npcs.json (status 'guard')")
+    ap.add_argument("--town-npcs", required=True, action="append",
+                    help="town_npcs.py's town_npcs.json (status 'guard'); repeatable: every town's guards in the one "
+                         "plugin (2026-12-08: a Solitude run must not drop Whiterun's)")
     ap.add_argument("--faces", required=True, help="face_fit.py's faces.json (S2SFaceTest.esm beside it)")
     ap.add_argument("--clothes", default="", help="the S2S Clothes mod folder (S2SClothes.esm, S2SClothes_ids.json)")
     ap.add_argument("--weapons-plugin", default="", help=f"S2SWeapons.esm: each guard carries its {WEAPON}")
@@ -383,10 +398,9 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     notes = []
-    town = read_json(a.town_npcs)
-    guards = [r for r in town.get("npcs", []) if r.get("status") == "guard"]
+    guards = town_guards(read_json(t) for t in a.town_npcs)
     if not guards:
-        sys.exit(f"no guards in {a.town_npcs} (town_npcs.py: status 'guard')")
+        sys.exit(f"no guards in {', '.join(a.town_npcs)} (town_npcs.py: status 'guard')")
     faces = read_json(a.faces)
     face_dir = os.path.dirname(os.path.abspath(a.faces))
     face_plugin = os.path.join(face_dir, FACE_PLUGIN)

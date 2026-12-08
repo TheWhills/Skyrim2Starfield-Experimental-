@@ -108,6 +108,14 @@ class GuardRecordTests(unittest.TestCase):
         self.assertEqual(dict(subs)[b"FULL"], b"Whiterun\0")
         self.assertEqual(dict(subs)[b"DATA"], u32(0x9041))          # Starfield's flags: track crime
 
+    def test_town_guards_from_several_towns(self):
+        whiterun = {"npcs": [{"edid": "GuardWhiterunGate", "status": "guard"}, {"edid": "Ysolda", "status": "place"}]}
+        solitude = {"npcs": [{"edid": "GuardSolitudeJail", "status": "guard"},
+                             {"edid": "guardwhiterungate", "status": "guard"}]}
+        self.assertEqual([r["edid"] for r in G.town_guards([whiterun, solitude])],
+                         ["GuardWhiterunGate", "GuardSolitudeJail"])
+        self.assertEqual(G.town_guards([{"npcs": []}]), [])
+
     def test_assign_faces(self):
         faces = ["M01", "M02", "M03"]
         guards = [{"edid": e, "guard_faces": faces} for e in ("PostB", "PostA", "Gate", "PostC")]

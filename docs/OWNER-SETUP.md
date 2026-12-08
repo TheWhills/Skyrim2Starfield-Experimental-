@@ -550,6 +550,15 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    2026-12-07: it also places the hold's guards outside the walls (gate, stables, farms, Riverwood, the
    watchtowers) through the Riverwood build. FO4Port.esm then needs S2SWeapons.esm and S2SGuards.esm above it in
    MO2's load order: the script names any profile where they are below it (drag both above FO4Port.esm).
+   2026-12-08: **the other walled cities' people**, one town at a time (Starfield closed; the city staged by cities.ps1):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1 -Town Solitude
+   ```
+   (then `-Town Windhelm`, `-Town Riften`, `-Town Markarth`). Each builds the town's interiors and people into
+   Skyrim<Town>.esm (installed into Starfield\Data; tick it in MO2 after SkyrimWhiterun.esm), its new faces into
+   S2S Face Test and its guards into S2S Guards (Whiterun's kept). Lists: C:\Modding\work\s2s\<town>_npcs\town_npcs.md.
+   Other towns' guards don't greet yet (the greetings are Whiterun Hold's). Undo one town:
+   `python -I scripts\deploy_starfield.py uninstall --starfield $sf --plugin SkyrimSolitude.esm`.
 7e. C (2026-12-06): **containers you can open** (docs/interior/containers.md). Verified 2026-12-06: Riverwood's outdoor barrel and the Trader's owned chest open with their contents; still to check: storing, locks, sounds, Whiterun. Claude rebuilt and installed
    Riverwood (FO4Port.esm) and Whiterun (SkyrimWhiterun.esm) with Starfield closed, from branch claude/containers
    (it includes the interior names). Nothing to run; MO2 refresh (F5). In game, Riverwood: the Sleeping Giant Inn's

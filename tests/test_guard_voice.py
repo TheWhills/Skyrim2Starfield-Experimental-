@@ -161,7 +161,8 @@ class AddGreetingsTests(unittest.TestCase):
 
     def test_add_greetings_per_guard(self):
         # 2026-12-07: guard_voice --guards-from's pick per guard (guard_lines.json by_guard): Riverwood's guards are
-        # not in GuardFactionWhiterun, so the town's tips are not theirs; a guard the pick does not name says them all
+        # not in GuardFactionWhiterun, so the town's tips are not theirs. 2026-12-08: a guard the pick does not name
+        # (another city's) says none of them - the lines were picked for Whiterun Hold
         with tempfile.TemporaryDirectory() as d:
             voice, out = os.path.join(d, "voice"), os.path.join(d, "out")
             os.makedirs(os.path.join(voice, "lines", "MaleGuard"))
@@ -185,8 +186,8 @@ class AddGreetingsTests(unittest.TestCase):
             _gq, [topic] = children[quests[0][3]]
             _gd, infos = children[topic[3]]
             said = [[struct.unpack_from("<I", d, 12)[0] for s, d in subs if s == b"CTDA"] for _t, _h, subs, _f in infos]
-            self.assertEqual(said, [[0x08000803, 0x08000804, 0x08000805], [0x08000803, 0x08000805]])
-            self.assertEqual([r["greetings"]["lines"] for r in rows], [2, 1, 2])
+            self.assertEqual(said, [[0x08000803, 0x08000804], [0x08000803]])
+            self.assertEqual([r["greetings"]["lines"] for r in rows], [2, 1, 0])
 
 
 if __name__ == "__main__":
