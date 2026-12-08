@@ -219,6 +219,25 @@ class FitTests(unittest.TestCase):
         self.assertLess(np.abs(disp[lock]).max(), 1e-12)
         self.assertEqual(rep["version"], CS.VERSION)
 
+    def test_detail_pulls_the_whole_face(self):
+        """2026-12-07 (owner on Skjor's own head: "it feel like our nose"): normal_face lets the normal rounds pull the
+        cheeks too, not only round the nose; skyrim_gap measures what is left (mm)."""
+        sf, t = sphere()
+        sky, st = sphere(r=(0.09 * 0.88, 0.1, 0.11))
+        eyes = np.array([(-0.035, 0.09, 1.69), (0.035, 0.09, 1.69)])
+        mouth = np.array([0.0, 0.1, 1.61])
+        cheek = (sf[:, 1] > 0.06) & (np.abs(sf[:, 2] - 1.64) < 0.01) & (np.abs(sf[:, 0]) > 0.03)
+        nose_only, _r = CS.fit(sf, t, sky, st, eyes, mouth, rounds=(), normal_rounds=((60, 0.7),))
+        whole, _r = CS.fit(sf, t, sky, st, eyes, mouth, rounds=(), normal_rounds=((60, 0.7),), normal_face=True)
+        self.assertGreater(np.abs(whole[cheek, 0]).mean(), np.abs(nose_only[cheek, 0]).mean() + 0.001)
+        same = CS.skyrim_gap(sf, t, eyes, mouth, sf, t)
+        apart = CS.skyrim_gap(sf, t, eyes, mouth, sky, st)
+        self.assertLess(same["rms"], 0.5)
+        self.assertGreater(apart["rms"], same["rms"] + 1.0)
+        self.assertGreater(same["vertices"], 0)
+        fitted = CS.skyrim_gap(sf + whole, t, eyes, mouth, sky, st)
+        self.assertLess(fitted["rms"], apart["rms"])
+
     def test_child_shape_needs_the_landmarks(self):
         sf, t = sphere(n=8, m=12)
         with self.assertRaises(ValueError):

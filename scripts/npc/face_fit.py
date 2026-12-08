@@ -711,7 +711,8 @@ def child_shape_disp(ctx, fg, fg_bytes, tilt=False):
     measured = childshape.facegen_eye_tilt(fg_bytes) if tilt else None
     disp_model, rep = childshape.child_shape(facefit.apply4(node, head.vertices), np.asarray(head.triangles, int),
                                              sky_model, sky_tris, eyes, mouth,
-                                             eye_tilt=measured["tilt_deg"] if measured else None)
+                                             eye_tilt=measured["tilt_deg"] if measured else None,
+                                             detail=tilt)     # adults: Skyrim's finer features too (2026-12-07)
     if tilt:
         rep["eye_tilt"] = measured or "not measured (no head and eyes shape in one frame)"
     return disp_model @ np.linalg.inv(node[:3, :3]).T, rep

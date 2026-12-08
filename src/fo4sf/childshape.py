@@ -72,7 +72,15 @@ TILT_MAX = 25.0        # deg: the most an opening is turned
 TILT_FALLOFF = 0.012   # m from the opening's edge over which the lid skin turns with it
 TILT_DEPTH = 0.025     # m behind the opening: the socket turns with it, the back of the head does not
 TILT_SAMPLES = 6000    # eyeball points per eye for the visible-opening measure (fixed seed: same answer each run)
-VERSION = 15
+# Adults' own heads in detail (2026-12-07, owner on Skjor's own head: "everyone features still are the same ... it
+# feel like our nose"): the rounds above keep only Skyrim's coarse shape and the final FACE_SMOOTH takes away what is
+# finer (set for the children: "kind've creepy"), so noses, lips and brows stayed Starfield's. With detail the fit
+# goes on with finer rounds, its normal rounds pull the whole face (not only the nose) and the moves are smoothed far
+# less at the end. "skyrim_gap_mm" in the report measures it: face vertices' distance to the Skyrim face.
+DETAIL_ROUNDS = ((60, 0.7), (40, 0.7), (25, 0.7), (15, 0.7))
+DETAIL_NORMAL_ROUNDS = ((25, 0.7), (15, 0.7), (10, 0.7))
+DETAIL_SMOOTH = 25
+VERSION = 16
 
 
 def apply4(m, p):
@@ -600,9 +608,11 @@ def narrow_nose(v, tip, nasion, target_widths) -> Tuple[np.ndarray, Dict]:
                  "after_mm": [round(x * 1000, 1) for x in nose_widths(out, tip)]}
 
 
-def fit(sf_v, sf_t, sky_v, sky_t, eyes, mouth, rounds=ROUNDS, normal_rounds=NORMAL_ROUNDS) -> Tuple[np.ndarray, Dict]:
+def fit(sf_v, sf_t, sky_v, sky_t, eyes, mouth, rounds=ROUNDS, normal_rounds=NORMAL_ROUNDS,
+        normal_face: bool = False) -> Tuple[np.ndarray, Dict]:
     """(moves (V, 3) per Starfield vertex, report): Starfield's head (model space, its triangles) fitted onto the
-    (prealigned) Skyrim face, see the module text. eyes / mouth: Starfield's (starfield_eyes_mouth)."""
+    (prealigned) Skyrim face, see the module text. eyes / mouth: Starfield's (starfield_eyes_mouth). normal_face: the
+    normal rounds pull the whole face, not only round the nose (DETAIL_ROUNDS)."""
     sf_v = np.asarray(sf_v, float)
     wv, wt, inv = welded(sf_v, sf_t)
     e = edges(wt)
@@ -622,7 +632,7 @@ def fit(sf_v, sf_t, sky_v, sky_t, eyes, mouth, rounds=ROUNDS, normal_rounds=NORM
     pulled = []
     for k, (passes, step) in enumerate(tuple(rounds) + tuple(normal_rounds)):
         w = np.maximum(w_face, w_ear) if passes >= EAR_ROUNDS else w_face
-        if k >= len(rounds):
+        if k >= len(rounds) and not normal_face:
             w = w * w_nose
         w_pull = w * free
         tgt, dist, j = closest_points(cur, sky_v, sky_t)
@@ -645,9 +655,23 @@ def fit(sf_v, sf_t, sky_v, sky_t, eyes, mouth, rounds=ROUNDS, normal_rounds=NORM
                   "rms_move_mm": round(float(np.sqrt(np.mean(mag ** 2))) * 1000, 2)}
 
 
-def child_shape(sf_model, sf_t, sky_model, sky_t, sky_eyes, sky_mouth, eye_tilt=None) -> Tuple[np.ndarray, Dict]:
+def skyrim_gap(v, t, eyes, mouth, sky_v, sky_t) -> Dict:
+    """How far the face (face_weight > 0.5, outside the eye locks) is from the Skyrim face: rms / 95th percentile mm."""
+    wv, _wt, _inv = welded(np.asarray(v, float), t)
+    sel = (face_weight(wv, eyes, mouth) > 0.5) & (socket_lock(wv, eyes) > 0.99)
+    if not sel.any():
+        return {}
+    tv, tt = refined_target(sky_v, sky_t)
+    _p, dist, _j = closest_points(wv[sel], tv, tt)
+    return {"rms": round(float(np.sqrt(np.mean(dist ** 2))) * 1000, 2),
+            "p95": round(float(np.percentile(dist, 95)) * 1000, 2), "vertices": int(sel.sum())}
+
+
+def child_shape(sf_model, sf_t, sky_model, sky_t, sky_eyes, sky_mouth, eye_tilt=None,
+                detail: bool = False) -> Tuple[np.ndarray, Dict]:
     """(moves (V, 3) in model space per Starfield vertex, report) for one child: landmarks, prealign, fit. Raises
-    ValueError when a landmark is not found (the caller falls back to the difference transfer)."""
+    ValueError when a landmark is not found (the caller falls back to the difference transfer). detail: an adult's
+    own head with Skyrim's finer features (DETAIL_ROUNDS)."""
     eyes, mouth = starfield_eyes_mouth(sf_model, sf_t)
     if eyes is None or mouth is None:
         raise ValueError("Starfield head: eye / mouth openings not found")
@@ -661,8 +685,13 @@ def child_shape(sf_model, sf_t, sky_model, sky_t, sky_eyes, sky_mouth, eye_tilt=
     sf_lm = landmarks(sf_model, eyes, mouth)
     sky_lm = landmarks(sky_model, np.asarray(sky_eyes, float), np.asarray(sky_mouth, float))
     moved, pre = prealign(sky_model, sky_lm, sf_lm)
-    disp, rep = fit(sf_model, sf_t, moved, sky_t, eyes, mouth)
+    if detail:
+        disp, rep = fit(sf_model, sf_t, moved, sky_t, eyes, mouth, rounds=ROUNDS + DETAIL_ROUNDS,
+                        normal_rounds=DETAIL_NORMAL_ROUNDS, normal_face=True)
+    else:
+        disp, rep = fit(sf_model, sf_t, moved, sky_t, eyes, mouth)
     rep["prealign"] = pre
+    rep["detail"] = bool(detail)
     cur = np.asarray(sf_model, float) + disp
     lm = landmarks(cur, eyes, mouth)
     if lm.get("nose") is not None and lm.get("nasion") is not None:
@@ -672,8 +701,10 @@ def child_shape(sf_model, sf_t, sky_model, sky_t, sky_eyes, sky_mouth, eye_tilt=
             narrowed, rep["nose"] = narrow_nose(cur, lm["nose"], lm["nasion"], nose_widths(tv, tip_sky))
             disp = (narrowed - np.asarray(sf_model, float)) * socket_lock(sf_model, eyes)[:, None]
     disp = smooth_under_eyes(sf_model, sf_t, disp, eyes)
-    disp = smooth_moves(sf_model, sf_t, disp, eyes, FACE_SMOOTH)
-    rep["smoothed_passes"] = FACE_SMOOTH
+    passes = DETAIL_SMOOTH if detail else FACE_SMOOTH
+    disp = smooth_moves(sf_model, sf_t, disp, eyes, passes)
+    rep["smoothed_passes"] = passes
+    rep["skyrim_gap_mm"] = skyrim_gap(np.asarray(sf_model, float) + disp, sf_t, eyes, mouth, moved, sky_t)
     lids, rep["almond"] = almond_moves(np.asarray(sf_model, float) + disp, sf_t, eyes)
     disp = disp + lids
     if eye_tilt is not None:          # [left, right] degrees: the NPC's own (facegen_eye_tilt), adults so far
