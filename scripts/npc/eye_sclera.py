@@ -104,6 +104,28 @@ def eye_iris_material(template: dict, label: str, side: str, iris_texture: str, 
     return mat
 
 
+def eye_fixed_material(left_template: dict, label: str, side: str, texture: str) -> dict:
+    """A one-layer material showing texture over the whole eye, for an eye the eye colour must not reach (2026-12-07,
+    owner on the S2S Skjor Test: "he has both eyes"). Starfield's eye colour (ECOL) swaps the eye material's iris
+    texture in game, so eye_iris_material's blind iris showed as his brown eye (supported: S2SSkjorTest.esm's left eye
+    part on that material, in game); this material has no iris layer to swap (convert_material.build_mat_standalone,
+    nothing inherited). Its normal and roughness maps are the vanilla left eye's iris set's (the right eye's material
+    takes the left's set too)."""
+    from fo4sf import convert_material
+    files = {}
+    for o in left_template.get("Objects", []):
+        tex = {c.get("Index"): (c.get("Data") or {}).get("FileName", "") for c in o.get("Components", [])
+               if c.get("Type") == "BSMaterial::MRTextureFile"}
+        if "\\iris_" in tex.get(0, "").lower():
+            files = tex
+            break
+    rel = texture.replace("/", "\\")
+    albedo = "Data\\Textures\\" + rel.split("\\", 1)[1] if rel.lower().startswith("textures\\") else rel
+    normal = files.get(1) or r"Data\Textures\Actors\human\faces\Eyes\left_eye_normal.dds"
+    rough = files.get(3) or r"Data\Textures\Actors\human\faces\Eyes\left_eye_rough.dds"
+    return convert_material.build_mat_standalone(f"s2s_eye_{label}_{side}", albedo, normal, rough)
+
+
 def material_path(label: str, side: str) -> str:
     return f"Materials\\S2S\\Eyes\\{label.lower()}_{side}_eye.mat"
 

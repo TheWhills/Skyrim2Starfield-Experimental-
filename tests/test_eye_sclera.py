@@ -90,5 +90,28 @@ class IrisMaterialTests(unittest.TestCase):
         r = E.eye_iris_material(right, "S2S_EyeBlind_Single", "right", "textures/s2s/eyes/b.dds", E.iris_sets(left))
         self.assertEqual(r["Objects"][0]["Components"][0]["Data"]["FileName"], r"Data\Textures\s2s\eyes\b.dds")
 
+
+    def test_fixed_eye_has_no_iris_to_swap(self):
+        """2026-12-07 (owner on the S2S Skjor Test: "he has both eyes"): the game's eye colour swapped the blind iris,
+        so the blind eye's material is one layer showing its texture, with the vanilla iris set's normal and roughness,
+        and inherits nothing from the eye material."""
+        left = {"Objects": [{"ID": "res:00000001:AAAA:BBBB", "Components": [
+            {"Type": "BSMaterial::MRTextureFile", "Index": 0, "Data": {"FileName": r"Data\Textures\E\Iris_Brown_color.dds"}},
+            {"Type": "BSMaterial::MRTextureFile", "Index": 1, "Data": {"FileName": r"Data\Textures\E\left_eye_normal.dds"}},
+            {"Type": "BSMaterial::MRTextureFile", "Index": 3, "Data": {"FileName": r"Data\Textures\E\left_eye_rough.dds"}}]}]}
+        m = E.eye_fixed_material(left, "S2S_EyeBlind_Single", "left", "textures/s2s/eyes/s2s_eyeblind_single_color.dds")
+        files = {c["Index"]: c["Data"]["FileName"] for o in m["Objects"] for c in o["Components"]
+                 if c["Type"] == "BSMaterial::MRTextureFile"}
+        self.assertEqual(files, {0: r"Data\Textures\s2s\eyes\s2s_eyeblind_single_color.dds",
+                                 1: r"Data\Textures\E\left_eye_normal.dds", 3: r"Data\Textures\E\left_eye_rough.dds"})
+        self.assertEqual(sum(1 for o in m["Objects"] for c in o["Components"] if c["Type"] == "BSMaterial::LayerID"), 1)
+        self.assertNotIn("res:00000001:AAAA:BBBB", str(m))          # nothing inherited from the eye material
+        self.assertNotIn("Iris_Brown", str(m))
+        r = E.eye_fixed_material({"Objects": []}, "S2S_EyeBlind_Single", "right", "textures/s2s/eyes/b.dds")
+        rfiles = {c["Index"]: c["Data"]["FileName"] for o in r["Objects"] for c in o["Components"]
+                  if c["Type"] == "BSMaterial::MRTextureFile"}
+        self.assertEqual(rfiles[0], r"Data\Textures\s2s\eyes\b.dds")
+        self.assertEqual(rfiles[1], r"Data\Textures\Actors\human\faces\Eyes\left_eye_normal.dds")   # no template
+
 if __name__ == "__main__":
     unittest.main()

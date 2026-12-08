@@ -2018,10 +2018,10 @@ def single_eyes(part, hdpt, txst):
 def add_single_eyes(a, out, sky, esm, sf_esm, sf_data, real, rows, by_edid, recs, test_subs, masters) -> dict:
     """2026-12-07 (owner on Skjor: "we'd need to convert the one eye first for his look"): an NPC whose Skyrim eyes
     name a one-eye part with a texture of its own (single_eyes: a blind eye) wears, on that side, a copy of its eye
-    head part on an eye material whose iris is that texture (eye_sclera.eye_iris_material); the other eye keeps its
-    eye colour (ECOL). The texture is converted with a human eye's layout and no iris detail (EyeBlind.dds has a milky
-    iris and no pupil: measured on its own its middle came out 18 px off). Unverified: whether the game's eye colour
-    leaves a material's own iris alone. Runs after add_coloured_sclera. Returns the report."""
+    head part on a one-layer material showing that texture (eye_sclera.eye_fixed_material: the game's eye colour
+    swaps an eye material's iris, so the blind iris showed brown in game); the other eye keeps its eye colour (ECOL).
+    The texture is converted with a human eye's layout and no iris detail (EyeBlind.dds has a milky iris and no
+    pupil: measured on its own its middle came out 18 px off). Runs after add_coloured_sclera. Returns the report."""
     import zipfile
     import eye_sclera as E
     import glove_tones
@@ -2101,11 +2101,9 @@ def add_single_eyes(a, out, sky, esm, sf_esm, sf_data, real, rows, by_edid, recs
                 continue
             mp = E.material_path(label, side)
             path = os.path.join(out, "materials", *[x.lower() for x in mp.split("\\")[1:]])
-            if not os.path.isfile(path):
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "w", encoding="utf-8") as fh:
-                    json.dump(E.eye_iris_material(mats[side], label, side, textures[label], E.iris_sets(mats["left"])),
-                              fh, indent=2)
+            os.makedirs(os.path.dirname(path), exist_ok=True)       # always written: an older run's file is replaced
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(E.eye_fixed_material(mats["left"], label, side, textures[label]), fh, indent=2)
             new_subs, swapped = [], False
             for s, d in subs:
                 if s == b"PNAM" and len(d) == 4 and not swapped:
