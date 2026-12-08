@@ -640,3 +640,24 @@ way to match up shape blends, with sliders, with face shape".
   depth). Eyes blend 9 tilts the eyes up 5.9 deg; Nose narrow - wide +1 moves at most 3.4 mm.
 - **Unresolved:** fitting sliders and blends to these features per NPC; the scale (faces are compared at equal eye
   spacing, so eye spacing itself is not compared).
+
+## 2026-12-07 What the own heads lack, and the looks menu fitted per NPC to it (Claude)
+
+Owner: "Whatever you think makes npcs look the most similar to if they were in starfield and different from eachother".
+
+- **Verified (offline, `scripts/npc/feature_calibrate.py` on 52 own heads, 27 men and 25 women from Skyrim.esm's Nord /
+  Imperial / Breton / Redguard NPCs, S2SRaceTest race heads):** the own-head fit carries almost none of what sets a
+  face apart from its race's Skyrim average in eye width, eye opening, brow height and mouth height (slope 0.00-0.11:
+  those stay Starfield's whatever the face). It carries part of the nose (0.32-0.63), chin (0.25-0.78), eye tilt
+  (0.28-0.74) and cheekbones (0.34-0.38). Skjor's low, forward brow is one of the lost ones.
+- **Verified:** a fit straight to Skyrim's numbers gave every man the same blends (Eyes 8 and Mouth 6 in 5 of 5) and
+  sliders: the Skyrim and Starfield measures differ by a constant (eye tilt +7 deg, mouth height -7 mm on average).
+  Measuring each face against its own race's Skyrim average (2,124 Skyrim faces, about a minute) removes that.
+- **Verified (offline, the 52):** fo4sf/featurefit.py with those differences: each NPC gets 1-14 sliders and 0-10
+  shape blends, the remaining gap (in spreads of Skyrim's faces) down 20-65 % (e.g. Skjor 0.70 -> 0.38), the commonest
+  blend on 9 of 27 men, the commonest sliders going up on some faces and down on others. Skjor: Eyebrows down - up
+  -0.75, back - forward +0.94 (the hooded, deep-set look of the owner's Sliders Up), Mouth blends 2 and 5, Eyes
+  blends 6 and 9 (part).
+- **Fixed on the way:** sharing a section's 100 % clipped a blend at 1 first, so the solver could stop short.
+- **Unresolved:** in game (S2S Feature Test); whether the map (measured on Starfield's plain head) holds on every own
+  head (the fit measures the result again, a second round closes the rest).

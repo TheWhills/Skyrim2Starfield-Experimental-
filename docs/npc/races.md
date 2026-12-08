@@ -997,3 +997,9 @@ why the mod needs no clothes of its own.
   2.1 mm, eyes turned -5.4 / -4.3 deg to his Skyrim slant, 10,955 vertices painted from his facetint. In game (owner's
   screenshots): the own-head Hod longer, gaunter, deeper-set eyes; the dial Hod broad and smooth like Alvor. Now
   face_fit's default for adults (uses_adult_shape; --dial-faces / --dial-npc to keep the dials).
+- 2026-12-07 Looks-menu sliders and shape blends per own head (owner: "look the most similar to if they were in
+  starfield and different from eachother"): `face_fit.py --feature-fit` (off by default until checked in game).
+  fo4sf/featurefit.py: what sets the NPC's Skyrim face apart from its race's Skyrim average (fo4sf/facefeatures.py),
+  less what its own head already carries, by the sliders and blends (docs/npc/looks-menu-map.md); after the fits,
+  no refit. Calibration: scripts/npc/feature_calibrate.py (re-run when the own-head fit changes). Test: MO2 mod
+  "S2S Feature Test" (S2SFeatureTest.esm: 8 NPCs with the sliders and the same 8 "plain").

@@ -168,3 +168,52 @@ def features(v, lm) -> Dict[str, float]:
         if k + "L" in lm:
             f[k + "_width"] = (lm[k + "R"][0] - lm[k + "L"][0]) * mm
     return {k: round(float(x), 2) for k, x in f.items() if x is not None}
+
+
+def skyrim_features(fg_bytes) -> Dict[str, float]:
+    """features of a Skyrim FaceGen head NIF (its head and eyes shapes, one frame): lid rings by skyrim_lid_rings,
+    the mouth's opening (Skyrim's mouths are open) by its boundary loop."""
+    from . import childshape as CS, headcorr
+    got = CS._facegen_head_and_eyes(fg_bytes)
+    if got is None:
+        raise ValueError("Skyrim FaceGen head: no head and eyes shape in one frame")
+    head, eye = got
+    hv, ht, ev = np.asarray(head[1], float), np.asarray(head[2], int), np.asarray(eye[1], float)
+    rings = skyrim_lid_rings(hv, ev)
+    if any(len(r) < 4 for r in rings):
+        raise ValueError("Skyrim FaceGen head: lid rings not found")
+    cen = [ring_points(hv, r)["centre"] for r in rings]
+    nv = normalise(hv, cen)
+    wv, wt, _inv = CS.welded(nv, ht)
+    mc = CS.skyrim_mouth(nv, ht)
+    loops = [lp for lp in headcorr.boundary_loops(wt) if np.linalg.norm(wv[lp].mean(0) - mc) < 0.02]
+    if not loops:
+        raise ValueError("Skyrim FaceGen head: mouth opening not found")
+    return features(nv, landmarks(nv, rings, wv[max(loops, key=len)]))
+
+
+class StarfieldMeasure:
+    """features of a Starfield head (mesh-frame vertices in, as head.vertices) with the plain head's eye rims and
+    lips (the same points on every head made from it: own heads, slider and blend results). fixed: normalised by the
+    plain head's eye spacing (a slider that moves the eyes apart shows as such: the looks-menu map) instead of each
+    head's own (as Skyrim faces are measured: what a fit compares)."""
+
+    def __init__(self, head, fixed: bool = False):
+        from . import childshape as CS, facefit
+        self.apply4 = facefit.apply4
+        self.node = np.asarray(head.model_xf, float)
+        self.t = np.asarray(head.triangles, int)
+        base = facefit.apply4(self.node, head.vertices)
+        eyes, mouth = CS.starfield_eyes_mouth(base, self.t)
+        if eyes is None or mouth is None:
+            raise ValueError("Starfield head: eye / mouth openings not found")
+        self.rings = CS.eye_rims(base, self.t, eyes)
+        self.lips = CS.lip_loops(base, self.t, mouth)
+        self.fixed = fixed
+        self.centres = [ring_points(base, r)["centre"] for r in self.rings]
+
+    def __call__(self, mesh_v) -> Dict[str, float]:
+        mv = self.apply4(self.node, np.asarray(mesh_v, float))
+        cen = self.centres if self.fixed else [ring_points(mv, r)["centre"] for r in self.rings]
+        v = normalise(mv, cen)
+        return features(v, landmarks(v, self.rings, v[self.lips]))

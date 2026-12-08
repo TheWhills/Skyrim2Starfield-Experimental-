@@ -2,6 +2,17 @@
 
 Format: date, decision, why, alternatives considered.
 
+## 2026-12-07 The looks menu adds what sets a face apart that its own head lacks (Claude)
+face_fit --feature-fit: per adult with an own head, the looks menu's sliders (Cheeks, Chin, Eyebrows, Eyes, Forehead,
+Jaw, Mouth, Nose; not left - right) and shape blends (those sections, each section's nine at most 100 % together)
+fitted so the own head differs from what the fit makes of an average face as much as the Skyrim face differs from its
+race's Skyrim average (fo4sf/featurefit.py). L1 keeps knobs off unless they clearly help. Runs after the fits (no refit;
+not in the fit cache). Why: owner: "look the most similar to if they were in starfield and different from eachother";
+measured, the own heads lose those differences in the eyes, brows and mouth (research log). Alternatives: fit to
+Skyrim's absolute numbers (every face got the same blends: the measures differ by a constant), only the eye and mouth
+sliders against the eyeball (replaced: that measure was wrong), a mesh edit of eyes and lips (the eyeballs and teeth
+must stay covered). Off by default until the in-game check.
+
 ## 2026-12-07 Own heads get the looks menu's eye / mouth sliders and blends where needed (Claude)
 An adult's own head keeps Starfield's eye openings and lips (the eyeballs must stay covered; Skyrim's mouths are
 open); face_fit now fits each of those looks-menu sections' sliders and all nine shape blends (every ethnicity's,

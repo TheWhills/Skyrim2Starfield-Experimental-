@@ -25,27 +25,6 @@ SHOW = 0.3          # mm (degrees for the tilt): changes this small are left out
 TOP = 5             # changes listed per row
 
 
-class Measure:
-    """Features of one sex's Starfield head (mesh frame vertices), in the unchanged head's frame."""
-
-    def __init__(self, head):
-        from fo4sf import childshape as CS, facefeatures as FF, facefit
-        self.CS, self.FF, self.facefit = CS, FF, facefit
-        self.node = np.asarray(head.model_xf, float)
-        self.t = np.asarray(head.triangles, int)
-        base = facefit.apply4(self.node, head.vertices)
-        eyes, mouth = CS.starfield_eyes_mouth(base, self.t)
-        if eyes is None or mouth is None:
-            raise SystemExit("Starfield head: eye / mouth openings not found")
-        self.rings = CS.eye_rims(base, self.t, eyes)
-        self.lips = CS.lip_loops(base, self.t, mouth)
-        self.centres = [FF.ring_points(base, r)["centre"] for r in self.rings]
-
-    def __call__(self, mesh_v):
-        v = self.FF.normalise(self.facefit.apply4(self.node, mesh_v), self.centres)
-        return self.FF.features(v, self.FF.landmarks(v, self.rings, v[self.lips]))
-
-
 def deltas(f, f0):
     return {k: round(f[k] - f0[k], 2) for k in f0 if k in f}
 
@@ -55,12 +34,15 @@ def shown(d):
     return ", ".join(f"{k} {x:+.1f}" for k, x in big) or "(under 0.3 everywhere)"
 
 
-def sex_map(st, female, menu):
+def sex_map(st, female, menu, fixed=True):
+    """{"base": features, "sliders": {label: {id, section, name, value, change}}, "blends": {key: {section, blend,
+    preset, change}}} of one sex's Starfield head; fixed: StarfieldMeasure's (False: each head at its own eye
+    spacing, as fo4sf.featurefit compares)."""
     import face_fit
     import race_probe
-    from fo4sf import facefit, looksmenu, sfmorph
+    from fo4sf import facefeatures, facefit, looksmenu, sfmorph
     sliders, head = st.sex_setup(female)[:2]
-    m = Measure(head)
+    m = facefeatures.StarfieldMeasure(head, fixed=fixed)
     f0 = m(head.vertices)
     out = {"base": f0, "sliders": {}, "blends": {}}
     for s in sliders:

@@ -63,5 +63,14 @@ class FeatureTests(unittest.TestCase):
         self.assertTrue(set(f) <= set(FF.FEATURES))
 
 
+class SkyrimFeatureTests(unittest.TestCase):
+    def test_no_eyes_says_so(self):
+        from unittest import mock
+        from fo4sf import childshape
+        with mock.patch.object(childshape, "_facegen_head_and_eyes", return_value=None):
+            with self.assertRaisesRegex(ValueError, "no head and eyes"):
+                FF.skyrim_features(b"")
+
+
 if __name__ == "__main__":
     unittest.main()
