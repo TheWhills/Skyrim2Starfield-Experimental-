@@ -12,6 +12,9 @@ measured, the own heads lose those differences in the eyes, brows and mouth (res
 Skyrim's absolute numbers (every face got the same blends: the measures differ by a constant), only the eye and mouth
 sliders against the eyeball (replaced: that measure was wrong), a mesh edit of eyes and lips (the eyeballs and teeth
 must stay covered). Off by default until the in-game check.
+Update, same day (owner's in-game test: Aela with the as / af Eyes blends no longer looked like herself): blends only
+from the race's own Starfield ethnicity (Redguards af, the rest eu); offline that keeps the faces' variety (research
+log). Alternative: no blends (a little less variety, 70 %).
 
 ## 2026-12-07 Own heads get the looks menu's eye / mouth sliders and blends where needed (Claude)
 An adult's own head keeps Starfield's eye openings and lips (the eyeballs must stay covered; Skyrim's mouths are

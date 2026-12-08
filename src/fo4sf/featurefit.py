@@ -39,6 +39,14 @@ POOL_SKIP = ("ArgonianRace", "KhajiitRace")   # not in "all" (beast heads: other
 L1 = 0.3          # per unit slider / blend, in spreads of gap: a knob is used only if it closes more than this
 L2 = 0.3          # ridge, same units
 KEEP = 0.05       # values smaller than this are left out
+# Shape blends only from the NPC's own Starfield ethnicity (2026-12-07, owner's in-game test: with all nine, Aela got
+# the as_yo1 / af_yo1 Eyes blends for her eye tilt and no longer looked like herself; the blends change more than the
+# features measure, such as the lids' fold). Starfield's head morphs name them af / as / eu (male_eu_yo1_Eyes). Skyrim's
+# races by their Starfield look: Redguards af, the rest eu (Nords, Imperials, Bretons; elves and orcs too: no closer
+# set). On the 52 test heads this kept the faces' variety (73 / 71 % of Skyrim's, men / women, against 74 / 73 % with
+# all nine).
+RACE_BLENDS = {"RedguardRace": "af"}
+DEFAULT_BLENDS = "eu"
 # what the own-head fit adds to every face's features (mm, degrees; scripts/npc/feature_calibrate.py, 2026-12-07: 52
 # own heads, 27 men and 25 women of Skyrim.esm's Nord / Imperial / Breton / Redguard NPCs on S2SRaceTest's race heads,
 # childshape VERSION 16; the intercept of own head less start head against the Skyrim face's difference from its
@@ -60,7 +68,7 @@ ITERS = 4000
 class Columns:
     """What each looks-menu knob direction does: J (features x columns), with each column's kind and key."""
 
-    def __init__(self, sex_map: dict, features: Sequence[str]):
+    def __init__(self, sex_map: dict, features: Sequence[str], ethnicity: Optional[str] = None):
         self.features = list(features)
         cols, kinds, keys, groups = [], [], [], []
         for r in sex_map.get("sliders", {}).values():
@@ -71,7 +79,7 @@ class Columns:
             keys.append((int(r["id"]), float(r["value"])))
             groups.append(None)
         for key, r in sex_map.get("blends", {}).items():
-            if r["section"] not in BLEND_SECTIONS:
+            if r["section"] not in BLEND_SECTIONS or (ethnicity and f"_{ethnicity}_" not in key):
                 continue
             cols.append([r["change"].get(f, 0.0) for f in self.features])
             kinds.append("blend")
@@ -165,13 +173,18 @@ def gap_of(target: Dict[str, float], have: Dict[str, float]) -> Dict[str, float]
     return {f: round(target[f] - have[f], 2) for f in TRUST if f in target and f in have}
 
 
-def fit(sex_map: dict, target: Dict[str, float], measure, weights=None,
+def blend_ethnicity(race_edid: str) -> str:
+    """The Starfield ethnicity (af / as / eu) whose shape blends a Skyrim race's NPCs may use (RACE_BLENDS)."""
+    return RACE_BLENDS.get(race_group(race_edid), DEFAULT_BLENDS)
+
+
+def fit(sex_map: dict, target: Dict[str, float], measure, weights=None, ethnicity: Optional[str] = None,
         rounds: int = 2) -> Tuple[Dict[int, float], Dict[str, float], dict]:
     """(sliders {id: value}, blends {key: weight}, report) for a head whose features are measure(dials, blends)
     (with nothing applied: measure({}, {})) and a Skyrim face's features target. Each round solves on the measured
     gap with the map's columns, then measures again (the map is Starfield's plain head; the own head answers a bit
     differently)."""
-    cols = Columns(sex_map, list(TRUST))
+    cols = Columns(sex_map, list(TRUST), ethnicity)
     have0 = measure({}, {})
     gap0 = gap_of(target, have0)
     dials, blends = {}, {}

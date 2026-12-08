@@ -1395,7 +1395,8 @@ def feature_fit_row(row, n, sky_race, st) -> dict:
             if dials:
                 v = facefit.deform(facefit._with_vertices(fs["head"], v), fs["sliders"], dials)
             return fs["measure"](v)
-        dials, blends, rep = featurefit.fit(fs["map"], target, measure, weights=fs["weights"])
+        dials, blends, rep = featurefit.fit(fs["map"], target, measure, weights=fs["weights"],
+                                            ethnicity=featurefit.blend_ethnicity(sky_race))
     except (SystemExit, KeyError, OSError, ValueError, IndexError, nifmod.NifError) as e:
         row["own_head"]["looks_menu"] = {"error": f"{type(e).__name__}: {e}"}
         return row
@@ -1405,7 +1406,7 @@ def feature_fit_row(row, n, sky_race, st) -> dict:
     if blends:
         row["blends"] = blends
     row["own_head"]["looks_menu"] = dict(
-        rep, start=on, skyrim_features=sky, **why,
+        rep, start=on, skyrim_features=sky, blends_from=featurefit.blend_ethnicity(sky_race), **why,
         sliders={names.get(k, str(k)): v for k, v in sorted(dials.items())},
         shape_blends={f"{looksmenu.label(k, menu, female) or k}: {k}": v for k, v in sorted(blends.items())})
     return row

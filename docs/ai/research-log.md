@@ -661,3 +661,14 @@ Owner: "Whatever you think makes npcs look the most similar to if they were in s
 - **Fixed on the way:** sharing a section's 100 % clipped a blend at 1 first, so the solver could stop short.
 - **Unresolved:** in game (S2S Feature Test); whether the map (measured on Starfield's plain head) holds on every own
   head (the fit measures the result again, a second round closes the rest).
+- **In game (owner's screenshots, S2S Feature Test, each NPC next to its plain copy):** Hod, Ysolda, Gerdur, Irileth
+  changed little; Alvor's face narrower; Skjor's brow lower and heavier, closer to Skyrim's; Aela wrong (as_yo1 and
+  af_yo1 Eyes blends for her eye tilt: she no longer looked like herself). Owner: first "plain lowkey looks better", then
+  "the not plain version looked more different between eachother".
+- **Verified (offline, the 52, same measures):** how different two faces are, in spreads of Skyrim's faces, against
+  the same two Skyrim faces: plain own heads 56-60 %, with the looks menu 73-74 %; whether the same pairs are alike as
+  in Skyrim (correlation of the pair distances): plain 0.15-0.26, with the looks menu 0.75-0.77. Eye width variety:
+  plain 2 % of Skyrim's (every own head keeps Starfield's eye holes), with the sliders 60-71 %.
+- **Verified (offline, the 52):** blends only from the race's own Starfield ethnicity (Redguards af, the rest eu) keep
+  that: 73 / 71 % (men / women; all nine blends 74 / 73 %, no blends 70 / 70 %), correlation 0.74 / 0.72. Now the fit's
+  rule (featurefit.RACE_BLENDS); Aela gets eu Mouth and Nose blends only.

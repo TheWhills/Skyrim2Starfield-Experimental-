@@ -26,7 +26,9 @@ def sex_map():
         "30 Eyes: left - right +1": {"id": 30, "section": "Eyes", "name": "Left - Right", "value": 1.0,
                                       "change": {"eye_width": -5.0}}},
         "blends": {"male_a_Eyes": {"section": "Eyes", "blend": 1, "change": {"eye_width": -1.0}},
-                   "male_b_Eyes": {"section": "Eyes", "blend": 2, "change": {"eye_width": -2.0}}}}
+                   "male_b_Eyes": {"section": "Eyes", "blend": 2, "change": {"eye_width": -2.0}},
+                   "male_eu_yo1_Nose": {"section": "Nose", "blend": 5, "change": {"nose_width": 1.0}},
+                   "male_af_yo1_Nose": {"section": "Nose", "blend": 7, "change": {"nose_width": 2.0}}}}
 
 
 def linear_measure(base):
@@ -52,9 +54,20 @@ class SolveTests(unittest.TestCase):
         cols = F.Columns(sex_map(), ["brow_height", "eye_width"])
         self.assertEqual(sorted(k for k, kind in zip(cols.keys, cols.kinds) if kind == "slider"),
                          [(67, -1.0), (67, 1.0)])
-        self.assertEqual(cols.blend_sets, {"Eyes": [2, 3]})
-        self.assertEqual(cols.values(np.array([0.0, 0.5, 0.3, 0.0])), ({67: -0.5}, {"male_a_Eyes": 0.3}))
-        np.testing.assert_allclose(cols.x_of({67: -0.5}, {"male_a_Eyes": 0.3}), [0.0, 0.5, 0.3, 0.0])
+        self.assertEqual(cols.blend_sets, {"Eyes": [2, 3], "Nose": [4, 5]})
+        self.assertEqual(cols.values(np.array([0.0, 0.5, 0.3, 0.0, 0.0, 0.0])), ({67: -0.5}, {"male_a_Eyes": 0.3}))
+        np.testing.assert_allclose(cols.x_of({67: -0.5}, {"male_a_Eyes": 0.3}), [0.0, 0.5, 0.3, 0.0, 0.0, 0.0])
+
+    def test_blends_of_the_races_own_ethnicity(self):
+        cols = F.Columns(sex_map(), ["nose_width"], "eu")
+        self.assertEqual([k for k, kind in zip(cols.keys, cols.kinds) if kind == "blend"], ["male_eu_yo1_Nose"])
+        self.assertEqual(F.blend_ethnicity("RedguardRace"), "af")
+        self.assertEqual(F.blend_ethnicity("RedguardRaceVampire"), "af")
+        self.assertEqual(F.blend_ethnicity("NordRace"), "eu")
+        self.assertEqual(F.blend_ethnicity("DarkElfRace"), "eu")
+        base = {f: 10.0 for f in F.TRUST}
+        _d, blends, _r = F.fit(sex_map(), dict(base, nose_width=11.5), linear_measure(base), ethnicity="eu")
+        self.assertTrue(set(blends) <= {"male_eu_yo1_Nose"})
 
     def test_brow_lowered_and_blends_share_100_percent(self):
         cols = F.Columns(sex_map(), ["brow_height", "eye_width"])
