@@ -2159,7 +2159,7 @@ if (extDir != null)
 }
 P3Float ExtPos(JsonElement p) => new(p[0].GetSingle() / UnitsPerMetre - extOx, p[1].GetSingle() / UnitsPerMetre - extOy,
                                      p[2].GetSingle() / UnitsPerMetre + extOz);
-int extIn = 0, extInLost = 0;
+int extIn = 0, extInLost = 0, extInClosed = 0;
 if (extDir != null && (extDoorsPath != null || extNavPath != null))
 {
     // their masters' styles (Mutagen needs them to read a plugin with masters; as dotnet/ReferenceLinks/PluginReader.cs):
@@ -2185,12 +2185,19 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
     wo.TopCell = tco;
     var cellMask = new Cell.TranslationMask(defaultOn: true) { Persistent = false, Temporary = false, NavigationMeshes = false };
     var want = new Dictionary<FormKey, (string src, JsonElement tele)>();
+    // doors Skyrim places Initially Disabled (exterior_doors "disabled"; 2026-12-08: Riften's Ratway porthole into
+    // the Thieves Guild, opened by a quest): left closed, as a new game shows them
+    var wantDisabled = new HashSet<FormKey>();
     if (extDoorsPath != null)
     foreach (var d in JsonDocument.Parse(File.ReadAllText(extDoorsPath)).RootElement.Clone().GetProperty("doors").EnumerateArray())
     {
         var src = d.GetProperty("src").GetString()!;
         if (extIds.GetProperty("refs").TryGetProperty(src, out var v))
-            want[new FormKey(extKey.Value, Convert.ToUInt32(v.GetString(), 16))] = (src, d.GetProperty("teleport"));
+        {
+            var wk = new FormKey(extKey.Value, Convert.ToUInt32(v.GetString(), 16));
+            want[wk] = (src, d.GetProperty("teleport"));
+            if (d.TryGetProperty("disabled", out var dis) && dis.ValueKind == JsonValueKind.True) wantDisabled.Add(wk);
+        }
         else extInLost++;                                        // not placed out there (outside the region / not converted)
     }
     var cellOverrides = new Dictionary<FormKey, Cell>();
@@ -2249,6 +2256,11 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
                 foreach (var r in c.Temporary)
                 {
                     if (!want.TryGetValue(r.FormKey, out var w2) || r is not IPlacedObjectGetter sg) continue;
+                    if (wantDisabled.Contains(r.FormKey) && (sg.MajorRecordFlagsRaw & 0x800) != 0)
+                    {
+                        want.Remove(r.FormKey); extInLost++; extInClosed++;   // Skyrim's own flag, not a hide
+                        continue;
+                    }
                     if (!placedAll.ContainsKey(w2.tele.GetProperty("door").GetString()!)) { extInLost++; continue; }
                     FormKey dkey;
                     if (ext.Doors.Any(x => x.FormKey == sg.Base.FormKey)) dkey = sg.Base.FormKey;   // already a DOOR there
@@ -2295,7 +2307,8 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
                 }
     extInLost += want.Count;                                         // listed, placed, but not found in the world
     if (extDoorsPath != null)
-        Console.WriteLine($"exterior doors into the interiors: {extIn} made load doors (override of {wg.EditorID}), {extInLost} not");
+        Console.WriteLine($"exterior doors into the interiors: {extIn} made load doors (override of {wg.EditorID}), {extInLost} not" +
+                          (extInClosed > 0 ? $" ({extInClosed} of them Initially Disabled in Skyrim: left closed)" : ""));
     foreach (var (em, ep) in extMarkers) { em.Position = ExtPos(ep); tco.Persistent.Add(em); }
     if (extMarkers.Count > 0)
         Console.WriteLine($"outdoor package spots: {extMarkers.Count} markers in {wg.EditorID}'s persistent cell");

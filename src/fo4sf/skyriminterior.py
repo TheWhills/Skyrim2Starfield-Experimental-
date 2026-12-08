@@ -288,6 +288,7 @@ class Source:
                 self.names[fid] = _edid(fields)
         self._doors = None
         self.door_world = {}                      # worldspace door fid -> its world's fid (filled by doors())
+        self.door_disabled = set()                # worldspace doors Skyrim places Initially Disabled (filled by doors())
         self.worlds = {}                          # lower world EditorID -> world fid (filled by doors())
         self._templates = None
         self._imgs = None
@@ -428,6 +429,8 @@ class Source:
                     if x:
                         found[fid] = (None, x)
                         self.door_world[fid] = world
+                        if flags & skyrimrefs.DISABLED:
+                            self.door_disabled.add(fid)
         rng = p.top_group(b"WRLD")
         if rng:
             walk(*rng, None)
@@ -685,7 +688,9 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
     """The worldspace's load doors that lead into a door placed in the batch: [{"src": exterior door form key,
     "teleport": {"door", "cell", "pos", "rot", "flags"}}] (Skyrim form keys and units). make_skyrim_objects.py stage
     --interiors places these as load doors; PluginSpike (EXTERIOR_DOORS) sets their teleports. `world` (an EditorID):
-    only that worldspace's doors (a city's interiors: not the Tamriel doors that lead into the same cells)."""
+    only that worldspace's doors (a city's interiors: not the Tamriel doors that lead into the same cells).
+    "disabled": True when Skyrim places the door Initially Disabled (2026-12-08: Riften's Ratway porthole into the
+    Thieves Guild, 02D2DD, opened by a quest); PluginSpike leaves it closed, as a new game shows it."""
     where = {r["formkey"]: e["cell"] for e in exports for r in e["refs"] if r["type"] == "Door"}
     doors = src.doors()
     wfid = src.worlds.get(world.lower()) if world else None
@@ -699,6 +704,8 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
         if dest in where:
             out.append({"src": skyrimrefs.formkey(fid, src.plugin_name),
                         "teleport": {"door": dest, "cell": where[dest], "pos": x[1], "rot": x[2], "flags": x[3]}})
+            if fid in src.door_disabled:
+                out[-1]["disabled"] = True
     return out
 
 

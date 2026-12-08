@@ -24,11 +24,11 @@ INN_OUT, INN_DOWN, CELLAR_UP, CELLAR_DOWN, CRYPT_UP, HOUSE_OUT, WORLD_INN, WORLD
     0x3001, 0x3002, 0x3101, 0x3102, 0x3201, 0x3301, 0x4001, 0x4002)
 
 
-def door(fid, to, pos):
-    return ref(fid, DOOR_B, pos, flags=PERSISTENT, extra=[xtel(to, (pos[0] + 50.0, pos[1], pos[2]))])
+def door(fid, to, pos, flags=0):
+    return ref(fid, DOOR_B, pos, flags=PERSISTENT | flags, extra=[xtel(to, (pos[0] + 50.0, pos[1], pos[2]))])
 
 
-def build(city=False):
+def build(city=False, house_door_disabled=False):
     """Riverwood-like: the inn (door out, door down to the cellar), the cellar (up, down to a crypt), the crypt (up),
     a house reached only from the worldspace. Inn and cellar navmeshes. city: the house's outside door stands in a
     second world, CityWorld (a walled city's own worldspace), not in Tamriel."""
@@ -50,7 +50,7 @@ def build(city=False):
     cells = grup(b"CELL", 0, [grup(0, 2, [grup(0, 3, inn + cellar + crypt + house)])])
     wrld = rec(b"WRLD", 0x3C, [(b"EDID", z("Tamriel"))])
     pcell = rec(b"CELL", 0x3D, [(b"DATA", b"\x02\x00")])
-    house_door = door(WORLD_HOUSE, HOUSE_OUT, (5400.0, 6000.0, 700.0))
+    house_door = door(WORLD_HOUSE, HOUSE_OUT, (5400.0, 6000.0, 700.0), 0x800 if house_door_disabled else 0)
     tamriel = [door(WORLD_INN, INN_OUT, (5000.0, 6000.0, 700.0))] + ([] if city else [house_door])
     world = [wrld, grup(0x3C, 1, [pcell, grup(0x3D, 6, [grup(0x3D, 8, tamriel)])])]
     if city:
@@ -201,6 +201,19 @@ class BatchTests(unittest.TestCase):
                              ["004001:Skyrim.esm", "004002:Skyrim.esm"])
             self.assertEqual([d["src"] for d in skyriminterior.exterior_doors(src, exports, "CityWorld")],
                              ["004002:Skyrim.esm"])
+            self.assertNotIn("disabled", skyriminterior.exterior_doors(src, exports, "CityWorld")[0])
+
+    def test_exterior_door_skyrim_places_disabled(self):
+        # 2026-12-08: Riften's Ratway porthole (02D2DD) is Initially Disabled in Skyrim.esm; the door list says so
+        esm = os.path.join(self.tmp.name, "City.esm")
+        with open(esm, "wb") as f:
+            f.write(build(city=True, house_door_disabled=True))
+        with fo4land.Plugin(esm) as p:
+            src = self.source(p)
+            exports = [src.export(n) for n in ("RiverwoodInn", "RiverwoodHouse")]
+            ext = {d["src"]: d for d in skyriminterior.exterior_doors(src, exports)}
+        self.assertTrue(ext["004002:Skyrim.esm"]["disabled"])
+        self.assertNotIn("disabled", ext["004001:Skyrim.esm"])
 
     def test_batch_navmesh_cut_uses_the_whole_batch(self):
         with fo4land.Plugin(self.esm) as p:
