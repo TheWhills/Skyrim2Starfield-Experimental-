@@ -1899,6 +1899,42 @@ std::string CastCheck(void* caster, RE::TESForm* spell, RE::Actor* actor, int so
     return out;
 }
 
+// Where the caster launches from: its own magic node lookup (vtable +0x78, 0x1417455d0: the node named NPC L/R
+// MagicNode in the 3D the actor's vtable +0x558 gives, cached at +0x1C8; none = the actor's position), that node's
+// world position (+0xB0), and what the player's 3D holds: the MagicNode nodes, L_Wrist, R_Wrist (world positions).
+std::string MagicNodeReport(void* caster, RE::Actor* player) {
+    const auto world = [](const void* o) {
+        const auto* t = reinterpret_cast<const float*>(static_cast<const std::byte*>(o) + 0xB0);
+        return std::format("({:.2f} {:.2f} {:.2f})", t[0], t[1], t[2]);
+    };
+    std::string out = std::format("player at ({:.2f} {:.2f} {:.2f}); ", player->data.location.x,
+                                  player->data.location.y, player->data.location.z);
+    const auto* cvt = At<const std::uintptr_t*>(caster, 0);
+    auto* node = reinterpret_cast<RE::NiAVObject* (*)(void*)>(cvt[0x78 / 8])(caster);
+    if (node && Readable(node, 0xC0)) {
+        const char* n = node->name.c_str();
+        out += std::format("caster's node '{}' at {}", n ? n : "?", world(node));
+    } else {
+        out += "caster's node: none (launches from the actor)";
+    }
+    auto* root = Player3D();
+    if (!root) return out + "; no player 3D";
+    const char* rn = root->name.c_str();
+    out += std::format("; player 3D '{}':", rn ? rn : "?");
+    int budget = 4000, found = 0;
+    Walk(root, 0, budget, [&](RE::NiAVObject* o, int) {
+        const char* n = o->name.c_str();
+        if (!n) return;
+        const std::string_view v(n);
+        if (v.find("MagicNode") != std::string_view::npos || v == "L_Wrist" || v == "R_Wrist") {
+            ++found;
+            out += std::format(" '{}' {}", n, world(o));
+        }
+    });
+    if (!found) out += " no MagicNode or wrist nodes";
+    return out;
+}
+
 std::string CasterCommand(int source, int action, std::uint32_t spell_id, bool skip_checks) {
     auto* player = Player();
     if (!player) return "no player";
@@ -1929,8 +1965,9 @@ std::string CasterCommand(int source, int action, std::uint32_t spell_id, bool s
         case 2: {
             if (state != 3) return std::format("fire skipped: state {} (not Ready)", state);
             using start_t = void (*)(void*);
+            const std::string where = MagicNodeReport(caster, player);
             reinterpret_cast<start_t>(REL::ID(mc::kIdStartCast).address())(caster);
-            return std::format("fire: state 3 -> {}", At<std::int32_t>(caster, mc::kState));
+            return std::format("fire: state 3 -> {}; {}", At<std::int32_t>(caster, mc::kState), where);
         }
         case 3: {
             using stop_t = void (*)(void*, bool);
