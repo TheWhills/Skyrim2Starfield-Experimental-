@@ -326,11 +326,21 @@ def check_new_form_ids(recs, masters):
         raise ValueError("new records sharing a FormID: " + "; ".join(dup))
 
 
-def uses_adult_shape(a, n) -> bool:
-    """--shape-npc names this adult: its own head, the children's feature-matched fit (fo4sf.childshape) on its
-    race's head, instead of Starfield's face dials (2026-11-19, owner on Faendal: the dials left him "pretty much"
-    the template - his fit took the error from 2.5 to 1.9 mm only)."""
-    return n["edid"].lower() in {x.lower() for x in (getattr(a, "shape_npc", None) or [])}
+def uses_adult_shape(a, n, sky_race: str = "") -> bool:
+    """This adult gets its own head: the children's feature-matched fit (fo4sf.childshape) on its race's head, with
+    its Skyrim face texture painted on, instead of Starfield's face dials (2026-11-19, owner on Faendal: the dials
+    left him "pretty much" the template - his fit took the error from 2.5 to 1.9 mm only).
+    2026-12-07 (owner, after the standalone Hod test next to Alvor: "Yes, all NPCs"): every adult by default - on
+    the dials most men came out with Alvor's face. --shape-npc still names one with --dial-faces; --dial-faces (all)
+    or --dial-npc (one) keeps the dials. Never a child (their own fit: --child-shape-npc)."""
+    if "child" in (sky_race or "").lower():
+        return False
+    name = n["edid"].lower()
+    if name in {x.lower() for x in (getattr(a, "shape_npc", None) or [])}:
+        return True
+    if getattr(a, "dial_faces", False) or name in {x.lower() for x in (getattr(a, "dial_npc", None) or [])}:
+        return False
+    return True
 
 
 def head_mesh(nif_bytes, read):
@@ -382,6 +392,7 @@ def adult_own_head(n, fg, fg_bytes, al, model_space, base, base_bytes, conv, rac
     ctx = {"head": head, "al": al, "model_space": model_space, "base": base,
            "base_tris": skyrim_head_triangles(base_bytes), "mesh_path": mpath}
     disp, shape = child_shape_disp(ctx, fg, fg_bytes, tilt=True)
+    features = shape.pop("_features", None)
     # where its Skyrim face tint lands on this head (2026-11-30, owner: Irileth's face "kindve green"): adult_paint
     # paints it on the face of a tone of its own, as Frodnar's (child_paint_points)
     try:
@@ -421,7 +432,9 @@ def adult_own_head(n, fg, fg_bytes, al, model_space, base, base_bytes, conv, rac
                         base=np.asarray(base, float), model_space=bool(model_space))
     return {"model": f"{ADULT_HEAD_DIR}\\{n['edid']}Head.nif", "files": sorted(files), "shape": shape, "on": on,
             "preview": preview, "max_move_m": round(float(mag.max()), 4), "frame": frame.replace(os.sep, "/"),
-            "paint": paint}
+            "paint": paint,
+            # for feature_sliders (fit_one takes them out of the report): the eye / mouth targets, the head's points
+            "_features": features, "_vertices": np.asarray(v_on, float) + disp}
 
 
 OWN_HEAD_FRAMES = "_own_head"     # in --out: <edid>.npz per adult own head (own_hair_files reads it)
@@ -699,12 +712,36 @@ def child_shape_disp(ctx, fg, fg_bytes, tilt=False):
     eyes = facefit.apply4(M, eyes)
     mouth = childshape.skyrim_mouth(sky_model, sky_tris)
     measured = childshape.facegen_eye_tilt(fg_bytes) if tilt else None
+    vis = facegen_eye_openings(fg_bytes, sky_model) if tilt else None
     disp_model, rep = childshape.child_shape(facefit.apply4(node, head.vertices), np.asarray(head.triangles, int),
                                              sky_model, sky_tris, eyes, mouth,
-                                             eye_tilt=measured["tilt_deg"] if measured else None)
+                                             eye_tilt=measured["tilt_deg"] if measured else None,
+                                             detail=tilt,     # adults: Skyrim's finer features too (2026-12-07)
+                                             sky_eye_vis=vis)
     if tilt:
         rep["eye_tilt"] = measured or "not measured (no head and eyes shape in one frame)"
+    if rep.get("_features"):          # the eye / mouth targets in the mesh-local frame (feature_sliders)
+        inv = np.linalg.inv(node)
+        rep["_features"] = {k: (i, facefit.apply4(inv, t_), w) for k, (i, t_, w) in rep["_features"].items()}
     return disp_model @ np.linalg.inv(node[:3, :3]).T, rep
+
+
+def facegen_eye_openings(fg_bytes, sky_model):
+    """[left, right] eyeball points a Skyrim FaceGen head's lids leave showing (childshape.facegen_visible_eyes), in
+    sky_model's frame (the FaceGen head's points as child_shape_disp places them): the head shapes paired point by
+    point (facefit.similarity). None when they do not pair up or the eyes are not found."""
+    from fo4sf import childshape
+    try:
+        got = childshape.facegen_visible_eyes(fg_bytes)
+    except (nifmod.NifError, ValueError, KeyError):
+        return None
+    sky_model = np.asarray(sky_model, float)
+    if got is None or len(got[0]) != len(sky_model):
+        return None
+    s_, R_, t_ = facefit.similarity(np.asarray(got[0], float), sky_model)
+    if float(np.max(np.linalg.norm(s_ * got[0] @ R_.T + t_ - sky_model, axis=1))) > 0.002:
+        return None                    # not the same points
+    return [s_ * np.asarray(p, float) @ R_.T + t_ for p in got[1]]
 
 
 def child_face(n, sky_race, sky, sf_data, out, a, cache):
@@ -1006,6 +1043,16 @@ def load_fit_cache(out):
         return {}
 
 
+def save_fit_cache(out, cache: dict, sexes: dict) -> None:
+    """The fit cache with the sexes set up so far, written whole (own temp file, then renamed): saved after every NPC's
+    fit (2026-12-07), so a run that stops part-way keeps the fits it finished."""
+    cache["_sexes"] = dict(cache.get("_sexes") or {}, **sexes)
+    path = os.path.join(out, FIT_CACHE)
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(cache, fh)
+    os.replace(path + ".tmp", path)
+
+
 def cached_fit(cache, edid, key, out):
     """The cached row of an NPC when its key matches and the files its fit wrote (a child's head) are there."""
     e = cache.get(edid.lower())
@@ -1246,6 +1293,123 @@ def head_blends(morph, nverts, female, ethnicities=BLEND_ETHNICITIES):
             if v < nverts:
                 D[i, v] = d
     return names, D, regions
+
+
+# An adult's own head with the looks menu's sliders and shape blends where its features need them (2026-12-07,
+# owner: "Whatever you think makes npcs look the most similar to if they were in starfield and different from
+# eachother"; fo4sf.featurefit says how). After the fits (cached or not: the head itself is not refitted), from the own
+# head's frame (OWN_HEAD_FRAMES) and its Skyrim FaceGen head. --feature-fit.
+FEATURE_STATS = "_skyrim_features.json"   # in --out: every Skyrim face's features by race and sex (feature_stats)
+FEATURE_MAPS = "_looks_map_fit.json"      # in --out: what each slider and blend does, per sex (feature_setup)
+
+
+def write_json_atomic(path, data) -> None:
+    """data as JSON to path, whole (own temp file, then renamed: --jobs workers may write it at once)."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(tmp, path)
+
+
+def feature_code_key(sf_data, plugins=()) -> str:
+    """What FEATURE_STATS / FEATURE_MAPS depend on: the measuring code (facefeatures, childshape's landmarks,
+    looks_map), Starfield.esm (size and time) and the Skyrim plugins measured."""
+    import hashlib
+    from fo4sf import childshape, facefeatures
+    h = hashlib.sha1(json.dumps(list(plugins)).encode())
+    for f in (facefeatures.__file__, childshape.__file__, os.path.join(HERE, "looks_map.py")):
+        with open(f, "rb") as fh:
+            h.update(fh.read())
+    try:
+        st = os.stat(os.path.join(sf_data, "Starfield.esm"))
+        h.update(f"{st.st_size} {int(st.st_mtime)}".encode())
+    except OSError:
+        pass
+    return h.hexdigest()
+
+
+def own_head_start(female, conv, races_plugin, sf_data):
+    """The head an adult's own head is made from (as adult_own_head picks it): its converted race's baked head from
+    the race plugin's folder when it has one, else Starfield's vanilla head. (mesh-frame points, what it is)."""
+    import race_heads
+    esm = os.path.join(sf_data, "Starfield.esm")
+    vread = lambda r: hkx_to_af.vanilla_file(r, sf_data)[0]                      # noqa: E731
+    modl = race_heads.vanilla_head_model(esm, female)
+    _mp, v_van, tris = head_mesh(vread("meshes/" + modl.replace("\\", "/").lower()), vread)
+    if conv is not None and races_plugin:
+        folder = os.path.dirname(os.path.abspath(races_plugin))
+
+        def rread(r):
+            path = os.path.join(folder, *r.split("/"))
+            if os.path.isfile(path):
+                with open(path, "rb") as fh:
+                    return fh.read()
+            return vread(r)
+        rnif = rread("meshes/" + race_heads.race_model_path(conv["name"], female).replace("\\", "/").lower())
+        _rp, v_race, rtris = head_mesh(rnif, rread)
+        if len(v_race) == len(v_van) and len(rtris) == len(tris):
+            return np.asarray(v_race, float), f"S2S_{conv['name']}Race's head"
+    return np.asarray(v_van, float), "the vanilla head"
+
+
+def skyrim_feature_rows(esm, sky, races) -> list:
+    """[{"edid", "race", "female", "f": features}] of every Skyrim NPC whose FaceGen head can be measured (about a
+    minute for Skyrim.esm's 2,100)."""
+    from fo4sf import facefeatures
+    rows = []
+    for _t, _h, subs, fid in skyrimload.records(esm, [b"NPC_"]):
+        n = skyrimnpc.parse_npc(subs, fid)
+        race = races.get(n["race"], "")
+        if not race or "child" in race.lower():
+            continue
+        try:
+            f = facefeatures.skyrim_features(hkx_to_af.read_any(facegen_mesh(esm, fid), sky))
+        except (SystemExit, KeyError, OSError, ValueError, IndexError, nifmod.NifError):
+            continue
+        rows.append({"edid": n["edid"], "race": race, "female": bool(n["female"]), "f": f})
+    return rows
+
+
+def feature_fit_row(row, n, sky_race, st) -> dict:
+    """row (a copy) with its own head's looks-menu sliders (dials) and shape blends (blends) by fo4sf.featurefit, and
+    what was done in own_head["looks_menu"]; row as it is when it has no own head frame."""
+    from fo4sf import facefeatures, featurefit, looksmenu
+    own = row.get("own_head")
+    if not isinstance(own, dict) or not own.get("frame"):
+        return row
+    row = dict(row, own_head=dict(own))
+    try:
+        female = bool(n["female"])
+        z = np.load(os.path.join(st.out, *own["frame"].split("/")))
+        own_v = np.asarray(z["head_pts"], float) + np.asarray(z["head_disp"], float)
+        sky = facefeatures.skyrim_features(hkx_to_af.read_any(facegen_mesh(st.esm, n["form_id"]), st.sky))
+        fs = st.feature_setup(female)
+        stats = st.feature_stats()["female" if female else "male"]
+        conv = st.conv_races.get(sky_race) if st.conv_races else None
+        start_v, on = own_head_start(female, conv, st.a.races_plugin, st.sf_data)
+        target, why = featurefit.target_of(sky, stats, sky_race, fs["measure"](start_v),
+                                           featurefit.OWN_OFFSET.get("female" if female else "male"))
+
+        def measure(dials, blends):
+            v = own_v + sum((w * fs["blends"][k] for k, w in blends.items()), np.zeros_like(own_v))
+            if dials:
+                v = facefit.deform(facefit._with_vertices(fs["head"], v), fs["sliders"], dials)
+            return fs["measure"](v)
+        dials, blends, rep = featurefit.fit(fs["map"], target, measure, weights=fs["weights"],
+                                            ethnicity=featurefit.blend_ethnicity(sky_race))
+    except (SystemExit, KeyError, OSError, ValueError, IndexError, nifmod.NifError) as e:
+        row["own_head"]["looks_menu"] = {"error": f"{type(e).__name__}: {e}"}
+        return row
+    menu = st.menu()
+    names = {s.id: f"{s.region}: {s.name}" for s in fs["sliders"]}
+    row["dials"] = {str(k): v for k, v in sorted(dials.items())}
+    if blends:
+        row["blends"] = blends
+    row["own_head"]["looks_menu"] = dict(
+        rep, start=on, skyrim_features=sky, blends_from=featurefit.blend_ethnicity(sky_race), **why,
+        sliders={names.get(k, str(k)): v for k, v in sorted(dials.items())},
+        shape_blends={f"{looksmenu.label(k, menu, female) or k}: {k}": v for k, v in sorted(blends.items())})
+    return row
 
 
 def with_blends(subs, blends):
@@ -1585,13 +1749,20 @@ def npc_setup(a, sky, esm, sf_esm, npc_recs, report) -> dict:
     if getattr(a, "beard_map", None):
         with open(a.beard_map, encoding="utf-8") as fh:
             beard_map = json.load(fh).get("matches", {})
+    brow_map = None
+    try:                     # 2026-12-08, owner: "they're all getting the same eyebrows" (brow_match.py)
+        import brow_match
+        brow_map = brow_match.load_or_build(os.path.abspath(a.out), sky, esm, hdpt, os.path.join(a.starfield, "Data"))
+    except (KeyError, OSError, ValueError, IndexError, SystemExit) as e:
+        print(f"eyebrows not matched (the NPCs keep their template's): {type(e).__name__}: {e}")
     report["npc_conversion"] = {"beard_map": len(beard_map), "hairs_plugin": hp, "masters": masters, "hairstyles_in_it": len(index),
                                 "starfield_hair_colors": sorted(names), "palette": bool(palette),
                                 "skyrim_strings": len(strings)}
     return dict(masters=masters, sf_hdpt=sf_hdpt, hdpt=hdpt, clfm=clfm, names=names, palette=palette,
                 voices=voices, strings=strings, index=index, races=races, race_edids=race_edids, race_hair=race_hair,
                 derma=derma, derma_paths=derma_paths, part_type=npc_hair.part_type,
-                npc_parts=npc_hair.npc_parts, with_hair_color=npc_hair.with_hair_color, beard_map=beard_map)
+                npc_parts=npc_hair.npc_parts, with_hair_color=npc_hair.with_hair_color, beard_map=beard_map,
+                brow_map=brow_map)
 
 
 def npc_dress(subs, n, npcs, real, row) -> list:
@@ -1617,6 +1788,14 @@ def npc_dress(subs, n, npcs, real, row) -> list:
         if fid:
             new[kind] = fid
     drop = [k for k in (npc_records.HAIR, npc_records.FACIAL_HAIR) if k not in parts]
+    brow = None if row.get("child") else skyrim_brow(src, real)
+    if brow is not None and real.get("brow_map"):
+        import brow_match
+        bfid, info["eyebrows"] = brow_match.brow_for(real["brow_map"], brow, src.get("female", False))
+        if bfid is not None:
+            new[npc_records.EYEBROWS] = bfid
+        elif info["eyebrows"].get("no_brow"):
+            drop.append(npc_records.EYEBROWS)
     subs = npc_records.with_parts(subs, real["sf_hdpt"], new, drop=drop, part_type=real["part_type"])
     color = real["clfm"].get(src.get("hair_color"))
     race_default = None
@@ -1634,9 +1813,27 @@ def npc_dress(subs, n, npcs, real, row) -> list:
         subs = real["with_hair_color"](subs, name)
     info["hair_color"] = {"skyrim": (color or {}).get("edid"), "skyrim_rgb": list((color or {}).get("rgba") or [])[:3],
                           "starfield": name, "how": how}
-    subs, info["face_colors"] = face_colors(subs, src, real, name)
+    brow_colour = None
+    if brow is not None and real.get("brow_map") and name:
+        import brow_match
+        brow_colour, info["eyebrow_colour"] = brow_match.brow_colour(real["brow_map"], brow, src.get("female", False),
+                                                                     name)
+    subs, info["face_colors"] = face_colors(subs, src, real, name, brow_colour)
     row["dressed"] = info
     return subs
+
+
+def skyrim_brow(src, real):
+    """EditorID of the Skyrim NPC's eyebrows head part: its own, else its race's default (as Skyrim shows it); None
+    when neither has one."""
+    hdpt = real["hdpt"]
+    own = [hdpt[f]["edid"] for f in src.get("head_parts", []) if hdpt.get(f, {}).get("type") == npc_records.EYEBROWS]
+    if own:
+        return own[0]
+    _t, defaults = real.get("races", {}).get(src.get("race"), ({}, {False: [], True: []}))
+    d = [hdpt[f]["edid"] for f in defaults.get(src.get("female", False), [])
+         if hdpt.get(f, {}).get("type") == npc_records.EYEBROWS]
+    return d[0] if d else None
 
 
 def target_skin(n, npcs, real):
@@ -1971,6 +2168,163 @@ def add_coloured_sclera(a, out, sky, sf_esm, sf_data, rows, recs, test_subs, mas
     return rep
 
 
+def single_eyes(part, hdpt, txst):
+    """[(side, texture, edid)] of a Skyrim eyes head part's extra eyes parts that wear a texture of their own: Skyrim's
+    one-blind-eye sets (verified in Skyrim.esm 2026-12-07: MaleEyesHumanBrownBlindRight, EyeBrown.dds on
+    EyesMaleRight.nif, names MaleEyesHumanLeftBlindSingle, EyeBlind.dds on EyesMaleLeft.nif, as its extra part - Skjor's).
+    side from the model's name (Left / Right)."""
+    out = []
+    if not part:
+        return out
+    main = (txst.get(part.get("texture_set")) or "").lower()
+    for x in part.get("extra_parts", []):
+        ep = hdpt.get(x)
+        # its type is Misc (0), not Eyes (2): MaleEyesHumanLeftBlindSingle's PNAM is 0 (Skyrim.esm, 2026-12-07); an
+        # eye part by its model (Actors\Character\Character Assets\FaceParts\EyesMaleLeft.nif)
+        if not ep or ep.get("type") not in (0, 2) or "eye" not in os.path.basename(
+                (ep.get("model") or "").replace("\\", "/")).lower():
+            continue
+        tex = txst.get(ep.get("texture_set"))
+        model = (ep.get("model") or "").lower()
+        side = "left" if "left" in model else "right" if "right" in model else None
+        if tex and side and tex.lower() != main:
+            out.append((side, tex, ep.get("edid")))
+    return out
+
+
+def add_single_eyes(a, out, sky, esm, sf_esm, sf_data, real, rows, by_edid, recs, test_subs, masters) -> dict:
+    """2026-12-07 (owner on Skjor: "we'd need to convert the one eye first for his look"): an NPC whose Skyrim eyes
+    name a one-eye part with a texture of its own (single_eyes: a blind eye) wears, on that side, a copy of its eye
+    head part on a one-layer material showing that texture (eye_sclera.eye_fixed_material: the game's eye colour
+    swaps an eye material's iris, so the blind iris showed brown in game); the other eye keeps its eye colour (ECOL).
+    The texture is converted with a human eye's layout and no iris detail (EyeBlind.dds has a milky iris and no
+    pupil: measured on its own its middle came out 18 px off). Runs after add_coloured_sclera. Returns the report."""
+    import zipfile
+    import eye_sclera as E
+    import glove_tones
+    import skin_tone_probe
+    from fo4sf import eyeconvert
+    tc = getattr(a, "texconv", "") or ""
+    txst = {fid: next((fo4land_zstring(d) for sg, d in subs if sg == b"TX00"), None)
+            for _t, _h, subs, fid in skyrimload.records(esm, [b"TXST"])}
+    wanted = {}
+    for row in rows:
+        if row.get("edid", "").lower() in by_edid and row["edid"] in test_subs:
+            got = single_eyes(skyrim_eyes_part(by_edid[row["edid"].lower()], real), real["hdpt"], txst)
+            if got:
+                wanted[row["edid"]] = got
+    rep = {"eyes": {}, "npcs": 0, "parts": 0}
+    if not wanted:
+        return rep
+    sfa = skin_tone_probe.TextureArchives(sf_data)
+    try:
+        tpl = eyeconvert.decode_raw(sfa.read(EYE_TEMPLATE), tc)
+        human = eyeconvert.decode_raw(sky.texture(EYE_HUMAN_SKY), tc)
+        gain = eyeconvert.colour_gain(human, eyeconvert.decode_raw(sfa.read(EYE_HUMAN_SF), tc))
+        layout = eyeconvert.sky_geometry(human)
+        cr = getattr(a, "content_resources", None) or os.path.join(a.starfield, "Tools", "ContentResources.zip")
+        with zipfile.ZipFile(cr) as z:
+            names = {n.lower(): n for n in z.namelist()}
+            mats = {side: json.loads(z.read(names[p.lower()])) for side, p in E.EYE_MATS.items()}
+    except (KeyError, ValueError, OSError, TypeError, AttributeError) as e:
+        return dict(rep, error=f"references: {type(e).__name__}: {e}")
+    race_index = None
+    hdpts = {r[3]: (r, True) for r in sfplugin.records(sf_esm, [b"HDPT"])}
+    if getattr(a, "races_plugin", None) and os.path.basename(a.races_plugin) in masters:
+        race_index = masters.index(os.path.basename(a.races_plugin))
+        for r in sfplugin.records(a.races_plugin, [b"HDPT"]):
+            if r[3] >> 24 == 1:
+                hdpts[(race_index << 24) | (r[3] & 0xFFFFFF)] = (r, False)
+    own = {r[3]: r for r in recs if r and r[0] == b"HDPT"}      # this plugin's eye copies (coloured whites)
+    readers = [folder_reader(os.path.dirname(os.path.abspath(a.races_plugin)), sf_data)] if race_index is not None else []
+    readers.append(folder_reader(out, sf_data))
+
+    def read_model(rel):
+        for rd in readers:
+            try:
+                return rd(rel)
+            except (KeyError, OSError):
+                continue
+        raise KeyError(rel)
+    taken = {r[3] for r in recs if r}
+    k = [len(recs)]
+
+    def new_fid():
+        while sfplugin.new_form_id(k[0], masters=len(masters)) in taken:
+            k[0] += 1
+        fid = sfplugin.new_form_id(k[0], masters=len(masters))
+        taken.add(fid)
+        k[0] += 1
+        return fid
+    textures, part_copy = {}, {}
+    for edid, singles in wanted.items():
+        i = test_subs[edid]
+        t_, h, subs, fid = recs[i]
+        done = []
+        for side, tex, sky_edid in singles:
+            label = eye_label(tex) + "_Single"
+            if label not in textures:
+                try:
+                    rgb, info = eyeconvert.convert(eyeconvert.decode_raw(sky.texture(tex.replace("\\", "/").lower()), tc),
+                                                   tpl, gain, geometry=layout, iris_detail=False)
+                    rel = f"{EYE_DIR}/{label.lower()}_color.dds"
+                    info["format"] = eyeconvert.encode(rgb, os.path.join(out, *rel.split("/")), tc)
+                    textures[label] = rel
+                    rep["eyes"][label] = dict(info, skyrim=tex, texture=rel)
+                except (KeyError, ValueError, OSError, TypeError, AttributeError) as e:
+                    textures[label] = None
+                    rep["eyes"][label] = f"not converted: {type(e).__name__}: {e}"
+            if not textures[label]:
+                continue
+            mp = E.material_path(label, side)
+            path = os.path.join(out, "materials", *[x.lower() for x in mp.split("\\")[1:]])
+            os.makedirs(os.path.dirname(path), exist_ok=True)       # always written: an older run's file is replaced
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(E.eye_fixed_material(mats["left"], label, side, textures[label]), fh, indent=2)
+            new_subs, swapped = [], False
+            for s, d in subs:
+                if s == b"PNAM" and len(d) == 4 and not swapped:
+                    pf = glove_tones.u32(d)
+                    hit = hdpts.get(pf) or ((own[pf], None) if pf in own else None)
+                    if hit is not None and hdpt_type(hit[0]) in E.EYE_TYPES:
+                        src, vanilla = hit
+                        model = next((bytes(x).split(bytes(1), 1)[0].decode("latin-1") for ss, x in src[2]
+                                      if ss == b"MODL"), "")
+                        if (E.side_of(model) or ("left" if hdpt_type(src) == 12 else "right")) == side:
+                            key = (pf, label)
+                            if key not in part_copy:
+                                new_model = E.model_path(label, model)
+                                try:
+                                    data = glove_tones.with_material(read_model("meshes/" + model.replace("\\", "/")),
+                                                                     mp)
+                                except (KeyError, ValueError, OSError, SystemExit, nifmod.NifError) as e:
+                                    rep["eyes"][label] = dict(rep["eyes"][label], error=f"{model}: {type(e).__name__}: {e}")
+                                    part_copy[key] = None
+                                else:
+                                    mpath = os.path.join(out, "meshes", *[x.lower() for x in new_model.split("\\")])
+                                    os.makedirs(os.path.dirname(mpath), exist_ok=True)
+                                    with open(mpath, "wb") as fh:
+                                        fh.write(data)
+                                    nf = new_fid()
+                                    own_index = race_index if vanilla is False else None
+                                    recs.append((b"HDPT", src[1], E.hdpt_copy(src, label, new_model, own_index,
+                                                                               bool(vanilla)), nf))
+                                    part_copy[key] = nf
+                            if part_copy[key] is not None:
+                                d, swapped = struct.pack("<I", part_copy[key]), True
+                new_subs.append((s, d))
+            if swapped:
+                subs = new_subs
+                done.append({"side": side, "skyrim": sky_edid, "texture": textures[label]})
+        if done:
+            recs[i] = (t_, h, subs, fid)
+            row = next(r for r in rows if r.get("edid") == edid)
+            row.setdefault("eyes", {})["single"] = done
+            rep["npcs"] += 1
+    rep["parts"] = sum(1 for v in part_copy.values() if v is not None)
+    return rep
+
+
 def add_glove_tones(a, out, sf_esm, sf_data, rows, recs, test_subs, late_recs, masters) -> dict:
     """Converted gloves whose bare-hand piece wears the NPC's own skin tone (scripts/npc/glove_tones.py): per tone
     worn, copies of the hand piece (its model on a hands material with that tone's texture), its glove and outfit,
@@ -2044,10 +2398,11 @@ def add_glove_tones(a, out, sf_esm, sf_data, rows, recs, test_subs, late_recs, m
     return {"outfits": got["report"], "npcs": npcs, "materials": got["materials"], "skipped": p["skipped"]}
 
 
-def face_colors(subs, src, real, hair_color_name):
+def face_colors(subs, src, real, hair_color_name, brow_color_name=None):
     """Eye colour (ECOL, from the Skyrim eyes head part's name), skin tone (STON 0-8, from the skin tone tint) and brow
-    colour (BCOL = the hair colour; Skyrim brows take the hair colour) on the test NPC (owner 2026-11-06). NPCs without
-    their own eyes use their race's default eyes."""
+    colour (BCOL: brow_color_name, the colour Skyrim shows the brow in (brow_match.brow_colour), else the hair colour)
+    on the test NPC (owner 2026-11-06; 2026-12-08, owner: blonde and grey hair gave brows "too light": Skyrim's brow
+    texture is a dark grey under the hair tint). NPCs without their own eyes use their race's default eyes."""
     tints, _defaults = real.get("races", {}).get(src.get("race"), ({}, {False: [], True: []}))
     ecol, eye_info = skyrim_eye_colour(src, real)
     rgb, shown = npc_records.skyrim_skin_rgb(src, tints)
@@ -2057,8 +2412,8 @@ def face_colors(subs, src, real, hair_color_name):
         values[b"STON"] = bytes([ston])
     if ecol:
         values[b"ECOL"] = sfplugin.zs(ecol)
-    if hair_color_name:
-        values[b"BCOL"] = sfplugin.zs(hair_color_name)
+    if brow_color_name or hair_color_name:
+        values[b"BCOL"] = sfplugin.zs(brow_color_name or hair_color_name)
     ethnicity = FACE_ETHNICITY
     derma, dhow = npc_records.choose_dermaesthetic(real.get("derma", []), ethnicity, src.get("female", False), ston)
     placed = False
@@ -2069,7 +2424,7 @@ def face_colors(subs, src, real, hair_color_name):
             "face_skin": {"starfield": derma, "how": dhow, "set": placed},
             "skin": {"skyrim_rgb": rgb, "from": shown, "starfield_ston": ston,
                      "note": "0 = lightest, 8 = darkest (body: verified 2026-11-06)"},
-            "brow_color": hair_color_name}
+            "brow_color": brow_color_name or hair_color_name}
     return npc_records.with_face_colors(subs, values), info
 
 
@@ -2569,7 +2924,287 @@ def npc_item_outfit(npc: dict, sky_otft: dict, items: dict):
     return (fid, e) if fid is not None else (None, f"{e} not converted (item_convert.py --npc {npc.get('edid')})")
 
 
-def main(argv=None):
+class FitState:
+    """What fitting one NPC needs (fit_one): made once by main, or once in each worker process with --jobs
+    (fit_worker_init). Its caches (each sex's head setup, race morphs, the children's setups) fill as NPCs are fitted."""
+
+    def __init__(self, a, out, sf_data, esm, sky, races, conv_races, recipe):
+        self.a, self.out, self.sf_data, self.esm, self.sky = a, out, sf_data, esm, sky
+        self.races, self.conv_races, self.recipe = races, conv_races, recipe
+        self.setup, self.base_bytes_of, self.race_cache, self.child_ctx = {}, {}, {}, {}
+        self.sexes = {}               # the report's "sexes" of the sexes set up here
+        self.dial_ids = None
+
+    def sex_setup(self, female):
+        """Starfield's head, Skyrim's base head aligned on it and the correspondence, for one sex: made the first
+        time an NPC of that sex is fitted (2026-11-12: a run whose NPCs are all reused makes none)."""
+        a, sky, sf_data, recipe = self.a, self.sky, self.sf_data, self.recipe
+        setup, base_bytes_of = self.setup, self.base_bytes_of
+        if female in setup:
+            return setup[female]
+        reg_file = a.regions[int(female)] if len(a.regions) > int(female) else None
+        if reg_file:
+            with open(reg_file, encoding="utf-8") as fh:
+                text = fh.read()
+        else:
+            text = hkx_to_af.vanilla_file(SF_REGIONS[female], sf_data)[0].decode("utf-8", "replace")
+        sliders = facefit.load_regions(text)
+        head, hrep = starfield_head(sf_data, female, a.head_nif[int(female)] if len(a.head_nif) > int(female) else None,
+                                    recipe)
+        base_bytes = hkx_to_af.read_any(SKY_HEADS[female], sky)
+        base_bytes_of[female] = base_bytes
+        base, al, model_space = head_alignment(head, base_bytes, legacy=a.legacy_alignment)
+        corr = None
+        if a.transfer == "surface" and getattr(head, "triangles", None) is not None and len(head.triangles):
+            s_, R_, t_ = al[:3]
+            node = getattr(head, "model_xf", None)
+            corr = headcorr.correspond(s_ * base @ R_.T + t_, skyrim_head_triangles(base_bytes), head.vertices,
+                                       head.triangles, to_model=np.asarray(node, float) if model_space and
+                                       node is not None else None)
+        blend_set, brep = None, None
+        if not a.no_blends:
+            try:
+                import race_probe
+                from fo4sf import sfmorph
+                sex_name = "female" if female else "male"
+                mdata, mrel = hkx_to_af.vanilla_file(race_probe.SF_MORPH.format(sex=sex_name, part="head"), sf_data)
+                morph = sfmorph.parse(mdata)
+                if morph.num_vertices != len(head.vertices):
+                    brep = {"error": f"head morph.dat has {morph.num_vertices} vertices, the head {len(head.vertices)}"}
+                else:
+                    eth = tuple(x.strip().lower() for x in a.blend_ethnicity.split(","))
+                    names, D, groups = head_blends(morph, len(head.vertices), female, eth)
+                    blend_set = (names, D, groups) if names else None
+                    brep = {"morph": mrel, "offered": len(names), "regions": sorted(set(groups)), "ethnicities": eth}
+            except (SystemExit, KeyError, OSError, ValueError) as e:
+                brep = {"error": str(e)[:200]}
+        setup[female] = (sliders, head, base, al, model_space, corr, blend_set)
+        self.sexes["female" if female else "male"] = dict(
+            hrep, sliders=len(sliders), skyrim_base_vertices=len(base), alignment_scale=al[0],
+            alignment_rms_m=al[3], alignment_rotated=bool(not np.allclose(al[1], np.eye(3))),
+            alignment="model space via the head node (2026-11-09)" if model_space else "legacy ICP on the mesh",
+            transfer="surface (headcorr)" if corr is not None else "nearest vertices",
+            correspondence=corr.report if corr is not None else None, shape_blends=brep)
+        if self.dial_ids is None:
+            self.dial_ids = race_dials(os.path.join(sf_data, "Starfield.esm"))
+        ids = {s.id for s in sliders}
+        rd = set(self.dial_ids[female])
+        self.sexes["female" if female else "male"]["race_dials"] = {
+            "count": len(rd), "also_slider_ids": len(rd & ids), "slider_ids_not_dials": len(ids - rd)}
+        return setup[female]
+
+    def feature_setup(self, female):
+        """{"map": looks_map.sex_map at each head's own eye spacing, "sliders", "head", "blends": {morph key: (V, 3)}
+        every section's, "measure": facefeatures.StarfieldMeasure, "weights": featurefit.spreads_weights} for one
+        sex; the map cached in --out (FEATURE_MAPS) by Starfield.esm and the measuring code."""
+        cache = self.__dict__.setdefault("_feature_setup", {})
+        if female not in cache:
+            import looks_map
+            import race_probe
+            from fo4sf import facefeatures, featurefit, sfmorph
+            sliders, head = self.sex_setup(female)[:2]
+            sex = "female" if female else "male"
+            mdata, _rel = hkx_to_af.vanilla_file(race_probe.SF_MORPH.format(sex=sex, part="head"), self.sf_data)
+            names, D, _g = head_blends(sfmorph.parse(mdata), len(head.vertices), female, ("all",))
+            key = feature_code_key(self.sf_data)
+            path = os.path.join(self.out, FEATURE_MAPS)
+            maps = {}
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as fh:
+                    maps = json.load(fh)
+            if maps.get("key") != key or sex not in maps:
+                maps = maps if maps.get("key") == key else {"key": key}
+                maps[sex] = looks_map.sex_map(self, female, self.menu(), fixed=False)
+                write_json_atomic(path, maps)
+            cache[female] = {"map": maps[sex], "sliders": sliders, "head": head, "blends": dict(zip(names, D)),
+                             "measure": facefeatures.StarfieldMeasure(head),
+                             "weights": featurefit.spreads_weights(self.feature_stats()[sex]["all"])}
+        return cache[female]
+
+    def feature_stats(self):
+        """featurefit.population_stats of every Skyrim face (skyrim_feature_rows), cached in --out (FEATURE_STATS) by
+        the load order and the measuring code."""
+        if getattr(self, "_feature_stats", None) is None:
+            from fo4sf import featurefit
+            esm = self.esm
+            plugins = esm.loaded() if isinstance(esm, skyrimload.LoadOrder) else [os.path.basename(esm)]
+            key = feature_code_key(self.sf_data, plugins)
+            path = os.path.join(self.out, FEATURE_STATS)
+            got = None
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8") as fh:
+                    got = json.load(fh)
+            if not got or got.get("key") != key:
+                got = {"key": key, "stats": featurefit.population_stats(
+                    skyrim_feature_rows(esm, self.sky, self.races))}
+                write_json_atomic(path, got)
+            self._feature_stats = got["stats"]
+        return self._feature_stats
+
+    def menu(self):
+        """looksmenu.human_race_menu of Starfield.esm ({} when it cannot be read)."""
+        if getattr(self, "_menu", None) is None:
+            from fo4sf import looksmenu
+            try:
+                self._menu = looksmenu.human_race_menu(os.path.join(self.sf_data, "Starfield.esm"))
+            except (OSError, ValueError):
+                self._menu = {}
+        return self._menu
+
+
+
+
+def fit_state(a, quiet=False) -> FitState:
+    """The Skyrim load order, its archives and races, the converted races and the facebones recipe of a's arguments
+    (main, and each --jobs worker the same way)."""
+    out = os.path.abspath(a.out)
+    sf_data = os.path.join(a.starfield, "Data")
+    mods = skyrimload.mod_folders(a.skyrim_mods_dir, a.skyrim_mod)
+    if mods:                                   # 2026-11-19: Skyrim with mods over it (children: RS Children ...)
+        esm = skyrimload.LoadOrder(a.skyrim_data, mods)
+        sky = esm.archives
+        if not quiet:
+            print(f"Skyrim load order: {', '.join(esm.loaded())}"
+                  + (f" (masters not loaded: {', '.join(esm.missing)})" if esm.missing else ""))
+    else:
+        sky = bsa.SkyrimArchives(a.skyrim_data)
+        esm = os.path.join(a.skyrim_data, "Skyrim.esm")
+    a.load_order = esm
+    races = {fid: sfplugin.edid(s) for _t, _h, s, fid in skyrimload.records(esm, [b"RACE"])}
+    conv_races = converted_races(a.races_plugin) if a.races_plugin else {}
+    recipe = None
+    if a.facebones_recipe:
+        with open(a.facebones_recipe, encoding="utf-8", errors="replace") as fh:
+            recipe = facefit.load_recipe(fh.read())
+    return FitState(a, out, sf_data, esm, sky, races, conv_races, recipe)
+
+
+def fit_one(n, st: FitState) -> dict:
+    """One Skyrim NPC's fit (its report row): a child's own head, or the dials and an adult's own head; the files
+    under st.out, each named after the NPC (so NPCs fitted at the same time never write the same file)."""
+    a, sky, sf_data, out, esm = st.a, st.sky, st.sf_data, st.out, st.esm
+    races, conv_races = st.races, st.conv_races
+    row = {"edid": n["edid"], "form_id": f"{n['form_id']:08X}", "female": n["female"]}
+    sky_race = races.get(n["race"], "")
+    if "child" in sky_race.lower():
+        # 2026-11-12: Skyrim's children (NordRaceChild ...) get their own face baked into a head of their own on
+        # Starfield's child head (child_faces); no dials (Starfield's children have none)
+        try:
+            row.update(child_face(n, races.get(n["race"]), sky, sf_data, out, a, st.child_ctx))
+        except (SystemExit, ValueError, KeyError, OSError, nifmod.NifError) as e:
+            row["error"] = f"child ({races.get(n['race'])}): {e}"
+        return row
+    try:
+        sliders, head, base, al, model_space, corr, blend_set = st.sex_setup(n["female"])
+        fg = skyrim_head(hkx_to_af.read_any(facegen_mesh(esm, n["form_id"]), sky),
+                         model=model_space)
+        if fg is None or len(fg) != len(base):
+            raise ValueError(f"FaceGen head has {0 if fg is None else len(fg)} vertices, base head {len(base)}")
+        ref = base
+        sky_race = races.get(n["race"], "")
+        if conv_races and sky_race in conv_races:
+            rd = race_delta(sky, n["female"], sky_race, st.base_bytes_of[n["female"]], model_space, st.race_cache)
+            if rd is not None and len(rd) == len(base):
+                ref = base + rd                       # only the NPC's own features are fitted
+                row["race"] = {"skyrim": sky_race, "converted": f"S2S_{conv_races[sky_race]['name']}Race",
+                               "fitted_against": "Skyrim base head + race morph"}
+        if corr is not None:
+            disp = corr.transfer((fg - ref) @ al[1].T * al[0], a.smooth)
+        else:
+            disp = facefit.transfer(ref, fg, al, head.vertices)
+            if a.smooth and getattr(head, "triangles", None) is not None and len(head.triangles):
+                disp = facefit.smooth_field(disp, head.triangles, a.smooth)
+        if not a.no_symmetry:
+            disp = facefit.symmetrize(disp, head.vertices)
+        values, rep = facefit.fit(head, sliders, head.vertices + disp, facefit.face_weights(head),
+                                  pos_unit=a.pos_unit, limit=a.dial_limit, ridge=a.ridge,
+                                  blends=(blend_set[0], blend_set[1]) if blend_set else None,
+                                  blend_groups=blend_set[2] if blend_set else None)
+        names = {s.id: f"{s.region}: {s.name}" for s in sliders}
+        if previewing(a, n) and getattr(head, "triangles", None) is not None and len(head.triangles):
+            shaped = head
+            if rep.get("blends") and blend_set:
+                bw = np.array([rep["blends"].get(k, 0.0) for k in blend_set[0]])
+                shaped = facefit._with_vertices(head, head.vertices + np.tensordot(bw, blend_set[1], axes=1))
+            fitted = facefit.deform(shaped, sliders, values, pos_unit=a.pos_unit)
+            os.makedirs(os.path.join(out, "faces_preview"), exist_ok=True)
+            png = os.path.join(out, "faces_preview", f"{n['edid']}.png")
+            hair_probe.write_png(png, facepreview.sheet([head.vertices, head.vertices + disp, fitted],
+                                                        head.triangles))
+            row["preview"] = png
+        row.update(rep, dials={str(k): round(v, 4) for k, v in sorted(values.items())},
+                   dial_names={str(k): names.get(k, "") for k in sorted(values)},
+                   skyrim_face_change_m=float(np.sqrt(np.mean(np.sum(disp ** 2, 1)))))
+        if uses_adult_shape(a, n, sky_race):     # its own head instead of the dials (the children's way)
+            try:
+                own = adult_own_head(n, fg, hkx_to_af.read_any(facegen_mesh(esm, n["form_id"]), sky), al,
+                                     model_space, base, st.base_bytes_of[n["female"]],
+                                     conv_races.get(sky_race) if conv_races else None, a.races_plugin,
+                                     sf_data, out, a, st.child_ctx)
+                own.pop("_features", None), own.pop("_vertices", None)
+                row["own_head"] = own
+                row["dials_fitted"] = row.pop("dials")
+                row["dials"] = {}
+                if row.get("blends"):          # not the whole face's shape blends on top of its own head
+                    row["blends_fitted"] = row.pop("blends")
+            except (ValueError, KeyError, OSError, SystemExit, nifmod.NifError) as e:
+                row["own_head"] = {"error": f"{type(e).__name__}: {e}: the dials instead"}
+    except (SystemExit, ValueError, nifmod.NifError) as e:
+        row["error"] = str(e)
+    return row
+
+
+# numpy's BLAS threads per --jobs worker (2026-12-07: one fit keeps about half of a 16-thread CPU busy on its own)
+BLAS_THREADS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+_WORKER = {}
+
+
+def fit_jobs(jobs, todo: int) -> int:
+    """How many NPCs are fitted at once (2026-12-07, owner: "get faces done not one at a time"): --jobs, 0 = auto
+    (half the CPU's threads, at most 8: each process holds its own copy of the Skyrim heads, about 1 GB), never more
+    than there are NPCs to fit."""
+    if jobs is None or jobs <= 0:
+        jobs = max(1, min(8, (os.cpu_count() or 2) // 2))
+    return max(1, min(jobs, todo))
+
+
+def fit_worker_init(argv):
+    """A --jobs worker: the same FitState main makes, from the same arguments."""
+    _WORKER["st"] = fit_state(arg_parser().parse_args(argv), quiet=True)
+
+
+def fit_worker(n):
+    st = _WORKER["st"]
+    return fit_one(n, st), dict(st.sexes)
+
+
+def fit_rows(todo, st: FitState, jobs: int, argv, init=None, work=None):
+    """(NPC, row) for each NPC of todo as its fit is done: here one after another, or with jobs > 1 in that many worker
+    processes (each sets itself up from argv as main does), in the order they finish; the workers' "sexes" go into
+    st.sexes. init / work: the workers' setup and fit (fit_worker_init / fit_worker; tests give their own)."""
+    if jobs <= 1:
+        for n in todo:
+            yield n, fit_one(n, st)
+        return
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    saved = {k: os.environ.get(k) for k in BLAS_THREADS}
+    os.environ.update({k: str(max(1, (os.cpu_count() or 1) // jobs)) for k in BLAS_THREADS})
+    try:
+        with ProcessPoolExecutor(jobs, initializer=init or fit_worker_init, initargs=(list(argv),)) as pool:
+            futures = {pool.submit(work or fit_worker, n): n for n in todo}
+            for f in as_completed(futures):
+                row, sexes = f.result()
+                st.sexes.update(sexes)
+                yield futures[f], row
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def arg_parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True)
     ap.add_argument("--skyrim-mods-dir", default="",
@@ -2594,6 +3229,10 @@ def main(argv=None):
                     help="a face-bone mod's weight recipe (More Sliders: SFSE\\Plugins\\MoreSlidersFaceBones\\"
                          "MoreSlidersFaceBones_recipe.txt), with that mod's --regions and --head-nif: its new bones' "
                          "sliders then move the head in the fit as they do in game")
+    ap.add_argument("--feature-fit", action="store_true",
+                    help="own heads: the looks menu's sliders and shape blends where the NPC's features need them "
+                         "(fo4sf.featurefit: what sets its Skyrim face apart from its race's average that its own "
+                         "head lacks); after the fits, no refit")
     ap.add_argument("--keep-blend-morphs", action="store_true",
                     help="keep the template's blend morph presets (BMPN / BMPV: female_af_md1_Mouth ...) and morph "
                          "region data (FMRI / FMRG) instead of removing them (2026-11-06: Saadia's record matched her "
@@ -2655,12 +3294,23 @@ def main(argv=None):
     ap.add_argument("--blend-ethnicity", default=",".join(BLEND_ETHNICITIES),
                     help="which phenotype keys may be blended (comma list of the keys' ethnicity codes, or 'all'; "
                          "default eu: the generic western faces, owner 2026-11-12)")
+    ap.add_argument("--jobs", type=int, default=None,
+                    help="NPCs fitted at once, each in a process of its own (0: half the CPU's threads, at most 8, the "
+                         "default from the command line; 1: one after another in this process, the default when "
+                         "main() is called with arguments, as the tests do: they patch the fitting in this process)")
     ap.add_argument("--refit", action="store_true",
                     help="fit every NPC again (default: an NPC whose FaceGen head, race, fit settings and fitting "
                          "code are unchanged since the last run reuses that fit; the plugin is always rewritten)")
     ap.add_argument("--shape-npc", action="append", default=[],
                     help="this adult (repeatable) gets its own head, fitted feature by feature as the children's "
                          "(fo4sf.childshape) on its race's head, instead of Starfield's face dials")
+    ap.add_argument("--dial-faces", action="store_true",
+                    help="adults on Starfield's face dials, as before 2026-12-07 (own heads only for --shape-npc); "
+                         "default: every adult gets its own head")
+    ap.add_argument("--no-single-eyes", action="store_true",
+                    help="no own eye part for a Skyrim one-eye part (Skjor's blind eye, 2026-12-07)")
+    ap.add_argument("--dial-npc", action="append", default=[],
+                    help="this adult (repeatable) keeps Starfield's face dials instead of its own head")
     ap.add_argument("--hair-compare-npc", action="append", default=[],
                     help="with --shape-npc: also a copy of this NPC (EditorID S2SHairCompare_<NPC>) whose hair is "
                          "rebuilt per NPC from its hair head part's models (as Faendal's was before 2026-11-19, "
@@ -2708,7 +3358,13 @@ def main(argv=None):
     ap.add_argument("--hair-tint-gain", type=float, default=1.0,
                     help="hair colour baked into the texture as texture x colour x gain (Skyrim's tint strength "
                          "unverified)")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None):
+    from_command_line = argv is None
+    argv = list(sys.argv[1:] if argv is None else argv)
+    a = arg_parser().parse_args(argv)
     if a.hair and not (a.test_plugin and a.texconv):
         sys.exit("--hair needs --test-plugin and --texconv")
     if a.beard_map and not a.hairs_plugin:
@@ -2723,19 +3379,8 @@ def main(argv=None):
     if out.lower().startswith(os.path.abspath(REPO).lower()):
         sys.exit("--out must be outside the repository")
     os.makedirs(out, exist_ok=True)
-    sf_data = os.path.join(a.starfield, "Data")
-    mods = skyrimload.mod_folders(a.skyrim_mods_dir, a.skyrim_mod)
-    if mods:                                   # 2026-11-19: Skyrim with mods over it (children: RS Children ...)
-        esm = skyrimload.LoadOrder(a.skyrim_data, mods)
-        sky = esm.archives
-        print(f"Skyrim load order: {', '.join(esm.loaded())}"
-              + (f" (masters not loaded: {', '.join(esm.missing)})" if esm.missing else ""))
-    else:
-        sky = bsa.SkyrimArchives(a.skyrim_data)
-        esm = os.path.join(a.skyrim_data, "Skyrim.esm")
-    a.load_order = esm
-
-    races = {fid: sfplugin.edid(s) for _t, _h, s, fid in skyrimload.records(esm, [b"RACE"])}
+    st = fit_state(a)
+    sf_data, esm, sky, races = st.sf_data, st.esm, st.sky, st.races
     npcs = {fid: skyrimnpc.parse_npc(s, fid) for _t, _h, s, fid in skyrimload.records(esm, [b"NPC_"])}
     faces = skyrimnpc.faces_by_template(npcs)
     by_edid = {n["edid"].lower(): n for n in npcs.values()}
@@ -2756,81 +3401,19 @@ def main(argv=None):
     report = {"settings": {"pos_unit": a.pos_unit, "smooth": a.smooth, "dial_limit": a.dial_limit,
                            "ridge": a.ridge, "symmetric": not a.no_symmetry}, "sexes": {},
               "npcs": []}
-    setup = {}
-    recipe = None
-    base_bytes_of, race_cache = {}, {}
-    conv_races = converted_races(a.races_plugin) if a.races_plugin else {}
+    report["sexes"] = st.sexes
+    conv_races = st.conv_races
     if conv_races:
         report["races_plugin"] = {"plugin": os.path.basename(a.races_plugin),
                                   "races": {k: f"S2S_{v['name']}Race" for k, v in conv_races.items()}}
-    if a.facebones_recipe:
-        with open(a.facebones_recipe, encoding="utf-8", errors="replace") as fh:
-            recipe = facefit.load_recipe(fh.read())
-    def sex_setup(female):
-        """Starfield's head, Skyrim's base head aligned on it and the correspondence, for one sex: made the first
-        time an NPC of that sex is fitted (2026-11-12: a run whose NPCs are all reused makes none)."""
-        if female in setup:
-            return setup[female]
-        reg_file = a.regions[int(female)] if len(a.regions) > int(female) else None
-        if reg_file:
-            with open(reg_file, encoding="utf-8") as fh:
-                text = fh.read()
-        else:
-            text = hkx_to_af.vanilla_file(SF_REGIONS[female], sf_data)[0].decode("utf-8", "replace")
-        sliders = facefit.load_regions(text)
-        head, hrep = starfield_head(sf_data, female, a.head_nif[int(female)] if len(a.head_nif) > int(female) else None,
-                                    recipe)
-        base_bytes = hkx_to_af.read_any(SKY_HEADS[female], sky)
-        base_bytes_of[female] = base_bytes
-        base, al, model_space = head_alignment(head, base_bytes, legacy=a.legacy_alignment)
-        corr = None
-        if a.transfer == "surface" and getattr(head, "triangles", None) is not None and len(head.triangles):
-            s_, R_, t_ = al[:3]
-            node = getattr(head, "model_xf", None)
-            corr = headcorr.correspond(s_ * base @ R_.T + t_, skyrim_head_triangles(base_bytes), head.vertices,
-                                       head.triangles, to_model=np.asarray(node, float) if model_space and
-                                       node is not None else None)
-        blend_set, brep = None, None
-        if not a.no_blends:
-            try:
-                import race_probe
-                from fo4sf import sfmorph
-                sex_name = "female" if female else "male"
-                mdata, mrel = hkx_to_af.vanilla_file(race_probe.SF_MORPH.format(sex=sex_name, part="head"), sf_data)
-                morph = sfmorph.parse(mdata)
-                if morph.num_vertices != len(head.vertices):
-                    brep = {"error": f"head morph.dat has {morph.num_vertices} vertices, the head {len(head.vertices)}"}
-                else:
-                    eth = tuple(x.strip().lower() for x in a.blend_ethnicity.split(","))
-                    names, D, groups = head_blends(morph, len(head.vertices), female, eth)
-                    blend_set = (names, D, groups) if names else None
-                    brep = {"morph": mrel, "offered": len(names), "regions": sorted(set(groups)), "ethnicities": eth}
-            except (SystemExit, KeyError, OSError, ValueError) as e:
-                brep = {"error": str(e)[:200]}
-        setup[female] = (sliders, head, base, al, model_space, corr, blend_set)
-        report["sexes"]["female" if female else "male"] = dict(
-            hrep, sliders=len(sliders), skyrim_base_vertices=len(base), alignment_scale=al[0],
-            alignment_rms_m=al[3], alignment_rotated=bool(not np.allclose(al[1], np.eye(3))),
-            alignment="model space via the head node (2026-11-09)" if model_space else "legacy ICP on the mesh",
-            transfer="surface (headcorr)" if corr is not None else "nearest vertices",
-            correspondence=corr.report if corr is not None else None, shape_blends=brep)
-        if dial_ids_of[0] is None:
-            dial_ids_of[0] = race_dials(os.path.join(sf_data, "Starfield.esm"))
-        ids = {s.id for s in sliders}
-        rd = set(dial_ids_of[0][female])
-        report["sexes"]["female" if female else "male"]["race_dials"] = {
-            "count": len(rd), "also_slider_ids": len(rd & ids), "slider_ids_not_dials": len(ids - rd)}
-        return setup[female]
-
-    dial_ids_of = [None]
     fit_cache = load_fit_cache(out)
     code_hash = {False: fit_code_hash(), True: fit_code_hash(child=True)}
     settings_now = fit_settings(a, sf_data)
     reused = []
 
-    child_ctx = {}
+    child_ctx = st.child_ctx
+    todo, keys, rows = [], {}, {}
     for n in chosen:
-        row = {"edid": n["edid"], "form_id": f"{n['form_id']:08X}", "female": n["female"]}
         sky_race = races.get(n["race"], "")
         key = None
         if not previewing(a, n) and not a.refit:
@@ -2839,96 +3422,43 @@ def main(argv=None):
                 key = npc_fit_key(code_hash["child" in sky_race.lower()], settings_now, fg_bytes, sky_race,
                                   sky_race in conv_races,
                                   ("child_shape",) if "child" in sky_race.lower() and uses_child_shape(a, n) else
-                                  (("own_head", code_hash[True]) if uses_adult_shape(a, n) else None))
+                                  (("own_head", code_hash[True]) if uses_adult_shape(a, n, sky_race) else None))
             except (SystemExit, KeyError, OSError):
                 key = None
             hit = cached_fit(fit_cache, n["edid"], key, out) if key else None
             if hit is not None:
                 hit["fit_reused"] = True
-                report["npcs"].append(hit)
+                rows[n["edid"].lower()] = hit
                 reused.append(n["edid"])
                 for sx, srep in (fit_cache.get("_sexes") or {}).items():
                     report["sexes"].setdefault(sx, srep)
                 continue
-
-        def remember(r):
-            if key and "error" not in r:
-                fit_cache[n["edid"].lower()] = {"key": key, "row": r}
-            else:
-                fit_cache.pop(n["edid"].lower(), None)
-        if "child" in sky_race.lower():
-            # 2026-11-12: Skyrim's children (NordRaceChild ...) get their own face baked into a head of their own on
-            # Starfield's child head (child_faces); no dials (Starfield's children have none)
-            try:
-                row.update(child_face(n, races.get(n["race"]), sky, sf_data, out, a, child_ctx))
-            except (SystemExit, ValueError, KeyError, OSError, nifmod.NifError) as e:
-                row["error"] = f"child ({races.get(n['race'])}): {e}"
-            remember(row)
-            report["npcs"].append(row)
-            print({k: v for k, v in row.items() if k != "dials"})
-            continue
-        try:
-            sliders, head, base, al, model_space, corr, blend_set = sex_setup(n["female"])
-            fg = skyrim_head(hkx_to_af.read_any(facegen_mesh(esm, n["form_id"]), sky),
-                             model=model_space)
-            if fg is None or len(fg) != len(base):
-                raise ValueError(f"FaceGen head has {0 if fg is None else len(fg)} vertices, base head {len(base)}")
-            ref = base
-            sky_race = races.get(n["race"], "")
-            if conv_races and sky_race in conv_races:
-                rd = race_delta(sky, n["female"], sky_race, base_bytes_of[n["female"]], model_space, race_cache)
-                if rd is not None and len(rd) == len(base):
-                    ref = base + rd                       # only the NPC's own features are fitted
-                    row["race"] = {"skyrim": sky_race, "converted": f"S2S_{conv_races[sky_race]['name']}Race",
-                                   "fitted_against": "Skyrim base head + race morph"}
-            if corr is not None:
-                disp = corr.transfer((fg - ref) @ al[1].T * al[0], a.smooth)
-            else:
-                disp = facefit.transfer(ref, fg, al, head.vertices)
-                if a.smooth and getattr(head, "triangles", None) is not None and len(head.triangles):
-                    disp = facefit.smooth_field(disp, head.triangles, a.smooth)
-            if not a.no_symmetry:
-                disp = facefit.symmetrize(disp, head.vertices)
-            values, rep = facefit.fit(head, sliders, head.vertices + disp, facefit.face_weights(head),
-                                      pos_unit=a.pos_unit, limit=a.dial_limit, ridge=a.ridge,
-                                      blends=(blend_set[0], blend_set[1]) if blend_set else None,
-                                      blend_groups=blend_set[2] if blend_set else None)
-            names = {s.id: f"{s.region}: {s.name}" for s in sliders}
-            if previewing(a, n) and getattr(head, "triangles", None) is not None and len(head.triangles):
-                shaped = head
-                if rep.get("blends") and blend_set:
-                    bw = np.array([rep["blends"].get(k, 0.0) for k in blend_set[0]])
-                    shaped = facefit._with_vertices(head, head.vertices + np.tensordot(bw, blend_set[1], axes=1))
-                fitted = facefit.deform(shaped, sliders, values, pos_unit=a.pos_unit)
-                os.makedirs(os.path.join(out, "faces_preview"), exist_ok=True)
-                png = os.path.join(out, "faces_preview", f"{n['edid']}.png")
-                hair_probe.write_png(png, facepreview.sheet([head.vertices, head.vertices + disp, fitted],
-                                                            head.triangles))
-                row["preview"] = png
-            row.update(rep, dials={str(k): round(v, 4) for k, v in sorted(values.items())},
-                       dial_names={str(k): names.get(k, "") for k in sorted(values)},
-                       skyrim_face_change_m=float(np.sqrt(np.mean(np.sum(disp ** 2, 1)))))
-            if uses_adult_shape(a, n):     # its own head instead of the dials (the children's way)
-                try:
-                    own = adult_own_head(n, fg, hkx_to_af.read_any(facegen_mesh(esm, n["form_id"]), sky), al,
-                                         model_space, base, base_bytes_of[n["female"]],
-                                         conv_races.get(sky_race) if conv_races else None, a.races_plugin,
-                                         sf_data, out, a, child_ctx)
-                    row["own_head"] = own
-                    row["dials_fitted"] = row.pop("dials")
-                    row["dials"] = {}
-                    if row.get("blends"):          # no shape blends on top of its own head either
-                        row["blends_fitted"] = row.pop("blends")
-                except (ValueError, KeyError, OSError, SystemExit, nifmod.NifError) as e:
-                    row["own_head"] = {"error": f"{type(e).__name__}: {e}: the dials instead"}
-        except (SystemExit, ValueError, nifmod.NifError) as e:
-            row["error"] = str(e)
-        remember(row)
-        report["npcs"].append(row)
+        if n["edid"].lower() not in keys:
+            todo.append(n)
+        keys[n["edid"].lower()] = key
+    jobs = fit_jobs(a.jobs if a.jobs is not None else (0 if from_command_line else 1), len(todo))
+    if jobs > 1:
+        print(f"fitting {len(todo)} NPCs in {jobs} processes at once (--jobs)")
+    for n, row in fit_rows(todo, st, jobs, argv):
+        key = keys[n["edid"].lower()]
+        if key and "error" not in row:
+            fit_cache[n["edid"].lower()] = {"key": key, "row": row}
+        else:
+            fit_cache.pop(n["edid"].lower(), None)
+        rows[n["edid"].lower()] = row
+        save_fit_cache(out, fit_cache, report["sexes"])
         print({k: v for k, v in row.items() if k not in ("dials", "dial_names")})
-    fit_cache["_sexes"] = dict(fit_cache.get("_sexes") or {}, **report["sexes"])
-    with open(os.path.join(out, FIT_CACHE), "w", encoding="utf-8") as fh:
-        json.dump(fit_cache, fh)
+    if a.feature_fit:                  # sliders and shape blends on own heads (feature_fit_row): not in the fit cache
+        for n in chosen:
+            k = n["edid"].lower()
+            rows[k] = feature_fit_row(rows[k], n, races.get(n["race"], ""), st)
+            lm = (rows[k].get("own_head") or {}).get("looks_menu") if isinstance(rows[k].get("own_head"), dict) else None
+            if lm:
+                print(f"{n['edid']}: looks menu " + (lm["error"] if "error" in lm else
+                      f"{len(lm['sliders'])} sliders, {len(lm['shape_blends'])} shape blends, "
+                      f"gap {lm['rms_before']} -> {lm['rms_after']} spreads"))
+    report["npcs"].extend(rows[n["edid"].lower()] for n in chosen)
+    save_fit_cache(out, fit_cache, report["sexes"])
     if reused:
         print(f"{len(reused)} NPC fits unchanged, reused (--refit to fit again): {', '.join(reused)}")
 
@@ -3212,6 +3742,12 @@ def main(argv=None):
                 ew = report["eye_whites"]
                 print(f"Coloured eye whites: {len(ew.get('eyes', {}))} Skyrim eyes, {ew.get('npcs', 0)} NPCs"
                       + (f" ({ew['error']})" if ew.get("error") else ""))
+            if not getattr(a, "no_single_eyes", False):
+                report["single_eyes"] = add_single_eyes(a, out, sky, esm, sf_esm, sf_data, real, report["npcs"],
+                                                       by_edid, recs, test_subs, masters)
+                se1 = report["single_eyes"]
+                print(f"One-eye parts (blind eyes): {se1.get('npcs', 0)} NPCs, {se1.get('parts', 0)} eye parts"
+                      + (f" ({se1['error']})" if se1.get("error") else ""))
         if recs and conv_races and not getattr(a, "no_painted_tones", False):
             report["painted_tones"] = add_painted_tones(a, out, sky, report["npcs"], recs, test_subs, late_recs,
                                                         conv_races, sf_data)

@@ -15,7 +15,7 @@ over it as a luminance ratio (Skyrim's 256 texture is a third of Starfield's res
 and one colour gain measured from the sclera of a human eye in both games, so Skyrim's brighter eye white does not
 glow in Starfield.
 """
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 
@@ -132,13 +132,18 @@ def colour_gain(sky_human, sf_human) -> np.ndarray:
     return np.clip(g, 0.3, 1.5).astype(np.float32)
 
 
-def convert(sky, sf_template, gain=None, size: int = 1024) -> Tuple[np.ndarray, Dict]:
+def convert(sky, sf_template, gain=None, size: int = 1024, geometry: Optional[Dict] = None,
+            iris_detail: bool = True) -> Tuple[np.ndarray, Dict]:
     """(rgb uint8 (size, size, 3), report) of a Skyrim eye texture laid out as a Starfield iris texture (module doc).
-    sf_template: a vanilla Starfield iris texture (its geometry, fine detail and rim shading)."""
+    sf_template: a vanilla Starfield iris texture (its geometry, fine detail and rim shading).
+    geometry: {cx, cy, iris} to use instead of measuring them (2026-12-07: Skyrim's EyeBlind.dds has a milky iris
+    with no pupil, so sky_geometry put its middle 18 px off; Skyrim's human eyes share one layout, so a human eye's
+    geometry is passed). iris_detail False: no template detail inside the iris (its pupil and fibres: a blind eye
+    has neither)."""
     sky = _rgb(sky)
     tpl = _rgb(sf_template)
     w = sky.shape[1]
-    sg = sky_geometry(sky)
+    sg = dict(sky_geometry(sky), **{k: v for k, v in (geometry or {}).items() if k in ("cx", "cy", "iris")})
     fg = sf_geometry(tpl)
     k = size / tpl.shape[0]
     fcx, fcy, fr = fg["cx"] * k, fg["cy"] * k, fg["iris"] * k
@@ -158,7 +163,8 @@ def convert(sky, sf_template, gain=None, size: int = 1024) -> Tuple[np.ndarray, 
     L = lum(tpl)
     ratio = L / np.maximum(blur(L, 5.0), 1e-3)
     inside = r < fr_t * 1.05
-    detail = np.where(inside, np.clip(ratio, *DETAIL_IRIS), np.clip(ratio, *DETAIL_SCLERA))[..., None]
+    detail = np.where(inside, np.clip(ratio, *DETAIL_IRIS) if iris_detail else 1.0,
+                      np.clip(ratio, *DETAIL_SCLERA))[..., None]
     # the eyeball's rim shading from the template, its own (darker) iris taken out so it does not darken ours twice
     scl_l = max(float(lum(fg["sclera"][None, None, :])[0, 0]), 1e-3)
     shade = np.clip(blur(np.where(r < fr * 1.4, scl_l, L), 25.0) / scl_l, 0.15, 1.0)[..., None]

@@ -15,7 +15,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from fo4sf import fo4land, sfplugin
 
-HAIR, FACIAL_HAIR = 3, 4
+HAIR, FACIAL_HAIR, EYEBROWS = 3, 4, 6
 
 
 def plugin_masters(path: str) -> List[str]:

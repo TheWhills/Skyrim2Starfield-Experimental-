@@ -592,3 +592,119 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   vector per type); water .mat files have no flow component; BSMaterial::FlowSettingsComponent exists (661 .mat,
   lava / effects); current markers and ExtraWaterCurrentZoneData remain in esm / exe. **Unresolved:** whether NAM0
   visibly moves the surface, whether a water material honours FlowSettingsComponent, what defaultflow_normal.dds is for.
+
+## 2026-12-07 Starfield's looks-menu shape blends and the eye / mouth sliders on own heads (Claude)
+- Owner's map (document "Starfield Looks Menu Shape Blends + Sliders", screenshots of each looks-menu section): each
+  section has 9 shape blends mixing up to 100 %; preset 2 = blend 1 at 100 % ... 7 = blend 6, 8 = none, 9-11 = blends
+  7-9; each section's refine panel lists its sliders (Eyes: down - up, narrow - wide, scale down - up, back - forward).
+- **Verified** (Starfield.esm HumanRace): per sex one MPGN (section) and nine MPGM (head morph.dat keys) per section
+  (Cheeks, Chin, Ears, Eyes, Forehead, Jaw, Mouth, Neck, Nose), men's Eyes: af_md1, as_md1, eu_md2, eu_ol1, eu_yo1,
+  af_ol1, af_yo1, as_ol1, as_yo1; women's in another order. **Supported hypothesis:** the MPGM order is the refine
+  panel's 1-9 (nine per section as in the screenshots; not compared blend by blend). fo4sf/looksmenu.py.
+- **Verified** (face_fit's own slider head vs Skjor's own-head frame): the own head has the vanilla head's 15,370
+  vertices in the same order and frame (0.000 mm apart), so sliders and blends fitted on it are the game's.
+- Measured (childshape.feature_targets): Skyrim's FaceGen heads have no eye holes; the opening is what the lids
+  leave of the eyeball from the front. Skjor's Skyrim openings 27.1 x 12.1 mm vs his own head's (Starfield's
+  locked ones) 23.6 x 9.0, centres 2 mm further out; Hod 28.1 x 13.3 vs 23.3 x 9.2. Skyrim's FaceGen mouths are open
+  (Skjor's lower lip 11-12 mm below the lip line), and prealign meets Starfield's lip line with the middle of that
+  opening, so Skyrim's lips stand 2.8 mm (Skjor) / 8.8 mm (Hod) high: the mouth is compared at the same height.
+- Fitted (face_fit.feature_sliders, kept when >= 0.3 mm and 15 % closer): Skjor Eyes 3.51 -> 2.64 mm rms (down -
+  up -0.42, narrow - wide 1.0, scale 0.51, back - forward -0.22, Eyes blend 1 0.76, blend 3 0.14); Hod 4.48 -> 3.02
+  (narrow - wide and scale 1.0, Eyes blend 1 1.0). Mouths not needed (Skjor 2.27 -> 1.94, Hod 3.05 -> 2.69).
+- In game (owner's seven screenshots of S2SSkjorTest.esm 0x801 / 0x805-0x80A, 2026-12-07): **verified** - the looks-menu sliders reach an own head (Sliders Up / Down change his eyes and mouth as on Starfield's head; Down
+  at -1 shows very wide eyes). **Supported:** shape blends reach it too (Skjor Blends and its Starfield-head control both show the parted, fuller Mouth blend 9 lips; different light). Skjor Looks: eyes more open and wider than plain Skjor. His blind eye's grey disc sits off centre and more so with the eye sliders (Down: the owner's relay calls it turned outward); **unresolved** why (the blind texture's disc vs Starfield's eye UVs, or the
+  part not following the eye sliders).
+- **Unresolved:** the order of the blends against the refine panel; the blind eye above;
+  the mouth's height on own heads (prealign's mouth landmark is the open mouth's middle).
+
+## 2026-12-07 Correction: Skyrim's eyes are smaller than Starfield's at the lid edge; what each slider and blend does (Claude)
+
+Owner on the S2S Skjor Test: "Sliders Up" (eye sliders at +1) looked most like Skjor, and "we still dont have a good
+way to match up shape blends, with sliders, with face shape".
+
+- **Correction (verified, same command on both heads):** the eye measure behind `feature_sliders` (how much eyeball
+  the lids leave showing, childshape.facegen_visible_eyes) made Skyrim's eyes bigger than Starfield's (about 27 x 12 mm
+  for Skjor). Measured where the lids meet the eyeball (fo4sf/facefeatures.py; Skyrim's lid ring = the 12 head points
+  per eye touching its eyes shape, the same indices on every FaceGen head: left 540 541 563 566 567 568 570 578 579 768
+  805 847, right 80 83 109 110 113 114 115 124 125 341 387 429), they are smaller: Skjor 22.0 x 8.1 mm, Hod 21.6 x 6.8,
+  Starfield's male head 24.7 x 10.5 (all at Starfield's eye spacing). So `feature_sliders` opened and widened eyes
+  that should close and narrow; face_fit now runs it only with `--feature-sliders` (off by default).
+- **Feature comparison (verified; `scratchpad feat_probe`, mm at Starfield's scale):** Skjor's brow sits 7.7 mm above
+  his upper lid (Starfield 11.9, Hod 11.3): the hooded look. His eyes tilt up 6.8 deg (Starfield -2.8). His nose is
+  narrower (22.1 vs 24.7), his cheekbones narrower (122 vs 136; his own head 128). Hod: mouth higher under the nose
+  (26.9 vs 37.5), chin further back (-6.1 vs -2.2). Eye inner gap: Skyrim 41.6-41.8, Starfield 38.8.
+- **What each slider and blend does (verified, docs/npc/looks-menu-map.md, `scripts/npc/looks_map.py`):** Eyes
+  narrow - wide moves the eyes apart (+/-3.1 mm inner gap), not wider; Eyes down - up moves them up 4.0 / down 2.3;
+  Eyes scale changes eye width by at most 1.2 mm. No slider or blend changes eye opening by more than 0.8 mm. The
+  hooded look comes from Eyebrows down - up -1 (brow 2.9 mm lower) and Eyebrows back - forward (+2.3 / -5.3 mm brow
+  depth). Eyes blend 9 tilts the eyes up 5.9 deg; Nose narrow - wide +1 moves at most 3.4 mm.
+- **Unresolved:** fitting sliders and blends to these features per NPC; the scale (faces are compared at equal eye
+  spacing, so eye spacing itself is not compared).
+
+## 2026-12-07 What the own heads lack, and the looks menu fitted per NPC to it (Claude)
+
+Owner: "Whatever you think makes npcs look the most similar to if they were in starfield and different from eachother".
+
+- **Verified (offline, `scripts/npc/feature_calibrate.py` on 52 own heads, 27 men and 25 women from Skyrim.esm's Nord /
+  Imperial / Breton / Redguard NPCs, S2SRaceTest race heads):** the own-head fit carries almost none of what sets a
+  face apart from its race's Skyrim average in eye width, eye opening, brow height and mouth height (slope 0.00-0.11:
+  those stay Starfield's whatever the face). It carries part of the nose (0.32-0.63), chin (0.25-0.78), eye tilt
+  (0.28-0.74) and cheekbones (0.34-0.38). Skjor's low, forward brow is one of the lost ones.
+- **Verified:** a fit straight to Skyrim's numbers gave every man the same blends (Eyes 8 and Mouth 6 in 5 of 5) and
+  sliders: the Skyrim and Starfield measures differ by a constant (eye tilt +7 deg, mouth height -7 mm on average).
+  Measuring each face against its own race's Skyrim average (2,124 Skyrim faces, about a minute) removes that.
+- **Verified (offline, the 52):** fo4sf/featurefit.py with those differences: each NPC gets 1-14 sliders and 0-10
+  shape blends, the remaining gap (in spreads of Skyrim's faces) down 20-65 % (e.g. Skjor 0.70 -> 0.38), the commonest
+  blend on 9 of 27 men, the commonest sliders going up on some faces and down on others. Skjor: Eyebrows down - up
+  -0.75, back - forward +0.94 (the hooded, deep-set look of the owner's Sliders Up), Mouth blends 2 and 5, Eyes
+  blends 6 and 9 (part).
+- **Fixed on the way:** sharing a section's 100 % clipped a blend at 1 first, so the solver could stop short.
+- **Unresolved:** in game (S2S Feature Test); whether the map (measured on Starfield's plain head) holds on every own
+  head (the fit measures the result again, a second round closes the rest).
+- **In game (owner's screenshots, S2S Feature Test, each NPC next to its plain copy):** Hod, Ysolda, Gerdur, Irileth
+  changed little; Alvor's face narrower; Skjor's brow lower and heavier, closer to Skyrim's; Aela wrong (as_yo1 and
+  af_yo1 Eyes blends for her eye tilt: she no longer looked like herself). Owner: first "plain lowkey looks better", then
+  "the not plain version looked more different between eachother".
+- **Verified (offline, the 52, same measures):** how different two faces are, in spreads of Skyrim's faces, against
+  the same two Skyrim faces: plain own heads 56-60 %, with the looks menu 73-74 %; whether the same pairs are alike as
+  in Skyrim (correlation of the pair distances): plain 0.15-0.26, with the looks menu 0.75-0.77. Eye width variety:
+  plain 2 % of Skyrim's (every own head keeps Starfield's eye holes), with the sliders 60-71 %.
+- **Verified (offline, the 52):** blends only from the race's own Starfield ethnicity (Redguards af, the rest eu) keep
+  that: 73 / 71 % (men / women; all nine blends 74 / 73 %, no blends 70 / 70 %), correlation 0.74 / 0.72. Now the fit's
+  rule (featurefit.RACE_BLENDS); Aela gets eu Mouth and Nose blends only.
+
+## 2026-12-08 Eyebrows: each NPC its own, in a darker colour on light hair (Claude)
+
+Owner, on the plain own heads: "theyre all getting the same eyebrows" and "when their hair is blonde or grey it gives
+them an eyebrow color thats too light".
+
+- **Verified (S2SFaceTest.esm, 91 NPCs, through its masters):** every man wore S2S_<race>_Human_Male_Eyebrow_Stardard,
+  every woman ..._Female_Eyebrow_ThickArched (8 none): the template NPC's brow, swapped for its race copy; the Skyrim
+  brow was never read.
+- **Verified (Skyrim.esm):** humans have one brow mesh per sex (MaleBrows.nif / FemaleBrows.nif) and 11 textures each
+  (TXST; the alpha is the brow); BrowsMaleHumanoid12NoBrow / FemaleBrowsHuman12NoBrow have no model (156 NPCs, almost
+  all encounter templates: warlocks, ghosts, vampires). **Verified (Starfield.esm):** one eyebrow_01.nif per sex, the
+  style in HDPT NAM2 -> textures/actors/human/faces/eyebrows/<NAM2>_opacity.dds (BC4) and <NAM2>_<colour>_color.dds
+  (BC1, in Starfield - Textures02.ba2, which hkx_to_af.vanilla_file does not search); 11 male, 12 female adult styles
+  (DATA flags 2 / 4; the children's 1).
+- **Verified (offline):** each brow's opacity laid on its face from the front in the eye-spacing frame
+  (fo4sf/browmatch.py; picture: scripts/npc/brow_match.py --sheet) lands over the eyes in both games, as the textures
+  show. Matched by thickness, amount, arch, slope, length, start and height, each standardised within its game: men
+  01/03/09/10 -> Simple, 02/06 -> ThickArched, 04/11 -> ThinFlat, 05 -> Fluffy, 07 -> Connected, 08 -> Stern; women
+  01/03/09 -> Simple, 02/05/11 -> Stern, 04 -> Fluffy, 06 -> Apart, 07/08/10 -> ThinFlat. Sliced (a shaved gap, nothing
+  like it in Skyrim) was taking 04 and 07 and is left out.
+- **Verified (Ralof's FaceGen head):** brows and hair share one "hair tint" shader colour, 2 x the CLFM hair colour
+  (162, 154, 114 = 2 x 81, 77, 57; Ysolda, Fralia and a guard the same). Skyrim's brow textures (about 72, 66, 60 where
+  opaque) are darker than its hair textures (HairLong.dds 119, 101, 90; all human hair parts 113, 97, 86), so under one
+  tint the brow shows at about 0.69 of the hair. **Supported hypothesis:** the tint multiplies (so it cancels in the
+  ratio); not checked in Skyrim's shader code.
+- **Verified (Starfield.esm NPCs):** brow colours are named as hair colours and mostly match the hair (Brown 261 of
+  342, Copper 107 of 114, Grey 35 of 41), but light hair gets darker brows (Platinum: Black 110 of 132).
+- Rule (fo4sf.browmatch.brow_colour_name): the brow colour of the hair's name x Skyrim's ratio, the nearest natural
+  Starfield brow colour (CIELAB) when 3 or more nearer than keeping the name: Platinum -> Blonde, Blonde -> DirtyBlonde,
+  DirtyBlonde / Brown -> BlackBrown, Grey -> SaltAndPepper, White -> Grey, SaltAndPepper -> SaltAndBrown, Copper ->
+  Amber; the dark ones keep theirs. A first try (Skyrim's texture x tint as an absolute colour) made almost every brow
+  Black or Jet: Skyrim's lighting is not in those numbers, so absolute colours do not compare across the games.
+- **Verified (in game, owner):** a standalone test mod (10 NPCs - Ralof, Aela, Skjor, Fralia, Eorlund, Olfina, Kodlak,
+  Ysolda, Nazeem, Hulda - each beside an "old brows" copy with the shared brow in the hair colour): "they all look
+  okay for now".

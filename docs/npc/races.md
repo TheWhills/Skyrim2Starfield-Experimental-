@@ -990,3 +990,22 @@ why the mod needs no clothes of its own.
   of the corner: Skyrim's whole 0 -> 100 body change is 2.27 cm (male) / 1.39 cm (female) mean vertex move
   (malebody_0 -> _1), Starfield's Thin -> Strong 2.76 / 2.11 cm (verified, vanilla meshes). MRSV stays the fixed
   body's. Converted outfits carry the Thin / Strong / Overweight morphs (gear_fit), so they follow. In game unverified.
+- 2026-12-07 Own heads for every adult (owner: "Yes, all NPCs"). Standalone test first (owner: "a standalone test that
+  wouldnt need an entire rebuild"): face_fit --shape-npc Hod into a scratch folder, renamed S2SOwnHeadTest.esm with
+  its meshes under s2s\faces\ownheadtest\ and without its eye-colour list overrides (they held Hod's entries only),
+  MO2 mod "S2S Own Head Test", placeatme next to the town Hod. Offline: prealign scale 0.990, moves max 8.8 mm, rms
+  2.1 mm, eyes turned -5.4 / -4.3 deg to his Skyrim slant, 10,955 vertices painted from his facetint. In game (owner's
+  screenshots): the own-head Hod longer, gaunter, deeper-set eyes; the dial Hod broad and smooth like Alvor. Now
+  face_fit's default for adults (uses_adult_shape; --dial-faces / --dial-npc to keep the dials).
+- 2026-12-07 Looks-menu sliders and shape blends per own head (owner: "look the most similar to if they were in
+  starfield and different from eachother"): `face_fit.py --feature-fit` (off by default until checked in game).
+  fo4sf/featurefit.py: what sets the NPC's Skyrim face apart from its race's Skyrim average (fo4sf/facefeatures.py),
+  less what its own head already carries, by the sliders and blends (docs/npc/looks-menu-map.md); after the fits,
+  no refit. Calibration: scripts/npc/feature_calibrate.py (re-run when the own-head fit changes). Test: MO2 mod
+  "S2S Feature Test" (S2SFeatureTest.esm: 8 NPCs with the sliders and the same 8 "plain").
+- 2026-12-08 Eyebrows per NPC (owner: "theyre all getting the same eyebrows", too light on blonde / grey hair):
+  face_fit gives each adult the Starfield brow nearest its Skyrim brow and a brow colour darkened as Skyrim shows it
+  (scripts/npc/brow_match.py, fo4sf/browmatch.py; the map is _brow_map.json in --out, built on the first run, about
+  15 s). `python -I scripts
+pcrow_match.py --skyrim-data $sky --starfield $sf --out <dir> --sheet` writes the map
+  and brow_match.png (each Skyrim brow beside its match). Children keep the child brows.

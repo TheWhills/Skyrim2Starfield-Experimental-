@@ -2,6 +2,33 @@
 
 Format: date, decision, why, alternatives considered.
 
+## 2026-12-07 The looks menu adds what sets a face apart that its own head lacks (Claude)
+face_fit --feature-fit: per adult with an own head, the looks menu's sliders (Cheeks, Chin, Eyebrows, Eyes, Forehead,
+Jaw, Mouth, Nose; not left - right) and shape blends (those sections, each section's nine at most 100 % together)
+fitted so the own head differs from what the fit makes of an average face as much as the Skyrim face differs from its
+race's Skyrim average (fo4sf/featurefit.py). L1 keeps knobs off unless they clearly help. Runs after the fits (no refit;
+not in the fit cache). Why: owner: "look the most similar to if they were in starfield and different from eachother";
+measured, the own heads lose those differences in the eyes, brows and mouth (research log). Alternatives: fit to
+Skyrim's absolute numbers (every face got the same blends: the measures differ by a constant), only the eye and mouth
+sliders against the eyeball (replaced: that measure was wrong), a mesh edit of eyes and lips (the eyeballs and teeth
+must stay covered). Off by default until the in-game check.
+Update, same day (owner's in-game test: Aela with the as / af Eyes blends no longer looked like herself): blends only
+from the race's own Starfield ethnicity (Redguards af, the rest eu); offline that keeps the faces' variety (research
+log). Alternative: no blends (a little less variety, 70 %).
+
+## 2026-12-07 Own heads get the looks menu's eye / mouth sliders and blends where needed (Claude)
+An adult's own head keeps Starfield's eye openings and lips (the eyeballs must stay covered; Skyrim's mouths are
+open); face_fit now fits each of those looks-menu sections' sliders and all nine shape blends (every ethnicity's,
+as the menu offers them; the rest of the face stays on --blend-ethnicity eu) to Skyrim's openings and lips on the own
+head, and keeps a section's values only when they bring it at least 0.3 mm and 15 % closer. Why: owner: "exact eyes
+are a big part of the identical look", "match the sliders, specially each shape blend ... and apply them when
+needed"; the sliders move the eyeballs with the lids, a mesh edit cannot. Alternatives: unlock the eye region in the
+mesh fit (the eyeballs would show through), all sections' sliders on top (the head fit already matches the rest),
+eu blends only (three of the menu's nine). Not verified in game yet (research log 2026-12-07).
+Update, same day: off by default (`face_fit.py --feature-sliders` turns it on). Its eye measure was wrong: at the
+lid edge Skyrim's eyes are smaller than Starfield's, so it opened eyes that should close (research log 2026-12-07,
+correction). Next: fit sliders and blends to named features (fo4sf/facefeatures.py, docs/npc/looks-menu-map.md).
+
 ## 2026-10-12 Terrain test travel: every teleport at most 2 cells per axis, terrain waypoints instead of hops (Claude, proposed)
 Plans for the terrain runner keep every teleport within 200 m along each axis (at most 2 Starfield cells whatever the
 overlay's merge offset): legs longer than 185 m get open terrain waypoints that are judged like the probes, and
@@ -3372,3 +3399,22 @@ texture (drops Skyrim's albedo factor).
   holding references in FO4Port's world, and a second persistent cell). **Unresolved:** no navmesh outside Riverwood's
   area, so the outdoor guards hold their posts without walking their rounds; FO4Port.esm now masters S2SGuards.esm (load
   order).
+- 2026-12-07 Claude: every adult NPC gets its own head (owner, after a standalone test - Hod with his own head placed
+  next to the dial-fitted Hod and Alvor: "Yes, all NPCs"). **Decision:** face_fit's default for adults is the own head
+  (fo4sf.childshape's feature-matched fit on the race head, the Skyrim face texture painted on), not Starfield's face
+  dials; --dial-faces / --dial-npc keep the dials; children keep their own route. **Why:** on the dials most men came
+  out with Alvor's face (broad, smooth, rounded); Hod's own head read as his own person in game. Offline his shape
+  moved only 2.1 mm rms from the Nord race head (Skyrim's Nords sit near their race preset), so most of the
+  difference is the painted face texture (supported hypothesis). **Alternatives:** a per-NPC list (-ShapeNpcs, kept
+  for --dial-faces runs); more dials / blends (the dials' error stayed ~1.9 mm and the faces alike). **Unresolved:**
+  lip sync on human own heads (the elves' talk); the face a little lighter than the neck (seen on both Hods).
+- 2026-12-08 Claude: each NPC's eyebrows come from its Skyrim brow (owner: "theyre all getting the same eyebrows",
+  brows "too light" on blonde and grey hair). **Decision:** face_fit gives each adult the Starfield brow style nearest
+  its Skyrim brow (scripts/npc/brow_match.py measures every brow of both games once, cached as _brow_map.json in
+  --out; Skyrim's NoBrow parts take the brow off) and a brow colour (BCOL) one step darker than the hair where Skyrim
+  shows the brow clearly darker than the hair (fo4sf/browmatch.py). **Why:** both games paint the style in one
+  texture per brow on one mesh per sex, so the textures compare directly; Skyrim's brow textures are darker than its
+  hair under the same tint, and Starfield's own NPCs darken light hair's brows too. **Alternatives:** converting
+  Skyrim's brow meshes (they would not follow Starfield's face animation and expressions like the vanilla brows do);
+  the brow colour as Skyrim's absolute texture x tint (every brow came out black); the hair colour name (too light,
+  the owner's report).

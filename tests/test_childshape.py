@@ -219,10 +219,69 @@ class FitTests(unittest.TestCase):
         self.assertLess(np.abs(disp[lock]).max(), 1e-12)
         self.assertEqual(rep["version"], CS.VERSION)
 
+    def test_detail_pulls_the_whole_face(self):
+        """2026-12-07 (owner on Skjor's own head: "it feel like our nose"): normal_face lets the normal rounds pull the
+        cheeks too, not only round the nose; skyrim_gap measures what is left (mm)."""
+        sf, t = sphere()
+        sky, st = sphere(r=(0.09 * 0.88, 0.1, 0.11))
+        eyes = np.array([(-0.035, 0.09, 1.69), (0.035, 0.09, 1.69)])
+        mouth = np.array([0.0, 0.1, 1.61])
+        cheek = (sf[:, 1] > 0.06) & (np.abs(sf[:, 2] - 1.64) < 0.01) & (np.abs(sf[:, 0]) > 0.03)
+        nose_only, _r = CS.fit(sf, t, sky, st, eyes, mouth, rounds=(), normal_rounds=((60, 0.7),))
+        whole, _r = CS.fit(sf, t, sky, st, eyes, mouth, rounds=(), normal_rounds=((60, 0.7),), normal_face=True)
+        self.assertGreater(np.abs(whole[cheek, 0]).mean(), np.abs(nose_only[cheek, 0]).mean() + 0.001)
+        same = CS.skyrim_gap(sf, t, eyes, mouth, sf, t)
+        apart = CS.skyrim_gap(sf, t, eyes, mouth, sky, st)
+        self.assertLess(same["rms"], 0.5)
+        self.assertGreater(apart["rms"], same["rms"] + 1.0)
+        self.assertGreater(same["vertices"], 0)
+        fitted = CS.skyrim_gap(sf + whole, t, eyes, mouth, sky, st)
+        self.assertLess(fitted["rms"], apart["rms"])
+
     def test_child_shape_needs_the_landmarks(self):
         sf, t = sphere(n=8, m=12)
         with self.assertRaises(ValueError):
             CS.child_shape(sf, t, sf, t, None, None)        # a closed sphere has no eye / mouth openings
+
+
+class FeatureTargetTests(unittest.TestCase):
+    """2026-12-07 (owner: "match the sliders ... and apply them when needed"; "exact eyes are a big part of the
+    identical look"): what the eye / mouth sliders are fitted to on an own head."""
+
+    def test_opening_targets_take_skyrims_outline(self):
+        ang = np.linspace(-np.pi, np.pi, 48, endpoint=False)
+        rim = np.stack([0.010 * np.cos(ang), np.full(48, 0.09), 1.67 + 0.004 * np.sin(ang)], 1)   # 20 x 8 mm
+        rng = np.random.default_rng(0)
+        r, a = np.sqrt(rng.random(4000)), rng.uniform(-np.pi, np.pi, 4000)
+        vis = np.stack([0.002 + 0.013 * r * np.cos(a), np.full(4000, 0.08), 1.671 + 0.006 * r * np.sin(a)], 1)
+        t = CS.opening_targets(rim, vis)                                                            # 26 x 12 mm
+        m = CS.opening_measure(t)
+        self.assertAlmostEqual(m["width_mm"], 26.0, delta=1.0)
+        self.assertAlmostEqual(m["height_mm"], 12.0, delta=1.0)
+        self.assertAlmostEqual(m["centre_mm"][0], 2.0, delta=0.5)
+        self.assertTrue(np.allclose(t[:, 1], 0.09))                                                 # depth kept
+
+    def test_outline_radius_fills_empty_bins(self):
+        pts = np.array([[0.01, 0.0], [-0.01, 0.0]])
+        r = CS.outline_radius(pts, np.zeros(2), bins=8)
+        self.assertEqual(len(r), 8)
+        self.assertTrue(np.all(r > 0.009))
+
+    def test_mouth_corners_where_the_lips_meet(self):
+        """Skyrim's open mouth (Skjor's): the lower lip's outer end as far out as the corner, 12 mm lower."""
+        loop = np.array([[-0.0214, -0.011, -0.011], [-0.0209, -0.009, 0.001], [0.0, 0.002, 0.007],
+                         [0.0213, -0.009, 0.001], [0.0218, -0.011, -0.011], [0.0, 0.004, -0.011]])
+        left, right = CS.mouth_corners(loop)
+        self.assertAlmostEqual(left[2], 0.001)
+        self.assertAlmostEqual(right[2], 0.001)
+
+    def test_feature_targets_on_a_head(self):
+        sf, t = sphere()
+        eyes = np.array([(-0.035, 0.09, 1.69), (0.035, 0.09, 1.69)])
+        mouth = np.array([0.0, 0.1, 1.61])
+        out, rep = CS.feature_targets(sf, t, eyes, mouth, sf, t, None)    # a closed sphere: no openings
+        self.assertEqual(out, {})
+        self.assertNotIn("eyes", rep)
 
 
 class FaceFitTests(unittest.TestCase):
@@ -247,8 +306,6 @@ class FaceFitTests(unittest.TestCase):
                          S.npc_fit_key("c", {}, b"f", "NordRace", False, None))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 def _sheet_with_holes(tilt_deg=0.0, y=0.09, half=(0.012, 0.005), sep=0.032):
@@ -359,3 +416,45 @@ class EyeTiltTests(unittest.TestCase):
         v, t, eyes = _sheet_with_holes(-0.5)
         mv, rep = CS.tilt_moves(v, t, eyes, [-0.6, -0.6])
         self.assertLess(float(np.linalg.norm(mv, axis=1).max()), 0.0002)
+
+
+class SingleEyeShapeTests(unittest.TestCase):
+    """Skyrim's one-eye parts (2026-12-07, Skjor: MaleEyesHumanLeftBlindSingle + MaleEyesHumanBrownBlindRight, a
+    shape per eye): the eye centres and the eye slant come from the two together."""
+
+    @staticmethod
+    def _shapes():
+        from types import SimpleNamespace as NS
+        tri = [[0, 1, 2], [1, 2, 3]]
+        def eye(name, x):
+            pts = [[x - 1, 0, 0], [x + 1, 0, 0], [x, 0, 1], [x, 1, 0]]
+            return NS(name=name, bones=["NPC Head [Head]"], positions=pts, triangles=tri)
+        head = NS(name=b"MaleHeadNord", bones=["NPC Head [Head]"], positions=[[0, 0, 0], [1, 0, 0], [0, 0, 1]],
+                  triangles=[[0, 1, 2]])
+        return [head, eye(b"EyesMaleLeftBlindSingle", -3.0), eye(b"EyesMaleRight", 3.0)]
+
+    def test_split_eyes_give_both_centres(self):
+        from unittest import mock
+        from fo4sf import nif as nifmod, skyrimhair, skyrimskin
+        with mock.patch.object(nifmod, "parse", return_value=None),                 mock.patch.object(skyrimhair, "node_worlds", return_value=({}, {})),                 mock.patch.object(skyrimhair, "head_anchor", return_value=np.eye(4)),                 mock.patch.object(skyrimhair, "_bind_world", return_value=np.eye(4)),                 mock.patch.object(skyrimskin, "skinned_shapes", return_value=self._shapes()):
+            eyes = CS.facegen_eyes(b"")
+        self.assertIsNotNone(eyes)
+        self.assertAlmostEqual(float(eyes[0][0]), -3.0)
+        self.assertAlmostEqual(float(eyes[1][0]), 3.0)
+
+    def test_split_eyes_tilt_as_one_shape(self):
+        from unittest import mock
+        from fo4sf import facefit, nif as nifmod, skyrimskin
+        seen = {}
+        def tilt(hv, ht, ev, et):
+            seen["v"], seen["t"] = np.asarray(ev), np.asarray(et)
+            return {"tilt_deg": [0.0, 0.0]}
+        with mock.patch.object(nifmod, "parse", return_value=None),                 mock.patch.object(facefit, "skyrim_model_matrix", return_value=np.eye(4)),                 mock.patch.object(skyrimskin, "skinned_shapes", return_value=self._shapes()),                 mock.patch.object(CS, "visible_eye_tilt", side_effect=tilt):
+            rep = CS.facegen_eye_tilt(b"")
+        self.assertEqual(rep["eyes"], "EyesMaleLeftBlindSingle + EyesMaleRight")
+        self.assertEqual(len(seen["v"]), 8)
+        self.assertEqual(int(seen["t"].max()), 7)          # the second eye's triangles moved past the first's points
+
+
+if __name__ == "__main__":
+    unittest.main()

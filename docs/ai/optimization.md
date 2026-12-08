@@ -217,3 +217,18 @@ Measured (cloud container, same input: an 8064-face sphere shell r = 106 mm, 12 
 outward): ray_hits 18.11 s -> ray_hits_grid 0.40 s, identical hits and face indices (7500 hits). Test:
 tests/test_helmet_pack.py FitTests.test_grid_rays_match_all_faces. Not measured: a whole helmet_pack run with the
 new check (the owner's next run prints it; the face_through rounds add to the per-item time).
+
+### 2026-12-07 Claude: face_fit fits NPCs in parallel (--jobs)
+Owner, while the own-heads run took about 1.5 h for 81 faces: "get faces done not one at a time". face_fit now works
+out first which NPCs' fits can be reused (fit cache), then fits the rest in worker processes (spawn, each set up from
+the same arguments as main: FitState / fit_state), in the order they finish; the report keeps the NPCs' order, so the
+record ids stay. Default from the command line: half the logical CPUs, at most 8 (one fit process holds about 1 GB,
+peak 0.97 GB measured); numpy's BLAS threads per worker = CPUs / workers. `--jobs 1`: one after another in this process
+(also the default when main() is called with arguments: the tests patch the fitting in-process). The fit cache is now
+saved (whole-file: temp + rename) after every finished NPC, so a run that stops part-way keeps its fits.
+Measured (owner's PC, 16 logical CPUs, same command and input: 8 adults Hod, Alvor, Sven, Nazeem, Ysolda, Irileth,
+Gerdur, Skjor, own heads, `--refit`-free fresh --out, the S2SRaceTest races plugin; another session's city build was
+running during both): one after another 737 s (92 s a face) -> 8 at once 227 s (28 s a face), 3.2x. Same result: all
+64 files written (heads, _facebones twins, .mesh, paint and frame .npz, previews) byte-identical; the report differs
+only in the last digits of the dial fit's diagnostics (rms_after, max_change_m: BLAS summation order).
+Tests: tests/test_face_fit_jobs.py. Fit cache keys unchanged (no fit code moved into the key).

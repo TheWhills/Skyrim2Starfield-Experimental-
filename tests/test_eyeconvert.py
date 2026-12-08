@@ -124,5 +124,41 @@ def F_groups():
     return F.EYE_GROUPS
 
 
+
+class BlindEyeTests(unittest.TestCase):
+    def test_given_layout_and_no_iris_detail(self):
+        """2026-12-07: Skyrim's EyeBlind.dds (milky iris, no pupil) is converted with a human eye's layout and without
+        the template's iris detail (its pupil)."""
+        tpl = starfield_iris(w=256)
+        blind = skyrim_eye(iris=(150, 160, 170))
+        Y, X = np.mgrid[0:256, 0:256]
+        blind[np.hypot(X - 128, Y - 192) < 13] = (150, 160, 170)              # no pupil: the middle is milky
+        blind[128:140] = 0                                                      # and a dark band that misleads
+        human = E.sky_geometry(skyrim_eye())
+        rgb, _ = E.convert(blind, tpl, size=256, geometry=human, iris_detail=False)
+        self.assertGreater(int(rgb[128, 128].min()), 100)                      # no dark pupil in the middle
+        withd, _ = E.convert(blind, tpl, size=256, geometry=human)
+        self.assertLess(int(withd[128, 128].max()), int(rgb[128, 128].min()))  # the template's pupil, by default
+
+
+class SingleEyeTests(unittest.TestCase):
+    def test_one_eye_parts(self):
+        """face_fit.single_eyes: Skjor's eyes part (EyeBrown on EyesMaleRight.nif) names a Misc-type extra part with
+        EyeBlind.dds on EyesMaleLeft.nif (Skyrim.esm, 2026-12-07)."""
+        import face_fit as F
+        hdpt = {0x9F08F: {"edid": "MaleEyesHumanBrownBlindRight", "type": 2, "texture_set": 0xE7AF2,
+                          "model": r"Actors\Character\Character Assets\FaceParts\EyesMaleRight.nif",
+                          "extra_parts": [0x9F08E]},
+                0x9F08E: {"edid": "MaleEyesHumanLeftBlindSingle", "type": 0, "texture_set": 0x24277,
+                          "model": r"Actors\Character\Character Assets\FaceParts\EyesMaleLeft.nif", "extra_parts": []},
+                0x1: {"edid": "SomeScar", "type": 0, "texture_set": 0x5, "model": r"x\Scar.nif", "extra_parts": []}}
+        txst = {0xE7AF2: r"Actors\Character\Eyes\EyeBrown.dds", 0x24277: r"Actors\Character\Eyes\EyeBlind.dds",
+                0x5: r"x\scar.dds"}
+        self.assertEqual(F.single_eyes(hdpt[0x9F08F], hdpt, txst),
+                         [("left", r"Actors\Character\Eyes\EyeBlind.dds", "MaleEyesHumanLeftBlindSingle")])
+        hdpt[0x9F08F]["extra_parts"] = [0x1]                                    # not an eye: nothing
+        self.assertEqual(F.single_eyes(hdpt[0x9F08F], hdpt, txst), [])
+        self.assertEqual(F.single_eyes(None, hdpt, txst), [])
+
 if __name__ == "__main__":
     unittest.main()
