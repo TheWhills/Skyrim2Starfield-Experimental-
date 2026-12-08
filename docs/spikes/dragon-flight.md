@@ -343,6 +343,14 @@ class names, plain names). Output read from the owner's install; labels per docs
   spawn and then holds; whether wolf B turns to face the player (AI running, movement blocked) or not at all. The
   empty Speed Multiplier is not the cause by itself: vanilla Creature_NonStrafing_IdleLocomotion leaves it empty on
   11 nodes (scratch speed2.py).
+  Follow-up (owner, same evening): wolf B is hostile; when the player comes close **it attacks and turns to face the
+  player**. So its AI runs and the wrapped graph's in-place clips (attacks, turning) play under our merge; only
+  travel is missing. The chicken C reading "the wrapped graph's clips do not play" is too strong: on the wolf they
+  do. **Supported hypothesis:** with our node merged last, the pose comes from the wrapped graph but the motion
+  (translation) does not reach the actor, either because the merge takes it from our node (whose clip may not
+  resolve) or because the SwimmerA-based wrapper itself stops it (its two assigns are only look-at limits and blend
+  times, verified). Next: wolf B embeds RunForward (forward motion, in the set): sliding forward all the time = our
+  clip's motion is used (gate 1 passes); and a plain-wrapper wolf (no node of ours) as the control for the wrapper.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
