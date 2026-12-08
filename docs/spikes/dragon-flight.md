@@ -377,6 +377,19 @@ class names, plain names). Output read from the owner's install; labels per docs
   not depend on the wrapper's content (merge or switch, embedded clip); the 1m confound is only AnimationOffsets.
   Readings: a test wolf in the mid-air pose on the ground = our clip draws the pose (gate 1 passes, in that form);
   both normal = our clip does not draw the pose in either form.
+  Result (owner, 2026-12-08): "A was normal, B just stood in its standing idle, and C kindve slid slightly moving its
+  legs". Neither test wolf ever showed the mid-air pose. B (our tree the switch's default) stands in the vanilla
+  standing idle and does not travel; C (merged) slides a little with its legs moving. **Supported hypothesis, now
+  over six rounds (gate1i, 1j, 1k, 1m, 1n, 1o):** the wrapper's own content changes how the actor travels (stuck,
+  sliding) but never draws the pose: even with the switch on our branch, B's pose is the vanilla idle. The pose
+  comes from the graph the set tables name (the wrapped vanilla graph, gate1j / 1k), and a table naming a graph of
+  ours freezes the actor (gate1k). Only gate1l's lying chickens ever changed the pose, with a death clip (ragdoll
+  not excluded). What does draw the pose (verified, split test 2026-12-03): a loose vanilla-named graph (the
+  trilobite's Critter_NonStrafing_IdleLocomotion.agx with walk / run swapped) and, every creature so far, vanilla
+  graph tags filled with our clips per race. **Gate 1 verdict (proposed):** own content in a wrapper is a dead end
+  for the pose; the dragon goes on a vanilla flying graph (FlyerA's) with Skyrim's dragon clips under its tags, and
+  any behaviour it lacks is added to a loose override of that vanilla graph, behind a variable or event only the
+  dragon sets.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
