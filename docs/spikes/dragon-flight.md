@@ -318,6 +318,12 @@ class names, plain names). Output read from the owner's install; labels per docs
   back to the plain wrapper. Readings: wolf B snarling in place or gliding along while snarling = our clip owns the
   pose (gate 1 passes in the wrapper form); moving like the plain wolf = not shown; frozen / limp = broken. Console:
   `sae StaggerStart` on each (taken once then stuck = vanilla clips not playing under ours, as chicken C).
+  CK run (2026-12-07 19:32, verified): **the first AnimEventInfo / ClipGeneratorData the CK wrote for a wrapper with
+  content of ours** (113531762, 38 events, S2S_WolfB_Wrapping over Creature_NonStrafing); wolf B's set
+  (AnimationFileData 14699098212837645170, 114 clips) lists only clips the wrapped chain plays: **Threat_Intimidate01
+  is not in it** (the chicken's Death_Left01 happened to be). So the embedded clip is switched to
+  StaggerBackwardLarge (in the set; Skyrim's StaggerBackLarge, upright; the plain wolf plays it only when hit); the
+  set and event tables do not depend on the embedded tag, so only the wrapper was replaced (no CK rerun).
   CK warnings for the gate1l run (EditorWarnings.txt, 15:14): nothing about our graphs (only vanilla ANIMATION
   notes). Critter_Root / Critter_NonStrafing animation nodes all leave Speed Multiplier empty (no Speed variable).
   Diff against MiniBot's (Creature_Strafing_MinibotG_Wrapping, the smallest top-level embedded tree in a shipped
