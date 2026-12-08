@@ -299,6 +299,15 @@ class names, plain names). Output read from the owner's install; labels per docs
   earlier rejections may be repeat sends (Critter_NonStrafing's switch stays in Stagger until StaggerStop /
   StaggerEnd). Unresolved: whether A also rejects a second StaggerStart; B's first event on a fresh spawn. C's pose
   in the shot: upright but hunched forward, head down.
+  Follow-up (owner, same day): on **A** a second StaggerStart straight after the first is "not processed" too, then
+  the screen shakes (the stagger plays) and StaggerStart is taken again. On **C** the screen never shakes and no
+  StaggerStart is taken after the first; after `resurrect` the first one is taken again (resurrect resets the
+  actor, so weak evidence). **Supported hypothesis:** C's graph runs and its switches take events, but with our
+  embedded tree merged last the wrapped graph's clips do not play: the stagger clip never shows, its end event
+  (StaggerStop / StaggerEnd) never comes, and Critter_NonStrafing's switch stays in Stagger. So the pose is ours,
+  and the earlier "broken graph" reading is withdrawn for C. Unresolved: why B's switch ignores our own event
+  (S2S_VanillaGraphStart); whether the lying / hunched pose is Death_Left01 itself. Next: embed a clip that cannot
+  pass for a ragdoll (Idle_Flavor01, upright: a chicken gliding along while doing its idle = our clip).
   CK warnings for the gate1l run (EditorWarnings.txt, 15:14): nothing about our graphs (only vanilla ANIMATION
   notes). Critter_Root / Critter_NonStrafing animation nodes all leave Speed Multiplier empty (no Speed variable).
   Diff against MiniBot's (Creature_Strafing_MinibotG_Wrapping, the smallest top-level embedded tree in a shipped
