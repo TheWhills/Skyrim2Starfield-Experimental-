@@ -128,6 +128,10 @@ class BuildScriptTests(unittest.TestCase):
         self.assertLess(ps.index(r"scripts\npc\skyrim_voice.py"), ps.index(r"scripts\npc\face_fit.py"))
         self.assertIn("(@($voiceDone) + $voiceNew | Select-Object -Unique)", ps)
         self.assertIn("--voice-lines $voiceDir", ps)
+        # 2026-12-08 (owner: "other guards dont have voices?"): every town's guards get their own greetings pick
+        self.assertIn('foreach ($q in @("DialogueGuardsGeneral", "Dialogue$tn", "DialogueGuardsHBlocker"))', ps)
+        self.assertIn('if (Test-Path (Join-Path $gvOut "lines.json")) { $ga += @("--voice-lines", $gvOut) }', ps)
+        self.assertNotIn("Skyrim greetings are Whiterun Hold's only for now", ps)
         # PowerShell's names ignore case: $town (the list) once took -Town's ValidateSet and stopped the Solitude run
         import re
         spellings = {}

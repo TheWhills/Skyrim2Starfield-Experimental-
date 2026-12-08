@@ -126,6 +126,15 @@ def pick(topics, texts, files, speaker, voice_edid, world, quests, quest_names):
     return out, skipped
 
 
+def npc_with_voice(npcs, vfid):
+    """EditorID of a Skyrim NPC with this voice type, a guard face (EncGuard...) first: skyrim_voice.py converts a line
+    in the voice of the NPC it is given (2026-12-08, the other cities' guards: FemaleNord, MaleCommander, MaleSoldier,
+    MaleCommoner besides Whiterun's two)."""
+    found = sorted((n["edid"] for n in npcs.values() if n.get("voice") == vfid and n.get("edid")),
+                   key=lambda e: (not e.lower().startswith("encguard"), e.lower()))
+    return found[0] if found else None
+
+
 def guard_speaker(npcs, by_edid, edid):
     """The placed guard base as a speaker, with the factions it really has: its template's (down the chain) while it
     uses the template's factions (Use Factions, skyrimnpc.TEMPLATE_FACTIONS), else its own (verified, Skyrim.esm:
@@ -145,7 +154,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True)
     ap.add_argument("--out", required=True, help="a folder outside the repository")
-    ap.add_argument("--voice", action="append", default=[],
+    ap.add_argument("--voice", action="append", default=[],  # VOICE=NPC, or VOICE alone (an NPC with it is found)
                     help=f"VOICE=NPC: a Skyrim voice type and one NPC that has it (default {', '.join(VOICES)})")
     ap.add_argument("--speaker", default=SPEAKER, help="a placed guard base (its factions decide the lines)")
     ap.add_argument("--guards-from", default="", help="town_npcs.py's town_npcs.json: the pick for each of its guards "
@@ -198,6 +207,8 @@ def main(argv=None):
     for v in a.voice or VOICES:
         vt, _sep, who = v.partition("=")
         vfid = by_name.get(vt.lower())
+        if vfid is not None and not who:
+            who = npc_with_voice(npcs, vfid) or ""
         if vfid is None or who.lower() not in by_edid:
             sys.exit(f"--voice {v}: no voice type {vt} or NPC {who} in Skyrim.esm")
         sp = dict(base, voice=vfid)

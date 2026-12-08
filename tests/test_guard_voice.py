@@ -190,5 +190,49 @@ class AddGreetingsTests(unittest.TestCase):
             self.assertEqual([r["greetings"]["lines"] for r in rows], [2, 1, 0])
 
 
+    def test_add_greetings_from_several_towns(self):
+        # 2026-12-08 (owner: "other guards dont have voices?"): one guard_voice folder per town, each picked for its own
+        # guards; a line both towns picked (same voice, same INFO) is one response said by the guards of both
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "out")
+            dirs = []
+            for town, voice, infos, guards in (("whiterun", "MaleGuard", ("00000A01", "00000A02"), {"GuardW": ["00000A01", "00000A02"]}),
+                                               ("riften", "MaleGuard", ("00000A01", "00000A03"), {"GuardR": ["00000A01", "00000A03"]}),
+                                               ("riften2", "FemaleNord", ("00000B01",), {"GuardRF": ["00000B01"]})):
+                vd = os.path.join(d, town)
+                os.makedirs(os.path.join(vd, "lines", voice))
+                lines = []
+                for info in infos:
+                    with open(os.path.join(vd, "lines", voice, info + "_1.wem"), "wb") as fh:
+                        fh.write(b"RIFF" + town.encode())
+                    lines.append({"info": info, "number": 1, "text": "Line " + info, "result": "wem"})
+                with open(os.path.join(vd, "lines.json"), "w", encoding="utf-8") as fh:
+                    json.dump({"npcs": [{"npc": "X", "voice_type": voice, "lines": lines}]}, fh)
+                with open(os.path.join(vd, "guard_lines.json"), "w", encoding="utf-8") as fh:
+                    json.dump({"voices": {voice: {"by_guard": guards}}}, fh)
+                dirs.append(vd)
+            rows = [{"edid": e, "skyrim_voice": v, "voice": "GenericMaleEvenToned" if v == "MaleGuard" else
+                     "GenericFemaleEvenToned", "test_npc": {"form_id": f}}
+                    for e, v, f in (("GuardW", "MaleGuard", "08000803"), ("GuardR", "MaleGuard", "08000804"),
+                                    ("GuardRF", "FemaleNord", "08000805"))]
+            tpl = (b"QUST", bytes(24), [(b"EDID", b"DialogueGeneric\0"), (b"DNAM", bytes(4))], 0x1)
+            fids = iter(range(0x08000900, 0x08000A00))
+            notes = []
+            quests, children = G.add_greetings(rows, dirs, out, tpl, lambda: next(fids), notes)
+            _gq, [topic] = children[quests[0][3]]
+            _gd, infos = children[topic[3]]
+            said = sorted(sorted(struct.unpack_from("<I", dd, 12)[0] for s, dd in subs if s == b"CTDA")
+                          for _t, _h, subs, _f in infos)
+            self.assertEqual(said, [[0x08000803], [0x08000803, 0x08000804], [0x08000804], [0x08000805]])
+            self.assertEqual([r["greetings"]["lines"] for r in rows], [2, 2, 1])
+            self.assertEqual(notes, [])
+
+    def test_npc_with_voice_prefers_a_guard_face(self):
+        npcs = {1: {"edid": "Ysolda", "voice": 7}, 2: {"edid": "EncGuardSonsF03FemaleNord", "voice": 7},
+                3: {"edid": "Hod", "voice": 8}}
+        self.assertEqual(GV.npc_with_voice(npcs, 7), "EncGuardSonsF03FemaleNord")
+        self.assertIsNone(GV.npc_with_voice(npcs, 9))
+
+
 if __name__ == "__main__":
     unittest.main()

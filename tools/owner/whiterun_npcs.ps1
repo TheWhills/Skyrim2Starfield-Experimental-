@@ -113,8 +113,12 @@ foreach ($t in $Towns) {
     }
 }
 # every town's list (town_npcs.json), this run's and the ones built before: guard_convert.py keeps all their guards
-$townLists = @(@($AllTowns | ForEach-Object { if ($dirs.Contains($_)) { $dirs[$_].Work } else { (Get-TownDirs $_).Work } }) |
-    ForEach-Object { Join-Path $_ "town_npcs.json" } | Select-Object -Unique)
+$townListOf = [ordered]@{}
+foreach ($tn in $AllTowns) {
+    $tw = if ($dirs.Contains($tn)) { $dirs[$tn].Work } else { (Get-TownDirs $tn).Work }
+    $townListOf[$tn] = Join-Path $tw "town_npcs.json"
+}
+$townLists = @($townListOf.Values | Select-Object -Unique)
 if (-not $ListOnly -and (Get-Process Starfield -ErrorAction SilentlyContinue)) {
     Fail "Starfield is running: close it, then run again (fits already made are kept)"
 }
@@ -240,20 +244,38 @@ if ($guards.Count -gt 0) {
     $weapons = "$mods\S2S Iron Weapons\S2SWeapons.esm"
     if (Test-Path $weapons) { $ga += @("--weapons-plugin", $weapons) } else { Write-Host "no $weapons`: guards unarmed" -ForegroundColor Yellow }
     # their Skyrim greetings (2026-12-07, owner: "none of them have voicelines"; docs/npc/guards.md stage 3): the lines
-    # of DialogueGuardsGeneral / DialogueWhiterun a Whiterun guard says at the start of a game, per guard voice,
-    # converted as the townsfolk's (ffmpeg, Wwise, lips; reused when already there)
-    if (-not $dirs.Contains("Whiterun")) {
-        # the greetings are picked for Whiterun Hold (guard_voice.py's location and quests); other towns' guards get none
-        Write-Host "guards: Skyrim greetings are Whiterun Hold's only for now; $($Towns -join ', ')'s guards are silent" -ForegroundColor Yellow
-    } elseif ($ffmpegG -and (Test-Path $wwiseG)) {
-        # each guard's own lines (--guards-from: Riverwood's guards are not in GuardFactionWhiterun, so no shop tips)
-        & python -I scripts\npc\guard_voice.py --skyrim-data $SKY --out $GuardVoice --guards-from (Join-Path $dirs["Whiterun"].Work "town_npcs.json") `
-            --ffmpeg $ffmpegG --starfield $SF --wwise $wwiseG --lips
-        if ($LASTEXITCODE -ne 0) { Fail "guard_voice" }
-    } else {
-        Write-Host "guards: no ffmpeg / Wwise found: they greet only if $GuardVoice already has their lines" -ForegroundColor Yellow
+    # of DialogueGuardsGeneral / the town's own quest a guard says at the start of a game, per guard voice, converted
+    # as the townsfolk's (ffmpeg, Wwise, lips; reused when already there). 2026-12-08 (owner: "other guards dont have
+    # voices?"): every town with a list, each picked for its own location, quest and guards (--guards-from: Riverwood's
+    # guards are not in GuardFactionWhiterun, so no shop tips), in the voices its guards' faces have (the last guards
+    # build's guards.json; Whiterun's two always), into its own folder; guard_convert joins them
+    $faceVoices = @{}
+    if (Test-Path "$mods\S2S Guards\guards.json") {
+        foreach ($g in (Get-Content "$mods\S2S Guards\guards.json" -Raw | ConvertFrom-Json).npcs) { if ($g.skyrim_voice) { $faceVoices[$g.edid] = $g.skyrim_voice } }
     }
-    if (Test-Path (Join-Path $GuardVoice "lines.json")) { $ga += @("--voice-lines", $GuardVoice) }
+    foreach ($tn in $townListOf.Keys) {
+        $list = $townListOf[$tn]
+        if (-not (Test-Path $list)) { continue }
+        $tGuards = @((Get-Content $list -Raw | ConvertFrom-Json).npcs | Where-Object { $_.status -eq "guard" } | ForEach-Object edid)
+        if ($tGuards.Count -eq 0) { continue }
+        $gvOut = if ($tn -eq "Whiterun") { $GuardVoice } else { "$($GuardVoice)_$($tn.ToLower())" }
+        if ($ffmpegG -and (Test-Path $wwiseG)) {
+            $gva = @("--skyrim-data", $SKY, "--out", $gvOut, "--guards-from", $list)
+            if ($tn -ne "Whiterun") {
+                $speaker = @($tGuards | Where-Object { $_ -like "Guard*" }) + $tGuards | Select-Object -First 1
+                $gva += @("--location", "$($tn)Location", "--speaker", $speaker)
+                foreach ($q in @("DialogueGuardsGeneral", "Dialogue$tn", "DialogueGuardsHBlocker")) { $gva += @("--quest", $q) }
+                $vo = @(@("MaleGuard", "MaleNordCommander") + @($tGuards | ForEach-Object { $faceVoices[$_] } | Where-Object { $_ }) | Select-Object -Unique)
+                foreach ($v in $vo) { $gva += @("--voice", $v) }
+            }
+            Write-Host "guards' greetings: $tn" -ForegroundColor Cyan
+            & python -I scripts\npc\guard_voice.py @gva --ffmpeg $ffmpegG --starfield $SF --wwise $wwiseG --lips |
+                Select-String -Pattern "greetings|per guard|report"
+            if ($LASTEXITCODE -ne 0) { Fail "guard_voice ($tn)" }
+        }
+        if (Test-Path (Join-Path $gvOut "lines.json")) { $ga += @("--voice-lines", $gvOut) }
+        elseif (-not ($ffmpegG -and (Test-Path $wwiseG))) { Write-Host "guards: no ffmpeg / Wwise found: $tn's guards are silent" -ForegroundColor Yellow }
+    }
     & python -I scripts\npc\guard_convert.py @ga
     if ($LASTEXITCODE -ne 0) { Fail "guard_convert" }
     $guardFaces = "$mods\S2S Guards\guards.json"
