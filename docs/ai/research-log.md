@@ -611,5 +611,8 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
 - Fitted (face_fit.feature_sliders, kept when >= 0.3 mm and 15 % closer): Skjor Eyes 3.51 -> 2.64 mm rms (down -
   up -0.42, narrow - wide 1.0, scale 0.51, back - forward -0.22, Eyes blend 1 0.76, blend 3 0.14); Hod 4.48 -> 3.02
   (narrow - wide and scale 1.0, Eyes blend 1 1.0). Mouths not needed (Skjor 2.27 -> 1.94, Hod 3.05 -> 2.69).
-- **Unresolved:** whether sliders and shape blends reach an own head in game (S2SSkjorTest.esm 0x805-0x80A);
+- In game (owner's seven screenshots of S2SSkjorTest.esm 0x801 / 0x805-0x80A, 2026-12-07): **verified** - the looks-menu sliders reach an own head (Sliders Up / Down change his eyes and mouth as on Starfield's head; Down
+  at -1 shows very wide eyes). **Supported:** shape blends reach it too (Skjor Blends and its Starfield-head control both show the parted, fuller Mouth blend 9 lips; different light). Skjor Looks: eyes more open and wider than plain Skjor. His blind eye's grey disc sits off centre and more so with the eye sliders (Down: the owner's relay calls it turned outward); **unresolved** why (the blind texture's disc vs Starfield's eye UVs, or the
+  part not following the eye sliders).
+- **Unresolved:** the order of the blends against the refine panel; the blind eye above;
   the mouth's height on own heads (prealign's mouth landmark is the open mouth's middle).
