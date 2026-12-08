@@ -2,6 +2,16 @@
 
 Format: date, decision, why, alternatives considered.
 
+## 2026-12-07 Own heads get the looks menu's eye / mouth sliders and blends where needed (Claude)
+An adult's own head keeps Starfield's eye openings and lips (the eyeballs must stay covered; Skyrim's mouths are
+open); face_fit now fits each of those looks-menu sections' sliders and all nine shape blends (every ethnicity's,
+as the menu offers them; the rest of the face stays on --blend-ethnicity eu) to Skyrim's openings and lips on the own
+head, and keeps a section's values only when they bring it at least 0.3 mm and 15 % closer. Why: owner: "exact eyes
+are a big part of the identical look", "match the sliders, specially each shape blend ... and apply them when
+needed"; the sliders move the eyeballs with the lids, a mesh edit cannot. Alternatives: unlock the eye region in the
+mesh fit (the eyeballs would show through), all sections' sliders on top (the head fit already matches the rest),
+eu blends only (three of the menu's nine). Not verified in game yet (research log 2026-12-07).
+
 ## 2026-10-12 Terrain test travel: every teleport at most 2 cells per axis, terrain waypoints instead of hops (Claude, proposed)
 Plans for the terrain runner keep every teleport within 200 m along each axis (at most 2 Starfield cells whatever the
 overlay's merge offset): legs longer than 185 m get open terrain waypoints that are judged like the probes, and

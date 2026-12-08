@@ -244,6 +244,46 @@ class FitTests(unittest.TestCase):
             CS.child_shape(sf, t, sf, t, None, None)        # a closed sphere has no eye / mouth openings
 
 
+class FeatureTargetTests(unittest.TestCase):
+    """2026-12-07 (owner: "match the sliders ... and apply them when needed"; "exact eyes are a big part of the
+    identical look"): what the eye / mouth sliders are fitted to on an own head."""
+
+    def test_opening_targets_take_skyrims_outline(self):
+        ang = np.linspace(-np.pi, np.pi, 48, endpoint=False)
+        rim = np.stack([0.010 * np.cos(ang), np.full(48, 0.09), 1.67 + 0.004 * np.sin(ang)], 1)   # 20 x 8 mm
+        rng = np.random.default_rng(0)
+        r, a = np.sqrt(rng.random(4000)), rng.uniform(-np.pi, np.pi, 4000)
+        vis = np.stack([0.002 + 0.013 * r * np.cos(a), np.full(4000, 0.08), 1.671 + 0.006 * r * np.sin(a)], 1)
+        t = CS.opening_targets(rim, vis)                                                            # 26 x 12 mm
+        m = CS.opening_measure(t)
+        self.assertAlmostEqual(m["width_mm"], 26.0, delta=1.0)
+        self.assertAlmostEqual(m["height_mm"], 12.0, delta=1.0)
+        self.assertAlmostEqual(m["centre_mm"][0], 2.0, delta=0.5)
+        self.assertTrue(np.allclose(t[:, 1], 0.09))                                                 # depth kept
+
+    def test_outline_radius_fills_empty_bins(self):
+        pts = np.array([[0.01, 0.0], [-0.01, 0.0]])
+        r = CS.outline_radius(pts, np.zeros(2), bins=8)
+        self.assertEqual(len(r), 8)
+        self.assertTrue(np.all(r > 0.009))
+
+    def test_mouth_corners_where_the_lips_meet(self):
+        """Skyrim's open mouth (Skjor's): the lower lip's outer end as far out as the corner, 12 mm lower."""
+        loop = np.array([[-0.0214, -0.011, -0.011], [-0.0209, -0.009, 0.001], [0.0, 0.002, 0.007],
+                         [0.0213, -0.009, 0.001], [0.0218, -0.011, -0.011], [0.0, 0.004, -0.011]])
+        left, right = CS.mouth_corners(loop)
+        self.assertAlmostEqual(left[2], 0.001)
+        self.assertAlmostEqual(right[2], 0.001)
+
+    def test_feature_targets_on_a_head(self):
+        sf, t = sphere()
+        eyes = np.array([(-0.035, 0.09, 1.69), (0.035, 0.09, 1.69)])
+        mouth = np.array([0.0, 0.1, 1.61])
+        out, rep = CS.feature_targets(sf, t, eyes, mouth, sf, t, None)    # a closed sphere: no openings
+        self.assertEqual(out, {})
+        self.assertNotIn("eyes", rep)
+
+
 class FaceFitTests(unittest.TestCase):
     def test_option_and_wrapper(self):
         import types

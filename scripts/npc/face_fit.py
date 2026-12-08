@@ -392,6 +392,7 @@ def adult_own_head(n, fg, fg_bytes, al, model_space, base, base_bytes, conv, rac
     ctx = {"head": head, "al": al, "model_space": model_space, "base": base,
            "base_tris": skyrim_head_triangles(base_bytes), "mesh_path": mpath}
     disp, shape = child_shape_disp(ctx, fg, fg_bytes, tilt=True)
+    features = shape.pop("_features", None)
     # where its Skyrim face tint lands on this head (2026-11-30, owner: Irileth's face "kindve green"): adult_paint
     # paints it on the face of a tone of its own, as Frodnar's (child_paint_points)
     try:
@@ -431,7 +432,9 @@ def adult_own_head(n, fg, fg_bytes, al, model_space, base, base_bytes, conv, rac
                         base=np.asarray(base, float), model_space=bool(model_space))
     return {"model": f"{ADULT_HEAD_DIR}\\{n['edid']}Head.nif", "files": sorted(files), "shape": shape, "on": on,
             "preview": preview, "max_move_m": round(float(mag.max()), 4), "frame": frame.replace(os.sep, "/"),
-            "paint": paint}
+            "paint": paint,
+            # for feature_sliders (fit_one takes them out of the report): the eye / mouth targets, the head's points
+            "_features": features, "_vertices": np.asarray(v_on, float) + disp}
 
 
 OWN_HEAD_FRAMES = "_own_head"     # in --out: <edid>.npz per adult own head (own_hair_files reads it)
@@ -709,13 +712,36 @@ def child_shape_disp(ctx, fg, fg_bytes, tilt=False):
     eyes = facefit.apply4(M, eyes)
     mouth = childshape.skyrim_mouth(sky_model, sky_tris)
     measured = childshape.facegen_eye_tilt(fg_bytes) if tilt else None
+    vis = facegen_eye_openings(fg_bytes, sky_model) if tilt else None
     disp_model, rep = childshape.child_shape(facefit.apply4(node, head.vertices), np.asarray(head.triangles, int),
                                              sky_model, sky_tris, eyes, mouth,
                                              eye_tilt=measured["tilt_deg"] if measured else None,
-                                             detail=tilt)     # adults: Skyrim's finer features too (2026-12-07)
+                                             detail=tilt,     # adults: Skyrim's finer features too (2026-12-07)
+                                             sky_eye_vis=vis)
     if tilt:
         rep["eye_tilt"] = measured or "not measured (no head and eyes shape in one frame)"
+    if rep.get("_features"):          # the eye / mouth targets in the mesh-local frame (feature_sliders)
+        inv = np.linalg.inv(node)
+        rep["_features"] = {k: (i, facefit.apply4(inv, t_), w) for k, (i, t_, w) in rep["_features"].items()}
     return disp_model @ np.linalg.inv(node[:3, :3]).T, rep
+
+
+def facegen_eye_openings(fg_bytes, sky_model):
+    """[left, right] eyeball points a Skyrim FaceGen head's lids leave showing (childshape.facegen_visible_eyes), in
+    sky_model's frame (the FaceGen head's points as child_shape_disp places them): the head shapes paired point by
+    point (facefit.similarity). None when they do not pair up or the eyes are not found."""
+    from fo4sf import childshape
+    try:
+        got = childshape.facegen_visible_eyes(fg_bytes)
+    except (nifmod.NifError, ValueError, KeyError):
+        return None
+    sky_model = np.asarray(sky_model, float)
+    if got is None or len(got[0]) != len(sky_model):
+        return None
+    s_, R_, t_ = facefit.similarity(np.asarray(got[0], float), sky_model)
+    if float(np.max(np.linalg.norm(s_ * got[0] @ R_.T + t_ - sky_model, axis=1))) > 0.002:
+        return None                    # not the same points
+    return [s_ * np.asarray(p, float) @ R_.T + t_ for p in got[1]]
 
 
 def child_face(n, sky_race, sky, sf_data, out, a, cache):
@@ -1267,6 +1293,59 @@ def head_blends(morph, nverts, female, ethnicities=BLEND_ETHNICITIES):
             if v < nverts:
                 D[i, v] = d
     return names, D, regions
+
+
+# An adult's own head with the looks menu's sliders and shape blends on its eyes and mouth (2026-12-07, owner: "Can we
+# match the sliders, specially each shape blend to what they do and apply them when needed ... Use my document as a
+# map for that"; fo4sf.looksmenu). The own head keeps Starfield's eye openings and lips (childshape EYE_LOCK /
+# MOUTH_FREE); childshape.feature_targets measures Skyrim's there, and each section's sliders and nine shape blends
+# are fitted to that on the own head's points. A section's are kept only where they bring it clearly closer
+# (FEATURE_GAIN_*): "when needed". Not fitted (FEATURE_SKIP): left - right (Skyrim's heads are symmetric) and the
+# mouth's down - up (feature_targets compares the mouth's shape at the same height: its height is the head fit's).
+FEATURE_REGIONS = {"eyes": "Eyes", "mouth": "Mouth"}       # childshape.feature_targets key: looks-menu section
+FEATURE_SKIP = {"Eyes": ("left - right",), "Mouth": ("left - right", "down - up")}
+FEATURE_GAIN_MM = 0.3       # a section's sliders kept when they bring its points at least this much closer (rms) ...
+FEATURE_GAIN_SHARE = 0.15   # ... and at least this share of the way
+
+
+def feature_sliders(head, sliders, own_v, feats, blend_set, menu, female, ridge):
+    """(dials {str id: value}, blends {morph key: weight}, report) for an own head's points own_v (mesh frame, as
+    head.vertices) and feats {feature_targets key: (indices, targets, weights)} in that frame: per FEATURE_REGIONS
+    section its sliders and shape blends (blend_set: FitState.feature_blends) fitted (facefit.fit), kept where
+    FEATURE_GAIN_* says it is needed. The report names each blend as the looks menu does (looksmenu.label)."""
+    from fo4sf import looksmenu
+    own_v = np.asarray(own_v, float)
+    h = facefit._with_vertices(head, own_v)
+    dials, blends, rep = {}, {}, {}
+    for key, region in FEATURE_REGIONS.items():
+        if key not in feats:
+            rep[region] = "not measured"
+            continue
+        idx, tgt, w_ = feats[key]
+        target = own_v.copy()
+        target[np.asarray(idx, int)] = tgt
+        w = np.zeros(len(own_v))
+        np.add.at(w, np.asarray(idx, int), w_)
+        use = [s for s in sliders if s.region == region and s.name.lower() not in FEATURE_SKIP.get(region, ())]
+        bl, groups = None, None
+        if blend_set is not None:
+            keep = [i for i, g in enumerate(blend_set[2]) if g == region]
+            if keep:
+                bl = ([blend_set[0][i] for i in keep], np.asarray(blend_set[1])[keep])
+                groups = [region] * len(keep)
+        vals, r = facefit.fit(h, use, target, w, ridge=ridge, blends=bl, blend_groups=groups)
+        gain = r["rms_before"] - r["rms_after"]
+        need = gain * 1000 >= FEATURE_GAIN_MM and gain >= FEATURE_GAIN_SHARE * r["rms_before"]
+        names = {s.id: f"{s.region}: {s.name}" for s in use}
+        rep[region] = {"rms_before_mm": round(r["rms_before"] * 1000, 2), "rms_after_mm": round(r["rms_after"] * 1000, 2),
+                       "applied": bool(need),
+                       "sliders": {names[k]: round(v, 3) for k, v in sorted(vals.items()) if abs(v) >= 1e-3},
+                       "shape_blends": {(looksmenu.label(k, menu, female) or k) + f": {k}": round(v, 3)
+                                        for k, v in (r.get("blends") or {}).items()}}
+        if need:
+            dials.update({str(k): round(float(v), 4) for k, v in vals.items() if abs(v) >= 1e-3})
+            blends.update({k: round(float(v), 4) for k, v in (r.get("blends") or {}).items()})
+    return dials, blends, rep
 
 
 def with_blends(subs, blends):
@@ -2810,11 +2889,45 @@ class FitState:
             correspondence=corr.report if corr is not None else None, shape_blends=brep)
         if self.dial_ids is None:
             self.dial_ids = race_dials(os.path.join(sf_data, "Starfield.esm"))
+        self.sexes["female" if female else "male"]["feature_regions"] = sorted(FEATURE_REGIONS.values())
         ids = {s.id for s in sliders}
         rd = set(self.dial_ids[female])
         self.sexes["female" if female else "male"]["race_dials"] = {
             "count": len(rd), "also_slider_ids": len(rd & ids), "slider_ids_not_dials": len(ids - rd)}
         return setup[female]
+
+    def feature_blends(self, female):
+        """(names, D (K, V, 3), regions) of the head morph.dat's shape blends of FEATURE_REGIONS, every ethnicity's
+        (the looks menu's nine per section, not only --blend-ethnicity's), or None."""
+        cache = self.__dict__.setdefault("_feature_blends", {})
+        if female not in cache:
+            cache[female] = None
+            try:
+                import race_probe
+                from fo4sf import sfmorph
+                head = self.sex_setup(female)[1]
+                sex_name = "female" if female else "male"
+                mdata, _rel = hkx_to_af.vanilla_file(race_probe.SF_MORPH.format(sex=sex_name, part="head"),
+                                                     self.sf_data)
+                morph = sfmorph.parse(mdata)
+                if morph.num_vertices == len(head.vertices):
+                    names, D, groups = head_blends(morph, len(head.vertices), female, ("all",))
+                    keep = [i for i, g in enumerate(groups) if g in FEATURE_REGIONS.values()]
+                    if keep:
+                        cache[female] = ([names[i] for i in keep], D[keep], [groups[i] for i in keep])
+            except (SystemExit, KeyError, OSError, ValueError):
+                pass
+        return cache[female]
+
+    def menu(self):
+        """looksmenu.human_race_menu of Starfield.esm ({} when it cannot be read)."""
+        if getattr(self, "_menu", None) is None:
+            from fo4sf import looksmenu
+            try:
+                self._menu = looksmenu.human_race_menu(os.path.join(self.sf_data, "Starfield.esm"))
+            except (OSError, ValueError):
+                self._menu = {}
+        return self._menu
 
 
 
@@ -2906,11 +3019,17 @@ def fit_one(n, st: FitState) -> dict:
                                      model_space, base, st.base_bytes_of[n["female"]],
                                      conv_races.get(sky_race) if conv_races else None, a.races_plugin,
                                      sf_data, out, a, st.child_ctx)
+                feats, own_v = own.pop("_features", None), own.pop("_vertices", None)
                 row["own_head"] = own
                 row["dials_fitted"] = row.pop("dials")
                 row["dials"] = {}
-                if row.get("blends"):          # no shape blends on top of its own head either
+                if row.get("blends"):          # not the whole face's shape blends on top of its own head
                     row["blends_fitted"] = row.pop("blends")
+                if feats and own_v is not None:     # its eyes and mouth by the looks menu's sliders, where needed
+                    row["dials"], blends, own["looks_menu"] = feature_sliders(
+                        head, sliders, own_v, feats, st.feature_blends(n["female"]), st.menu(), n["female"], a.ridge)
+                    if blends:
+                        row["blends"] = blends
             except (ValueError, KeyError, OSError, SystemExit, nifmod.NifError) as e:
                 row["own_head"] = {"error": f"{type(e).__name__}: {e}: the dials instead"}
     except (SystemExit, ValueError, nifmod.NifError) as e:

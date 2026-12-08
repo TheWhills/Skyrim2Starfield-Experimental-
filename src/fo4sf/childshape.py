@@ -232,9 +232,20 @@ def visible_eye_tilt(head_v, head_t, eye_v, eye_t, samples: int = TILT_SAMPLES) 
     shape (both in one frame, +Y forward, +Z up): the front half of each eyeball sampled, the points no head triangle
     hides from the front kept, their long axis (long_axis_tilt). None when an eye shows (almost) all or nothing (the
     two shapes are not in one frame)."""
+    got = visible_eye_points(head_v, head_t, eye_v, eye_t, samples)
+    if got is None:
+        return None
+    return {"tilt_deg": [round(long_axis_tilt(vis, side), 1) for vis, side in zip(got[0], (-1.0, 1.0))],
+            "visible": got[1]}
+
+
+def visible_eye_points(head_v, head_t, eye_v, eye_t, samples: int = TILT_SAMPLES):
+    """([left points, right points], [share, share]): the front half of each eyeball sampled and the points no head
+    triangle hides from the front kept - the eye openings as the lids leave them (visible_eye_tilt). None when an eye
+    shows (almost) all or nothing (the two shapes are not in one frame)."""
     head_v, eye_v = np.asarray(head_v, float), np.asarray(eye_v, float)
     head_t, eye_t = np.asarray(head_t, int), np.asarray(eye_t, int)
-    tilt, share = [], []
+    out, share = [], []
     for side in (-1.0, 1.0):
         tri = eye_t[side * eye_v[eye_t].mean(1)[:, 0] > 0]
         if not len(tri):
@@ -250,15 +261,40 @@ def visible_eye_tilt(head_v, head_t, eye_v, eye_t, samples: int = TILT_SAMPLES) 
         f = len(vis) / max(len(pts), 1)
         if not 0.2 < f < 0.97 or len(vis) < 50:
             return None
-        tilt.append(round(long_axis_tilt(vis, side), 1))
+        out.append(vis)
         share.append(round(f, 2))
-    return {"tilt_deg": tilt, "visible": share}
+    return out, share
 
 
 def facegen_eye_tilt(nif_bytes) -> Optional[Dict]:
     """visible_eye_tilt of a Skyrim FaceGen NIF: its head shape and its eyes shape, each placed by its own skin ->
     model matrix (facefit.skyrim_model_matrix: one frame for both; verified on Faendal's FaceGen and Realistic RS
     Children, 0.64-0.95 of the eyes showing). Adds "eyes" (the eyes shape's name). None without both shapes."""
+    got = _facegen_head_and_eyes(nif_bytes)
+    if got is None:
+        return None
+    head, eye = got
+    rep = visible_eye_tilt(head[1], head[2], eye[1], eye[2])
+    if rep is not None:
+        rep["eyes"] = eye[0]
+    return rep
+
+
+def facegen_visible_eyes(nif_bytes):
+    """(head shape points, [left, right] visible eyeball points) of a Skyrim FaceGen NIF, both in its skin -> model
+    frame (facegen_eye_tilt's): what of each eye its lids leave showing from the front (visible_eye_points). None
+    without both shapes or when the eyes show all or nothing."""
+    got = _facegen_head_and_eyes(nif_bytes)
+    if got is None:
+        return None
+    head, eye = got
+    vis = visible_eye_points(head[1], head[2], eye[1], eye[2])
+    return None if vis is None else (head[1], vis[0])
+
+
+def _facegen_head_and_eyes(nif_bytes):
+    """((name, points, triangles) of the head shape, the same of the eyes shape) of a FaceGen NIF, each placed by its
+    own skin -> model matrix; one-eye parts joined as one eyes shape. None without both."""
     from . import facefit, nif as nifmod, skyrimskin
     n = nifmod.parse(nif_bytes)
     head = eye = None
@@ -280,10 +316,7 @@ def facegen_eye_tilt(nif_bytes) -> Optional[Dict]:
                np.concatenate([x[2] + o for x, o in zip(singles, off)]))
     if head is None or eye is None:
         return None
-    rep = visible_eye_tilt(head[1], head[2], eye[1], eye[2])
-    if rep is not None:
-        rep["eyes"] = eye[0]
-    return rep
+    return head, eye
 
 
 def opening_tilts(v, t, eyes) -> list:
@@ -668,10 +701,12 @@ def skyrim_gap(v, t, eyes, mouth, sky_v, sky_t) -> Dict:
 
 
 def child_shape(sf_model, sf_t, sky_model, sky_t, sky_eyes, sky_mouth, eye_tilt=None,
-                detail: bool = False) -> Tuple[np.ndarray, Dict]:
+                detail: bool = False, sky_eye_vis=None) -> Tuple[np.ndarray, Dict]:
     """(moves (V, 3) in model space per Starfield vertex, report) for one child: landmarks, prealign, fit. Raises
     ValueError when a landmark is not found (the caller falls back to the difference transfer). detail: an adult's
-    own head with Skyrim's finer features (DETAIL_ROUNDS)."""
+    own head with Skyrim's finer features (DETAIL_ROUNDS). sky_eye_vis: [left, right] eyeball points Skyrim's lids
+    leave showing (sky_model's frame): with them the report's "_features" holds feature_targets' targets on the
+    finished head (numpy, for the caller; not for a JSON report) and "features" what they measured."""
     eyes, mouth = starfield_eyes_mouth(sf_model, sf_t)
     if eyes is None or mouth is None:
         raise ValueError("Starfield head: eye / mouth openings not found")
@@ -710,6 +745,11 @@ def child_shape(sf_model, sf_t, sky_model, sky_t, sky_eyes, sky_mouth, eye_tilt=
     if eye_tilt is not None:          # [left, right] degrees: the NPC's own (facegen_eye_tilt), adults so far
         turn, rep["tilt"] = tilt_moves(np.asarray(sf_model, float) + disp, sf_t, eyes, eye_tilt)
         disp = disp + turn
+    if sky_eye_vis is not None:
+        P = np.asarray(pre["matrix"], float)
+        vis = [None if p is None else apply4(P, p) for p in sky_eye_vis]
+        rep["_features"], rep["features"] = feature_targets(np.asarray(sf_model, float) + disp, sf_t, eyes, mouth,
+                                                            moved, sky_t, vis)
     return disp, rep
 
 
@@ -796,3 +836,150 @@ def smooth_under_eyes(sf_model, sf_t, disp, eyes, passes: int = UNDER_EYE_PASSES
     """disp with its fine detail smoothed away under and beside the eyes (under_eye_weight; the eye lock kept)."""
     wv, _wt, _inv = welded(np.asarray(sf_model, float), sf_t)
     return smooth_moves(sf_model, sf_t, disp, eyes, passes, under_eye_weight(wv, eyes))
+
+# What the looks menu's eye and mouth sliders and shape blends are fitted to on top of an adult's own head (2026-12-07,
+# owner: "Can we match the sliders, specially each shape blend to what they do and apply them when needed"). The own
+# head keeps Starfield's eye openings (EYE_LOCK: the eyeballs stay covered) and lips (MOUTH_FREE: Skyrim's mouth is
+# open), so those are where it still differs from Skyrim (owner: "I think exact eyes are a big part of the identical
+# look"); the sliders move the eyeballs with the lids. Measured here as targets for those vertices (feature_targets);
+# face_fit.feature_sliders fits the Eyes / Mouth sliders and blends to them.
+OUTLINE_BINS = 36       # angle bins of an eye opening's outline seen from the front
+LIP_SKIN = 0.018        # m round the mouth centre (front view) whose upper-lip skin is matched to Skyrim's: only the
+                        # upper lip, as Skyrim's FaceGen mouths are open (Skjor's lower lip 11 mm below the lip line)
+LIP_LINE_CLEAR = 0.005  # m (front view) from the lip line inside which skin is not matched (Skyrim's mouth is open)
+LIP_SKIN_WEIGHT = 0.5
+
+
+def outline_radius(pts2, ctr, bins: int = OUTLINE_BINS) -> np.ndarray:
+    """(bins,) how far an outline of 2D points (N, 2) reaches from ctr per angle bin (bin b: angles from -pi + b * 2pi
+    / bins): the farthest point in the bin (the samples are dense: a percentile or smoothing cut the corners, 7 % of
+    an eye's width in the synthetic test); empty bins filled round the circle."""
+    rel = np.asarray(pts2, float) - ctr
+    ang = np.arctan2(rel[:, 1], rel[:, 0])
+    rad = np.linalg.norm(rel, axis=1)
+    k = np.clip(((ang + np.pi) / (2 * np.pi) * bins).astype(int), 0, bins - 1)
+    r = np.full(bins, np.nan)
+    for b in range(bins):
+        if (k == b).any():
+            r[b] = rad[k == b].max()
+    ok = ~np.isnan(r)
+    if not ok.any():
+        return np.zeros(bins)
+    x = np.arange(bins)
+    return np.interp(x, np.concatenate([x[ok] - bins, x[ok], x[ok] + bins]), np.tile(r[ok], 3))
+
+
+def _radius_at(r, ang) -> np.ndarray:
+    bins = len(r)
+    mid = (np.arange(bins) + 0.5) / bins * 2 * np.pi - np.pi
+    return np.interp(ang, np.concatenate([mid - 2 * np.pi, mid, mid + 2 * np.pi]), np.tile(r, 3))
+
+
+def _box_centre(p2) -> np.ndarray:
+    p2 = np.asarray(p2, float)
+    return (p2.min(0) + p2.max(0)) / 2
+
+
+def opening_measure(pts) -> Dict:
+    """{"width_mm", "height_mm", "centre_mm" (x, z)} of points (N, 3) seen from the front."""
+    p2 = np.asarray(pts, float)[:, [0, 2]]
+    ext = p2.max(0) - p2.min(0)
+    return {"width_mm": round(float(ext[0]) * 1000, 1), "height_mm": round(float(ext[1]) * 1000, 1),
+            "centre_mm": [round(float(x) * 1000, 1) for x in _box_centre(p2)]}
+
+
+def opening_targets(rim_pts, outline_pts) -> np.ndarray:
+    """Targets (N, 3) for an eye opening's edge points: seen from the front (x, z), each at its own angle round its
+    opening's centre, on Skyrim's opening outline round that one's centre (outline_pts: the eyeball points Skyrim's
+    lids leave showing, visible_eye_points) - Skyrim's place, size and shape; the depth (y) kept."""
+    rim = np.asarray(rim_pts, float)
+    o2 = np.asarray(outline_pts, float)[:, [0, 2]]
+    sc = _box_centre(o2)
+    r = outline_radius(o2, sc)
+    rel = rim[:, [0, 2]] - _box_centre(rim[:, [0, 2]])
+    ang = np.arctan2(rel[:, 1], rel[:, 0])
+    rr = _radius_at(r, ang)
+    out = rim.copy()
+    out[:, 0] = sc[0] + rr * np.cos(ang)
+    out[:, 2] = sc[1] + rr * np.sin(ang)
+    return out
+
+
+def lip_loops(v, t, mouth, near: float = 0.006) -> np.ndarray:
+    """Vertex indices of a Starfield head's lip line (its open loops of 12+ vertices centred within near of the
+    mouth centre)."""
+    v = np.asarray(v, float)
+    return np.array(sorted({i for lp in headcorr.boundary_loops(np.asarray(t, int)) if len(lp) >= 12 and
+                            np.linalg.norm(v[lp].mean(0) - mouth) < near for i in lp}), int)
+
+
+def mouth_corners(pts, reach: float = 0.0015) -> Tuple[np.ndarray, np.ndarray]:
+    """(left, right) corners of a mouth's opening edge points (N, 3): at each end, of the points within `reach` (m)
+    of the farthest across, the highest - where the lips meet (Skyrim's open mouths: its lower lip's outer end lies
+    about as far out, 12 mm lower; verified on Skjor's FaceGen head)."""
+    p = np.asarray(pts, float)
+    x = p[:, 0] - (p[:, 0].min() + p[:, 0].max()) / 2
+    out = []
+    for side in (-1.0, 1.0):
+        far = side * x >= float(np.max(side * x)) - reach
+        cand = p[far]
+        out.append(cand[np.argmax(cand[:, 2])])
+    return out[0], out[1]
+
+
+def feature_targets(v, t, eyes, mouth, sky_v, sky_t, sky_eye_vis) -> Tuple[Dict, Dict]:
+    """({"eyes": (indices, targets (N, 3), weights), "mouth": (...)}, report) for a Starfield head v (model space,
+    the own head as made) against the prealigned Skyrim face (sky_v, sky_t) and its visible eyeball points per eye
+    (sky_eye_vis, the same frame; None: no eye targets). Eyes: each opening's edge to Skyrim's opening outline
+    (opening_targets). Mouth: Skyrim's mouth moved up or down so its corners' middle meets Starfield's (its shape
+    compared, not its height: see the comment below), the lip line moved so its corners meet Skyrim's (across and
+    up; depth kept), and the upper lip's skin (LIP_SKIN, clear of the lip line) to the nearest Skyrim surface."""
+    v = np.asarray(v, float)
+    eyes = np.asarray(eyes, float)
+    out, rep = {}, {}
+    if sky_eye_vis is not None:
+        idx, tgt, per = [], [], []
+        for c, rim, vis in zip(eyes, eye_rims(v, t, eyes), sky_eye_vis):
+            if len(rim) < 12 or vis is None or len(vis) < 50:
+                per.append(None)
+                continue
+            idx.append(rim)
+            tgt.append(opening_targets(v[rim], vis))
+            per.append({"starfield": opening_measure(v[rim]), "skyrim": opening_measure(vis)})
+        if idx:
+            idx = np.concatenate(idx)
+            out["eyes"] = (idx, np.concatenate(tgt), np.ones(len(idx)))
+        rep["eyes"] = per
+    lips = lip_loops(v, t, mouth)
+    wv, wt, _inv = welded(np.asarray(sky_v, float), sky_t)
+    cand = [lp for lp in headcorr.boundary_loops(wt) if len(lp) >= 8 and np.linalg.norm(wv[lp].mean(0) - mouth) < 0.015]
+    if len(lips) and cand:
+        sk = wv[max(cand, key=len)]
+        sf = v[lips]
+        sk_l, sk_r = mouth_corners(sk)
+        sf_l, sf_r = mouth_corners(sf)
+        # the mouth's shape at its own height: prealign meets Starfield's lip line with the middle of Skyrim's open
+        # mouth, so Skyrim's lips stand that much high (Skjor 2.7 mm, Hod 9 mm; 2026-12-07) - taken off here
+        raise_ = np.array([0.0, 0.0, (sk_l[2] + sk_r[2] - sf_l[2] - sf_r[2]) / 2])
+        sk_l, sk_r = sk_l - raise_, sk_r - raise_
+        d_l, d_r = sk_l - sf_l, sk_r - sf_r
+        d_l[1] = d_r[1] = 0.0
+        u = np.clip((sf[:, 0] - sf[:, 0].min()) / max(float(np.ptp(sf[:, 0])), 1e-6), 0, 1)[:, None]
+        idx, tgt, w = [lips], [sf + (1 - u) * d_l + u * d_r], [np.ones(len(lips))]
+        fv = (v - mouth)[:, [0, 2]]
+        line = v[lips][:, [0, 2]] - mouth[[0, 2]]
+        d_line = np.min(np.linalg.norm(fv[:, None, :] - line[None, :, :], axis=2), axis=1)
+        skin = np.where((np.linalg.norm(fv, axis=1) < LIP_SKIN) & (d_line > LIP_LINE_CLEAR)
+                        & (v[:, 1] > mouth[1] - 0.004) & (fv[:, 1] > 0))[0]       # the upper lip (see LIP_SKIN)
+        if len(skin):
+            tv, tt = refined_target(np.asarray(sky_v, float) - raise_, sky_t)
+            near_pts, _d, _j = closest_points(v[skin], tv, tt)
+            idx.append(skin)
+            tgt.append(near_pts)
+            w.append(np.full(len(skin), LIP_SKIN_WEIGHT))
+        out["mouth"] = (np.concatenate(idx), np.concatenate(tgt), np.concatenate(w))
+        rep["mouth"] = {"starfield_corners_mm": [[round(float(x) * 1000, 1) for x in c[[0, 2]]] for c in (sf_l, sf_r)],
+                        "skyrim_corners_mm": [[round(float(x) * 1000, 1) for x in c[[0, 2]]] for c in (sk_l, sk_r)],
+                        "lip_skin_vertices": int(len(skin)),
+                        "skyrim_lips_lowered_mm": round(float(raise_[2]) * 1000, 1)}
+    return out, rep

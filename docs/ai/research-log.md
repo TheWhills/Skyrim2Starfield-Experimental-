@@ -592,3 +592,24 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   vector per type); water .mat files have no flow component; BSMaterial::FlowSettingsComponent exists (661 .mat,
   lava / effects); current markers and ExtraWaterCurrentZoneData remain in esm / exe. **Unresolved:** whether NAM0
   visibly moves the surface, whether a water material honours FlowSettingsComponent, what defaultflow_normal.dds is for.
+
+## 2026-12-07 Starfield's looks-menu shape blends and the eye / mouth sliders on own heads (Claude)
+- Owner's map (document "Starfield Looks Menu Shape Blends + Sliders", screenshots of each looks-menu section): each
+  section has 9 shape blends mixing up to 100 %; preset 2 = blend 1 at 100 % ... 7 = blend 6, 8 = none, 9-11 = blends
+  7-9; each section's refine panel lists its sliders (Eyes: down - up, narrow - wide, scale down - up, back - forward).
+- **Verified** (Starfield.esm HumanRace): per sex one MPGN (section) and nine MPGM (head morph.dat keys) per section
+  (Cheeks, Chin, Ears, Eyes, Forehead, Jaw, Mouth, Neck, Nose), men's Eyes: af_md1, as_md1, eu_md2, eu_ol1, eu_yo1,
+  af_ol1, af_yo1, as_ol1, as_yo1; women's in another order. **Supported hypothesis:** the MPGM order is the refine
+  panel's 1-9 (nine per section as in the screenshots; not compared blend by blend). fo4sf/looksmenu.py.
+- **Verified** (face_fit's own slider head vs Skjor's own-head frame): the own head has the vanilla head's 15,370
+  vertices in the same order and frame (0.000 mm apart), so sliders and blends fitted on it are the game's.
+- Measured (childshape.feature_targets): Skyrim's FaceGen heads have no eye holes; the opening is what the lids
+  leave of the eyeball from the front. Skjor's Skyrim openings 27.1 x 12.1 mm vs his own head's (Starfield's
+  locked ones) 23.6 x 9.0, centres 2 mm further out; Hod 28.1 x 13.3 vs 23.3 x 9.2. Skyrim's FaceGen mouths are open
+  (Skjor's lower lip 11-12 mm below the lip line), and prealign meets Starfield's lip line with the middle of that
+  opening, so Skyrim's lips stand 2.8 mm (Skjor) / 8.8 mm (Hod) high: the mouth is compared at the same height.
+- Fitted (face_fit.feature_sliders, kept when >= 0.3 mm and 15 % closer): Skjor Eyes 3.51 -> 2.64 mm rms (down -
+  up -0.42, narrow - wide 1.0, scale 0.51, back - forward -0.22, Eyes blend 1 0.76, blend 3 0.14); Hod 4.48 -> 3.02
+  (narrow - wide and scale 1.0, Eyes blend 1 1.0). Mouths not needed (Skjor 2.27 -> 1.94, Hod 3.05 -> 2.69).
+- **Unresolved:** whether sliders and shape blends reach an own head in game (S2SSkjorTest.esm 0x805-0x80A);
+  the mouth's height on own heads (prealign's mouth landmark is the open mouth's middle).
