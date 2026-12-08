@@ -783,3 +783,6 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
 - **Verified (exe 0x1417455d0, 0x141758740):** the caster finds `NPC L/R MagicNode [LMag/RMag]` by name in the
   actor's 3D and launches from it, else from the actor; Starfield's human skeleton NIFs have no such node.
 - **Unresolved:** where a spell starts today (the probe shows it); whether EquipSpell(left) unequips a BothHands blade.
+- Correction (owner: "i thought we had it as a weapon now?"): the left blade is a native LeftHand weapon on the
+  unmerged branch claude/left-hand-copy-test, not main's ARMO; that branch verified that a BothHands weapon is bumped by
+  a LeftHand equip and sets per-hand slots in memory. README updated.

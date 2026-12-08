@@ -195,9 +195,14 @@ Items 5 to 7 (grip IK, equip slots, magic nodes) follow below.
   478, **LeftHand 69** (the powers), Voice 35. **Our 8 converted weapons (S2SWeapons.esm) are all BothHands.**
 - **Supported hypothesis** (slots, not the equip code): a gun leaves the LeftHand slot free, which is why powers sit
   in the left hand with a gun out; a BothHands blade (ours) claims it, so `EquipSpell(left)` may knock the blade off.
-  Fix if it does: give our one-handed weapons BothHandsLeftOptional, as the guns have. A right-hand spell takes the
-  weapon's RightHand: spell right means no weapon right, as in Skyrim. Our left blade is an ARMO (dual wield), so a
-  right-hand spell with a left blade does not touch the slots.
+  (That branch's per-hand slots are the fix if it does; BothHandsLeftOptional, as the guns have, would be the other.) A right-hand spell takes the
+  weapon's RightHand: spell right means no weapon right, as in Skyrim. Correction (owner, same day): the left blade
+  is a real weapon now, not the ARMO of main - branch claude/left-hand-copy-test (not merged; verified in game
+  2026-11-24) equips it natively in the LeftHand slot and gives the records their own hand slot in memory
+  (`bLeftEquipHandSlots`: right weapon RightHand, left LeftHand). Its notes also **verify** the BothHands clash for
+  weapons: "a LeftHand equip bumped the right weapon". So the slots already work per hand: spell right + blade left =
+  right weapon off, spell in RightHand; spell left + blade right = left weapon off, spell in LeftHand. Whether
+  EquipSpell bumps a weapon the same way is still the in-game check.
 - Check in game with the probe: sword drawn, `player.cf "Actor.EquipSpell" 0021C90D 0`, see whether the sword stays.
 
 **Where the spell starts (item 7):**
