@@ -1760,6 +1760,11 @@ constexpr std::uint64_t kIdGetCaster = 101844;       // 0x141995d30 (actor, sour
 constexpr std::uint64_t kIdRequestCast = 96607;      // 0x141756e70 (caster, spell, target, flag): "Request Cast"
 constexpr std::uint64_t kIdStartCast = 96610;        // 0x141757380 (caster): "Start Cast", run by SpellFire<Hand>
 constexpr std::uint64_t kIdInterruptCast = 96617;    // 0x141757ef0 (caster, flag): state 9, sounds stopped
+constexpr std::uint64_t kIdCostValue = 96707;        // 0x14176bb20 (spell, source): the actor value a spell spends
+constexpr std::uint64_t kIdSpellCost = 44534;        // 0x1404fbd20 (spell, actor): its cost for that actor
+constexpr std::ptrdiff_t kCheckCast = 0x58;          // vtable: 0x141746f30 (caster, spell, dual, &eff, &reason, flag)
+constexpr std::ptrdiff_t kSpellType = 0x410;         // spell vtable: the spell type (0 spell, 2 power, 3 lesser power)
+constexpr std::ptrdiff_t kFlags = 0x258;             // bit 1: the cast check passes at once
 constexpr std::ptrdiff_t kActorCasters = 0x308;      // Actor: ActorMagicCaster* [4]
 constexpr std::ptrdiff_t kSpell = 0x128, kState = 0x130, kTimer = 0x134, kActor = 0x1C0, kSource = 0x254;
 constexpr std::size_t kSize = 0x260;
@@ -1854,7 +1859,47 @@ std::uint32_t SelectedSpell(int source) {
     return f ? f->GetFormID() : 0;
 }
 
-std::string CasterCommand(int source, int action, std::uint32_t spell_id) {
+// What the caster's own cast check says about a spell before RequestCast asks it (RequestCast runs the same check and,
+// when it fails, interrupts with the reason: the fail sound, and a message for the player). The reasons are
+// 0x1404fc490's strings: Skyrim's, with 8 added for star power.
+std::string CastCheck(void* caster, RE::TESForm* spell, RE::Actor* actor, int source) {
+    static constexpr const char* kReason[] = {"none given", "magicka", "a power, once a day", "ranged under water",
+                                              "multiple casts", "item charge", "casting while shouting",
+                                              "shouting while casting", "star power"};
+    std::string out;
+    const auto* svt = At<const std::uintptr_t*>(spell, 0);
+    if (Readable(svt + mc::kSpellType / 8, 8)) {
+        const auto t = reinterpret_cast<std::uint8_t (*)(const void*)>(svt[mc::kSpellType / 8])(spell);
+        out += std::format("spell type {}", t);
+    }
+    auto* av = reinterpret_cast<RE::TESForm* (*)(const void*, std::uint8_t)>(REL::ID(mc::kIdCostValue).address())(
+        spell, static_cast<std::uint8_t>(source));
+    const float cost = reinterpret_cast<float (*)(const void*, const void*)>(REL::ID(mc::kIdSpellCost).address())(
+        spell, actor);
+    out += std::format(", cost {:.1f}", cost);
+    if (av) {
+        auto* owner = reinterpret_cast<std::byte*>(actor) + 0x70;   // ActorValueOwner, vtable +8 = current value
+        const auto* ovt = At<const std::uintptr_t*>(owner, 0);
+        const float have = reinterpret_cast<float (*)(void*, const void*)>(ovt[1])(owner, av);
+        out += std::format(" of actor value {:08X} (player has {:.1f})", av->GetFormID(), have);
+    } else {
+        out += " (no actor value)";
+    }
+    float eff = 0.0f;
+    std::uint8_t reason = 0;
+    const auto* cvt = At<const std::uintptr_t*>(caster, 0);
+    auto* flags = reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(caster) + mc::kFlags);
+    const std::uint32_t saved = *flags;
+    *flags = saved & ~2u;   // the check itself, even after bCastSkipChecks set the skip bit on an earlier request
+    const bool ok = reinterpret_cast<bool (*)(void*, void*, bool, float*, std::uint8_t*, bool)>(
+        cvt[mc::kCheckCast / 8])(caster, spell, false, &eff, &reason, false);
+    *flags = saved;
+    out += std::format(", flags {:X}, check: {}", saved, ok ? "passes" : "fails");
+    if (!ok) out += std::format(" (reason {}: {})", reason, reason < std::size(kReason) ? kReason[reason] : "other");
+    return out;
+}
+
+std::string CasterCommand(int source, int action, std::uint32_t spell_id, bool skip_checks) {
     auto* player = Player();
     if (!player) return "no player";
     if (source < 0 || source > 2) return "bad source";
@@ -1871,9 +1916,14 @@ std::string CasterCommand(int source, int action, std::uint32_t spell_id) {
         case 1: {
             auto* form = spell_id ? RE::TESForm::LookupByID(spell_id) : nullptr;
             if (!form || form->GetFormType() != RE::FormType::kSPEL) return std::format("{:08X} is not a spell", spell_id);
+            std::string check = CastCheck(caster, form, player, source) + "; ";
+            if (skip_checks) {   // bCastSkipChecks: the caster's own skip bit, so the rest of the cast can be seen
+                *reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(caster) + mc::kFlags) |= 2u;
+                check += "check skipped (flag bit 1 set); ";
+            }
             using req_t = bool (*)(void*, RE::TESForm*, void*, bool);
             const bool ok = reinterpret_cast<req_t>(REL::ID(mc::kIdRequestCast).address())(caster, form, nullptr, false);
-            return std::format("request {:08X}: {} (state {} -> {})", spell_id, ok ? "accepted" : "refused", state,
+            return check + std::format("request {:08X}: {} (state {} -> {})", spell_id, ok ? "accepted" : "refused", state,
                                At<std::int32_t>(caster, mc::kState));
         }
         case 2: {

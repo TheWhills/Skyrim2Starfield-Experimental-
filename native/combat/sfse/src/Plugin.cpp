@@ -156,10 +156,12 @@ void Plugin::LoadSettings(const std::string& ini_path) {
     form_id("ucastspellleft", settings_.cast_spell[0]);
     form_id("ucastspellright", settings_.cast_spell[1]);
     settings_.cast_hide_keys = to_int(cast, "bcasthidekeys", 1) != 0;
+    settings_.cast_skip_checks = to_int(cast, "bcastskipchecks", 0) != 0;
     settings_.cast_log = to_int(cast, "icastlog", settings_.cast_log);
     if (settings_.cast_probe)
-        REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own)",
-                  settings_.cast_key[0], settings_.cast_key[1], settings_.cast_spell[0], settings_.cast_spell[1]);
+        REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own), skip checks {}",
+                  settings_.cast_key[0], settings_.cast_key[1], settings_.cast_spell[0], settings_.cast_spell[1],
+                  settings_.cast_skip_checks ? "on" : "off");
 
     const auto lk = combat::ini_section(ini, "Lock");
     LockSettings ls;
@@ -1010,12 +1012,12 @@ void Plugin::TickCasting(double now) {
         if (action == combat::CastAction::Request) cast_stall_logged_[i] = false;
         if (action != combat::CastAction::None) {
             const int code = action == combat::CastAction::Request ? 1 : action == combat::CastAction::Fire ? 2 : 3;
-            std::string r = game::CasterCommand(i, code, spell);
+            std::string r = game::CasterCommand(i, code, spell, settings_.cast_skip_checks);
             // the caster still holds the last cast's spell ("Already Casting a different spell"): clear it, ask again
             if (code == 1) {
                 if (const auto after = game::ReadCaster(i); after.ok && after.state == 8) {
                     r += "; busy, interrupt: " + game::CasterCommand(i, 3, 0);
-                    r += "; again: " + game::CasterCommand(i, 1, spell);
+                    r += "; again: " + game::CasterCommand(i, 1, spell, settings_.cast_skip_checks);
                 }
             }
             CastLog(std::format("{} hand {} {:08X} {} (type {}): {}", hand_name[i], combat::cast_action_name(action),

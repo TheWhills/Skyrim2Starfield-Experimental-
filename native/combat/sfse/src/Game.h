@@ -164,7 +164,8 @@ std::uint32_t SpellInfo(std::uint32_t form_id, int* cast_type, std::string* name
 std::string DumpSpellSlots();
 std::uint32_t SelectedSpell(int source);
 // action: 1 request (spell_id: the spell to cast), 2 fire (what the hand's SpellFire event does, only when Ready),
-// 3 interrupt. Returns what happened, for the log.
-std::string CasterCommand(int source, int action, std::uint32_t spell_id);
+// 3 interrupt. A request first logs the caster's own cast check (spell type, cost, the fail reason); skip_checks sets
+// the caster's skip bit so the check passes. Returns what happened, for the log.
+std::string CasterCommand(int source, int action, std::uint32_t spell_id, bool skip_checks = false);
 
 }  // namespace s2s::sfse::game
