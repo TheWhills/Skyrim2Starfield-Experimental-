@@ -821,3 +821,14 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
   during IdleFlavorLarge). Supported hypothesis: the graph does not take bWantCast in some states (0x1418ec580).
 - **unresolved**: the launch point (no MagicNode in the skeleton) and why nothing is seen (this turret spell's
   projectile art, or a start inside the body).
+
+## 2026-12-08 Magic nodes in game: the caster finds them, the fire still looks central
+- **verified** (S2SCombat.log 18:57-18:58, Solar Flare 002C5A59, S2S Magic Nodes enabled): on each fire the caster's
+  own lookup (vtable +0x78) returned 'NPC L MagicNode [LMag]' / 'NPC R MagicNode [RMag]': a loose skeleton.nif
+  override is read, and the nodes are found by name. Owner: "the ball comes from the center of the character",
+  maybe the left.
+- **verified**: the 3D in the player's loadedData (root 'HumanExportRoot') held L_Wrist / R_Wrist but no MagicNode; the
+  caster's nodes sat 0.23 / 0.37 m from those wrists (our node is 0.14 m from its own wrist): they belong to another
+  3D. HumanRace (0000347D) ANAM = Actors\Human\CharacterAssets\skeleton.nif / Female\skeleton.nif (both overridden).
+- **supported hypothesis**: the lookup takes the 1st-person 3D (actor vtable +0x558, flag "not +0x568"), so in third
+  person the ball leaves from the 1st-person arms, near the camera. The probe now walks both 3Ds and logs +0x568.
