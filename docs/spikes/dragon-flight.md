@@ -357,13 +357,16 @@ class names, plain names). Output read from the owner's install; labels per docs
   stands still = the wrapper stops travel (our node not to blame); wolf C runs and wolf B slides forward all the time
   = our clip's motion is used (gate 1 passes); wolf C runs and wolf B still stands = our clip does not resolve.
   Result (owner, 2026-12-08): "they all run and move around" (plain wolf, B and C). **Verified:** the plain
-  SwimmerA-based wrapper does not stop travel (C), and wolf B with the same merged node travels with RunForward but
-  stood still with StaggerBackwardLarge, so the only change between 1m and 1n (the embedded TagName) decides whether
-  wolf B can travel: the game resolves our embedded clip and it acts on the actor. **Supported hypothesis:** the
-  merged animation node supplies the actor's motion (translation) while the wrapped graph supplies the pose: the
-  one-shot stagger ends and leaves no motion (stuck in place, attacks and turns still shown); the looping RunForward
-  gives forward motion all the time, which a hostile wolf chasing the player hides. Check: wolf B with its AI off
-  (`tai` on it) keeps sliding forward; the plain wolf with AI off stands.
+  SwimmerA-based wrapper does not stop travel (C). Wolf B travels with RunForward where in 1m it stood with
+  StaggerBackwardLarge. **Correction (same day):** that is not a one-variable change. In 1m the CK ran while the
+  wrapper named Threat_Intimidate01 and the tag was swapped afterwards without a rerun; in 1n the CK ran with
+  RunForward in place (wolf B's AnimationOffsets rewritten 21:51). So 1m's standing wolf may be stale tables as much
+  as the stagger clip; "the game resolves our embedded clip" is **unresolved**, not verified.
+  Check (owner): `tai` on each: **all three freeze**, wolf B included; no forward slide. Read as: tai stops the
+  actor's movement altogether in Starfield, so the check does not separate them (unresolved whether the graph keeps
+  animating under tai). **Status of gate 1:** our content has changed movement (gate1i / 1j / 1m) and once the pose
+  (gate1l, chickens on their backs: a death clip, so a ragdoll is not excluded); an upright pose made by our clip
+  has not been seen.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
