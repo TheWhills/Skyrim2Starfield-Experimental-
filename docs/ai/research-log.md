@@ -616,3 +616,27 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   part not following the eye sliders).
 - **Unresolved:** the order of the blends against the refine panel; the blind eye above;
   the mouth's height on own heads (prealign's mouth landmark is the open mouth's middle).
+
+## 2026-12-07 Correction: Skyrim's eyes are smaller than Starfield's at the lid edge; what each slider and blend does (Claude)
+
+Owner on the S2S Skjor Test: "Sliders Up" (eye sliders at +1) looked most like Skjor, and "we still dont have a good
+way to match up shape blends, with sliders, with face shape".
+
+- **Correction (verified, same command on both heads):** the eye measure behind `feature_sliders` (how much eyeball
+  the lids leave showing, childshape.facegen_visible_eyes) made Skyrim's eyes bigger than Starfield's (about 27 x 12 mm
+  for Skjor). Measured where the lids meet the eyeball (fo4sf/facefeatures.py; Skyrim's lid ring = the 12 head points
+  per eye touching its eyes shape, the same indices on every FaceGen head: left 540 541 563 566 567 568 570 578 579 768
+  805 847, right 80 83 109 110 113 114 115 124 125 341 387 429), they are smaller: Skjor 22.0 x 8.1 mm, Hod 21.6 x 6.8,
+  Starfield's male head 24.7 x 10.5 (all at Starfield's eye spacing). So `feature_sliders` opened and widened eyes
+  that should close and narrow; face_fit now runs it only with `--feature-sliders` (off by default).
+- **Feature comparison (verified; `scratchpad feat_probe`, mm at Starfield's scale):** Skjor's brow sits 7.7 mm above
+  his upper lid (Starfield 11.9, Hod 11.3): the hooded look. His eyes tilt up 6.8 deg (Starfield -2.8). His nose is
+  narrower (22.1 vs 24.7), his cheekbones narrower (122 vs 136; his own head 128). Hod: mouth higher under the nose
+  (26.9 vs 37.5), chin further back (-6.1 vs -2.2). Eye inner gap: Skyrim 41.6-41.8, Starfield 38.8.
+- **What each slider and blend does (verified, docs/npc/looks-menu-map.md, `scripts/npc/looks_map.py`):** Eyes
+  narrow - wide moves the eyes apart (+/-3.1 mm inner gap), not wider; Eyes down - up moves them up 4.0 / down 2.3;
+  Eyes scale changes eye width by at most 1.2 mm. No slider or blend changes eye opening by more than 0.8 mm. The
+  hooded look comes from Eyebrows down - up -1 (brow 2.9 mm lower) and Eyebrows back - forward (+2.3 / -5.3 mm brow
+  depth). Eyes blend 9 tilts the eyes up 5.9 deg; Nose narrow - wide +1 moves at most 3.4 mm.
+- **Unresolved:** fitting sliders and blends to these features per NPC; the scale (faces are compared at equal eye
+  spacing, so eye spacing itself is not compared).

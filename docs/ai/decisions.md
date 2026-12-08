@@ -11,6 +11,9 @@ are a big part of the identical look", "match the sliders, specially each shape 
 needed"; the sliders move the eyeballs with the lids, a mesh edit cannot. Alternatives: unlock the eye region in the
 mesh fit (the eyeballs would show through), all sections' sliders on top (the head fit already matches the rest),
 eu blends only (three of the menu's nine). Not verified in game yet (research log 2026-12-07).
+Update, same day: off by default (`face_fit.py --feature-sliders` turns it on). Its eye measure was wrong: at the
+lid edge Skyrim's eyes are smaller than Starfield's, so it opened eyes that should close (research log 2026-12-07,
+correction). Next: fit sliders and blends to named features (fo4sf/facefeatures.py, docs/npc/looks-menu-map.md).
 
 ## 2026-10-12 Terrain test travel: every teleport at most 2 cells per axis, terrain waypoints instead of hops (Claude, proposed)
 Plans for the terrain runner keep every teleport within 200 m along each axis (at most 2 Starfield cells whatever the

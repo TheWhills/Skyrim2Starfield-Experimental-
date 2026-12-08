@@ -3025,7 +3025,7 @@ def fit_one(n, st: FitState) -> dict:
                 row["dials"] = {}
                 if row.get("blends"):          # not the whole face's shape blends on top of its own head
                     row["blends_fitted"] = row.pop("blends")
-                if feats and own_v is not None:     # its eyes and mouth by the looks menu's sliders, where needed
+                if feats and own_v is not None and a.feature_sliders:   # eyes / mouth by the looks menu's sliders
                     row["dials"], blends, own["looks_menu"] = feature_sliders(
                         head, sliders, own_v, feats, st.feature_blends(n["female"]), st.menu(), n["female"], a.ridge)
                     if blends:
@@ -3112,6 +3112,11 @@ def arg_parser():
                     help="a face-bone mod's weight recipe (More Sliders: SFSE\\Plugins\\MoreSlidersFaceBones\\"
                          "MoreSlidersFaceBones_recipe.txt), with that mod's --regions and --head-nif: its new bones' "
                          "sliders then move the head in the fit as they do in game")
+    ap.add_argument("--feature-sliders", action="store_true",
+                    help="own heads: fit the looks menu's eye / mouth sliders and blends to Skyrim's openings "
+                         "(feature_sliders). Off: its eye measure (how much eyeball the lids leave showing) made "
+                         "Skyrim's eyes bigger than Starfield's, the lid edge says smaller (research log 2026-12-07; "
+                         "owner on the S2S Skjor Test: Sliders Up looked most like Skjor)")
     ap.add_argument("--keep-blend-morphs", action="store_true",
                     help="keep the template's blend morph presets (BMPN / BMPV: female_af_md1_Mouth ...) and morph "
                          "region data (FMRI / FMRG) instead of removing them (2026-11-06: Saadia's record matched her "

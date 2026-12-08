@@ -60,6 +60,19 @@ def slider(sid, region, name, bone, up):
     return facefit.Slider(sid, name, region, False, False, {bone: (-mx, mx)})
 
 
+class MapTests(unittest.TestCase):
+    def test_rows(self):
+        import looks_map as M
+        self.assertEqual(M.deltas({"a": 2.5, "b": 1.0}, {"a": 1.0, "b": 1.0, "c": 3.0}), {"a": 1.5, "b": 0.0})
+        self.assertEqual(M.shown({"a": 0.1, "b": -2.0, "c": 0.5}), "b -2.0, c +0.5")
+        self.assertEqual(M.shown({"a": 0.1}), "(under 0.3 everywhere)")
+
+    def test_feature_sliders_off_by_default(self):
+        import face_fit as S
+        a = S.arg_parser().parse_args(["--skyrim-data", "s", "--starfield", "f", "--out", "o"])
+        self.assertFalse(a.feature_sliders)
+
+
 class FeatureSliderTests(unittest.TestCase):
     def test_kept_where_needed(self):
         import face_fit as S
