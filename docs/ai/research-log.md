@@ -806,3 +806,16 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
 - **unresolved**: which part of the check fails for 0021C90D (cost, or a per-effect archetype check at 0x145fb4e00).
   The probe now logs the check's reason, the cost and the player's value; bCastSkipChecks sets caster +0x258 bit 1
   (the check's own early pass) to see the rest of the cast.
+
+## 2026-12-08 In-game probe with bCastSkipChecks: both hands cast
+- **verified** (S2SCombat.log 18:27-18:29): check reason 8 "star power" for 0021C90D: cost 69.0 of actor value
+  00000385, player had 60.0. With the caster's skip bit (+0x258 bit 1): request accepted, None -> Ready at once (no
+  charge time), StartCast on key up: Ready -> None, star power spent each cast (60 -> 2.4 -> -6.5 -> -73 -> -138),
+  bWantCastLeft/Right set and cleared by the caster. Both hands, sheathed and drawn.
+- **verified**: every fire was followed within 20 ms by a TESHitEvent with the player as attacker (targets 23000E75,
+  19005477, or none); the owner saw no bolt but an NPC was injured: the projectile launches and hits, with no visible art.
+- **verified**: the skip bit does not stay set (flags read 0 at each later request).
+- **unresolved**: why some requests were refused even with the skip bit (the first right press; three left presses
+  during IdleFlavorLarge). Supported hypothesis: the graph does not take bWantCast in some states (0x1418ec580).
+- **unresolved**: the launch point (no MagicNode in the skeleton) and why nothing is seen (this turret spell's
+  projectile art, or a start inside the body).
