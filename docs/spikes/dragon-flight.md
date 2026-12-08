@@ -391,6 +391,19 @@ class names, plain names). Output read from the owner's install; labels per docs
   any behaviour it lacks is added to a loose override of that vanilla graph, behind a variable or event only the
   dragon sets.
 
+## Gate 2 (2026-12-08, owner: "Yes, start gate 2")
+* **Gate 2a (built and installed 18:51):** Skyrim's dragon (DragonRace, dragon.nif, its 84-bone skeleton) on
+  FlyerARace's vanilla graphs (Creature_Root / Creature_Flying), no graph of ours: creature_profile template
+  `flyera` (read from Starfield.esm / Animations.ba2 / the rig: shell FlyerA_mrRigRoot, body level 4, 38
+  descriptors; the Bat's audio-template NPC 0x229011 borrowed), scripts/npc/creatures/dragon.json (slot 6, NPC
+  0x81B). Clips: Idle MTIdle_Hover, SoarForward MTForward_Glide, RunForward MTFastForward_Flap, WalkForward
+  MTFeatherSlow, PitchUp / Down MTAscend_Climb / MTDescend_Dive, TurnLeft / Right MTBankLeft / Right, the power
+  attack Shout_HoverExhaleFlame (no fire), staggers / hits the hover and flight hits, deaths MTDeathIntro. The perch
+  furniture is left out (the build writes descriptors flat by name: its Idle would replace the hover idle). CK run
+  (verified): the dragon's set AnimationFileData 14572916692505685073 (34 clips) and AnimationOffsets written; no
+  AnimEventInfo needed (vanilla Creature_Flying's ship). Question: does it fly the FlyerA way (always airborne),
+  and do its wings move with the clips.
+
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the game loads a new .agx graph name (gate 1), and whether the CK run needs anything more for it.
