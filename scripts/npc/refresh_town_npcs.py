@@ -178,7 +178,38 @@ def refresh(town_path, face_path, write=True, face=None):
             fh.write(b"".join(parts))
         os.replace(tmp, town_path)
         rep["written"] = True
+    if write:
+        rep["restamped"] = restamp(town_path)
     return rep
+
+
+def restamp(path):
+    """The install manifest (<stem>.deploy.json next to it) takes path's current size / sha256 when it lists the file:
+    deploy_starfield.py uninstall removes only files that still match it (2026-12-08: SkyrimRiften.esm, rewritten by
+    this script, no longer matched - a rebuild's uninstall would have kept it and stopped). True when it changed."""
+    import json
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "scripts"))
+    import deploy_starfield
+    data = os.path.dirname(os.path.abspath(path))
+    rel = os.path.basename(path)
+    stem = os.path.splitext(rel)[0].split(" - ")[0]
+    man = os.path.join(data, f"{stem}.deploy.json")
+    if not os.path.isfile(man):
+        return False
+    with open(man, encoding="utf-8") as fh:
+        m = json.load(fh)
+    arts = m.get("artifacts")
+    if not isinstance(arts, dict) or rel not in arts:
+        return False
+    ident = deploy_starfield.artifact_identity(path)
+    if arts[rel] == ident:
+        return False
+    arts[rel] = ident
+    tmp = man + ".restamp.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(m, fh)
+    os.replace(tmp, man)
+    return True
 
 
 def main(argv=None):
@@ -200,7 +231,8 @@ def main(argv=None):
         what = "refreshed" if r["written"] else "stale"
         print(f"{r['plugin']}: {r['overrides']} {kind}, " + (f"{len(r['stale'])} {what}" if r["stale"] else "all up to date")
               + (f" ({', '.join(r['stale'][:8])}{' ...' if len(r['stale']) > 8 else ''})" if r["stale"] else "")
-              + (f"; {r['note']}" if r.get("note") else ""))
+              + (f"; {r['note']}" if r.get("note") else "")
+              + ("; install manifest updated" if r.get("restamped") else ""))
         for n, m in r["kept"].items():
             bad += 1
             print(f"   {n}: left as it is, links into a master {r['plugin']} lacks ({', '.join(m[:3])}): rebuild it")

@@ -125,6 +125,10 @@ class BuildScriptTests(unittest.TestCase):
         # records; the townsfolk's Skyrim lines are converted for every town's NPCs, the ones converted before kept
         self.assertIn(r'& python -I scripts\npc\refresh_town_npcs.py --face "$face\S2SFaceTest.esm" @gp @townPlugins', ps)
         self.assertLess(ps.index(r"scripts\npc\face_fit.py"), ps.index(r"scripts\npc\refresh_town_npcs.py"))
+        # the voiced answers follow their speakers' voice types (2026-12-08: the cities' shopkeepers were silent)
+        self.assertIn(r'& python -I scripts\npc\refresh_town_voices.py --face "$face\S2SFaceTest.esm" --mods $mods '
+                      r'--starfield $SF @townPlugins', ps)
+        self.assertLess(ps.index(r"scripts\npc\refresh_town_npcs.py"), ps.index(r"scripts\npc\refresh_town_voices.py"))
         self.assertLess(ps.index(r"scripts\npc\skyrim_voice.py"), ps.index(r"scripts\npc\face_fit.py"))
         self.assertIn("(@($voiceDone) + $voiceNew | Select-Object -Unique)", ps)
         self.assertIn("--voice-lines $voiceDir", ps)
