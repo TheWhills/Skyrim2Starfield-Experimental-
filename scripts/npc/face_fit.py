@@ -1749,13 +1749,20 @@ def npc_setup(a, sky, esm, sf_esm, npc_recs, report) -> dict:
     if getattr(a, "beard_map", None):
         with open(a.beard_map, encoding="utf-8") as fh:
             beard_map = json.load(fh).get("matches", {})
+    brow_map = None
+    try:                     # 2026-12-08, owner: "they're all getting the same eyebrows" (brow_match.py)
+        import brow_match
+        brow_map = brow_match.load_or_build(os.path.abspath(a.out), sky, esm, hdpt, os.path.join(a.starfield, "Data"))
+    except (KeyError, OSError, ValueError, IndexError, SystemExit) as e:
+        print(f"eyebrows not matched (the NPCs keep their template's): {type(e).__name__}: {e}")
     report["npc_conversion"] = {"beard_map": len(beard_map), "hairs_plugin": hp, "masters": masters, "hairstyles_in_it": len(index),
                                 "starfield_hair_colors": sorted(names), "palette": bool(palette),
                                 "skyrim_strings": len(strings)}
     return dict(masters=masters, sf_hdpt=sf_hdpt, hdpt=hdpt, clfm=clfm, names=names, palette=palette,
                 voices=voices, strings=strings, index=index, races=races, race_edids=race_edids, race_hair=race_hair,
                 derma=derma, derma_paths=derma_paths, part_type=npc_hair.part_type,
-                npc_parts=npc_hair.npc_parts, with_hair_color=npc_hair.with_hair_color, beard_map=beard_map)
+                npc_parts=npc_hair.npc_parts, with_hair_color=npc_hair.with_hair_color, beard_map=beard_map,
+                brow_map=brow_map)
 
 
 def npc_dress(subs, n, npcs, real, row) -> list:
@@ -1781,6 +1788,14 @@ def npc_dress(subs, n, npcs, real, row) -> list:
         if fid:
             new[kind] = fid
     drop = [k for k in (npc_records.HAIR, npc_records.FACIAL_HAIR) if k not in parts]
+    brow = None if row.get("child") else skyrim_brow(src, real)
+    if brow is not None and real.get("brow_map"):
+        import brow_match
+        bfid, info["eyebrows"] = brow_match.brow_for(real["brow_map"], brow, src.get("female", False))
+        if bfid is not None:
+            new[npc_records.EYEBROWS] = bfid
+        elif info["eyebrows"].get("no_brow"):
+            drop.append(npc_records.EYEBROWS)
     subs = npc_records.with_parts(subs, real["sf_hdpt"], new, drop=drop, part_type=real["part_type"])
     color = real["clfm"].get(src.get("hair_color"))
     race_default = None
@@ -1798,9 +1813,27 @@ def npc_dress(subs, n, npcs, real, row) -> list:
         subs = real["with_hair_color"](subs, name)
     info["hair_color"] = {"skyrim": (color or {}).get("edid"), "skyrim_rgb": list((color or {}).get("rgba") or [])[:3],
                           "starfield": name, "how": how}
-    subs, info["face_colors"] = face_colors(subs, src, real, name)
+    brow_colour = None
+    if brow is not None and real.get("brow_map") and name:
+        import brow_match
+        brow_colour, info["eyebrow_colour"] = brow_match.brow_colour(real["brow_map"], brow, src.get("female", False),
+                                                                     name)
+    subs, info["face_colors"] = face_colors(subs, src, real, name, brow_colour)
     row["dressed"] = info
     return subs
+
+
+def skyrim_brow(src, real):
+    """EditorID of the Skyrim NPC's eyebrows head part: its own, else its race's default (as Skyrim shows it); None
+    when neither has one."""
+    hdpt = real["hdpt"]
+    own = [hdpt[f]["edid"] for f in src.get("head_parts", []) if hdpt.get(f, {}).get("type") == npc_records.EYEBROWS]
+    if own:
+        return own[0]
+    _t, defaults = real.get("races", {}).get(src.get("race"), ({}, {False: [], True: []}))
+    d = [hdpt[f]["edid"] for f in defaults.get(src.get("female", False), [])
+         if hdpt.get(f, {}).get("type") == npc_records.EYEBROWS]
+    return d[0] if d else None
 
 
 def target_skin(n, npcs, real):
@@ -2365,10 +2398,11 @@ def add_glove_tones(a, out, sf_esm, sf_data, rows, recs, test_subs, late_recs, m
     return {"outfits": got["report"], "npcs": npcs, "materials": got["materials"], "skipped": p["skipped"]}
 
 
-def face_colors(subs, src, real, hair_color_name):
+def face_colors(subs, src, real, hair_color_name, brow_color_name=None):
     """Eye colour (ECOL, from the Skyrim eyes head part's name), skin tone (STON 0-8, from the skin tone tint) and brow
-    colour (BCOL = the hair colour; Skyrim brows take the hair colour) on the test NPC (owner 2026-11-06). NPCs without
-    their own eyes use their race's default eyes."""
+    colour (BCOL: brow_color_name, the colour Skyrim shows the brow in (brow_match.brow_colour), else the hair colour)
+    on the test NPC (owner 2026-11-06; 2026-12-08, owner: blonde and grey hair gave brows "too light": Skyrim's brow
+    texture is a dark grey under the hair tint). NPCs without their own eyes use their race's default eyes."""
     tints, _defaults = real.get("races", {}).get(src.get("race"), ({}, {False: [], True: []}))
     ecol, eye_info = skyrim_eye_colour(src, real)
     rgb, shown = npc_records.skyrim_skin_rgb(src, tints)
@@ -2378,8 +2412,8 @@ def face_colors(subs, src, real, hair_color_name):
         values[b"STON"] = bytes([ston])
     if ecol:
         values[b"ECOL"] = sfplugin.zs(ecol)
-    if hair_color_name:
-        values[b"BCOL"] = sfplugin.zs(hair_color_name)
+    if brow_color_name or hair_color_name:
+        values[b"BCOL"] = sfplugin.zs(brow_color_name or hair_color_name)
     ethnicity = FACE_ETHNICITY
     derma, dhow = npc_records.choose_dermaesthetic(real.get("derma", []), ethnicity, src.get("female", False), ston)
     placed = False
@@ -2390,7 +2424,7 @@ def face_colors(subs, src, real, hair_color_name):
             "face_skin": {"starfield": derma, "how": dhow, "set": placed},
             "skin": {"skyrim_rgb": rgb, "from": shown, "starfield_ston": ston,
                      "note": "0 = lightest, 8 = darkest (body: verified 2026-11-06)"},
-            "brow_color": hair_color_name}
+            "brow_color": brow_color_name or hair_color_name}
     return npc_records.with_face_colors(subs, values), info
 
 

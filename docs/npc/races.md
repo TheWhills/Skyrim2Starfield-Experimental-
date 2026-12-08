@@ -1003,3 +1003,9 @@ why the mod needs no clothes of its own.
   less what its own head already carries, by the sliders and blends (docs/npc/looks-menu-map.md); after the fits,
   no refit. Calibration: scripts/npc/feature_calibrate.py (re-run when the own-head fit changes). Test: MO2 mod
   "S2S Feature Test" (S2SFeatureTest.esm: 8 NPCs with the sliders and the same 8 "plain").
+- 2026-12-08 Eyebrows per NPC (owner: "theyre all getting the same eyebrows", too light on blonde / grey hair):
+  face_fit gives each adult the Starfield brow nearest its Skyrim brow and a brow colour darkened as Skyrim shows it
+  (scripts/npc/brow_match.py, fo4sf/browmatch.py; the map is _brow_map.json in --out, built on the first run, about
+  15 s). `python -I scripts
+pcrow_match.py --skyrim-data $sky --starfield $sf --out <dir> --sheet` writes the map
+  and brow_match.png (each Skyrim brow beside its match). Children keep the child brows.

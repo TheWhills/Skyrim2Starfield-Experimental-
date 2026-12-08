@@ -3408,3 +3408,13 @@ texture (drops Skyrim's albedo factor).
   difference is the painted face texture (supported hypothesis). **Alternatives:** a per-NPC list (-ShapeNpcs, kept
   for --dial-faces runs); more dials / blends (the dials' error stayed ~1.9 mm and the faces alike). **Unresolved:**
   lip sync on human own heads (the elves' talk); the face a little lighter than the neck (seen on both Hods).
+- 2026-12-08 Claude: each NPC's eyebrows come from its Skyrim brow (owner: "theyre all getting the same eyebrows",
+  brows "too light" on blonde and grey hair). **Decision:** face_fit gives each adult the Starfield brow style nearest
+  its Skyrim brow (scripts/npc/brow_match.py measures every brow of both games once, cached as _brow_map.json in
+  --out; Skyrim's NoBrow parts take the brow off) and a brow colour (BCOL) one step darker than the hair where Skyrim
+  shows the brow clearly darker than the hair (fo4sf/browmatch.py). **Why:** both games paint the style in one
+  texture per brow on one mesh per sex, so the textures compare directly; Skyrim's brow textures are darker than its
+  hair under the same tint, and Starfield's own NPCs darken light hair's brows too. **Alternatives:** converting
+  Skyrim's brow meshes (they would not follow Starfield's face animation and expressions like the vanilla brows do);
+  the brow colour as Skyrim's absolute texture x tint (every brow came out black); the hair colour name (too light,
+  the owner's report).

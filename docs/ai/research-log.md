@@ -672,3 +672,37 @@ Owner: "Whatever you think makes npcs look the most similar to if they were in s
 - **Verified (offline, the 52):** blends only from the race's own Starfield ethnicity (Redguards af, the rest eu) keep
   that: 73 / 71 % (men / women; all nine blends 74 / 73 %, no blends 70 / 70 %), correlation 0.74 / 0.72. Now the fit's
   rule (featurefit.RACE_BLENDS); Aela gets eu Mouth and Nose blends only.
+
+## 2026-12-08 Eyebrows: each NPC its own, in a darker colour on light hair (Claude)
+
+Owner, on the plain own heads: "theyre all getting the same eyebrows" and "when their hair is blonde or grey it gives
+them an eyebrow color thats too light".
+
+- **Verified (S2SFaceTest.esm, 91 NPCs, through its masters):** every man wore S2S_<race>_Human_Male_Eyebrow_Stardard,
+  every woman ..._Female_Eyebrow_ThickArched (8 none): the template NPC's brow, swapped for its race copy; the Skyrim
+  brow was never read.
+- **Verified (Skyrim.esm):** humans have one brow mesh per sex (MaleBrows.nif / FemaleBrows.nif) and 11 textures each
+  (TXST; the alpha is the brow); BrowsMaleHumanoid12NoBrow / FemaleBrowsHuman12NoBrow have no model (156 NPCs, almost
+  all encounter templates: warlocks, ghosts, vampires). **Verified (Starfield.esm):** one eyebrow_01.nif per sex, the
+  style in HDPT NAM2 -> textures/actors/human/faces/eyebrows/<NAM2>_opacity.dds (BC4) and <NAM2>_<colour>_color.dds
+  (BC1, in Starfield - Textures02.ba2, which hkx_to_af.vanilla_file does not search); 11 male, 12 female adult styles
+  (DATA flags 2 / 4; the children's 1).
+- **Verified (offline):** each brow's opacity laid on its face from the front in the eye-spacing frame
+  (fo4sf/browmatch.py; picture: scripts/npc/brow_match.py --sheet) lands over the eyes in both games, as the textures
+  show. Matched by thickness, amount, arch, slope, length, start and height, each standardised within its game: men
+  01/03/09/10 -> Simple, 02/06 -> ThickArched, 04/11 -> ThinFlat, 05 -> Fluffy, 07 -> Connected, 08 -> Stern; women
+  01/03/09 -> Simple, 02/05/11 -> Stern, 04 -> Fluffy, 06 -> Apart, 07/08/10 -> ThinFlat. Sliced (a shaved gap, nothing
+  like it in Skyrim) was taking 04 and 07 and is left out.
+- **Verified (Ralof's FaceGen head):** brows and hair share one "hair tint" shader colour, 2 x the CLFM hair colour
+  (162, 154, 114 = 2 x 81, 77, 57; Ysolda, Fralia and a guard the same). Skyrim's brow textures (about 72, 66, 60 where
+  opaque) are darker than its hair textures (HairLong.dds 119, 101, 90; all human hair parts 113, 97, 86), so under one
+  tint the brow shows at about 0.69 of the hair. **Supported hypothesis:** the tint multiplies (so it cancels in the
+  ratio); not checked in Skyrim's shader code.
+- **Verified (Starfield.esm NPCs):** brow colours are named as hair colours and mostly match the hair (Brown 261 of
+  342, Copper 107 of 114, Grey 35 of 41), but light hair gets darker brows (Platinum: Black 110 of 132).
+- Rule (fo4sf.browmatch.brow_colour_name): the brow colour of the hair's name x Skyrim's ratio, the nearest natural
+  Starfield brow colour (CIELAB) when 3 or more nearer than keeping the name: Platinum -> Blonde, Blonde -> DirtyBlonde,
+  DirtyBlonde / Brown -> BlackBrown, Grey -> SaltAndPepper, White -> Grey, SaltAndPepper -> SaltAndBrown, Copper ->
+  Amber; the dark ones keep theirs. A first try (Skyrim's texture x tint as an absolute colour) made almost every brow
+  Black or Jet: Skyrim's lighting is not in those numbers, so absolute colours do not compare across the games.
+- **Unresolved:** in game.
