@@ -66,6 +66,7 @@ struct Settings {
     std::uint32_t cast_spell[2] = {0, 0};           // form IDs
     bool cast_hide_keys = true;                     // the cast keys do not reach the game's own controls
     bool cast_skip_checks = false;                  // the caster's cast check passes (cost, conditions): probe only
+    bool cast_no_hand_action = true;                // the player's hand casts send no ActionLeft/RightAttack (block, punch)
     int cast_log = 400;                             // log lines at most
 };
 

@@ -844,3 +844,17 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
   false = 3rd person; flag true = the 1st-person 3D, 132 nodes, which also holds both nodes). LMag sat 0.14 m from
   L_Wrist, as built. So faced actors are built from skeleton_facebones.nif, and the casts now leave the hands in both
   views.
+
+## 2026-12-08 The block / punch on a hand cast: the caster's hand action
+- Owner: "it plays a punching animation on numpad 3 and a block on numpad 1".
+- **verified** (Ghidra): Start Charge (0x141757260) calls ActorMagicCaster slot 5 (+0x28, 0x141744ff0, ID 96375,
+  "Cast Action %s for source %s ... Action '%s'"), which performs the default-object action at table 0x1459188a0
+  (per source 4 enums: left 33-36, right 37-40) through 0x141744c80; on success it goes to Ready (0x1417572e0, ID
+  96609), on failure it drops the cast (0x14175a160): the requests "refused" during IdleFlavorLarge. Column 3 (+0xC)
+  is sent on fail / end (0x1417453e0, 0x1417452c0, 0x141745580). Starfield.esm has AACT ActionLeft/Right Attack, Ready,
+  Release, Interrupt (supported hypothesis: the columns in that order).
+- **verified**: no Starfield graph or table names bWantCastLeft/Right (only bLeftHandCasting, in the power clips and the
+  event controllers), so the graph variables the caster sets (0x1418ec580) play nothing; 0x1418c3910's task only plays
+  the hand's casting art for a spell held at actor +0x328.
+- bCastNoHandAction (default 1): slot 5 replaced for the player's two hands by the original's success path without the
+  action (Ready at once); every other caster runs the original. In-game check pending.

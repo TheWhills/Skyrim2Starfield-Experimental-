@@ -499,6 +499,46 @@ void InstallAttachLog(RE::PlayerCharacter* player) {
               detach_vtbl.address() - base, rva(g_attach_original[3]));
 }
 
+// A hand cast's "Cast Action" (ActorMagicCaster vtable slot 5, +0x28: 0x141744ff0, ID 96375), run when a hand starts
+// charging: it sends the hand's ActionLeftAttack / ActionRightAttack (default objects 33 / 37, table 0x1459188a0) to
+// the actor's graph and, when the graph takes it, goes to Ready (0x1417572e0, ID 96609); when the graph does not, the
+// cast is dropped. Starfield's melee graph answers those actions with its block (left) and attack (right): the owner's
+// run 2026-12-08 ("a punching animation on numpad 3 and a block on numpad 1"). bCastNoHandAction: for the player's
+// two hands the same Ready step without the action (what the original does on success), so no melee move plays and
+// no cast is dropped; the casting animation comes from us later. Every other caster runs the original.
+using CastAction_t = std::uint64_t(void*);
+CastAction_t* g_cast_action_original = nullptr;
+std::atomic_int g_cast_action_logged{0};
+
+std::uint64_t CastActionNoAnimation(void* caster) {
+    auto* b = static_cast<std::byte*>(caster);
+    const void* actor = *reinterpret_cast<void**>(b + 0x1C0);
+    const auto source = *reinterpret_cast<std::uint8_t*>(b + 0x254);
+    const void* spell = *reinterpret_cast<void**>(b + 0x128);
+    if (actor != game::Player() || source > 1 || !spell) return g_cast_action_original(caster);
+    *reinterpret_cast<std::uint32_t*>(b + 0x250) = 0;   // as the original before its action
+    *reinterpret_cast<std::uint32_t*>(b + 0x140) = 0;   // and after it, on success
+    *reinterpret_cast<std::uint32_t*>(b + 0x134) = 0;
+    reinterpret_cast<void (*)(void*)>(REL::ID(96609).address())(caster);   // Start Ready
+    if (g_cast_action_logged.fetch_add(1) < 20)
+        REX::INFO("casting: {} hand's cast action skipped (no ActionLeft/RightAttack to the graph): state {}",
+                  source ? "right" : "left", *reinterpret_cast<std::int32_t*>(b + 0x130));
+    return 1;
+}
+
+void InstallCastAction() {
+    REL::Relocation<std::uintptr_t> vtbl{REL::ID(448530)};   // ActorMagicCaster
+    const auto want = REL::ID(96375).address();
+    const auto have = *reinterpret_cast<const std::uintptr_t*>(vtbl.address() + 5 * 8);
+    if (have != want) {
+        REX::WARN("casting: ActorMagicCaster slot 5 is {:X}, not the cast action {:X}: hand actions left as they are",
+                  have, want);
+        return;
+    }
+    g_cast_action_original = reinterpret_cast<CastAction_t*>(vtbl.write_vfunc(5, &CastActionNoAnimation));
+    REX::INFO("casting: the player's hand casts send no ActionLeft/RightAttack (bCastNoHandAction)");
+}
+
 }  // namespace
 
 bool Install() {
@@ -522,6 +562,7 @@ bool Install() {
 
     InstallControls();
     if (Plugin::Get().settings().log_weapon_attach) InstallAttachLog(player);
+    if (Plugin::Get().settings().cast_probe && Plugin::Get().settings().cast_no_hand_action) InstallCastAction();
 
     ui->RegisterSink<RE::MenuOpenCloseEvent>(&g_menu_sink);
     // CommonLibSF (9d090c4, its latest as of 2026-10-21) has no Address Library ID for this on Starfield 1.16: ID 0, and

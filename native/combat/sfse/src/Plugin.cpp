@@ -157,11 +157,12 @@ void Plugin::LoadSettings(const std::string& ini_path) {
     form_id("ucastspellright", settings_.cast_spell[1]);
     settings_.cast_hide_keys = to_int(cast, "bcasthidekeys", 1) != 0;
     settings_.cast_skip_checks = to_int(cast, "bcastskipchecks", 0) != 0;
+    settings_.cast_no_hand_action = to_int(cast, "bcastnohandaction", 1) != 0;
     settings_.cast_log = to_int(cast, "icastlog", settings_.cast_log);
     if (settings_.cast_probe)
-        REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own), skip checks {}",
+        REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own), skip checks {}, hand actions {}",
                   settings_.cast_key[0], settings_.cast_key[1], settings_.cast_spell[0], settings_.cast_spell[1],
-                  settings_.cast_skip_checks ? "on" : "off");
+                  settings_.cast_skip_checks ? "on" : "off", settings_.cast_no_hand_action ? "off" : "sent");
 
     const auto lk = combat::ini_section(ini, "Lock");
     LockSettings ls;
