@@ -537,6 +537,10 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   In game: vanilla trilobite `player.placeatme 2C180F`. Walks and idles normally = a new-named graph referenced from
   inside a graph loads and plays; frozen = it does not (then a control: the same Pathing override with the vanilla
   ref, to rule out the override itself). Remove both files after the test.
+  **Result (owner, 2026-12-08, screenshot):** the vanilla trilobite "isnt moving": it sits still on the ground. Both
+  files moved to C:\Modding\work\s2s\animinfo_stale\2026-12-08_newname_test. **Control (installed):** the same loose
+  Critter_NonStrafing_Pathing.agx byte-identical to vanilla (ref unchanged). Trilobite moves = the new name alone
+  freezes it (verified once the control passes); still = a loose override of this graph freezes on its own.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
