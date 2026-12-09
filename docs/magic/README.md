@@ -226,7 +226,8 @@ The probe in game (research log 2026-12-08) showed both hands' casters cast once
 spells cost star power (reason 8); the laser test spell hit where the crosshair pointed, its bolt unseen.
 
 - `fo4sf/magicnodes.py` + `scripts/magic/magic_nodes.py` add `NPC L MagicNode [LMag]` / `NPC R MagicNode [RMag]` as
-  leaf NiNodes under L_Wrist / R_Wrist of Starfield's six human skeletons (3rd and 1st person, male and female, crowd),
+  leaf NiNodes under L_Wrist / R_Wrist of Starfield's ten human skeletons (3rd and 1st person, male and female, crowd;
+  skeleton.nif and skeleton_facebones.nif, which faced actors such as the player are built from),
   written as the loose-file mod `S2S Magic Nodes`:
 
       python -I scripts\magic\magic_nodes.py --skyrim-data $sky --starfield-data "$sf\Data" --out "$mods\S2S Magic Nodes"

@@ -3,7 +3,8 @@ starts in front of that palm instead of at the actor (docs/magic/README.md "Wher
 
     python -I scripts\\magic\\magic_nodes.py --skyrim-data $sky --starfield-data "$sf\\Data" --out "$mods\\S2S Magic Nodes"
 
-Writes a loose-file mod: each human skeleton.nif (3rd and 1st person, male and female, the crowd's) with the two nodes
+Writes a loose-file mod: each human skeleton.nif and skeleton_facebones.nif (3rd and 1st person, male and female, the
+crowd's; faced actors such as the player use the _facebones ones) with the two nodes
 under L_Wrist / R_Wrist, placed from Skyrim's skeleton of the same view (fo4sf.magicnodes), and magic_nodes.json
 (each node's offset). Nothing else in the skeleton changes; the nodes are leaves no clip animates.
 """
@@ -30,6 +31,12 @@ SKELETONS = {
     "meshes/actors/human/_1stperson/characterassets/female/skeleton.nif": SKY_1ST,
     "meshes/actors/human_crowd/characterassets/skeleton.nif": SKY_3RD,
     "meshes/actors/human_crowd/characterassets/female/skeleton.nif": SKY_3RD_FEMALE,
+    # actors with a face (the player, named NPCs) are built from these: the exe makes "<skeleton>_faceBones.nif"
+    # (owner's run 2026-12-08: in third person the player's 3D had no MagicNode with only skeleton.nif done)
+    "meshes/actors/human/characterassets/skeleton_facebones.nif": SKY_3RD,
+    "meshes/actors/human/characterassets/female/skeleton_facebones.nif": SKY_3RD_FEMALE,
+    "meshes/actors/human_crowd/characterassets/skeleton_facebones.nif": SKY_3RD,
+    "meshes/actors/human_crowd/characterassets/female/skeleton_facebones.nif": SKY_3RD_FEMALE,
 }
 
 

@@ -119,7 +119,8 @@ class MagicNodeTests(unittest.TestCase):
                     self.assertIn(MN.NODE["R"], RB._names(nif.parse(fh.read())).values())
             self.assertEqual(rep["skeletons"][list(have_sf)[1]]["from"], P.SKY_3RD_FEMALE)
             self.assertTrue(any("placed from" in n for n in rep["notes"]))     # female -> male Skyrim skeleton
-            self.assertEqual(sum("left out" in n for n in rep["notes"]), 2)    # the crowd's
+            self.assertEqual(sum("left out" in n for n in rep["notes"]), len(P.SKELETONS) - 4)   # the rest
+            self.assertIn("meshes/actors/human/characterassets/skeleton_facebones.nif", P.SKELETONS)
             with open(os.path.join(out, "magic_nodes.json"), encoding="utf-8") as fh:
                 self.assertEqual(json.load(fh)["skeletons"].keys(), rep["skeletons"].keys())
 

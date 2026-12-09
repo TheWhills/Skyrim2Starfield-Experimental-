@@ -834,3 +834,8 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
   used the 1st-person 3D's nodes in first person, as Skyrim does; loadedData's 3D is the 3rd-person one, and it held
   no MagicNode. **Unresolved:** whether the 3rd-person 3D gets the nodes and the lookup uses them in third person; the
   probe now walks both 3Ds (actor vtable +0x558, flag "not +0x568") and logs +0x568.
+- **verified** (log 19:01, third person): the caster's lookup found no node ("launches from the actor"); the owner saw
+  the ball from the character's centre. Starfield.exe holds the strings "_faceBones" / "_faceBones.nif", and the
+  archives hold skeleton_facebones.nif beside each 3rd-person skeleton.nif (162 vs 116 nodes, male). **Supported
+  hypothesis:** faced actors (the player, named NPCs) are built from skeleton_facebones.nif; magic_nodes.py now writes
+  those four too (10 skeletons).
