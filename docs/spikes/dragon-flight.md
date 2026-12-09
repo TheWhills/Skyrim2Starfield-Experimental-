@@ -561,9 +561,23 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   Pathing override again. Scratch install_archive_test.ps1 (ini backed up first) / uninstall_archive_test.ps1.
   Trilobite moves = a new-named graph loads when archived at startup (a shipping route for our own graphs);
   frozen = the folder listing is not the cause.
+  **Startup-archive result (2026-12-09, run by Claude; owner: "Yes install and test step 2"): frozen.** Started
+  through MO2 (sfse_loader), loaded the Sven and Hilde's house autosave, `player.placeatme 2C180F`. Over about 20 s
+  the trilobite stays upright in one pose; across shots 1.2 to 2 s apart, its box (860,160)-(1130,710) changes no more
+  than the still wall behind it: mean grey difference 0.18 to 0.21 against 0.20 for the wall. The one larger
+  difference was a subtitle crossing the box. The game read the archive: its last-access time 11:39:01 is 38 s after
+  the game started (11:38:23; last-access updates are on). That shows the file was read, not that it was parsed
+  (supported). **Verified:** a new-named graph named only by a Graph Ref also freezes when it sits in an archive on
+  sResourceArchiveList. So loose versus archived is not the cause, and the startup folder listing is ruled out as the
+  only gap. **Supported hypothesis (the remaining one):** a graph is loaded only when the startup listing or a set's
+  tables name it. Our table-named wrappers play; this ref-only child and gate 1k's children did not. Next decisive
+  check: the same renamed child, named in the CK tables as well, for example by its own ClipGeneratorData /
+  AnimEventInfo entry. Undone: ini identical to its backup. The archive and the override are in
+  `2026-12-08_newname_test\after_archive_test`; the graphs folder holds no critter override.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
-* Whether the game loads a new .agx graph name (gate 1), and whether the CK run needs anything more for it.
+* Whether a new .agx graph name loads when the CK tables name it as a child, not only as a root. A Graph Ref
+  alone is not enough, loose or archived (verified, 2026-12-08/09).
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
 * How big actors path and collide (the capsule from the skeleton shell; shared with the ground dragon).
