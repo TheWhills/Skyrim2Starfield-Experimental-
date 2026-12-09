@@ -773,17 +773,32 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * Step 1 goes back to **supported hypothesis**: its pose reading has the same weakness. What stands is only that
     the dragon on our graph did not fly or hover like gate 2a in combat. Even that is now in doubt, since the owner
     saw a hover with wing movement here.
-* **Owner's screenshots of the same moment (three phone captures of the running game):**
-  * Two show the still state: wings held out flat and level, head low, the body raised above the rocks.
-  * One shows the other state: wings raised high, head up.
-  * The still state fits Skyrim's glide pose (MTForward_Glide, which dragon.json maps to SoarForward: wings held
-    flat, body still, head free) better than a frozen pose. The raised-wing state fits a flap or hover.
-  * **Supported hypothesis:** both states are clips the vanilla setup also plays (SoarForward, Idle / Walk* hover).
-    Nothing seen shows the new tag, and nothing seen shows our graph at all; the vanilla graph would look the same.
-  * The next test must make every locomotion tag show something no vanilla tag can produce, and must include a
-    vanilla control.
-* So far: new tags behind the rig input are not indexed by the CK (verified). Whether a hand-written
-  AnimationFileData line is enough is unresolved (above); AnimationOffsets may be needed too.
+* **Owner's screenshots and reading (same evening):**
+  * Three phone captures show two states. In the still one the wings are held out flat, the head is low and the body
+    is raised above the rocks. In the other the wings are raised and the head is up.
+  * The owner, from playing Skyrim: "it looked like the normal hover and would switch to the crash landing anim for
+    a few seconds and back again".
+  * An earlier entry here guessed the still state was the glide pose (MTForward_Glide). **Withdrawn after
+    measuring the clips.** Scratch dragon_clips\clip_motion.py gives the mean bone rotation per 0.5 s from
+    Skyrim's .hkx:
+    * MTForward_Glide: 1.33 s, wings about 1 deg, neck / head **0 deg**, body about 0. A held pose; the head does
+      not move.
+    * MTIdle_Hover: 1.0 s loop, wings 28 deg (flapping), neck / head 4, body 15.
+    * MTLand_CrashLongGetUp: 3.73 s. Wings 6 - 8 deg in the middle with big moves at the start and around 2.5 s;
+      neck / head 6 - 12 deg throughout; body 8 - 26.
+  * The owner's still state (wings out and still, head moving, a few seconds) matches the crash get-up, not the
+    glide. The flapping state between matches the hover, which dragon.json gives the Walk* / side / back tags the
+    dragon plays when it repositions.
+  * **Supported hypothesis (strong; owner's eyes plus clip timing):** the new tag `S2S_DragonTestIdle` (the get-up
+    copy) played from the hand-added AnimationFileData line, inside our own graph.
+    * In the vanilla graph the idle is MTIdle_Hover. The get-up tags are reached only through Ragdoll Get Up after a
+      ragdoll, and no ragdoll happened (`tcai`, no hits).
+    * So this also supports step 1.
+    * To verify: the four-version test (vanilla control; Idle and the locomotion tags on the death clip through an
+      existing tag; through a new tag with the hand line; without the line), watched live.
+* So far: new tags behind the rig input are not indexed by the CK (verified). A hand-written AnimationFileData
+  line is enough for a clip without offset data: supported hypothesis (above). AnimationOffsets may be needed for
+  clips with event data.
 * State after: `tcl` / `tcai` / `tgm` toggled back in the running game (dragon left placed, not saved).
   * Test graphs, clip and edited table were moved to `animinfo_stale\2026-12-09_dragon_tag\after_step2`. The
     original table was restored (count 34); the graphs folder is empty.
@@ -801,7 +816,8 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
 * Whether the same holds for a new-named graph with new structure (nodes of ours, not a retagged vanilla copy).
   Verified so far: loading by a Graph Ref with the `<Name>` header renamed, and its clips playing (trilobite and
   wolf, 2026-12-09). Supported, not verified: a whole flying graph of ours for the dragon only, through
-  Creature_Flying's rig switch (step 1). Unresolved: whether new tags play from hand-written table lines (step 2).
+  Creature_Flying's rig switch (step 1), and new tags playing from hand-written table lines (step 2; owner saw the
+  crash get-up in place of the idle).
 * Whether a hand-added clip with event data also needs AnimationOffsets entries (the CK does not write them for
   tags behind the rig input).
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
