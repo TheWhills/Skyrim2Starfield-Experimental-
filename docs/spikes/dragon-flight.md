@@ -403,6 +403,18 @@ class names, plain names). Output read from the owner's install; labels per docs
   (verified): the dragon's set AnimationFileData 14572916692505685073 (34 clips) and AnimationOffsets written; no
   AnimEventInfo needed (vanilla Creature_Flying's ship). Question: does it fly the FlyerA way (always airborne),
   and do its wings move with the clips.
+* **Gate 2a result (owner, 5 screenshots, 2026-12-08):** **the dragon is in and flies**: wings flapping, gliding,
+  banking, high over the valley, Skyrim's dragon body and wings intact in forward flight. Only when it flaps in one
+  place (hovering, turning to the player) "the wing glitches out": shot 1 shows both wings folded to thin poles.
+  **Cause (verified, Animations.ba2 + CALUMI read-back):** 13 of FlyerA's 38 descriptors carry `<flag>Additive</flag>`
+  (WalkLeft / WalkRight / WalkBackward and their starts, RunForward_Start, WalkForward_Start, TurnLeft / TurnRight,
+  LeanRight, PitchUp / PitchDown); vanilla ones are one-frame poses on a few bones (TurnRight 15, LeanRight COM +
+  C_spine, PitchUp COM only) whose untouched bones sit at the rig's rest. Our build put full Skyrim poses there
+  (the hover idle in the strafe slots, the banks and climb / dive in the turn / pitch slots), which the engine added
+  on top of the hover. **Fix (2026-12-08):** every additive slot gets the rest pose (creature.additive_neutral, the
+  default for all creatures: QuadrupedA's flinches / LookDirections and Critter's Idle_FlavorLoops had the same
+  fault). Supported hypothesis: Starfield adds the difference from the rig's rest. Clip contents only (same names):
+  no CK run; installed. Next: real bank / pitch deltas in those slots.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
