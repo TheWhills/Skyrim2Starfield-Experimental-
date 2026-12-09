@@ -108,12 +108,74 @@ class TownCellTests(unittest.TestCase):
             T.world_cell_names = orig
         self.assertEqual(calls, [("SolitudeWorld", 1)])
 
+    def test_open_map_town_by_name(self):
+        # 2026-12-08 (Dawnstar): a town on the open map has no worldspace: its interiors by EditorID (-Find)
+        orig = T.find_cell_names
+        T.find_cell_names = lambda esm, find: {"DawnstarWindpeakInn"} if find == "^Dawnstar(?!Sanctuary)" else set()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self.assertEqual(T.town_cell_names(d, "Skyrim.esm", find="^Dawnstar(?!Sanctuary)"), {"DawnstarWindpeakInn"})
+                self.assertEqual(T.town_cell_names(d, "Skyrim.esm"), set())
+        finally:
+            T.find_cell_names = orig
+
+
+def _sub(sig, data):
+    return (sig, data)
+
+
+class FakeIndex:
+    """packages.Index's shape: by_type, world_of_cell, cell_of, world_of, subs."""
+
+    def __init__(self, recs, cell_of, world_of_cell):
+        self.recs = recs                                     # fid -> (type, [(sig, data)])
+        self.by_type = {}
+        for f, (t, _s) in recs.items():
+            self.by_type.setdefault(t, []).append(f)
+        self.cell_of = cell_of
+        self.world_of_cell = world_of_cell
+
+    def subs(self, fid):
+        return self.recs.get(fid, (None, []))[1]
+
+    def world_of(self, ref):
+        c = self.cell_of.get(ref)
+        return self.world_of_cell.get(c) if c is not None else None
+
+
+class LocationRefsTests(unittest.TestCase):
+    def test_own_location_else_cell_else_the_cell_under_it(self):
+        import struct
+        u = lambda v: struct.pack("<I", v)                                          # noqa: E731
+        town, inn, other, world, elsewhere = 0x100, 0x101, 0x102, 0x50, 0x51
+        recs = {
+            town: (b"LCTN", []), inn: (b"LCTN", [_sub(b"PNAM", u(town))]), other: (b"LCTN", []),
+            0x10: (b"CELL", [_sub(b"XCLC", struct.pack("<ii", 7, 25)), _sub(b"XLCN", u(town))]),
+            0x11: (b"CELL", [_sub(b"XCLC", struct.pack("<ii", 0, 0)), _sub(b"XLCN", u(other))]),
+            0x12: (b"CELL", []),                                                    # the persistent cell
+            0x13: (b"CELL", [_sub(b"XCLC", struct.pack("<ii", 7, 25)), _sub(b"XLCN", u(town))]),
+            0x200: (b"ACHR", [_sub(b"XLCN", u(inn))]),                              # its own location, inside the town
+            0x201: (b"ACHR", []),                                                   # its cell's
+            0x202: (b"ACHR", [_sub(b"DATA", struct.pack("<6f", 7 * 4096 + 5, 25 * 4096 + 5, 0, 0, 0, 0))]),
+            0x203: (b"ACHR", []),                                                   # another location's cell
+            0x204: (b"ACHR", []),                                                   # another world
+        }
+        cell_of = {0x200: 0x11, 0x201: 0x10, 0x202: 0x12, 0x203: 0x11, 0x204: 0x13}
+        sky = FakeIndex(recs, cell_of, {0x10: world, 0x11: world, 0x12: world, 0x13: elsewhere})
+        self.assertEqual(T.location_refs(sky, world, town), {0x200, 0x201, 0x202})
+        self.assertEqual(T.location_refs(sky, world, other), {0x203})
+
 
 class BuildScriptTests(unittest.TestCase):
     def test_other_towns_keep_every_towns_guards_and_children(self):
         with open(os.path.join(ROOT, "tools", "owner", "whiterun_npcs.ps1"), encoding="utf-8") as fh:
             ps = fh.read()
-        self.assertIn('[ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth", "All")][string]$Town = "Whiterun"', ps)
+        self.assertIn('[ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth", "Dawnstar", "All")][string]$Town = "Whiterun"', ps)
+        # 2026-12-08 (owner: "Yes start with dawnstar"): a town on the open map, Riverwood's way, into its own plugin
+        self.assertIn('$OpenTowns = @{ Dawnstar = @{ Find = "^Dawnstar(?!Sanctuary)"; Nav = "7,25" } }', ps)
+        self.assertIn('@("--find", $d.Find, "--location", $d.Location, "--location-world", $d.World)', ps)
+        self.assertIn('"-Plugin", "Skyrim$t.esm", "-Find", $d.Find, "-Exterior", $d.City', ps)
+        self.assertIn("@ta -NoSpin -Furniture -Items -Navmesh", ps)
         self.assertIn('foreach ($t in $townLists) { if (Test-Path $t) { $ga += @("--town-npcs", $t) } }', ps)
         self.assertIn("Where-Object { $_.child }", ps)                 # children fitted before keep their shape
         self.assertIn('"-Plugin", "Skyrim$t.esm", "-FromWorld", $d.World', ps)

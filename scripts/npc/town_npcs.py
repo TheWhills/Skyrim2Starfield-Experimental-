@@ -24,6 +24,13 @@ with --outside-guards WORLD --hold LOCATION, also the guards Skyrim places in WO
 in LOCATION (WhiterunHoldLocation: Riverwood's, the farms', the watchtowers', Rorikstead's; not the civil war's camps),
 status "guard" with "world": WORLD. guard_convert builds them with the town's guards; plan "outside_actors" lists them
 and the town's guards for the build of WORLD (whose make_schedule places those whose post is there).
+
+2026-12-08 (owner: "Should we do the lesser cities (winterhold, dawnstar, dragonsbridge etc)", "Yes start with
+dawnstar"): a town on Skyrim's open map (Tamriel) has no worldspace of its own, so --from-world and the staged
+city's cells do not fit. --find REGEX picks its interiors by EditorID (as riverwood_doors.ps1 -Find builds them) and
+--location LCTN --location-world WORLD its people outdoors: a reference in WORLD whose own location (XLCN), else its
+cell's, else that of the exterior cell under its position, is LCTN or inside it (Dawnstar, verified: 12 exterior
+cells in DawnstarLocation; Leif Wayfinder, Guthrum, Ravam Verethi and the guards outdoors, all with their own XLCN).
 """
 import argparse
 import json
@@ -88,16 +95,55 @@ def in_location(sky, loc, want, parents):
     return False
 
 
+def location_parents(sky):
+    """{LCTN FormID: parent LCTN FormID} (PNAM)."""
+    out = {}
+    for f in sky.by_type.get(b"LCTN", []):
+        pn = next((struct.unpack_from("<I", d)[0] for sg, d in sky.subs(f) if sg == b"PNAM" and len(d) >= 4), None)
+        if pn:
+            out[f] = pn
+    return out
+
+
+def _u32(sky, fid, sig):
+    return next((struct.unpack_from("<I", d)[0] for sg, d in sky.subs(fid) if sg == sig and len(d) >= 4), None)
+
+
+CELL_SIZE = 4096.0                    # Skyrim exterior cell, game units
+
+
+def location_refs(sky, world, loc):
+    """{ACHR FormID} placed in `world` (WRLD FormID) inside location `loc` (LCTN FormID): the reference's own
+    location (XLCN), else its cell's, else the location of the exterior cell of `world` under its position (DATA)."""
+    parents = location_parents(sky)
+    grid = {}
+    for c in sky.by_type.get(b"CELL", []):
+        if sky.world_of_cell.get(c) != world:
+            continue
+        d = next((d for sg, d in sky.subs(c) if sg == b"XCLC" and len(d) >= 8), None)
+        if d is not None:
+            grid[struct.unpack_from("<ii", d)] = _u32(sky, c, b"XLCN")
+    out = set()
+    for r in sky.by_type.get(b"ACHR", []):
+        if sky.world_of(r) != world:
+            continue
+        where = _u32(sky, r, b"XLCN") or _u32(sky, sky.cell_of.get(r, 0), b"XLCN")
+        if not where:
+            d = next((d for sg, d in sky.subs(r) if sg == b"DATA" and len(d) >= 12), None)
+            if d is not None:
+                x, y = struct.unpack_from("<ff", d)
+                where = grid.get((int(x // CELL_SIZE), int(y // CELL_SIZE)))
+        if where and in_location(sky, where, loc, parents):
+            out.add(r)
+    return out
+
+
 def outside_guard_refs(sky, world, hold, skip_prefix=("MilitaryCamp",)):
     """{ACHR FormID} of the guards Skyrim places in `world` (WRLD FormID) inside location `hold` (LCTN FormID): the
     reference's own location (XLCN), else its cell's; non-unique NPCs in IsGuardFaction; a location whose EditorID
     starts with skip_prefix (the civil war's camps) left out. Whether a new game shows them is the row's
     shown_at_start."""
-    parents = {}
-    for f in sky.by_type.get(b"LCTN", []):
-        pn = next((struct.unpack_from("<I", d)[0] for sg, d in sky.subs(f) if sg == b"PNAM" and len(d) >= 4), None)
-        if pn:
-            parents[f] = pn
+    parents = location_parents(sky)
     xlcn = lambda f: next((struct.unpack_from("<I", d)[0] for sg, d in sky.subs(f)   # noqa: E731
                            if sg == b"XLCN" and len(d) >= 4), None)
     out, guard = set(), {}
@@ -199,12 +245,22 @@ def world_cell_names(esm, world, depth=1):
         return set(skyriminterior.Source(p).from_world(world, depth))
 
 
-def town_cell_names(work, esm, from_world="", depth=1):
-    """The batch's cells (<work>\\cells.txt) or, with none there yet and a --from-world, the cells that build will
-    convert (2026-12-08: another city's people listed before its interiors are built)."""
+def find_cell_names(esm, find):
+    """EditorIDs of the interiors whose EditorID matches the regex `find`: the cells riverwood_doors.ps1 -Find
+    converts (skyriminterior.pick_cells)."""
+    from fo4sf import fo4land, skyriminterior
+    with fo4land.Plugin(esm) as p:
+        return set(skyriminterior.pick_cells(skyriminterior.Source(p), find=find))
+
+
+def town_cell_names(work, esm, from_world="", depth=1, find=""):
+    """The batch's cells (<work>\\cells.txt) or, with none there yet, the cells the build will convert: a --from-world's
+    (2026-12-08: another city's people listed before its interiors are built) or a --find's (a town on the open map)."""
     cells = batch_cell_names(work)
     if not cells and from_world:
         cells = world_cell_names(esm, from_world, depth)
+    if not cells and find:
+        cells = find_cell_names(esm, find)
     return cells
 
 
@@ -316,6 +372,13 @@ def main(argv=None):
                     help="with no cells.txt in --work yet: the interiors whose load doors open on WORLD (and --depth "
                          "doors further), as riverwood_doors.ps1 -FromWorld will build them")
     ap.add_argument("--depth", type=int, default=1)
+    ap.add_argument("--find", default="", metavar="REGEX",
+                    help="with no cells.txt in --work yet: the interiors whose EditorID matches (riverwood_doors.ps1 "
+                         "-Find), for a town on the open map")
+    ap.add_argument("--location", default="", metavar="LCTN",
+                    help="the NPCs placed outdoors in --location-world inside this location (a town on the open map: "
+                         "DawnstarLocation), instead of --exterior's cells")
+    ap.add_argument("--location-world", default="Tamriel", metavar="WORLD")
     ap.add_argument("--exterior", default="", help="the town's staged exterior (formids.json): NPCs placed outdoors too")
     ap.add_argument("--clothes", default="", help="the S2S Clothes mod folder (S2SClothes_ids.json)")
     ap.add_argument("--faces", default="", help="face_fit.py's faces.json")
@@ -331,10 +394,11 @@ def main(argv=None):
     import item_convert as IC
     esm = os.path.join(a.skyrim_data, "Skyrim.esm")
     notes = []
-    cells = town_cell_names(a.work, esm, a.from_world, a.depth)
+    cells = town_cell_names(a.work, esm, a.from_world, a.depth, a.find)
     if not cells:
         ap.error(f"no cells in {a.work}\\cells.txt" + (f" and no interiors with doors into {a.from_world}"
-                                                      if a.from_world else ""))
+                                                      if a.from_world else "")
+                 + (f" and no interiors matching {a.find!r}" if a.find else ""))
     have = converted_ids(a.clothes)
     if have is None:
         notes.append("no S2SClothes_ids.json: which outfits are converted is unknown")
@@ -353,6 +417,13 @@ def main(argv=None):
             else:
                 notes.append(f"no {fp}: outdoor NPCs left out")
         cell_ids = {f for f in (sky.find_edid(b"CELL", c) for c in cells) if f is not None}
+        here = set()
+        if a.location:
+            lworld = sky.find_edid(b"WRLD", a.location_world)
+            lfid = sky.find_edid(b"LCTN", a.location)
+            if lworld is None or lfid is None:
+                ap.error(f"no worldspace {a.location_world} or location {a.location} in Skyrim.esm")
+            here = location_refs(sky, lworld, lfid)
         outside, oworld = set(), None
         if a.outside_guards:
             oworld = sky.find_edid(b"WRLD", a.outside_guards)
@@ -365,7 +436,7 @@ def main(argv=None):
         for r in sorted(sky.by_type.get(b"ACHR", []),
                         key=lambda r: (r in outside, r in outside and not ref_links.shown_at_start(sky, r))):
             c = sky.cell_of.get(r)
-            if c not in cell_ids and c not in ext and r not in outside:
+            if c not in cell_ids and c not in ext and r not in outside and r not in here:
                 continue
             subs = sky.subs(r)
             base = next((struct.unpack_from("<I", d)[0] for s, d in subs if s == b"NAME" and len(d) == 4), None)
