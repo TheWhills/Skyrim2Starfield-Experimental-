@@ -613,10 +613,26 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   above: gaits set to TurnInPlace_Right90 (in the set), so a trilobite that tries to walk spins on the spot, plus
   the header-only copy re-run in the same session as the control. Test files moved to
   `2026-12-08_newname_test\after_content_test`.
+* **Spin test (2026-12-09, run by Claude; owner: "Yes"):** the header-test pair with all six gait tags set to
+  TurnInPlace_Right90 (in the Critter set; six lines changed). One script runs each session (scratch
+  run_trilo.ps1): install, MO2 launch, "Current" load order, spawn, shots, close, files set aside. Three sessions:
+  * **spin_test** (shots 0.8 s apart): the trilobite is leaving the top edge in shot 1 and gone by shot 2.
+  * **control2** (the header-only copy, shallower view, shots 0.4 s apart): only a glimpse at the edge in shot 4.
+  * **spin2** (a 9.5 frames/s capture, scratch fastcap.py, spin copy again): over 0 to 4 s it travels in a straight
+    line out of frame, keeping the same heading throughout (antennae up-left), and never spins.
+  **Verified:** the trilobite travels and keeps its heading with turn-in-place clips under every gait tag. So its
+  travel and heading do not come from the gait clips (supported: the controller moves it), and travel cannot show
+  whether the copy's clips play. **Correction:** the content test's "supported hypothesis" (the death gaits kept it
+  from travelling) is withdrawn. That trilobite probably just was not wandering then. Its pose was never readable
+  from above, and the gaits only play while it moves. **Status:** loading a new-named child graph is verified (header
+  test). Whether its own clips play is **unresolved**: the trilobite seen from above cannot show it. Next: a creature
+  whose gait pose reads from the side (the wolf on Creature_NonStrafing, or the dragon itself), with a clip whose
+  pose is unmistakable while it moves. Test files in `after_spin_test`, `after_control2` and `after_spin2`.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether a new-named child graph's own content plays. That it loads by a Graph Ref, loose, with its `<Name>`
-  header renamed is verified (2026-12-09); the copy tested was vanilla content.
+  header renamed is verified (2026-12-09). The trilobite tests could not show its clips: its travel ignores the gait
+  clips.
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
 * How big actors path and collide (the capsule from the skeleton shell; shared with the ground dragon).
