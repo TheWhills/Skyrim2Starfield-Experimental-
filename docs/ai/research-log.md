@@ -858,3 +858,15 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
   the hand's casting art for a spell held at actor +0x328.
 - bCastNoHandAction (default 1): slot 5 replaced for the player's two hands by the original's success path without the
   action (Ready at once); every other caster runs the original. In-game check pending.
+
+## 2026-12-09 bCastNoHandAction in game: no block / punch (Claude's own run)
+- Cast keys moved to - (12) and = (13) (owner on a keyboard without a numpad); the game reports both as 'Unmapped'.
+- **verified** (S2SCombat.log 13:29-13:30, third person, Sven and Hilde's house, input.ps1 + shot.ps1): each press
+  logged "<hand>'s cast action skipped ... state 3", the request went 0 -> 3 (Ready) at once, the release fired from the
+  hand's own node: left 'NPC L MagicNode [LMag]' (-8.68 -0.08 0.57), right 'NPC R MagicNode [RMag]' (-8.21 -0.28 0.56),
+  player at (-8.45 -0.19 -0.23): ~0.8 m above the feet, ~0.25 m to each side, 0.06-0.14 m from the wrists.
+- **verified** (screenshots 0.7 s into the charge, at the release and after): the arms hang still for both hands, no
+  block, no punch; the burst lands at the crosshair. The ball's flight is too fast to catch at shot.ps1's ~5 frames/s.
+- Seen: the body does not turn toward the aim (camera swung 90 deg, the ball still went along the camera), and with no
+  casting animation the hands hang at the hips, so the ball leaves from hip height. Both belong to the casting
+  animation step.
