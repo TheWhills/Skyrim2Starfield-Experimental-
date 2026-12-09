@@ -715,13 +715,20 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   `player.placeatme 1600081B`):
   * The dragon spawned and drew with no freeze or crash, first in the Riverwood house, then outdoors.
   * In combat it stayed on the ground beside the player, legs planted, never taking off.
-  * With `tcai`, a second dragon spawned 30 m away lay belly-down, a foreclaw pushing off the ground and a wing
-    sweeping over it. That cycle repeated every 2 - 3 s for 15 s (frames dragonrig5_f000 - f048).
+  * With `tcai`, a dragon lay belly-down, a foreclaw pushing off the ground and a wing sweeping over it. That cycle
+    repeated every 2 - 3 s for 15 s (frames dragonrig5_f000 - f048). **Correction (same day, owner):** this was
+    written as the second dragon, spawned 30 m away. The owner saw on screen that the second dragon was never in frame
+    and the first one covered most of the screen. So these frames are the first dragon, at arm's length, only in
+    pieces.
   * Gate 2a's dragon, on the vanilla graph with the same clips, hovered and flew (MTIdle_Hover /
     MTFastForward_Flap) and never lay on the ground. A crash get-up comes only from our retag.
-* **verified (shots): the rig branch works.** The dragon's animation folder picked the new rig switch input, and the
-  Graph Ref loaded a new-named, self-naming **whole flying graph** (not only a child). It played our tags from the
-  dragon's existing set, with no table changes.
+* **Supported hypothesis (corrected from "verified", same day): the rig branch works.** That would mean the
+  dragon's animation folder picked the new rig switch input, and the Graph Ref loaded a new-named, self-naming
+  **whole flying graph** (not only a child), playing our tags from the dragon's existing set, with no table changes.
+  For it: the dragon stayed on the ground in and out of combat (gate 2a's flew), and the close-up pieces fit the
+  get-up clip. Against certainty: the pose was matched by eye from partial close-up views, never seen whole.
+  * To verify: one whole-body view from a distance (tfc, or the player moved off before the spawn), next to the
+    clip itself.
   * Caveats: there was no same-session vanilla control, because a graph cannot be unloaded inside one game.
   * Bats and the other FlyerA creatures were not looked at in game. Their branch is byte-for-byte vanilla.
   * The camera stayed close; the third-person camera sat against the dragon.
@@ -738,8 +745,8 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the same holds for a new-named graph with new structure (nodes of ours, not a retagged vanilla copy).
   Verified so far: loading by a Graph Ref with the `<Name>` header renamed, and its clips playing (trilobite and
-  wolf, 2026-12-09), and a whole flying graph of ours for the dragon only, through Creature_Flying's rig switch
-  (2026-12-09, step 1).
+  wolf, 2026-12-09). Supported, not verified: a whole flying graph of ours for the dragon only, through
+  Creature_Flying's rig switch (2026-12-09, step 1; no whole-body view yet).
 * Whether the CK's GenerateAnimInfo picks up tags reached only through a rig input's Graph Ref (plan step 2).
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
 * How big actors path and collide (the capsule from the skeleton shell; shared with the ground dragon).
