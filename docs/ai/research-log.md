@@ -830,5 +830,7 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
 - **verified**: the 3D in the player's loadedData (root 'HumanExportRoot') held L_Wrist / R_Wrist but no MagicNode; the
   caster's nodes sat 0.23 / 0.37 m from those wrists (our node is 0.14 m from its own wrist): they belong to another
   3D. HumanRace (0000347D) ANAM = Actors\Human\CharacterAssets\skeleton.nif / Female\skeleton.nif (both overridden).
-- **supported hypothesis**: the lookup takes the 1st-person 3D (actor vtable +0x558, flag "not +0x568"), so in third
-  person the ball leaves from the 1st-person arms, near the camera. The probe now walks both 3Ds and logs +0x568.
+- Correction (owner: "i hadnt done it in third person just now"): those casts were all in first person. So the caster
+  used the 1st-person 3D's nodes in first person, as Skyrim does; loadedData's 3D is the 3rd-person one, and it held
+  no MagicNode. **Unresolved:** whether the 3rd-person 3D gets the nodes and the lookup uses them in third person; the
+  probe now walks both 3Ds (actor vtable +0x558, flag "not +0x568") and logs +0x568.
