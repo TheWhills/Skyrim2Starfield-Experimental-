@@ -3439,3 +3439,17 @@ texture (drops Skyrim's albedo factor).
   Skyrim's brow meshes (they would not follow Starfield's face animation and expressions like the vanilla brows do);
   the brow colour as Skyrim's absolute texture x tint (every brow came out black); the hair colour name (too light,
   the owner's report).
+
+## 2026-12-09 — Hand-casting animation: own states in MeleeActions, own events and tags through SAM (Claude)
+- Decision: the casting moves are new states in MeleeActions.agx (copies of the vanilla CastTarget: upper-body layer,
+  Should Pivot to Camera, SyncCastPower), per hand charge / ready / release (and concentration later), playing Skyrim's
+  converted mlh_* / mrh_* clips under new tags, entered on new S2S_ events that S2SCombat sends from the caster's state.
+  Tags (anim_actions.xtbl), events (anim_events.xtbl) and the clip list (animations.txt) go in one SAM fragment.
+  The release clip carries SpellFireLeftHand / SpellFireRightHand (Skyrim keeps MLh/MRh_SpellFire_Event as graph
+  triggers at 0.167 s, not in the clips), so the clip fires the caster, as Starfield's own power clip does.
+- Why: verified 2026-12-09 that SAM-declared events are taken by the graph and undeclared ones are refused (and make
+  their transitions fire unprompted); the CastTarget state is Starfield's own upper-body cast with the fire event wiring.
+- Alternatives: borrowed vanilla event names (collide with Starborn powers / NPC events); a graph of our own per spell
+  (no player row picks a graph by spell, docs/magic/README.md); runtime graph injection from SFSE (unexplored).
+- Open: Skyrim's clips are whole body (99 tracks); the upper-body mask trims legs, but the second arm and spine move
+  too: a one-arm cut (casting arm's clavicle to fingers, magic node) is the next question once the first clip plays.

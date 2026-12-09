@@ -880,3 +880,21 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
   358.1 deg"; 0.7 s into the charge the body faced the camera's way (side view before), the ball burst at the
   crosshair, the right MagicNode moved to the new right side (-8.35 0.21 0.58, player at -8.44 -0.04). The body
   rotates in place without a turning step clip (feet slide); the body stays turned after the cast.
+
+## 2026-12-09 New graph event names: declared through a SAM anim_events.xtbl fragment, they work
+Test (Claude's runs 13:47 and 13:53): vanilla MeleeActions.agx plus one clone of CastTarget (BeginCastLeft removed, so
+it can be told apart) entered by an any-state link on the new event S2S_CastTest; S2SCombat [Keys] sends
+CastTargetStart on "," and S2S_CastTest on "." ("taken by the graph" / "not taken" in the log).
+- **verified**, undeclared: "S2S_CastTest -> not taken by the graph", CastTargetStart "taken" (control: BeginCastLeft,
+  SpellFireLeftHand, CastEnd). Worse, the link on the unknown name acted as event-less: the clone played on its own,
+  back to back every ~1.7 s (SpellFireLeftHand / CastEnd with no BeginCastLeft) from the moment the melee graph started
+  (13:47:43). So a graph naming an undeclared event is not just silent: that transition fires by itself.
+- **verified**, declared: Meshes\AnimTextData\Fragments\S2SMagic\tables\anim_events.xtbl with one row in the vanilla
+  format (`<entry><name0>S2S_CastTest</name0><name1>Graph Event</name1><name2>True</name2></entry>`, as
+  CastTargetStart's row in Starfield - Animations.ba2). SAM 4.0 (tool version 6) logged "tables : accroche posée sur
+  le lecteur anim_events ... fragments : S2SMagic"; no self-start after the graph started; "." gave "S2S_CastTest ->
+  taken by the graph" and one SpellFireLeftHand + CastEnd.
+- Side effect to know: with any fragment present SAM merges and writes the full index into MO2's Overwrite (it took the
+  loose animationfiledata / animationoffsets / animeventinfo already there as its base, "copie sauvegardée").
+- Consequence: our casting states can use their own events (S2S_...), declared in the same fragment as their new clip
+  tags; no borrowed NPC event names (the dodge's workaround, decisions.md 2026-10-23).
