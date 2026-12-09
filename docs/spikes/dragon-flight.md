@@ -549,6 +549,18 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   when a table names it (our wrappers; gate1k's renamed copy, whose own children then failed). Unverified link: that
   the startup listing misses loose files. Next: Ghidra on what feeds the index; then a startup-archive test (the
   copy packed in an archive on sResourceArchiveList).
+  **Ghidra, what lists folders (verified):** only six functions call FindFirstFile*: crash dumps (`*.dmp`), saves
+  (`.sfs`), a Radeon developer panel probe, and a generic folder lister (FUN_1428e1a10). The loose-file location
+  (`BSResource::LooseFileLocation`, vtable 0x144d9d0b8) has a recursive scan through it (slot FUN_1427fac10 ->
+  FUN_1427f9b30, a visitor called per file); its other slots open / stat / delete single files. **Unresolved:**
+  whether that scan ever feeds the directory index the startup graph listing reads; the in-game result says the
+  listing missed our loose new name.
+  **Startup-archive test (built, not installed: it changes the owner's StarfieldCustom.ini):** S2SGraphTest.ba2
+  (Archive2, General, uncompressed; one file, the byte-identical copy as S2S_Test_IdleLocomotion.agx) for
+  sResourceArchiveList (in StarfieldCustom.ini, which MO2 uses: LocalSettings=false), plus the renamed-ref
+  Pathing override again. Scratch install_archive_test.ps1 (ini backed up first) / uninstall_archive_test.ps1.
+  Trilobite moves = a new-named graph loads when archived at startup (a shipping route for our own graphs);
+  frozen = the folder listing is not the cause.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
