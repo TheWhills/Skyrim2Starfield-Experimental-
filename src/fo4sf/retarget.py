@@ -768,31 +768,60 @@ def body_bones(names, words=UPRIGHT_BODY):
     return out
 
 
-def upright_body(clip: dict, sk: Rig, bones=None) -> dict:
-    """The clip with the body bones (body_bones: COM, pelvis, spine, legs) at the skeleton's rest pose on every frame
-    and every other bone at the world rotation it had (neck, head, arms, hands, magic nodes): the arms and the head
-    still point where the clip points them, from an upright torso. For Skyrim's casting clips on Starfield's upper-body
-    layer (scripts/magic/cast_pack.py): their stance turns the whole body 40 degrees side-on, lowers it and leans it
-    forward over bent knees (research log 2026-12-09); over Starfield's straight legs that showed as a deep hunch.
+def _yaw_about_z(q, axis):
+    """(F,) angle (radians) about world Z of `axis` (a bone-local vector) rotated by the world rotations q (F, 4), as
+    measured from world +Y (Skyrim's forward): a rotation by phi about Z takes +Y to (-sin phi, cos phi)."""
+    f = qrot(q, np.broadcast_to(axis, q.shape[:-1] + (3,)))
+    return np.arctan2(-f[..., 0], f[..., 1])
+
+
+def upright_body(clip: dict, sk: Rig, bones=None, world=("Neck",), chest="NPC Spine2 [Spn2]") -> dict:
+    """The clip with the body bones (body_bones: COM, pelvis, spine, legs) at the skeleton's rest pose on every frame,
+    for Skyrim's casting clips on Starfield's upper-body layer (scripts/magic/cast_pack.py). Their stance turns the
+    whole body ~60 degrees side-on, lowers it and leans it forward over bent knees (research log 2026-12-09); over
+    Starfield's straight legs that showed as a deep hunch.
+    - the bones named with a word in `world` (the neck) keep their world rotation: the head looks where it looked;
+    - the other bones hanging off the body (the clavicles, so the arms) keep their world rotation turned about the
+      vertical by the chest's side-on twist (the `chest` bone's yaw from its rest facing): the arm faces forward with
+      the chest, its height and reach as in Skyrim. Tried before (2026-12-09, in game): the arms' plain world rotation
+      folded the right arm against the side, hand up by the helmet (it is posed for a turned chest); the arms' pose
+      relative to the chest put the hand at chin height and the throw above the head (it is posed for a chest leaning
+      17 degrees forward);
+    - their children keep their local rotations.
     Bone lengths (local translations) are kept; the root's tracks too."""
     lt, lq = skyrim_locals(clip, sk)
     _wt, wq = sk.fk(lt, lq)
     reset = set(body_bones(sk.names) if bones is None else bones)
+    keep_world = set(body_bones(sk.names, world)) - reset
+    _rt, rq = sk.rest_world()
+    ci = sk.index.get(chest)
+    if ci is not None:
+        fwd = qrot(qinv(rq[ci]), np.array([0.0, 1.0, 0.0]))            # the chest's forward, in its own frame
+        twist = _yaw_about_z(wq[:, ci], fwd) - _yaw_about_z(rq[ci][None], fwd)[0]
+    else:
+        twist = np.zeros(clip["frames"])
+    half = -0.5 * twist
+    untwist = np.stack([np.zeros_like(half), np.zeros_like(half), np.sin(half), np.cos(half)], axis=-1)
     nlt, nlq = lt.copy(), lq.copy()
     nwq = np.empty_like(wq)
     for i, p in enumerate(sk.parents):
         if i in reset:
             nlt[:, i], nlq[:, i] = sk.t[i], sk.q[i]
             nwq[:, i] = nlq[:, i] if p < 0 else qmul(nwq[:, p], nlq[:, i])
-        else:
-            if p >= 0:
-                nlq[:, i] = qmul(qinv(nwq[:, p]), wq[:, i])
+        elif p >= 0 and i in keep_world:
+            nlq[:, i] = qmul(qinv(nwq[:, p]), wq[:, i])
             nwq[:, i] = wq[:, i]
+        elif p >= 0 and p in reset:
+            nwq[:, i] = qmul(untwist, wq[:, i])
+            nlq[:, i] = qmul(qinv(nwq[:, p]), nwq[:, i])
+        else:
+            nwq[:, i] = nlq[:, i] if p < 0 else qmul(nwq[:, p], nlq[:, i])
     scale = {n: [fr[2] if len(fr) > 2 else (1.0, 1.0, 1.0) for fr in tr] for n, tr in zip(clip["bones"], clip["tracks"])}
     one = [(1.0, 1.0, 1.0)] * clip["frames"]
     tracks = [[(nlt[f, i].copy(), nlq[f, i].copy(), scale.get(n, one)[f]) for f in range(clip["frames"])]
               for i, n in enumerate(sk.names)]
-    return dict(clip, bones=list(sk.names), tracks=tracks, upright_bones=sorted(sk.names[i] for i in reset))
+    return dict(clip, bones=list(sk.names), tracks=tracks, upright_bones=sorted(sk.names[i] for i in reset),
+                chest_twist_deg=[round(float(np.degrees(x)), 1) for x in twist])
 
 
 def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weapon_in_hand: bool = False,

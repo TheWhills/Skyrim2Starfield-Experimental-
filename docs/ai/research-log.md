@@ -932,3 +932,18 @@ rotation), same graph, tags and events.
   the clips above loaded after a relaunch).
 - Not yet looked at: the moves from the side or the front (the camera stays behind the body, which turns to the aim),
   first person, the left hand, concentration.
+
+## 2026-12-09 Casting arm too close to the body; swapping clips under the running game hangs it
+- **verified** (owner's front camera with tfc, Claude's cast 15:10, coc qasmoke): with the arms at their plain world
+  rotation (retarget.upright_body's first form) the ready pose pressed the right upper arm against the side of the chest,
+  forearm upright, hand by the helmet like a wave. Skyrim's arm is posed for a chest turned side-on (Spine2 yawed ~88
+  degrees from its rest facing in mrh_readyloop); kept in world space it folds into an upright chest.
+- Offline, Skyrim units, measured from the pelvis-neck line: Skyrim's ready elbow 35 out, hand 29 right / 12.5 forward /
+  8 below the head (chest frame). World rotation kept: elbow 28 out. Pose relative to the chest kept: elbow 34 out but
+  the hand at chin height and the throw (mrh_release frame 13) 5 units ABOVE the head (the chest leans 17 degrees in
+  Skyrim). Arm world rotation turned back by the chest's twist (the form now in upright_body): elbow 36 out, hand
+  29 / 16 / 7 below the head, throw 10 below the head (Skyrim 13). Not yet seen in game.
+- **supported hypothesis**: replacing .af files while the game runs hangs or crashes it. Clips swapped at ~15:13; the next
+  cast (15:14:11) logged "S2S_CastRightCharge taken by the graph" (its clip, S2S_MRh_PreCharge, one of the swapped
+  files) and nothing after; the game was gone, no crash log. Do not swap clips under a running game: relaunch.
+
