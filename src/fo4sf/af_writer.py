@@ -21,6 +21,7 @@ import math
 import os
 import pathlib
 import re
+import struct
 import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional, Tuple
 
@@ -153,6 +154,19 @@ def descriptor(tag: str, filename: str, is_state: bool = False, events=(), varia
             ET.SubElement(v, "start").text = str(int(start))
             ET.SubElement(v, "end").text = str(int(end))
     return ET.tostring(root, encoding="utf-8", short_empty_elements=False)
+
+
+def af_frames(data: bytes) -> Optional[int]:
+    """A Starfield .af's frame count from its header (u16 at byte 44, after the format word 5 at byte 40; verified
+    against CALUMI read-back on FlyerA's Idle 27, TurnRight 1, WalkLeft_Start 26, RunForward_Start 90, SoarForward 241,
+    and the format word on all 17821 actor clips in Starfield - Animations.ba2, 2026-12-08). None when it does not read
+    so. retime_descriptor needs it: without the vanilla clip's length, the largest event frame stood in for it, which
+    put the loops' mid-cycle SyncRightFoot (Idle 13 of 26) on our last frame and broke the sync of blended loops (the
+    dragon's wings snapped up while hovering)."""
+    if data is None or len(data) < 46 or struct.unpack_from("<H", data, 40)[0] != 5:
+        return None
+    n = struct.unpack_from("<H", data, 44)[0]
+    return n if n > 0 else None
 
 
 def retime_descriptor(vanilla: bytes, new_last: int, filename: str, old_last: Optional[int] = None,

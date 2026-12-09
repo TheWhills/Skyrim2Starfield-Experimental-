@@ -2,6 +2,7 @@
 a CALUMI build (scripts/armor/build_calumi_linux.sh, or the Windows DLL); skipped otherwise."""
 import math
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -62,6 +63,26 @@ class AfWriterTests(unittest.TestCase):
         self.assertTrue(np.allclose(back_q, key_q) and np.allclose(back_t, key_t))
         rest_only, _ = AF.rest_relative(rest_t, rest_q, rest_t[None], rest_q[None])   # rest pose -> identity keys
         self.assertTrue(np.allclose(np.abs(rest_only[..., 3]), 1))
+
+    def test_af_frames_and_loop_sync(self):
+        # the .af header's frame count (u16 at 44 after format word 5 at 40); with it, a loop's mid-cycle sync mark
+        # stays mid-cycle (FlyerA's Idle: 27 frames, SyncRightFoot 13 -> 15 of our 31; without it, 30 = our last)
+        head = bytearray(48)
+        struct.pack_into("<HH", head, 40, 5, 75)
+        struct.pack_into("<HH", head, 44, 27, 2)
+        self.assertEqual(AF.af_frames(bytes(head)), 27)
+        self.assertIsNone(AF.af_frames(b"\0" * 48))
+        self.assertIsNone(AF.af_frames(None))
+        idle = (b"<root>\r\n\t<is_state>1</is_state>\r\n\t<tag>Idle</tag>\r\n\t<filename>Idle.af</filename>\r\n\t<events>\r\n"
+                b"\t\t<event><frame>0</frame><name>SyncLeftFoot</name><payload></payload></event>\r\n"
+                b"\t\t<event><frame>13</frame><name>SyncRightFoot</name><payload></payload></event>\r\n"
+                b"\t</events>\r\n</root>")
+        guessed, _ = AF.retime_descriptor(idle, 30, "Idle.af")
+        known, rep = AF.retime_descriptor(idle, 30, "Idle.af", old_last=26)
+        frames = lambda x: [int(e.findtext("frame")) for e in ET.fromstring(x).iter("event")]  # noqa: E731
+        self.assertEqual(frames(guessed), [0, 30])           # the old fault: mid-cycle mark on the last frame
+        self.assertEqual(frames(known), [0, 15])
+        self.assertFalse(rep["old_last_estimated"])
 
     def test_retime_keeps_every_hit_of_a_dual_attack(self):
         vanilla = (b"<root>\r\n\t<tag>MeleeAttack_A</tag>\r\n\t<filename>MeleeAttack_A.af</filename>\r\n\t<events>\r\n"

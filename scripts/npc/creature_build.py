@@ -370,8 +370,14 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
     rep["clips"] = []
     for key, src_clip in plan:
         lt, lq, rt, rq, moving, vafx, stem, events = prepared(key, src_clip)
+        # the vanilla clip's length, so its events scale by it (af_writer.af_frames): Sync marks mid-cycle stay mid-cycle
+        vaf = agx.read_descriptor(vafx)["filename"]
+        vaf_key = posixpath.dirname(key) + "/" + vaf.lower() if vaf else None
+        vaf = sf_read(vaf_key) if vaf_key in index else None
+        vframes = af_writer.af_frames(vaf)
         r = af_writer.write(a.calumi, anim_out, stem, cr.names, cr.parents, cr.t, cr.q, lt, lq, rig_path=rig_file,
-                            rig_name=rig_name, like_afx=vafx, file_name=stem,
+                            rig_name=rig_name, like_afx=vafx, like_last=None if vframes is None else vframes - 1,
+                            file_name=stem,
                             omit=() if moving else (creature.ROOT,), events=events or None)
         if moving:
             rootmotion.patch_header(os.path.join(anim_out, stem + ".af"), rt[-1], rq[-1])
