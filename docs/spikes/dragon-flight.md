@@ -754,7 +754,7 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * The CK follows Creature_Flying's ordinary Graph Refs (the Walk / Melee clips are listed) but not a rig switch
     input's.
 * **A hand-added line: unresolved (corrected the same day, owner watching live).** The installed dragon table was
-  edited by hand: count 34 to 35, plus `actors\s2s\dragonnimations\S2S_DragonTestIdle.af` appended. The
+  edited by hand: count 34 to 35, plus `actors\s2s\dragon\animations\S2S_DragonTestIdle.af` appended. The
   original is in `installed_before`.
   * In game: owner's save, `coc SKY_TamrielRiverwoodSpawn`, `tgm`, `tcai`, `player.placeatme 1600081B`.
   * Views: `tcl` plus `player.setpos z` about 30 m above it (step2top_*), then from the side at about 15 m
