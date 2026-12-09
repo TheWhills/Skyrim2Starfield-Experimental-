@@ -747,7 +747,7 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   GetUp_Back.af (Skyrim's MTLand_CrashLongGetUp). Its .afx is Idle's with the tag and file renamed (is_state 1).
 * **The Creation Kit does not index it (verified, its output).** MO2 "Creature Anim add"
   (`-GenerateAnimInfo:S2SCreatures.esm`) ran for 372 s, with the old output moved to
-  `animinfo_stale6-12-09_dragon_tagniminfo_creatures_before`.
+  `animinfo_stale\2026-12-09_dragon_tag\animinfo_creatures_before`.
   * The dragon's set 14572916692505685073 still lists the same 34 clips. Only the path case changed:
     `Actors\S2S\Dragon\Animations` instead of lower case.
   * Its AnimationOffsets file is byte-identical. No output file names S2S_DragonTestIdle or S2S_Dragon_Flying.
@@ -776,9 +776,9 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
 * So far: new tags behind the rig input are not indexed by the CK (verified). Whether a hand-written
   AnimationFileData line is enough is unresolved (above); AnimationOffsets may be needed too.
 * State after: `tcl` / `tcai` / `tgm` toggled back in the running game (dragon left placed, not saved).
-  * Test graphs, clip and edited table were moved to `animinfo_stale6-12-09_dragon_tagfter_step2`. The
+  * Test graphs, clip and edited table were moved to `animinfo_stale\2026-12-09_dragon_tag\after_step2`. The
     original table was restored (count 34); the graphs folder is empty.
-  * The new CK output stays in `C:\Modding\work\s2sniminfo_creatures` and is not installed. It has 179 / 183
+  * The new CK output stays in `C:\Modding\work\s2s\animinfo_creatures` and is not installed. It has 179 / 183
     sets against the previous run's 191 / 196; the difference is not looked into.
 * Session notes: on the title screen, a mouse resting over the menu pins NEW, so move it away before pressing Up.
   The first console use shows the achievements prompt. Typing works while it shows, but `coc` only runs once the
