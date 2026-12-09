@@ -703,10 +703,43 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
      Starfield's flight AI sends them (gate 3) and switches the movement type stays the open question; the SFSE
      plugin is the fallback.
 
+## Step 1, the rig branch: in game (2026-12-09, owner: "yes")
+* **Built** (scratch gtest\build_dragon_rig.py, files read back):
+  * The loose Creature_Flying.agx is vanilla plus 39 lines: rig switch input 5 `Actors\S2S\Dragon\Animations`
+    (the race's DNAM / SAPT spelling) linked to a new node 26, NT_GRAPH_REF `S2S_Dragon_Flying`, and the matching
+    Rig Name row. FlyerA's, MantaA's, SwimmerA's and the default inputs are untouched.
+  * S2S_Dragon_Flying.agx is vanilla Creature_Flying with its `<Name>` naming its own file. Its TagName values are
+    retagged to get-up clips already in the dragon's set (no table edit): Idle to GetUp_Back, RunForward (2) and
+    SoarForward to GetUp_Front. Both get-up tags are Skyrim's MTLand_CrashLongGetUp.
+* **In game** (the owner's running game, 13:50 launch; `coc SKY_TamrielRiverwoodSpawn`, `tgm`,
+  `player.placeatme 1600081B`):
+  * The dragon spawned and drew with no freeze or crash, first in the Riverwood house, then outdoors.
+  * In combat it stayed on the ground beside the player, legs planted, never taking off.
+  * With `tcai`, a second dragon spawned 30 m away lay belly-down, a foreclaw pushing off the ground and a wing
+    sweeping over it. That cycle repeated every 2 - 3 s for 15 s (frames dragonrig5_f000 - f048).
+  * Gate 2a's dragon, on the vanilla graph with the same clips, hovered and flew (MTIdle_Hover /
+    MTFastForward_Flap) and never lay on the ground. A crash get-up comes only from our retag.
+* **verified (shots): the rig branch works.** The dragon's animation folder picked the new rig switch input, and the
+  Graph Ref loaded a new-named, self-naming **whole flying graph** (not only a child). It played our tags from the
+  dragon's existing set, with no table changes.
+  * Caveats: there was no same-session vanilla control, because a graph cannot be unloaded inside one game.
+  * Bats and the other FlyerA creatures were not looked at in game. Their branch is byte-for-byte vanilla.
+  * The camera stayed close; the third-person camera sat against the dragon.
+* Game state left as found: `tcai` and `tgm` were toggled back. The two dragons are still placed near Riverwood's
+  spawn in that running game (not saved by us). The graphs were moved to
+  `animinfo_stale\2026-12-09_dragon_rig\after_dragonrig1`; the graphs folder is empty.
+* Session-script fix (scratch run_trilo.ps1): it now takes the Starfield process that stays up 20 s, because the
+  first one dies on the relaunch. The first console use in a game shows the achievements prompt, which swallows the
+  typed commands. After `coc` the console can be left open (game paused), so check with a shot before typing.
+* Next: plan step 2, the tables for new tags (does the CK follow a rig input's Graph Ref?), then step 3, flight and
+  hover from DragonBehavior under the rig branch.
+
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
-* Whether the same holds for a new-named graph with new structure (nodes of ours, not a retagged vanilla copy), and
-  for a flying graph. Loading by a Graph Ref with the `<Name>` header renamed, and its clips playing, are verified
-  (trilobite and wolf, 2026-12-09).
+* Whether the same holds for a new-named graph with new structure (nodes of ours, not a retagged vanilla copy).
+  Verified so far: loading by a Graph Ref with the `<Name>` header renamed, and its clips playing (trilobite and
+  wolf, 2026-12-09), and a whole flying graph of ours for the dragon only, through Creature_Flying's rig switch
+  (2026-12-09, step 1).
+* Whether the CK's GenerateAnimInfo picks up tags reached only through a rig input's Graph Ref (plan step 2).
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
 * How big actors path and collide (the capsule from the skeleton shell; shared with the ground dragon).
