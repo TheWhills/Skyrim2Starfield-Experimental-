@@ -928,7 +928,7 @@ rotation), same graph, tags and events.
   character returns to idle after.
 - **verified**: moves taken in order (Charge 15:08:05.795, Ready +0.52 s, Release on letting go), the release clip's
   SpellFireRightHand fired the caster 0.11 s after the release event; the missile hit the crate straight ahead.
-- **verified**: replacing the .af files while the game ran was not tested (the game had been closed before the copy);
-  the clips loaded after a relaunch.
+- **unresolved**: whether .af files replaced while the game runs are picked up (not tested (the game had been closed before the copy);
+  the clips above loaded after a relaunch).
 - Not yet looked at: the moves from the side or the front (the camera stays behind the body, which turns to the aim),
   first person, the left hand, concentration.
