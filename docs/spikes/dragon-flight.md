@@ -468,6 +468,26 @@ have Starfield's own binary analysed, so the question went straight to it.
 * Next: the dragon gets its own CSTY (a copy of cs_CCT_Flyer_Flanking_Balanced, CSFL = csDragon's) and the NPC points
   at it; in game: does it orbit and hover instead of diving straight in. Then the movement types and landing graph.
 
+## Switching between landing and flying (2026-12-08, owner: "getting it to switch between landing and flying like Skyrims")
+* **Engine side present (verified, FUN_141adfe20):** the animation-event handlers Skyrim's dragon graph drives are
+  registered by name in Starfield's handler factory (`IHandlerFunctor<Actor,BSFixedString>`): FlightTakeOff,
+  FlightCruising, FlightHovering, FlightLanding, FlightPerching, FlightLand, FlightLandEnd, FlightAction,
+  FlightActionEntryEnd, FlightActionEnd, FlightCrashLandStart (each `...Handler`), plus TakeOffInitiateComplete.
+  **unresolved:** which graph event names reach which handler (no event-to-handler table in Starfield.esm or the
+  archives; the handler names are only in code) and what each handler does.
+* **Graph side: the one-graph route is closed.** Skyrim does it inside one graph (DragonBehavior switches on the
+  movement type); gate 1 showed a graph of our own content never draws.
+* **Candidate route with vanilla graphs only (supported hypothesis):** Starfield races list several subgraphs, each
+  with its own animation folder (verified, Starfield.esm): `SGNM` graph, `SAPT` folder(s), `SRAF` flags (01 / 02 / 06
+  / 07 seen), optional `SAKD` / `STKD` keywords (QuadrupedARace's bask furniture is picked by STKD AnimFurnBask).
+  Creature_Root's Swap Graph node lists Creature_Flying, Creature_NonStrafing, Creature_Strafing, Furniture and Ambush.
+  A dragon race could carry Creature_Flying with `...\Dragon\Flying` (the current clips) and Creature_NonStrafing with
+  `...\Dragon\Ground` (the ground dragon's QuadrupedA-style clips), and swap between them on landing / take-off.
+  Unknown: what picks an entry (the SRAF values, actor keywords), whether a swap happens while the actor is loaded,
+  and whether a movement-type change (FLMV <-> WKMV) or a keyword can trigger it.
+* Next (offline, Ghidra): the code that reads a race's SGNM / SAPT / SRAF / SAKD entries and picks one, and when it
+  runs again; and the FlightLandEnd / FlightTakeOff handlers (do they change the movement type).
+
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the game loads a new .agx graph name (gate 1), and whether the CK run needs anything more for it.
