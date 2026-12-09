@@ -741,12 +741,50 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
 * Next: plan step 2, the tables for new tags (does the CK follow a rig input's Graph Ref?), then step 3, flight and
   hover from DragonBehavior under the rig branch.
 
+## Step 2, tables for a tag only our graph uses (2026-12-09, owner: "yes")
+* **Test files** (scratch gtest\dragon_tag): the step 1 Creature_Flying override, and S2S_Dragon_Flying with
+  only its idle retagged, to a new tag `S2S_DragonTestIdle`. That tag's clip, `S2S_DragonTestIdle.af`, is a copy of
+  GetUp_Back.af (Skyrim's MTLand_CrashLongGetUp). Its .afx is Idle's with the tag and file renamed (is_state 1).
+* **The Creation Kit does not index it (verified, its output).** MO2 "Creature Anim add"
+  (`-GenerateAnimInfo:S2SCreatures.esm`) ran for 372 s, with the old output moved to
+  `animinfo_stale6-12-09_dragon_tagniminfo_creatures_before`.
+  * The dragon's set 14572916692505685073 still lists the same 34 clips. Only the path case changed:
+    `Actors\S2S\Dragon\Animations` instead of lower case.
+  * Its AnimationOffsets file is byte-identical. No output file names S2S_DragonTestIdle or S2S_Dragon_Flying.
+  * The CK follows Creature_Flying's ordinary Graph Refs (the Walk / Melee clips are listed) but not a rig switch
+    input's.
+* **A hand-added line works (verified, whole-body shots).** The installed dragon table was edited by hand:
+  count 34 to 35, plus `actors\s2s\dragonnimations\S2S_DragonTestIdle.af` appended. The original is in
+  `installed_before`.
+  * In game: owner's save, `coc SKY_TamrielRiverwoodSpawn`, `tgm`, `tcai`, `player.placeatme 1600081B`.
+  * Views: `tcl` plus `player.setpos z` about 30 m above it (step2top_*), then from the side at about 15 m on the
+    ground (step2whole_*, step2_restore).
+  * The whole dragon lay on its belly on the ground: head down, wings flat, then wings and head raised, sinking back,
+    turning. That cycle repeated for 15 s.
+  * Without the rig branch, its idle is vanilla Idle (MTIdle_Hover, in the air). With the branch and a missing tag,
+    there would be no clip to play, so it would not animate like this. The ground get-up can only come from the new
+    tag via the hand-added line.
+  * This also settles step 1: **verified** (whole body seen), superseding the arm's-length frames.
+* So new tags for the dragon's own graph go into its set by our own tool, not the CK. The tool appends the .af
+  paths to AnimationFileDatae72916692505685073 and updates the count. Clips with event data would also need
+  AnimationOffsets entries; untested.
+* State after: `tcl` / `tcai` / `tgm` toggled back in the running game (dragon left placed, not saved).
+  * Test graphs, clip and edited table were moved to `animinfo_stale6-12-09_dragon_tagfter_step2`. The
+    original table was restored (count 34); the graphs folder is empty.
+  * The new CK output stays in `C:\Modding\work\s2sniminfo_creatures` and is not installed. It has 179 / 183
+    sets against the previous run's 191 / 196; the difference is not looked into.
+* Session notes: on the title screen, a mouse resting over the menu pins NEW, so move it away before pressing Up.
+  The first console use shows the achievements prompt. Typing works while it shows, but `coc` only runs once the
+  console is closed and the prompt accepted (E).
+* Next: step 3, flight and hover from DragonBehavior under the rig branch, with the table lines written by our tool.
+
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the same holds for a new-named graph with new structure (nodes of ours, not a retagged vanilla copy).
   Verified so far: loading by a Graph Ref with the `<Name>` header renamed, and its clips playing (trilobite and
-  wolf, 2026-12-09). Supported, not verified: a whole flying graph of ours for the dragon only, through
-  Creature_Flying's rig switch (2026-12-09, step 1; no whole-body view yet).
-* Whether the CK's GenerateAnimInfo picks up tags reached only through a rig input's Graph Ref (plan step 2).
+  wolf, 2026-12-09), and a whole flying graph of ours for the dragon only, through Creature_Flying's rig switch,
+  with new tags in hand-written table lines (steps 1 and 2, 2026-12-09).
+* Whether a hand-added clip with event data also needs AnimationOffsets entries (the CK does not write them for
+  tags behind the rig input).
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
 * How big actors path and collide (the capsule from the skeleton shell; shared with the ground dragon).
