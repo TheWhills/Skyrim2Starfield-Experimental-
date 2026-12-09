@@ -839,3 +839,8 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
   archives hold skeleton_facebones.nif beside each 3rd-person skeleton.nif (162 vs 116 nodes, male). **Supported
   hypothesis:** faced actors (the player, named NPCs) are built from skeleton_facebones.nif; magic_nodes.py now writes
   those four too (10 skeletons).
+- **verified** (log 19:09, third person, skeleton_facebones.nif patched): every fire's caster node was the hand's own
+  MagicNode in the 3rd-person 3D (loadedData's, 253 nodes; actor +0x568 = true, so the lookup asks +0x558 for flag
+  false = 3rd person; flag true = the 1st-person 3D, 132 nodes, which also holds both nodes). LMag sat 0.14 m from
+  L_Wrist, as built. So faced actors are built from skeleton_facebones.nif, and the casts now leave the hands in both
+  views.
