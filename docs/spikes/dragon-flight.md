@@ -773,6 +773,15 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * Step 1 goes back to **supported hypothesis**: its pose reading has the same weakness. What stands is only that
     the dragon on our graph did not fly or hover like gate 2a in combat. Even that is now in doubt, since the owner
     saw a hover with wing movement here.
+* **Owner's screenshots of the same moment (three phone captures of the running game):**
+  * Two show the still state: wings held out flat and level, head low, the body raised above the rocks.
+  * One shows the other state: wings raised high, head up.
+  * The still state fits Skyrim's glide pose (MTForward_Glide, which dragon.json maps to SoarForward: wings held
+    flat, body still, head free) better than a frozen pose. The raised-wing state fits a flap or hover.
+  * **Supported hypothesis:** both states are clips the vanilla setup also plays (SoarForward, Idle / Walk* hover).
+    Nothing seen shows the new tag, and nothing seen shows our graph at all; the vanilla graph would look the same.
+  * The next test must make every locomotion tag show something no vanilla tag can produce, and must include a
+    vanilla control.
 * So far: new tags behind the rig input are not indexed by the CK (verified). Whether a hand-written
   AnimationFileData line is enough is unresolved (above); AnimationOffsets may be needed too.
 * State after: `tcl` / `tcai` / `tgm` toggled back in the running game (dragon left placed, not saved).
