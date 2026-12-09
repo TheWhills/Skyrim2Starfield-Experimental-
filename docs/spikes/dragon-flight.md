@@ -476,7 +476,16 @@ have Starfield's own binary analysed, so the question went straight to it.
   **unresolved:** which graph event names reach which handler (no event-to-handler table in Starfield.esm or the
   archives; the handler names are only in code) and what each handler does.
 * **Graph side: the one-graph route is closed.** Skyrim does it inside one graph (DragonBehavior switches on the
-  movement type); gate 1 showed a graph of our own content never draws.
+  movement type). **Correction (same day, owner asked whether this was fully confirmed):** it was first written
+  here as "gate 1 showed a graph of our own content never draws", which overstates gate 1. What gate 1 supports
+  (six rounds, never verified; several rounds confounded by stale CK tables, and `tai` did not separate them) is
+  narrower: content in a **wrapper**, or a **new-named** graph, has not drawn the pose. A graph edited under a
+  **vanilla name** (a loose override) did draw (verified, the trilobite split test, 2026-12-03), but that test only
+  swapped two tags; adding new states or nodes to a vanilla-named override is untested. Why a new-named graph
+  freezes (gate1k) was never traced in the code; with the Ghidra project it can be. So two routes stay open: a
+  loose override of Creature_Flying.agx with landing / take-off states behind a variable only the dragon sets (the
+  gate 1 verdict's own fallback; it touches every FlyerA creature's graph and needs the CK tables for the new tags),
+  and the two-subgraph route below.
 * **Candidate route with vanilla graphs only (supported hypothesis):** Starfield races list several subgraphs, each
   with its own animation folder (verified, Starfield.esm): `SGNM` graph, `SAPT` folder(s), `SRAF` flags (01 / 02 / 06
   / 07 seen), optional `SAKD` / `STKD` keywords (QuadrupedARace's bask furniture is picked by STKD AnimFurnBask).
