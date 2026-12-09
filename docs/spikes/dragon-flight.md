@@ -497,6 +497,37 @@ have Starfield's own binary analysed, so the question went straight to it.
 * Next (offline, Ghidra): the code that reads a race's SGNM / SAPT / SRAF / SAKD entries and picks one, and when it
   runs again; and the FlightLandEnd / FlightTakeOff handlers (do they change the movement type).
 
+## Why a new-named graph freezes: first trace (2026-12-08, headless Ghidra; owner: "Yes")
+Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answered yet; what the code shows so far:
+* **How graphs get loaded (verified, decompiled):**
+  * At startup FUN_142211350 lists the resource directory `Meshes\AnimTextData\Tables\Graphs\` (an
+    `SDirectory2::TDirectoryIDIterator`) and queues every `.agx` (callback FUN_142219580 -> FUN_1422b3340), then a
+    second list kept by `AnimationFileListener` (+0xc8 count / +0xd0 data).
+  * `AnimationFileListener` (vtable 0x144d58420, callback FUN_1422ab9a0) reacts to archives registered later whose
+    name is `Starfield - Animations.ba2` or matches `.* - Main[0-9]*\.ba2`: it collects the ids of their
+    AnimationOffsets and AnimationStanceData files and the paths of their `.afx` / `.rig` files (that second list).
+    Their `.agx` files pass its first extension test but are **not** stored.
+  * A graph is looked up by name in the loaded-graph map (FUN_142216cf0: `AnimTextData\Tables\Graphs\%s.agx`, map at
+    +0x80; no load there). On demand, the per-set job FUN_1422c5620 reads `AnimationOffsets\<set id>.txt` by name
+    (FUN_1422b6540, so loose tables are found) and queues the files it names through the same loader (FUN_1422b3580).
+  * Our loose new-named wrappers do load and run (gate 1n wolf C, chicken A), so a loose new name in that folder is
+    reachable (supported: by the startup listing or the on-demand path; which one is not traced).
+* **Ruled out (verified):** the global tables `anim_*.xtbl` (Animations.ba2; SFBGS050 ships none) name no graph, so
+  a graph-name registry there is not it.
+* **Found on the way (verified, archives):** `GeneratedSubgraphData\<race>.txt` (28 vanilla races, 5 in SFBGS050)
+  lists a race's subgraphs as Role / Perspective / Actor keyword(s) / Target keyword(s) / graph / animation folders.
+  HumanRace has 1607 rows, its MT role picked by actor keyword (AnimArchetypeAngry, Injured ...) with per-keyword
+  folders under NPC_MT_Wrapping.agx; QuadrupedARace's Weapon role by AnimArchetypeCreatureSmall, furniture by
+  target keyword. So **shipped races pick subgraphs by actor keywords**, which backs the two-subgraph landing route.
+  Our S2S races have no such file, and our CK output has no AnimationStanceData (vanilla: one per set, 1889); our
+  creatures animate without both.
+* **Still unresolved:** the cause of the freeze. Candidates left: a graph referenced only from inside another graph
+  is never queued (no record, no table names it); per-graph data keyed by the graph's hash that only vanilla names
+  have. Cheapest decisive check (one in-game test): the loose override that worked (the trilobite's
+  Critter_NonStrafing_IdleLocomotion.agx), with one Graph Ref pointed at a byte-identical copy of its child under a
+  new name. Frozen = new names referenced from inside a graph are the problem; normal = they are not, and the
+  earlier freezes came from the root or the tables.
+
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the game loads a new .agx graph name (gate 1), and whether the CK run needs anything more for it.
