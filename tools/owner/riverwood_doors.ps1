@@ -62,6 +62,9 @@ param(
     # Skyrim topics (DIAL EditorIDs)
     [string[]]$TalkNpc = @(),
     [string[]]$TalkTopic = @(),
+    # 2026-12-08 (Dawnstar: 0 topics): the town's dialogue quests (small_talk.py --quests, commas; its default is Whiterun's
+    # and Riverwood's), e.g. -TalkQuests DialogueDawnstar
+    [string]$TalkQuests = "",
     # 2026-12-04 (owner: "start small talk"): without -TalkNpc every NPC of the build gets its small talk; -NoTalk for none
     [switch]$NoTalk,
     [string]$TalkVoice = "C:\Modding\work\voice_talk",
@@ -297,6 +300,7 @@ if ($TalkNpc.Count -gt 0 -and -not $NoTalk) {
     $ta = @("--skyrim-data", $SKY, "--out", (Join-Path $Work "talk.json"))
     foreach ($n in ($TalkNpc -join ",").Split(",")) { if ($n.Trim()) { $ta += @("--npc", $n.Trim()) } }
     foreach ($n in ($TalkTopic -join ",").Split(",")) { if ($n.Trim()) { $ta += @("--topic", $n.Trim()) } }
+    if ($TalkQuests) { $ta += @("--quests", $TalkQuests) }
     $ffmpegT = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
     if (-not $ffmpegT) {
         $ffmpegT = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe" -ErrorAction SilentlyContinue |

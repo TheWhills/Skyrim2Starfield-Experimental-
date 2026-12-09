@@ -787,3 +787,26 @@ her trade line but nothing else.
   longer matching their install manifests (uninstall keeps changed files, so a rebuild would have stopped); both
   tools now update the manifest; all six towns' manifests match again.
 - **Unresolved:** in game after the refresh and the voice run.
+
+## 2026-12-08: Dawnstar, the first town on the open map (owner: "Yes start with dawnstar")
+- **Verified (Skyrim.esm):** a town in Tamriel has no worldspace of its own; DawnstarLocation covers 12 exterior cells
+  (x 6..8, y 23..27). town_npcs.py --find '^Dawnstar(?!Sanctuary)' (15 interiors, the Dark Brotherhood's sanctuary
+  left out) --location DawnstarLocation (outdoors: a reference's XLCN, else its cell's, else the cell under it) lists
+  26 townsfolk and 9 guards (the Stormcloak set a new game shows; the Imperial set, the siege soldiers, Silus, the
+  pirates and the DB contact wait for their quests). New items: the Pale guard cuirass / shield / helmet, Skald's circlet.
+- **Verified (Skyrim.esm, Starfield.esm):** the two mines' outside doors are AutoLoadDoor01 (DOOR FNAM 0x02 Automatic,
+  AutoLoadMarker01.nif), an invisible marker the exterior conversion leaves out, so 13 of 16 exterior doors linked.
+  Starfield has the same: AutoloadDoor_Cave 0024F9CE (FNAM 02, autoloadmarker01.nif; its nif has no collision, only an
+  EditorMarker; 92 vanilla references with only XTEL / XNDP / DATA / XSCL). PluginSpike now places it at the Skyrim
+  spot: 15 of 16 linked (the 16th is the jail's PrisonMarker), 15 doors out linked, XNDP on 32 load doors.
+- **Verified:** small talk used small_talk.py's default quests (DialogueWhiterun, DialogueRiverwood_Revised) for every
+  town: Solitude, Windhelm, Riften and Markarth were built with 0 topics. riverwood_doors.ps1 -TalkQuests, and
+  whiterun_npcs.ps1 passes Dialogue<Town>: Dawnstar 6 topics for 4 NPCs (Leigelf, Skald, Karita, Beitild), voiced.
+  The four cities get theirs only when rebuilt.
+- **Built and installed (Starfield closed):** whiterun_npcs.ps1 -Town Dawnstar, 2,484 s (face_fit 1,899 s: 27 new
+  fits, 334 reused), then the plugin again with its small talk (about 4 min). SkyrimDawnstar.esm: 14 interiors, 121
+  exterior navmeshes matching Skyrim's (13,755 triangles), 4 vendors (Frida, Seren, Rustleif, Madena), 10 NPCs outdoors,
+  89 exterior statics hidden under its outdoor furniture / items / containers. Afterwards all seven town plugins'
+  faces, guards and voice files up to date, their install manifests matching.
+- **Unresolved:** in game (MO2: tick SkyrimDawnstar.esm); whether walking into a mine entrance loads the mine
+  (Starfield's trigger size for AutoloadDoor_Cave is not known offline).

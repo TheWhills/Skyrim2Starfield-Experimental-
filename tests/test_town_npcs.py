@@ -176,6 +176,11 @@ class BuildScriptTests(unittest.TestCase):
         self.assertIn('@("--find", $d.Find, "--location", $d.Location, "--location-world", $d.World)', ps)
         self.assertIn('"-Plugin", "Skyrim$t.esm", "-Find", $d.Find, "-Exterior", $d.City', ps)
         self.assertIn("@ta -NoSpin -Furniture -Items -Navmesh", ps)
+        # each town's small talk from its own dialogue quest (2026-12-08: the cities and Dawnstar had none)
+        self.assertEqual(ps.count('"-TalkQuests", "Dialogue$t")'), 2)
+        with open(os.path.join(ROOT, "tools", "owner", "riverwood_doors.ps1"), encoding="utf-8") as fh:
+            rw = fh.read()
+        self.assertIn('if ($TalkQuests) { $ta += @("--quests", $TalkQuests) }', rw)
         self.assertIn('foreach ($t in $townLists) { if (Test-Path $t) { $ga += @("--town-npcs", $t) } }', ps)
         self.assertIn("Where-Object { $_.child }", ps)                 # children fitted before keep their shape
         self.assertIn('"-Plugin", "Skyrim$t.esm", "-FromWorld", $d.World', ps)

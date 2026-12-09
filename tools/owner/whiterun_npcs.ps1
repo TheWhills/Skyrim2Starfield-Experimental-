@@ -357,7 +357,8 @@ foreach ($t in $Towns) {
         # interiors, the navmesh, outdoor furniture / items / containers around -NavAround; -NoSpin (FO4Port.esm has the
         # turning parts of the whole exterior)
         $ta = @("-Plugin", "Skyrim$t.esm", "-Find", $d.Find, "-Exterior", $d.City, "-Work", $d.Interiors,
-                "-NavWorld", "Tamriel", "-NavAround", $d.Nav, "-NavRadius", "2", "-Actors", (@($plans[$t].actors) -join ","))
+                "-NavWorld", "Tamriel", "-NavAround", $d.Nav, "-NavRadius", "2", "-Actors", (@($plans[$t].actors) -join ","),
+                "-TalkQuests", "Dialogue$t")
         if ($guardFaces) { $ta += @("-GuardFaces", $guardFaces) }
         & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") @ta -NoSpin -Furniture -Items -Navmesh
         if ($LASTEXITCODE -ne 0) { Fail "$t build" }
@@ -365,9 +366,11 @@ foreach ($t in $Towns) {
         Step "4b. $t's interiors with its people (Skyrim$t.esm)"
         # as whiterun_interiors.ps1: the interiors with load doors into the city and one door further, their furniture,
         # items, containers, the city's navmesh and outdoor furniture / items around -NavAround; the guards whose post
-        # is in Tamriel are another build's
+        # is in Tamriel are another build's; small talk from the town's own dialogue quest (2026-12-08: the cities and
+        # Dawnstar had none: small_talk.py's default quests are Whiterun's and Riverwood's)
         $ta = @("-Plugin", "Skyrim$t.esm", "-FromWorld", $d.World, "-Depth", "1", "-Exterior", $d.City, "-Work", $d.Interiors,
-                "-NavWorld", $d.World, "-NavAround", $d.Nav, "-NavRadius", "2", "-Actors", (@($plans[$t].actors) -join ","))
+                "-NavWorld", $d.World, "-NavAround", $d.Nav, "-NavRadius", "2", "-Actors", (@($plans[$t].actors) -join ","),
+                "-TalkQuests", "Dialogue$t")
         if ($guardFaces) { $ta += @("-GuardFaces", $guardFaces, "-PostsElsewhere", "Tamriel") }
         & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") @ta -NoSpin -Furniture -Items -Navmesh
         if ($LASTEXITCODE -ne 0) { Fail "$t build" }
