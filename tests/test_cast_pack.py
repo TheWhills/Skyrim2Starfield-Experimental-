@@ -116,6 +116,22 @@ class CastPackTests(unittest.TestCase):
         rows = [(e.findtext("name0"), e.findtext("name1"), e.findtext("name2")) for e in evs.iter("entry")]
         self.assertEqual(rows, [(e, "Graph Event", "True") for e in C.hand_events("Right")])
 
+    def test_convert_asks_for_upright_body(self):
+        import types
+        seen = []
+        real = C.subprocess.run
+        C.subprocess.run = lambda cmd, check: seen.append(cmd)
+        try:
+            C.convert(types.SimpleNamespace(calumi="c.dll", skyrim_data="sky", starfield_data="sf"), ("Right",), "out")
+        finally:
+            C.subprocess.run = real
+        cmd = seen[0]
+        self.assertIn("--upright-body", cmd)
+        self.assertIn("--no-root-motion", cmd)
+        reps = [cmd[i + 1] for i, x in enumerate(cmd) if x == "--replace"]
+        self.assertEqual(len(reps), 4)
+        self.assertTrue(reps[-1].endswith("mrh_release.hkx::" + C.VANILLA_AFX + "::S2S_MRh_Release"))
+
     def test_main_from_clips(self):
         with tempfile.TemporaryDirectory() as tmp:
             clips = os.path.join(tmp, "clips")

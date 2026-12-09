@@ -265,6 +265,9 @@ def main(argv=None):
     ap.add_argument("--tag", help="the .afx tag (default: the clip's file name)")
     ap.add_argument("--no-verify", action="store_true")
     ap.add_argument("--no-foot-plant", action="store_true", help="skip the foot-planting IK pass")
+    ap.add_argument("--upright-body", action="store_true",
+                    help="COM, pelvis, spine and legs at the rest pose, every other bone at its world rotation "
+                         "(retarget.upright_body: casting clips for Starfield's upper-body layer)")
     ap.add_argument("--osf", metavar="PACK", help="write an OSF Animation content pack named PACK (see above)")
     ap.add_argument("--join-blend", type=float, default=0.0, metavar="SECONDS",
                     help="CLIP A.hkx+B.hkx: crossfade each join over this long (retarget.concat; 0 = cut)")
@@ -476,6 +479,9 @@ def main(argv=None):
                     report.append(row)
                     continue
                 raise
+            if a.upright_body:
+                clip = retarget.upright_body(clip, sk)
+                row["upright_body"] = len(clip["upright_bones"])
             if name.lower() in motion_data:                           # explicit --motion
                 clip = dict(clip, annotations=[e for e in clip["annotations"]
                                                if not rootmotion.is_motion_annotation(e.get("text", ""))]

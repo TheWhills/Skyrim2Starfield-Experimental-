@@ -754,6 +754,47 @@ def skyrim_locals(clip: dict, sk: Rig):
     return lt, lq
 
 
+UPRIGHT_BODY = ("COM", "Pelvis", "Spine", "Thigh", "Calf", "Foot", "Toe")
+
+
+def body_bones(names, words=UPRIGHT_BODY):
+    """Indexes of the body bones a clip on Starfield's upper-body layer should not bend (COM, pelvis, spine, legs):
+    names holding one of `words` as a whole word ("NPC Spine1 [Spn1]" holds Spine, "NPC R Thigh [RThg]" Thigh)."""
+    out = []
+    for i, n in enumerate(names):
+        parts = n.replace("[", " ").replace("]", " ").split()
+        if any(p.rstrip("0123456789") == w for p in parts for w in words):
+            out.append(i)
+    return out
+
+
+def upright_body(clip: dict, sk: Rig, bones=None) -> dict:
+    """The clip with the body bones (body_bones: COM, pelvis, spine, legs) at the skeleton's rest pose on every frame
+    and every other bone at the world rotation it had (neck, head, arms, hands, magic nodes): the arms and the head
+    still point where the clip points them, from an upright torso. For Skyrim's casting clips on Starfield's upper-body
+    layer (scripts/magic/cast_pack.py): their stance turns the whole body 40 degrees side-on, lowers it and leans it
+    forward over bent knees (research log 2026-12-09); over Starfield's straight legs that showed as a deep hunch.
+    Bone lengths (local translations) are kept; the root's tracks too."""
+    lt, lq = skyrim_locals(clip, sk)
+    _wt, wq = sk.fk(lt, lq)
+    reset = set(body_bones(sk.names) if bones is None else bones)
+    nlt, nlq = lt.copy(), lq.copy()
+    nwq = np.empty_like(wq)
+    for i, p in enumerate(sk.parents):
+        if i in reset:
+            nlt[:, i], nlq[:, i] = sk.t[i], sk.q[i]
+            nwq[:, i] = nlq[:, i] if p < 0 else qmul(nwq[:, p], nlq[:, i])
+        else:
+            if p >= 0:
+                nlq[:, i] = qmul(qinv(nwq[:, p]), wq[:, i])
+            nwq[:, i] = wq[:, i]
+    scale = {n: [fr[2] if len(fr) > 2 else (1.0, 1.0, 1.0) for fr in tr] for n, tr in zip(clip["bones"], clip["tracks"])}
+    one = [(1.0, 1.0, 1.0)] * clip["frames"]
+    tracks = [[(nlt[f, i].copy(), nlq[f, i].copy(), scale.get(n, one)[f]) for f in range(clip["frames"])]
+              for i, n in enumerate(sk.names)]
+    return dict(clip, bones=list(sk.names), tracks=tracks, upright_bones=sorted(sk.names[i] for i in reset))
+
+
 def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weapon_in_hand: bool = False,
              left_weapon: bool = False, two_hand_grip: bool = False, body_profiles: Optional[Dict] = None,
              shoulder_offsets: Optional[Dict] = None, props: Optional[Dict[str, str]] = None,

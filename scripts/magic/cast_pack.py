@@ -20,6 +20,11 @@ New tags (anim_actions.xtbl), events (anim_events.xtbl) and the clip list (anima
 Meshes\\AnimTextData\\Fragments\\S2SMagic (verified 2026-12-09: SAM-declared events are taken by the graph; undeclared
 ones are refused and make their transitions fire unprompted).
 
+Skyrim's casting stance is a whole-body pose (the body turned ~60 degrees, lowered and leaning over bent knees); on
+Starfield's upper-body layer over straight legs it showed as a deep hunch (research log 2026-12-09). The clips are
+converted with hkx_to_af --upright-body: the torso upright at rest, the arms and the head keeping their world rotation,
+so the hand is cocked at the hip and thrown forward on the release where Skyrim's is.
+
     python -I scripts\\magic\\cast_pack.py --calumi "<CALUMI.Animation.dll>" --skyrim-data "$sky" ^
         --starfield-data "$sf\\Data" --out <mod folder>
     (--clips DIR: use clips hkx_to_af already wrote there; --graph FILE: MeleeActions.agx instead of the BA2's)
@@ -151,7 +156,8 @@ def fragment_files(hands=("Right",)):
 def convert(a, hands, clip_out):
     """Runs hkx_to_af on the hands' Skyrim clips (beside casttarget.af, CastTarget's descriptor as template)."""
     cmd = [sys.executable, "-I", os.path.join(REPO, "scripts", "armor", "hkx_to_af.py"), "--calumi", a.calumi,
-           "--skyrim-data", a.skyrim_data, "--starfield-data", a.starfield_data, "--out", clip_out, "--no-root-motion"]
+           "--skyrim-data", a.skyrim_data, "--starfield-data", a.starfield_data, "--out", clip_out, "--no-root-motion",
+           "--upright-body"]
     for hand in hands:
         for st in STATES:
             cmd += ["--replace", f"{SKY_ANIMS}\\{HANDS[hand]['clips'][st]}.hkx::{VANILLA_AFX}::{tag(hand, st)}"]

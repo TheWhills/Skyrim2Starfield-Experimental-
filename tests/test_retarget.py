@@ -51,6 +51,50 @@ def clip(frames):
             "tracks": [[(t, q, (1, 1, 1)) for t, q in tr] for tr in tracks]}
 
 
+class UprightBodyTests(unittest.TestCase):
+    """retarget.upright_body: Skyrim's casting stance (body turned, leaning) made upright for the upper-body layer."""
+
+    def rig(self):
+        names = ["NPC Root [Root]", "NPC COM [COM ]", "NPC Spine [Spn0]", "NPC Spine1 [Spn1]", "NPC R UpperArm [RUar]",
+                 "NPC R Hand [RHnd]", "NPC Head [Head]", "NPC R Thigh [RThg]"]
+        parents = [-1, 0, 1, 2, 3, 4, 3, 1]
+        t = [(0, 0, 0), (0, 0, 60), (0, 0, 5), (0, 0, 20), (13, 0, 15), (0, 25, 0), (0, 0, 25), (7, 0, -5)]
+        return R.Rig(names, parents, t, [I] * len(names))
+
+    def test_body_bones(self):
+        names = ["NPC COM [COM ]", "NPC Pelvis [Pelv]", "NPC Spine2 [Spn2]", "NPC L Calf [LClf]", "NPC R Toe0 [RToe]",
+                 "NPC R UpperArm [RUar]", "NPC Head [Head]", "NPC L Clavicle [LClv]", "SpineTwist"]
+        self.assertEqual(R.body_bones(names), [0, 1, 2, 3, 4])
+
+    def test_arms_and_head_keep_world_rotation(self):
+        sk = self.rig()
+        lean = qaxis((1, 0, 0), -25)                        # COM leans forward
+        turn = qaxis((0, 0, 1), -60)                        # spine turns the chest side-on
+        arm = qaxis((0, 1, 0), 40)
+        frames = [{"NPC COM [COM ]": ((0, 0, 52), lean), "NPC Spine1 [Spn1]": ((0, 0, 20), turn),
+                   "NPC R UpperArm [RUar]": ((13, 0, 15), arm)}] * 2
+        c = {"frames": 2, "fps": 30.0, "bones": list(sk.names),
+             "tracks": [[f.get(n, (tuple(sk.t[i]), I)) + ((1, 1, 1),) for f in frames]
+                        for i, n in enumerate(sk.names)]}
+        u = R.upright_body(c, sk)
+        self.assertEqual(u["upright_bones"], ["NPC COM [COM ]", "NPC R Thigh [RThg]", "NPC Spine [Spn0]",
+                                              "NPC Spine1 [Spn1]"])
+        ot, oq = sk.fk(*R.skyrim_locals(c, sk))
+        nt, nq = sk.fk(*R.skyrim_locals(u, sk))
+        rt, rq = sk.rest_world()
+        for b in ("NPC COM [COM ]", "NPC Spine1 [Spn1]"):          # body at rest: upright, rest height
+            i = sk.index[b]
+            np.testing.assert_allclose(nq[0, i], rq[i], atol=1e-6)
+            np.testing.assert_allclose(nt[0, i], rt[i], atol=1e-6)
+        for b in ("NPC R UpperArm [RUar]", "NPC R Hand [RHnd]", "NPC Head [Head]"):   # same world rotation
+            i = sk.index[b]
+            d = abs(float(np.dot(nq[0, i], oq[0, i])))
+            self.assertAlmostEqual(d, 1.0, places=6)
+        i, h = sk.index["NPC R UpperArm [RUar]"], sk.index["NPC R Hand [RHnd]"]
+        np.testing.assert_allclose(nt[0, h] - nt[0, i], ot[0, h] - ot[0, i], atol=1e-6)   # the arm points the same way
+        self.assertEqual(len(u["tracks"][0][0]), 3)                                         # scale kept
+
+
 class RetargetTests(unittest.TestCase):
     def setUp(self):
         self.sk, self.sf = skyrim_rig(), starfield_rig()
