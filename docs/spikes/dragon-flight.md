@@ -599,6 +599,20 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   content plays. It was byte-identical to vanilla apart from the header, so a moving trilobite cannot tell.
   Cheapest check: the same pair with the copy's WalkForward / RunForward retagged to an unmistakable clip. Test
   files moved to `2026-12-08_newname_test\after_name_test`; the graphs folder holds no critter override.
+* **Content test (2026-12-09, run by Claude; owner: "Yes"):** the header-test pair, with all six gait tags in the copy
+  (Walk / Jog / Run, Forward / Backward) set to Death_Left01. That clip is in the Critter set
+  6651465342780878516. Idle comes from a Graph Ref to the shared Creature_IdleTurning, so it stays vanilla. Six lines
+  changed, nothing else. Same save, "Current" load order again, `player.placeatme 2C180F`. **Result: the trilobite
+  never travels.** It stays on one spot for about 40 s over two bursts (12 shots 0.7 s apart, then 12 more after a
+  second placeatme; only one trilobite was in view). It is not frozen: its box changes 1.2 to 1.9 grey levels between
+  shots, against 0.3 for the wall; the frozen copy changed no more than the wall. In the header test (gaits vanilla,
+  otherwise identical) it walked out of frame within 4 s. **Supported hypothesis:** the copy's own gait nodes play.
+  The death clip has no forward motion, so it never gets going, as gate1g's chicken did. **Not verified:** the pose
+  could not be read from the first-person view straight down (shell top only); `tfc` for a side view did not take.
+  There is one control sample, and when a critter starts wandering varies. A decisive next form, readable from
+  above: gaits set to TurnInPlace_Right90 (in the set), so a trilobite that tries to walk spins on the spot, plus
+  the header-only copy re-run in the same session as the control. Test files moved to
+  `2026-12-08_newname_test\after_content_test`.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
