@@ -648,6 +648,61 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   Starfield relaunched itself once (the first PID died), so the script waited on the wrong process. The run was
   finished by hand in the same game. Files in `2026-12-08_newname_test\after_wolf6`; the graphs folder is empty.
 
+## The dragon's own graph: mapping (2026-12-09, offline; owner: "yes")
+Read from Animations.ba2 (scratch fly_chain.py, creature_flying.agx), the dragon profile and Skyrim's
+DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** from the files unless marked.
+* **Starfield's flying graph.** Creature_Flying.agx (326 KB) holds nearly everything inline: 38 animation nodes,
+  8 state machines, 8 blend trees. Its Graph Refs: Creature_Flying_Walk (four times; Walk 4 directions plus starts),
+  Creature_Melee, Creature_Actions (FireSingle_Mouth1 / Mouth2 / Tail), Creature_Dodges, Creature_IdleTurning,
+  Creature_Staggers / Flinches / LimbCripple / EquipUnequip.
+  * Variables it reads: Speed, Direction, VerticalDirection (Down / Middle / Up blends for PitchDown / PitchUp),
+    TurnDeltaSmoothed, NPCHeadingOffset, iTurnType, bCombatWalk, bUseSoaring, iSyncRelaxReadySneak.
+  * Events: SoarStart / SoarStop, DeathStart, DeathMovingStart, IdleFlavorLarge.
+  * No take-off, landing or hover states. FlyerA is always airborne.
+* **The insertion point: a rig switch at the top of Creature_Flying.** Its 25 top-level nodes end in an
+  NT_RIG_SWITCH, the graph's output. Each input is named for an animation folder:
+  * `""` (default) goes straight to the merge holding the whole graph;
+  * `Actors\FlyerA\Animations`, `Actors\MantaA\Animations` and `Actors\SwimmerA\Animations` each reach the same
+    merge through an NT_RAGDOLL_GET_UP.
+  So **one added input** for the dragon's folder, `actors\s2s\dragon\animations` (its set 14572916692505685073
+  names Creature_Flying.agx, 34 clips), linked to a new NT_GRAPH_REF, gives the dragon a whole graph of its own.
+  FlyerA, MantaA and SwimmerA keep theirs byte for byte. That needs a loose override of Creature_Flying.agx (a
+  vanilla name: verified to work) plus our new-named graphs (headers naming their files: verified, wolf).
+  **Supported hypothesis:** the rig name is matched against the actor's animation folder; the case and exact
+  spelling of the match are untested.
+* **The dragon today** (dragon.json): Skyrim clips under FlyerA tags. Idle MTIdle_Hover; Soar MTForward_Glide;
+  Walk / Run MTFastForward_Flap; side and back MTIdle_Hover; Pitch Up / Down MTAscend_Climb / MTDescend_Dive; Turn
+  / Lean MTBankLeft / Right; three melee and the breath (MeleeAttackPower01 = Shout_HoverExhaleFlame); staggers,
+  hits, death MTDeathIntro, get-up MTLand_CrashLongGetUp.
+* **Skyrim's DragonBehavior** (482 events, 153 variables, 66 machines, 218 states, 214 clips). Under BHR_Master
+  (Default / ragdoll / death), BHR_Default runs the loop:
+  * **ST_Ground** (BHR_Ground: default, bleed-outs, mounts, summon), via TakeOff / TakeOff_Vertical to
+  * **ST_TakeOff** (9 variants: default, vertical, one per perch), via TakeOff_to_WingState to
+  * **ST_Flight** (BHR_Flight: default, stagger, injure). HoverStart / HoverStartSafe go to
+  * **ST_Hover** (BHR_Hover: enter default / vertical, idle, exit, injured, stagger); HoverToCruise goes back.
+  * FlyStopDefault / Injured / Crash / Hasty / Perch* go to **ST_Land** (15 variants); LandEnd goes to Ground,
+    PerchLandEnd to **ST_Perch** (tower, amp, rock, tower attack, lake dive).
+  * Also ST_Furniture (trap, mound, nest), ST_Flight_Kill_Grab, paired kill moves.
+  * Top-level wildcards: FlyStartCruise to Flight, FlyStartHover to Hover.
+  * Its locomotion variables are Skyrim's (Speed, Direction, Pitch, TurnDelta, IsFlapping / Gliding / Feathering,
+    iState_Dragon*). Starfield's AI feeds Creature_Flying's set above. Overlap: Speed, Direction.
+* **Plan, smallest in-game step first:**
+  1. **Rig branch (built next, then one in-game test):** the Creature_Flying override with the dragon's rig input
+     going to S2S_Dragon_Flying. That is a copy of Creature_Flying with its header renamed, the rig switch's default
+     input kept, and one unmistakable change: Idle set to a ground clip. The dragon showing that change while bats
+     and other flyers stay vanilla means the rig branch and the root-level ref work. A frozen dragon means the rig
+     name does not match.
+  2. **Clip tables:** our graph's new tags need their clips in the dragon's set (AnimationFileData lists the .af files
+     the set loads). Two options: run the CK, or hand-add the lines (gate1k edited that table by hand). The open
+     question is whether the CK follows a rig input's Graph Ref.
+  3. **Flight and hover from DragonBehavior** (behavior_to_agx.py on BHR_Flight / BHR_Hover), its blends rebound to
+     Starfield's variables (Speed, Direction, VerticalDirection, TurnDeltaSmoothed), so Starfield's flight AI
+     drives it as it drives FlyerA today.
+  4. **Ground, take-off and landing:** the Ground / TakeOff / Land machines, entered on Skyrim's events (TakeOff,
+     FlyStop*, LandEnd). Check by hand first with `sae TakeOff` / `sae FlyStopDefault` on the dragon. Whether
+     Starfield's flight AI sends them (gate 3) and switches the movement type stays the open question; the SFSE
+     plugin is the fallback.
+
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the same holds for a new-named graph with new structure (nodes of ours, not a retagged vanilla copy), and
