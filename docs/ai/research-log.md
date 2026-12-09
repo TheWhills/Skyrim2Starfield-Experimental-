@@ -918,3 +918,17 @@ clips installed in "S2S Magic Nodes", S2SCombat with bCastAnimations = 1; "=" he
 - Next: a cut of the clips for the upper-body layer, the arm (clavicle down) from Skyrim and the spine kept near
   Starfield's own cast pose (the open question in decisions.md 2026-12-09, now answered: the whole-body clips do not
   work as they are).
+
+## 2026-12-09 Upright casting clips in game: no hunch (retarget.upright_body)
+Test (Claude's run 15:08, coc qasmoke, third person from behind): the four right-hand clips converted again with
+hkx_to_af --upright-body (COM, pelvis, spine and legs at the Skyrim rest pose; arms, head and the rest keep their world
+rotation), same graph, tags and events.
+- **verified**: no forward lean in the charge, ready or release moves; the legs stand as before. The ready pose holds
+  the right hand raised and cocked by the shoulder; the release throws it forward, the left arm swings out; the
+  character returns to idle after.
+- **verified**: moves taken in order (Charge 15:08:05.795, Ready +0.52 s, Release on letting go), the release clip's
+  SpellFireRightHand fired the caster 0.11 s after the release event; the missile hit the crate straight ahead.
+- **verified**: replacing the .af files while the game ran was not tested (the game had been closed before the copy);
+  the clips loaded after a relaunch.
+- Not yet looked at: the moves from the side or the front (the camera stays behind the body, which turns to the aim),
+  first person, the left hand, concentration.
