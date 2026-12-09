@@ -753,21 +753,28 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * Its AnimationOffsets file is byte-identical. No output file names S2S_DragonTestIdle or S2S_Dragon_Flying.
   * The CK follows Creature_Flying's ordinary Graph Refs (the Walk / Melee clips are listed) but not a rig switch
     input's.
-* **A hand-added line works (verified, whole-body shots).** The installed dragon table was edited by hand:
-  count 34 to 35, plus `actors\s2s\dragonnimations\S2S_DragonTestIdle.af` appended. The original is in
-  `installed_before`.
+* **A hand-added line: unresolved (corrected the same day, owner watching live).** The installed dragon table was
+  edited by hand: count 34 to 35, plus `actors\s2s\dragonnimations\S2S_DragonTestIdle.af` appended. The
+  original is in `installed_before`.
   * In game: owner's save, `coc SKY_TamrielRiverwoodSpawn`, `tgm`, `tcai`, `player.placeatme 1600081B`.
-  * Views: `tcl` plus `player.setpos z` about 30 m above it (step2top_*), then from the side at about 15 m on the
-    ground (step2whole_*, step2_restore).
-  * The whole dragon lay on its belly on the ground: head down, wings flat, then wings and head raised, sinking back,
-    turning. That cycle repeated for 15 s.
-  * Without the rig branch, its idle is vanilla Idle (MTIdle_Hover, in the air). With the branch and a missing tag,
-    there would be no clip to play, so it would not animate like this. The ground get-up can only come from the new
-    tag via the hand-added line.
-  * This also settles step 1: **verified** (whole body seen), superseding the arm's-length frames.
-* So new tags for the dragon's own graph go into its set by our own tool, not the CK. The tool appends the .af
-  paths to AnimationFileDatae72916692505685073 and updates the count. Clips with event data would also need
-  AnimationOffsets entries; untested.
+  * Views: `tcl` plus `player.setpos z` about 30 m above it (step2top_*), then from the side at about 15 m
+    (step2whole_*, step2_restore).
+  * First written here as "verified: the whole dragon lay on its belly doing the get-up", from those frames.
+    **Withdrawn.** The owner, watching the game, saw it alternate between two states:
+    * a hover with the wings moving;
+    * a pose where it goes slightly back, wings outstretched and still, body still, only the head moving.
+  * The frames fit that reading: rows with wings raised and moving, rows with wings flat and still.
+  * Still wings and body with a moving head looks like a held pose plus head-tracking. That may be what a tag
+    without a playable clip does, i.e. the new tag did **not** play. The flapping hover would be other tags (walk /
+    side / back are MTIdle_Hover in dragon.json).
+  * The get-up clip itself moves the body (pushing off the ground), which the owner did not see.
+  * Not settled: what a missing tag looks like in this graph. Needed: a control (the same graph without the
+    hand-added line), and the get-up clip viewed on its own.
+  * Step 1 goes back to **supported hypothesis**: its pose reading has the same weakness. What stands is only that
+    the dragon on our graph did not fly or hover like gate 2a in combat. Even that is now in doubt, since the owner
+    saw a hover with wing movement here.
+* So far: new tags behind the rig input are not indexed by the CK (verified). Whether a hand-written
+  AnimationFileData line is enough is unresolved (above); AnimationOffsets may be needed too.
 * State after: `tcl` / `tcai` / `tgm` toggled back in the running game (dragon left placed, not saved).
   * Test graphs, clip and edited table were moved to `animinfo_stale6-12-09_dragon_tagfter_step2`. The
     original table was restored (count 34); the graphs folder is empty.
@@ -776,14 +783,16 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
 * Session notes: on the title screen, a mouse resting over the menu pins NEW, so move it away before pressing Up.
   The first console use shows the achievements prompt. Typing works while it shows, but `coc` only runs once the
   console is closed and the prompt accepted (E).
-* Next: step 3, flight and hover from DragonBehavior under the rig branch, with the table lines written by our tool.
+* Next: a discriminating test before step 3. Use idle tags whose playback is unmistakable even from a distance,
+  e.g. Idle swapped to an existing, already-indexed death clip that ends lying still, versus the new tag. Add a
+  control with the vanilla graph, and have the owner watch live rather than relying on frames alone.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the same holds for a new-named graph with new structure (nodes of ours, not a retagged vanilla copy).
   Verified so far: loading by a Graph Ref with the `<Name>` header renamed, and its clips playing (trilobite and
-  wolf, 2026-12-09), and a whole flying graph of ours for the dragon only, through Creature_Flying's rig switch,
-  with new tags in hand-written table lines (steps 1 and 2, 2026-12-09).
+  wolf, 2026-12-09). Supported, not verified: a whole flying graph of ours for the dragon only, through
+  Creature_Flying's rig switch (step 1). Unresolved: whether new tags play from hand-written table lines (step 2).
 * Whether a hand-added clip with event data also needs AnimationOffsets entries (the CK does not write them for
   tags behind the rig input).
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
