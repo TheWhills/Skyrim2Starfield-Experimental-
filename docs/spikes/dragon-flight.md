@@ -541,6 +541,14 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   files moved to C:\Modding\work\s2s\animinfo_stale\2026-12-08_newname_test. **Control (installed):** the same loose
   Critter_NonStrafing_Pathing.agx byte-identical to vanilla (ref unchanged). Trilobite moves = the new name alone
   freezes it (verified once the control passes); still = a loose override of this graph freezes on its own.
+  **Control result (owner, 2026-12-08): "it moved like it should".** **Verified:** a loose graph under a new name,
+  named only by a Graph Ref in another graph, freezes the actor; the same graph under its vanilla name plays.
+  **Supported hypothesis (code + all gate 1 results):** a Graph Ref only looks the name up among loaded graphs
+  (FUN_142216cf0); graphs are loaded by the startup listing of the graphs folder (through the file index) or on
+  demand when a set's tables name them; the listener for `- Main` archives skips `.agx`. So a new name is loaded only
+  when a table names it (our wrappers; gate1k's renamed copy, whose own children then failed). Unverified link: that
+  the startup listing misses loose files. Next: Ghidra on what feeds the index; then a startup-archive test (the
+  copy packed in an archive on sResourceArchiveList).
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
