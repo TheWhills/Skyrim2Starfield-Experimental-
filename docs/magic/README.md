@@ -240,3 +240,34 @@ spells cost star power (reason 8); the laser test spell hit where the crosshair 
   `bCastSkipChecks = 1` in the installed ini (the star power cost).
 - **Unresolved, the in-game check:** whether the casts now leave the matching hand (3rd person shows it), in 1st
   person too, and whether the game reads a loose skeleton.nif override at all.
+
+## Casting moves (2026-12-09, right hand built, not yet in game)
+
+Skyrim's right-hand fire and forget clips (mrh_precharge 4.33 s once, mrh_chargeloop 3.33 s loop, mrh_readyloop 3.83 s
+loop, mrh_release 0.83 s) are converted by `scripts/magic/cast_pack.py` (through `scripts/armor/hkx_to_af.py`, beside
+the vanilla `melee\unarmed\player\casttarget.af`, CastTarget's descriptor as the template) and played by four new
+states in `MeleeActions.agx`, copies of the vanilla CastTarget (upper-body layer, pivot to camera) without its
+BeginCastLeft, its sync group and, except on the release, its CastEnd:
+
+| state | tag | entered on | leaves |
+| --- | --- | --- | --- |
+| Charge | S2S_MRh_PreCharge | S2S_CastRightCharge (any state) | at its end, to ChargeLoop |
+| ChargeLoop | S2S_MRh_ChargeLoop | from Charge | loops |
+| Ready | S2S_MRh_ReadyLoop | S2S_CastRightReady (any state) | loops |
+| Release | S2S_MRh_Release | S2S_CastRightRelease (any state) | at its end, to IdleTimer |
+| IdleTimer | (vanilla) | S2S_CastRightStop | |
+
+The release descriptor carries SpellFireRightHand at frame 5 (Skyrim's MRh_SpellFire_Event at 0.167 s) and
+bRightHandCasting over the clip; the others carry no fire event. Tags, events and the clip list are declared in one SAM
+fragment, `Meshes\AnimTextData\Fragments\S2SMagic`.
+
+S2SCombat (`[Casting] bCastAnimations`, `fCastChargeTime`, `fCastFireTimeout`): Charge on the press, Ready once the
+caster is ready and the charge time has passed, Release on letting go of a ready spell, Stop on a cancelled cast. A
+fire and forget spell then fires when the release clip's SpellFireRightHand arrives, after the timeout, at once when the
+graph refuses the release event, or not at all if the caster already left Ready (the game fired it itself, which the
+log reports). Concentration spells get only the Charge and Stop moves for now.
+
+Open (in game): whole-body clips through the upper-body mask or a one-arm cut; whether the loop states loop; whether
+the clip's SpellFire fires the caster by itself. Next: the left hand (mlh_, with MLh_PreReady), concentration
+(Mx_PreAimedCon, the AimedConcentration loop), first person.
+

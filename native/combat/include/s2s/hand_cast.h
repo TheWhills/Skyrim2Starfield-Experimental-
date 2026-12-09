@@ -26,6 +26,13 @@ enum class CastType : int { Constant = 0, FireAndForget = 1, Concentration = 2 }
 enum class CastAction { None, Request, Fire, Interrupt };
 const char* cast_action_name(CastAction a);
 
+// The casting moves (scripts/magic/cast_pack.py states in MeleeActions.agx): the graph event the plugin sends for the
+// hand this frame, S2S_Cast<Hand><Cue>. Charge on the press, Ready once the caster is ready and the charge time has
+// passed (the caster goes to Ready at once: its charge time is skipped), Release on letting go of a ready spell (the
+// release clip's SpellFire<Hand>Hand event then fires the caster), Stop when the cast is cancelled.
+enum class AnimCue { None, Charge, Ready, Release, Stop };
+const char* anim_cue_name(AnimCue c);       // "Charge", ...
+
 // One hand. step() runs every frame with the hand's button and its caster's state:
 //  - a press with the caster idle asks for the cast (Request); holding charges it (the game counts the charge time);
 //  - fire and forget: letting go when Ready fires (Fire); letting go before Ready cancels (Interrupt);
@@ -38,11 +45,23 @@ public:
     // Requested, and the caster is still at Requested / None after `seconds`: the cast never started charging.
     bool stalled(int state, double now, double seconds = 1.0) const;
 
+    // Casting moves on: fire and forget casts wait for the release clip's SpellFire event (on_fire_event) instead of
+    // firing on the release; Fire comes when it arrives, or after fire_timeout seconds without it (no clip, the graph
+    // refused the release). If the caster leaves Ready meanwhile (the event fired it in the game itself) nothing more
+    // is asked. Concentration casts fire as before (their moves come later); they get the Charge / Stop cues only.
+    void set_animation(bool on, double charge_time = 0.5, double fire_timeout = 0.4);
+    void on_fire_event() { fire_event_ = true; }
+    AnimCue take_cue() { const AnimCue c = cue_; cue_ = AnimCue::None; return c; }
+    bool waiting_for_clip() const { return waiting_; }
+
 private:
     bool active_ = false;       // a cast asked for by this button press
     bool fired_ = false;
     bool stopped_ = false;      // Interrupt sent for this press
     double requested_at_ = 0.0;
+    bool animate_ = false, ready_cued_ = false, waiting_ = false, fire_event_ = false;
+    double charge_time_ = 0.5, fire_timeout_ = 0.4, released_at_ = 0.0;
+    AnimCue cue_ = AnimCue::None;
 };
 
 // The body turns toward the aim while a hand casts: in Skyrim's third person the caster faces the crosshair, while

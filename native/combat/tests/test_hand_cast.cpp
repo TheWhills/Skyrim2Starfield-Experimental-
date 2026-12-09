@@ -124,6 +124,80 @@ static void body_turns_toward_aim() {
     CHECK(std::fabs(t + 2.5f) < 1e-6f);
 }
 
+// Casting moves: Charge on the press, Ready after the charge time, Release on letting go; the clip's SpellFire fires.
+static void animated_release_fires_on_clip_event() {
+    HandCast h;
+    h.set_animation(true, 0.5, 0.4);
+    const auto F = CastType::FireAndForget;
+    CHECK(h.step(true, None, F, 0.0) == CastAction::Request);
+    CHECK(h.take_cue() == AnimCue::Charge);
+    CHECK(h.take_cue() == AnimCue::None);                                 // taken once
+    CHECK(h.step(true, Ready, F, 0.1) == CastAction::None);               // ready at once (charge skipped) ...
+    CHECK(h.take_cue() == AnimCue::None);                                 // ... but the charge time has not passed
+    CHECK(h.step(true, Ready, F, 0.6) == CastAction::None);
+    CHECK(h.take_cue() == AnimCue::Ready);
+    CHECK(h.step(true, Ready, F, 0.7) == CastAction::None);
+    CHECK(h.take_cue() == AnimCue::None);                                 // once
+    CHECK(h.step(false, Ready, F, 1.0) == CastAction::None);              // let go: the release clip, no fire yet
+    CHECK(h.take_cue() == AnimCue::Release);
+    CHECK(h.waiting_for_clip());
+    CHECK(h.step(false, Ready, F, 1.1) == CastAction::None);              // no Interrupt while the clip plays
+    h.on_fire_event();
+    CHECK(h.step(false, Ready, F, 1.17) == CastAction::Fire);             // the clip's SpellFire
+    CHECK(!h.waiting_for_clip());
+    CHECK(h.step(false, None, F, 1.2) == CastAction::None);
+    CHECK(!h.active());
+}
+
+static void animated_release_timeout_and_game_fire() {
+    const auto F = CastType::FireAndForget;
+    HandCast a;                                                           // no SpellFire event: fire after the timeout
+    a.set_animation(true, 0.5, 0.4);
+    a.step(true, None, F, 0.0);
+    a.step(true, Ready, F, 0.6);
+    a.step(false, Ready, F, 1.0);
+    CHECK(a.step(false, Ready, F, 1.3) == CastAction::None);
+    CHECK(a.step(false, Ready, F, 1.41) == CastAction::Fire);
+    HandCast b;                                                           // the game's own handler fired the caster
+    b.set_animation(true, 0.5, 0.4);
+    b.step(true, None, F, 0.0);
+    b.step(true, Ready, F, 0.6);
+    b.step(false, Ready, F, 1.0);
+    CHECK(b.step(false, Casting, F, 1.2) == CastAction::None);
+    CHECK(!b.waiting_for_clip());
+    CHECK(b.step(false, None, F, 1.5) == CastAction::None);
+    CHECK(!b.active());
+    HandCast c;                                                           // let go early (ready before the charge time)
+    c.set_animation(true, 0.5, 0.4);
+    c.step(true, None, F, 0.0);
+    c.take_cue();
+    CHECK(c.step(false, Ready, F, 0.2) == CastAction::None);
+    CHECK(c.take_cue() == AnimCue::Release);                              // Charge -> Release, no Ready cue
+}
+
+static void animated_tap_and_concentration() {
+    HandCast h;                                                           // a tap before the caster is ready: Stop
+    h.set_animation(true);
+    h.step(true, None, CastType::FireAndForget, 0.0);
+    h.take_cue();
+    CHECK(h.step(false, Charging, CastType::FireAndForget, 0.1) == CastAction::Interrupt);
+    CHECK(h.take_cue() == AnimCue::Stop);
+    HandCast c;                                                           // concentration fires while held, as before
+    c.set_animation(true);
+    CHECK(c.step(true, None, CastType::Concentration, 0.0) == CastAction::Request);
+    CHECK(c.take_cue() == AnimCue::Charge);
+    CHECK(c.step(true, Ready, CastType::Concentration, 0.1) == CastAction::Fire);
+    CHECK(c.step(true, Concentrating, CastType::Concentration, 0.9) == CastAction::None);
+    CHECK(c.take_cue() == AnimCue::None);                                 // no Ready / Release moves for it yet
+    CHECK(c.step(false, Concentrating, CastType::Concentration, 1.0) == CastAction::Interrupt);
+    CHECK(c.take_cue() == AnimCue::Stop);
+    HandCast off;                                                         // moves off: no cues, fire on the release
+    off.step(true, None, CastType::FireAndForget, 0.0);
+    CHECK(off.take_cue() == AnimCue::None);
+    CHECK(off.step(false, Ready, CastType::FireAndForget, 0.6) == CastAction::Fire);
+    CHECK(std::strcmp(anim_cue_name(AnimCue::Release), "Release") == 0);
+}
+
 int main() {
     names();
     fire_and_forget_charged_release();
@@ -135,6 +209,9 @@ int main() {
     concentration_released_before_ready();
     stalled_request();
     body_turns_toward_aim();
+    animated_release_fires_on_clip_event();
+    animated_release_timeout_and_game_fire();
+    animated_tap_and_concentration();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

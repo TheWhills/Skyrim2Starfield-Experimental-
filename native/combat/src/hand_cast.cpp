@@ -15,6 +15,16 @@ const char* caster_state_name(int state) {
     return state < 0 ? other[0] : other[1];
 }
 
+const char* anim_cue_name(AnimCue c) {
+    switch (c) {
+        case AnimCue::Charge: return "Charge";
+        case AnimCue::Ready: return "Ready";
+        case AnimCue::Release: return "Release";
+        case AnimCue::Stop: return "Stop";
+        default: return "None";
+    }
+}
+
 const char* cast_action_name(CastAction a) {
     switch (a) {
         case CastAction::Request: return "request";
@@ -38,17 +48,41 @@ CastAction HandCast::step(bool held, int state, CastType type, double now) {
     if (!active_) {
         if (held && idle(state)) {
             active_ = true;
-            fired_ = stopped_ = false;
+            fired_ = stopped_ = ready_cued_ = waiting_ = fire_event_ = false;
             requested_at_ = now;
+            if (animate_) cue_ = AnimCue::Charge;
             return CastAction::Request;
         }
         return CastAction::None;
     }
+    // the release clip plays: its SpellFire event (or the timeout) fires the caster, unless the game already did
+    if (waiting_) {
+        if (state != S(CasterState::Ready)) {
+            waiting_ = false;
+            fired_ = true;
+        } else if (fire_event_ || now - released_at_ >= fire_timeout_) {
+            waiting_ = false;
+            fired_ = true;
+            return CastAction::Fire;
+        }
+        if (waiting_) return CastAction::None;
+    }
     // a cast of this press is under way (or done and the button still held)
     if (state == S(CasterState::Ready) && !fired_ && !stopped_) {
         if (type == CastType::Concentration ? held : !held) {
+            if (animate_ && type != CastType::Concentration) {
+                waiting_ = true;
+                fire_event_ = false;
+                released_at_ = now;
+                cue_ = AnimCue::Release;
+                return CastAction::None;
+            }
             fired_ = true;
             return CastAction::Fire;
+        }
+        if (animate_ && !ready_cued_ && type != CastType::Concentration && now - requested_at_ >= charge_time_) {
+            ready_cued_ = true;
+            cue_ = AnimCue::Ready;
         }
     }
     if (!held) {
@@ -57,6 +91,7 @@ CastAction HandCast::step(bool held, int state, CastType type, double now) {
         const bool running = state == S(CasterState::Casting) || state == S(CasterState::Concentrating);
         if (!stopped_ && (charging || (type == CastType::Concentration && running))) {
             stopped_ = true;
+            if (animate_) cue_ = AnimCue::Stop;
             return CastAction::Interrupt;
         }
         // a tap: the caster may not show the request yet (it is read before the action runs); wait a moment so a
@@ -65,6 +100,12 @@ CastAction HandCast::step(bool held, int state, CastType type, double now) {
         if (idle(state) || state == S(CasterState::Released) || stopped_ || fired_) active_ = false;
     }
     return CastAction::None;
+}
+
+void HandCast::set_animation(bool on, double charge_time, double fire_timeout) {
+    animate_ = on;
+    charge_time_ = charge_time;
+    fire_timeout_ = fire_timeout;
 }
 
 bool HandCast::stalled(int state, double now, double seconds) const {

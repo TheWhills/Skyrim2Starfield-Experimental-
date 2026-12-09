@@ -69,6 +69,9 @@ struct Settings {
     bool cast_no_hand_action = true;                // the player's hand casts send no ActionLeft/RightAttack (block, punch)
     int cast_log = 400;                             // log lines at most
     float cast_turn_rate = 12.0f;                   // the body turns to the camera's aim while a hand casts (0 = off)
+    bool cast_animations = true;                    // the casting moves (S2S_Cast<Hand><Cue> events, scripts/magic/cast_pack.py)
+    float cast_charge_time = 0.5f;                  // seconds of charge move before the ready move
+    float cast_fire_timeout = 0.4f;                 // seconds the release waits for the clip's SpellFire before firing
 };
 
 class Plugin {
@@ -120,6 +123,7 @@ private:
 
     // hand casting (index 0 left, 1 right = the game's casting sources)
     combat::HandCast hands_[2];
+    std::atomic_bool cast_fire_event_[2] = {false, false};   // SpellFireLeftHand / RightHand seen (any thread)
     std::atomic_bool cast_held_[2] = {false, false};
     std::atomic_bool cast_pressed_{false};               // a cast key went down: the spell slots go to the log
     int cast_state_[2] = {-2, -2};

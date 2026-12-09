@@ -159,14 +159,22 @@ void Plugin::LoadSettings(const std::string& ini_path) {
     settings_.cast_skip_checks = to_int(cast, "bcastskipchecks", 0) != 0;
     settings_.cast_no_hand_action = to_int(cast, "bcastnohandaction", 1) != 0;
     settings_.cast_log = to_int(cast, "icastlog", settings_.cast_log);
-    if (auto it = cast.find("fcastturnrate"); it != cast.end() && !it->second.empty()) {
-        try { settings_.cast_turn_rate = std::stof(it->second); } catch (...) { REX::WARN("[Casting] fCastTurnRate = {}: not a number", it->second); }
-    }
+    auto cast_float = [&](const char* key, float& out) {
+        if (auto it = cast.find(key); it != cast.end() && !it->second.empty()) {
+            try { out = std::stof(it->second); } catch (...) { REX::WARN("[Casting] {} = {}: not a number", key, it->second); }
+        }
+    };
+    cast_float("fcastturnrate", settings_.cast_turn_rate);
+    cast_float("fcastchargetime", settings_.cast_charge_time);
+    cast_float("fcastfiretimeout", settings_.cast_fire_timeout);
+    settings_.cast_animations = to_int(cast, "bcastanimations", 1) != 0;
+    for (auto& h : hands_) h.set_animation(settings_.cast_animations, settings_.cast_charge_time, settings_.cast_fire_timeout);
     if (settings_.cast_probe)
-        REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own), skip checks {}, hand actions {}, body turn rate {}",
+        REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own), skip checks {}, hand actions {}, body turn rate {}, moves {} (charge {} s, fire wait {} s)",
                   settings_.cast_key[0], settings_.cast_key[1], settings_.cast_spell[0], settings_.cast_spell[1],
                   settings_.cast_skip_checks ? "on" : "off", settings_.cast_no_hand_action ? "off" : "sent",
-                  settings_.cast_turn_rate);
+                  settings_.cast_turn_rate, settings_.cast_animations ? "on" : "off", settings_.cast_charge_time,
+                  settings_.cast_fire_timeout);
 
     const auto lk = combat::ini_section(ini, "Lock");
     LockSettings ls;
@@ -475,6 +483,8 @@ void Plugin::OnAnimEvent(std::string_view tag, std::string_view payload) {
             REX::INFO("anim event: '{}' payload '{}'", tag, payload);
         }
         cmds = controller_.on_anim_event(tag, payload, game::Now());
+        if (tag == "SpellFireLeftHand") cast_fire_event_[0] = true;      // the release clip's fire (TickCasting)
+        if (tag == "SpellFireRightHand") cast_fire_event_[1] = true;
         if (tag == "weaponDraw" || tag == "weaponSheathe" || tag == "UnequipComplete" || tag == "BeginWeaponDraw")
             follow_invalid_ = true;                   // the weapon's 3D may be rebuilt
         if (tag == "weaponDraw" || tag == "weaponSheathe" || tag == "UnequipComplete" || tag == "BeginWeaponDraw")
@@ -1013,7 +1023,23 @@ void Plugin::TickCasting(double now) {
             cast_stall_logged_[i] = true;
             continue;
         }
+        const bool was_waiting = hands_[i].waiting_for_clip();
+        if (cast_fire_event_[i].exchange(false) && was_waiting) {
+            hands_[i].on_fire_event();
+            CastLog(std::format("{} hand: the release clip's SpellFire{}Hand arrived", hand_name[i], i ? "Right" : "Left"));
+        }
         const auto action = hands_[i].step(held, c.ok ? c.state : 0, static_cast<combat::CastType>(type), now);
+        if (was_waiting && !hands_[i].waiting_for_clip() && action == combat::CastAction::None)
+            CastLog(std::format("{} hand: the caster left Ready during the release clip ({}): the game fired it itself",
+                                hand_name[i], combat::caster_state_name(c.ok ? c.state : -1)));
+        if (const auto cue = hands_[i].take_cue(); cue != combat::AnimCue::None) {
+            const auto ev = std::format("S2S_Cast{}{}", i ? "Right" : "Left", combat::anim_cue_name(cue));
+            const bool taken = game::SendEvent(ev);
+            CastLog(std::format("{} hand move {}: {} {}", hand_name[i], combat::anim_cue_name(cue), ev,
+                                taken ? "taken by the graph" : "not taken"));
+            // no release move (no clip for this hand, or the graph refused it): fire now instead of waiting
+            if (cue == combat::AnimCue::Release && !taken) hands_[i].on_fire_event();
+        }
         if (action == combat::CastAction::Request) cast_stall_logged_[i] = false;
         if (action != combat::CastAction::None) {
             const int code = action == combat::CastAction::Request ? 1 : action == combat::CastAction::Fire ? 2 : 3;
