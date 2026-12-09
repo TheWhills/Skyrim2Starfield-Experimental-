@@ -3440,7 +3440,7 @@ texture (drops Skyrim's albedo factor).
   the brow colour as Skyrim's absolute texture x tint (every brow came out black); the hair colour name (too light,
   the owner's report).
 
-## 2026-12-09 — Hand-casting animation: own states in MeleeActions, own events and tags through SAM (Claude)
+## 2026-12-09: hand-casting animation: own states in MeleeActions, own events and tags through SAM (Claude)
 - Decision: the casting moves are new states in MeleeActions.agx (copies of the vanilla CastTarget: upper-body layer,
   Should Pivot to Camera, SyncCastPower), per hand charge / ready / release (and concentration later), playing Skyrim's
   converted mlh_* / mrh_* clips under new tags, entered on new S2S_ events that S2SCombat sends from the caster's state.
