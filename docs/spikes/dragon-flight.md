@@ -543,6 +543,7 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   freezes it (verified once the control passes); still = a loose override of this graph freezes on its own.
   **Control result (owner, 2026-12-08): "it moved like it should".** **Verified:** a loose graph under a new name,
   named only by a Graph Ref in another graph, freezes the actor; the same graph under its vanilla name plays.
+  (Narrowed by the header test below: only while the copy's `<Name>` header still names the vanilla file.)
   **Supported hypothesis (code + all gate 1 results):** a Graph Ref only looks the name up among loaded graphs
   (FUN_142216cf0); graphs are loaded by the startup listing of the graphs folder (through the file index) or on
   demand when a set's tables name them; the listener for `- Main` archives skips `.agx`. So a new name is loaded only
@@ -574,10 +575,34 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   check: the same renamed child, named in the CK tables as well, for example by its own ClipGeneratorData /
   AnimEventInfo entry. Undone: ini identical to its backup. The archive and the override are in
   `2026-12-08_newname_test\after_archive_test`; the graphs folder holds no critter override.
+  **Correction (same day):** that table check does not exist. Each set's AnimationOffsets names exactly one graph,
+  the set's own (V5, one length-prefixed graph path, then its clip entries; verified on
+  6651465342780878516, Critter / Critter_NonStrafing). The root's AnimEventInfo / ClipGeneratorData 4632244 do not
+  name Pathing or IdleLocomotion either. So no table names any vanilla child graph. The "table" hypothesis above is
+  withdrawn. A confound both earlier tests shared: the renamed copy was byte-identical, so its `<Name>` header still
+  read `...\Graphs\Critter_NonStrafing_IdleLocomotion.agx`.
+* **Header test (2026-12-09, run by Claude; owner: "yes"):** the same loose pair as the first new-name test, but the
+  copy's line 2 changed to `<Name>Data\Meshes\AnimTextData\Tables\Graphs\S2S_Test_IdleLocomotion.agx</Name>`. It is
+  the only changed line (54950 -> 54939 bytes), with no archive, no ini change and no CK run. Same save and the same
+  `player.placeatme 2C180F`. (The game asked about a different Creations load order this time; Claude chose
+  "Current", which keeps the MO2 order.) **Result: the trilobite walks.** In an 8-shot burst 1.2 s apart it lies flat
+  in its normal pose, turns and walks out of frame within about 4 s (scratch n_sheet.png).
+  **Verified:** a new-named graph named only by a Graph Ref loads and plays, loose, when its `<Name>` header names
+  its own file. With the header still naming the vanilla file it freezes. **Correction:** the earlier "verified: a
+  loose graph under a new name ... freezes" holds only for a copy whose header was not renamed. The archive test's
+  conclusion (archive vs loose is not the cause) stands, for the same reason. **Supported hypothesis (not traced in
+  code):** the game registers a loaded graph under its `<Name>` header, not its file name, and a Graph Ref looks up
+  that map (FUN_142216cf0). graph_fork already renames the header, so gate 1's freezes are not explained by this.
+  They had other causes: the renamed roots (roots are fixed) and gate1k's set table.
+  **What it opens:** the dragon's own graph can be new-named files, referenced by a Graph Ref from a loose override
+  of a vanilla graph (as Pathing here), as long as each header names its file. Not yet shown: that the copy's own
+  content plays. It was byte-identical to vanilla apart from the header, so a moving trilobite cannot tell.
+  Cheapest check: the same pair with the copy's WalkForward / RunForward retagged to an unmistakable clip. Test
+  files moved to `2026-12-08_newname_test\after_name_test`; the graphs folder holds no critter override.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
-* Whether a new .agx graph name loads when the CK tables name it as a child, not only as a root. A Graph Ref
-  alone is not enough, loose or archived (verified, 2026-12-08/09).
+* Whether a new-named child graph's own content plays. That it loads by a Graph Ref, loose, with its `<Name>`
+  header renamed is verified (2026-12-09); the copy tested was vanilla content.
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
 * How big actors path and collide (the capsule from the skeleton shell; shared with the ground dragon).
