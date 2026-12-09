@@ -224,6 +224,11 @@ class BuildScriptTests(unittest.TestCase):
         self.assertIn(r'& python -I scripts\npc\refresh_town_voices.py --face "$face\S2SFaceTest.esm" --mods $mods '
                       r'--starfield $SF @townPlugins', ps)
         self.assertLess(ps.index(r"scripts\npc\refresh_town_npcs.py"), ps.index(r"scripts\npc\refresh_town_voices.py"))
+        # 2026-12-09: and again over the towns this run built (3c runs before 4b: the four rebuilt cities' voice files
+        # stayed under older voice types)
+        tail = ps[ps.index("$built += \"Skyrim$t.esm\""):]
+        self.assertIn(r'& python -I scripts\npc\refresh_town_voices.py --face "$face\S2SFaceTest.esm" --mods $mods '
+                      r'--starfield $SF @builtPlugins', tail)
         self.assertLess(ps.index(r"scripts\npc\skyrim_voice.py"), ps.index(r"scripts\npc\face_fit.py"))
         self.assertIn("(@($voiceDone) + $voiceNew | Select-Object -Unique)", ps)
         self.assertIn("--voice-lines $voiceDir", ps)

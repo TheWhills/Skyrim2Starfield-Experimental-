@@ -415,6 +415,15 @@ foreach ($t in $Towns) {
     }
     $built += "Skyrim$t.esm"
 }
+# 4c. the towns just built: their voiced lines under the voice type each speaker has (2026-12-09: Solitude, Windhelm,
+# Riften and Markarth rebuilt in one run packed 88-114 files each under older voice types; 3c runs before 4b, so its
+# voice refresh never saw the new builds. refresh_town_voices.py --check over all 33 town plugins: only those four)
+$builtPlugins = @($built | ForEach-Object { "$SF\Data\$_" } | Where-Object { Test-Path $_ })
+if ($builtPlugins.Count -gt 0) {
+    Step "4c. the towns just built: voiced lines under their speakers' voice types"
+    & python -I scripts\npc\refresh_town_voices.py --face "$face\S2SFaceTest.esm" --mods $mods --starfield $SF @builtPlugins
+    if ($LASTEXITCODE -ne 0) { Fail "refresh_town_voices (4c)" }
+}
 Times
 if ($built.Count -gt 0) {
     Write-Host "`nDone. In MO2: refresh (F5); $($built -join ', ') ticked, the cities after SkyrimWhiterun.esm. In game: Riverwood (coc SKY_TamrielRiverwoodSpawn), each city through its gate." -ForegroundColor Green

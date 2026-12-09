@@ -810,3 +810,22 @@ her trade line but nothing else.
   faces, guards and voice files up to date, their install manifests matching.
 - **Unresolved:** in game (MO2: tick SkyrimDawnstar.esm); whether walking into a mine entrance loads the mine
   (Starfield's trigger size for AutoloadDoor_Cave is not known offline).
+
+## 2026-12-09: every town on the open map, and the cities' small talk (owner: "go ahead and do the others")
+- **Built and installed (Starfield closed):** whiterun_npcs.ps1 -Town with 22 towns in one run, 13,738 s (face_fit
+  4,298 s, the 22 town plugins 7,374 s). New: SkyrimWinterhold / Falkreath / Morthal / DragonBridge / Rorikstead /
+  Ivarstead / Karthwasten / ShorsStone / Kynesgrove / DarkwaterCrossing / Stonehills / SoljundsSinkhole / OldHroldan /
+  HeartwoodMill / AngasMill / HalfMoonMill / MixwaterMill / LeftHandMine.esm; Solitude, Windhelm, Riften, Markarth
+  rebuilt for their small talk (36 / 24 / 48 / 24 topics; they had 0). Exterior doors: every one linked except one
+  each in Falkreath, Morthal and the cities (as Dawnstar's jail door); 6 walk-in mine entrances (Karthwasten 2,
+  Shor's Stone, Darkwater Crossing, Stonehills, Soljund's Sinkhole 1 each).
+- **Verified:** refresh_town_npcs.py --check over all 33 installed Skyrim / FO4Port plugins: every face NPC and guard
+  up to date. Each town's install manifest (*.deploy.json) matches its files by sha256; the terrain plugins differ from
+  theirs by design (step 5 hides statics in place, recorded under "hide").
+- **Verified, fixed:** refresh_town_voices.py --check found 88 / 96 / 114 / 104 voice files of Solitude / Windhelm /
+  Riften / Markarth under older voice types: whiterun_npcs.ps1 runs that refresh in 3c, before the towns are built
+  (4b). Moved (all under their speakers' types after), and the script now runs it again over the towns it built (4c).
+  The open towns had none to move.
+- **Unresolved:** face_fit cannot fit the Argonians' FaceGen heads (1,219 vertices against the base head's 898 / 996):
+  Gulum-Ei, Madesi, Jaree-Ra, Talen-Jei, Wujeeta, Keerava, Teeba-Ei (the beast-race work). Nothing in game yet: tick
+  the 18 new plugins in MO2.
