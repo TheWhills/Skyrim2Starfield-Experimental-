@@ -18,24 +18,26 @@ from test_fo4land import grup, rec  # noqa: E402
 from test_skyrim_interior import PERSISTENT, interior, ref, xtel, z  # noqa: E402
 import test_skyrimnavmesh  # noqa: E402
 
-WALL, BARREL, DOOR_B, NPC_B = 0x100, 0x101, 0x120, 0x130
+WALL, BARREL, DOOR_B, NPC_B, AUTO_B = 0x100, 0x101, 0x120, 0x130, 0x121
 INN, CELLAR, CRYPT, HOUSE = 0x2000, 0x2100, 0x2200, 0x2300
 INN_OUT, INN_DOWN, CELLAR_UP, CELLAR_DOWN, CRYPT_UP, HOUSE_OUT, WORLD_INN, WORLD_HOUSE = (
     0x3001, 0x3002, 0x3101, 0x3102, 0x3201, 0x3301, 0x4001, 0x4002)
 
 
-def door(fid, to, pos, flags=0):
-    return ref(fid, DOOR_B, pos, flags=PERSISTENT | flags, extra=[xtel(to, (pos[0] + 50.0, pos[1], pos[2]))])
+def door(fid, to, pos, flags=0, base=DOOR_B, rot=(0.0, 0.0, 0.0)):
+    return ref(fid, base, pos, rot=rot, flags=PERSISTENT | flags, extra=[xtel(to, (pos[0] + 50.0, pos[1], pos[2]))])
 
 
-def build(city=False, house_door_disabled=False):
+def build(city=False, house_door_disabled=False, walk_in=False):
     """Riverwood-like: the inn (door out, door down to the cellar), the cellar (up, down to a crypt), the crypt (up),
     a house reached only from the worldspace. Inn and cellar navmeshes. city: the house's outside door stands in a
     second world, CityWorld (a walled city's own worldspace), not in Tamriel."""
     tes4 = rec(b"TES4", 0, [(b"HEDR", struct.pack("<fII", 1.71, 0, 0x800))])
     stat = grup(b"STAT", 0, [rec(b"STAT", WALL, [(b"EDID", z("WRInnWall01")), (b"MODL", z("Architecture\\WRInnWall01.nif"))]),
                              rec(b"STAT", BARREL, [(b"EDID", z("Barrel01")), (b"MODL", z("Clutter\\Barrel01.nif"))])])
-    doors = grup(b"DOOR", 0, [rec(b"DOOR", DOOR_B, [(b"EDID", z("WRDoor01")), (b"MODL", z("Architecture\\WRDoor01.nif"))])])
+    doors = grup(b"DOOR", 0, [rec(b"DOOR", DOOR_B, [(b"EDID", z("WRDoor01")), (b"MODL", z("Architecture\\WRDoor01.nif"))]),
+                              rec(b"DOOR", AUTO_B, [(b"EDID", z("AutoLoadDoor01")), (b"MODL", z("AutoLoadMarker01.nif")),
+                                                    (b"FNAM", b"\x02")])])
     nav = lambda fid, cell: rec(b"NAVM", fid, [(b"NVNM", test_skyrimnavmesh.skyrim_nvnm(cell=cell))])
     inn = interior(INN, "RiverwoodInn", [ref(0x2001, WALL, (0.0, 0.0, 0.0)), door(INN_OUT, WORLD_INN, (0.0, 0.0, 0.0)),
                                          door(INN_DOWN, CELLAR_UP, (300.0, 0.0, 0.0)), nav(0x2007, INN),
@@ -51,7 +53,10 @@ def build(city=False, house_door_disabled=False):
     wrld = rec(b"WRLD", 0x3C, [(b"EDID", z("Tamriel"))])
     pcell = rec(b"CELL", 0x3D, [(b"DATA", b"\x02\x00")])
     house_door = door(WORLD_HOUSE, HOUSE_OUT, (5400.0, 6000.0, 700.0), 0x800 if house_door_disabled else 0)
-    tamriel = [door(WORLD_INN, INN_OUT, (5000.0, 6000.0, 700.0))] + ([] if city else [house_door])
+    # walk_in: the inn's outside door is a walk-in load door (Skyrim's AutoLoadDoor01: a mine entrance)
+    inn_door = (door(WORLD_INN, INN_OUT, (5000.0, 6000.0, 700.0), base=AUTO_B, rot=(0.0, 0.0, 1.25)) if walk_in
+                else door(WORLD_INN, INN_OUT, (5000.0, 6000.0, 700.0)))
+    tamriel = [inn_door] + ([] if city else [house_door])
     world = [wrld, grup(0x3C, 1, [pcell, grup(0x3D, 6, [grup(0x3D, 8, tamriel)])])]
     if city:
         world += [rec(b"WRLD", 0x50, [(b"EDID", z("CityWorld"))]),
@@ -214,6 +219,29 @@ class BatchTests(unittest.TestCase):
             ext = {d["src"]: d for d in skyriminterior.exterior_doors(src, exports)}
         self.assertTrue(ext["004002:Skyrim.esm"]["disabled"])
         self.assertNotIn("disabled", ext["004001:Skyrim.esm"])
+
+    def test_walk_in_exterior_door(self):
+        # 2026-12-08 (Dawnstar's mines): a walk-in load door outside (DOOR FNAM Automatic) carries its Skyrim spot, so
+        # PluginSpike places Starfield's own walk-in door there; an ordinary one does not
+        esm = os.path.join(self.tmp.name, "Mine.esm")
+        with open(esm, "wb") as f:
+            f.write(build(walk_in=True))
+        with fo4land.Plugin(esm) as p:
+            src = self.source(p)
+            self.assertEqual(src.auto_door_bases(), {AUTO_B})
+            exports = [src.export(n) for n in ("RiverwoodInn", "RiverwoodHouse")]
+            ext = {d["src"]: d for d in skyriminterior.exterior_doors(src, exports)}
+        self.assertEqual(ext["004001:Skyrim.esm"]["auto"], {"pos": [5000.0, 6000.0, 700.0], "rot": [0.0, 0.0, 1.25],
+                                                            "scale": 1.0})
+        self.assertNotIn("auto", ext["004002:Skyrim.esm"])
+        with fo4land.Plugin(self.esm) as p:
+            src = self.source(p)
+            exports = [src.export("RiverwoodInn")]
+            self.assertNotIn("auto", skyriminterior.exterior_doors(src, exports)[0])
+        with open(os.path.join(ROOT, "dotnet", "PluginSpike", "Program.cs"), encoding="utf-8") as fh:
+            cs = fh.read()
+        self.assertIn("var autoloadDoorCave = new FormKey(sfEsm, 0x24F9CE);", cs)
+        self.assertIn('else if (d.TryGetProperty("auto", out var au)) wantAuto.Add(', cs)
 
     def test_batch_navmesh_cut_uses_the_whole_batch(self):
         with fo4land.Plugin(self.esm) as p:

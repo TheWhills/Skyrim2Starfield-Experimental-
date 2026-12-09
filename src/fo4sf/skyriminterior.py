@@ -260,6 +260,9 @@ def list_interiors(esm: str) -> list:
     return sorted(out, key=lambda c: c["edid"].lower())
 
 
+AUTOMATIC_DOOR = 0x02                     # DOOR FNAM flag: a walk-in load door (Skyrim and Starfield, xEdit)
+
+
 def _xtel(data):
     """(destination door fid, position, rotation, flags) of a reference's XTEL, or None. Skyrim and Starfield share
     the layout (door, pos 3f, rot 3f, flags u32: no alarm / no load screen / relative position; xEdit)."""
@@ -289,6 +292,8 @@ class Source:
         self._doors = None
         self.door_world = {}                      # worldspace door fid -> its world's fid (filled by doors())
         self.door_disabled = set()                # worldspace doors Skyrim places Initially Disabled (filled by doors())
+        self.door_ref = {}                        # worldspace door fid -> (base fid, pos, rot, scale) (filled by doors())
+        self._auto_bases = None
         self.worlds = {}                          # lower world EditorID -> world fid (filled by doors())
         self._templates = None
         self._imgs = None
@@ -429,6 +434,8 @@ class Source:
                     if x:
                         found[fid] = (None, x)
                         self.door_world[fid] = world
+                        r = skyrimrefs._parse_ref(fo4land.record_data(p.buf, off))
+                        self.door_ref[fid] = (r["base"], r["pos"], r["rot"], r["scale"])
                         if flags & skyrimrefs.DISABLED:
                             self.door_disabled.add(fid)
         rng = p.top_group(b"WRLD")
@@ -442,6 +449,21 @@ class Source:
                         found[fid] = (cfid, x)
         self._doors = found
         return found
+
+    def auto_door_bases(self) -> set:
+        """{DOOR fid} of the walk-in load doors: DOOR records with FNAM's Automatic flag (0x02; Skyrim's
+        AutoLoadDoor01, verified: FNAM 02, model AutoLoadMarker01.nif)."""
+        if self._auto_bases is None:
+            self._auto_bases = set()
+            rng = self.p.top_group(b"DOOR")
+            for typ, off, flags, fid in (fo4land.iter_items(self.p.buf, *rng) if rng else ()):
+                if typ == "GRUP" or flags & skyrimrefs.DELETED:
+                    continue
+                fn = next((d for sig, d in fo4land.iter_subrecords(fo4land.record_data(self.p.buf, off))
+                           if sig == b"FNAM" and len(d) >= 1), None)
+                if fn is not None and fn[0] & AUTOMATIC_DOOR:
+                    self._auto_bases.add(fid)
+        return self._auto_bases
 
     def connected(self, start: str, depth: int) -> list:
         """EditorIDs of the interior cells reachable from `start` through at most `depth` interior-to-interior load
@@ -690,7 +712,10 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
     --interiors places these as load doors; PluginSpike (EXTERIOR_DOORS) sets their teleports. `world` (an EditorID):
     only that worldspace's doors (a city's interiors: not the Tamriel doors that lead into the same cells).
     "disabled": True when Skyrim places the door Initially Disabled (2026-12-08: Riften's Ratway porthole into the
-    Thieves Guild, 02D2DD, opened by a quest); PluginSpike leaves it closed, as a new game shows it."""
+    Thieves Guild, 02D2DD, opened by a quest); PluginSpike leaves it closed, as a new game shows it.
+    "auto": {"pos", "rot", "scale"} (Skyrim units, radians) when the door is a walk-in load door (Source.auto_door_bases;
+    2026-12-08: Dawnstar's two mines, AutoLoadDoor01 at their entrances): an invisible marker the exterior conversion
+    leaves out, so PluginSpike places Starfield's own walk-in door at this spot instead of overriding one."""
     where = {r["formkey"]: e["cell"] for e in exports for r in e["refs"] if r["type"] == "Door"}
     doors = src.doors()
     wfid = src.worlds.get(world.lower()) if world else None
@@ -706,6 +731,9 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
                         "teleport": {"door": dest, "cell": where[dest], "pos": x[1], "rot": x[2], "flags": x[3]}})
             if fid in src.door_disabled:
                 out[-1]["disabled"] = True
+            ref = src.door_ref.get(fid)
+            if ref and ref[0] in src.auto_door_bases():
+                out[-1]["auto"] = {"pos": ref[1], "rot": ref[2], "scale": ref[3]}
     return out
 
 
