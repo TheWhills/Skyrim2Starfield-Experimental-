@@ -167,6 +167,13 @@ class Profile:
     template_clips: bool = True      # add TEMPLATE_CLIPS after the profile's own
     ai: Dict[str, int] = field(default_factory=dict)       # AIDT fields set on the NPC (AI_FIELDS); others kept
     factions: Optional[List[str]] = None  # Starfield FACT EditorIDs replacing the NPC's; None keeps the borrowed ones
+    # clips under tags of our own, no vanilla descriptor of the template has: (tag, vanilla descriptor whose .afx is
+    # copied under the tag, Skyrim clip); only a graph of ours plays them (rig_graph), and the CK does not index them
+    # (scripts/npc/animinfo_add_clips.py adds their table lines)
+    own_clips: List[Tuple[str, str, str]] = field(default_factory=list)
+    # a branch of our own behind the template graph's rig switch (graph_fork.add_rig_input, flight_graph):
+    # {"graph": vanilla graph, "name": our copy, "bank_blend" / "pitch_blend": node paths, "flight": {tag: sets}}
+    rig_graph: Dict = field(default_factory=dict)
     notes: str = ""
 
     @property
@@ -218,12 +225,32 @@ def from_dict(d: Dict) -> Profile:
     if bad:
         raise ValueError(f"{d.get('name')}: ai fields {bad} (have {sorted(AI_FIELDS)}, 0-255)")
     factions = d.get("factions")
+    own_clips = []
+    for e in d.get("own_clips", []):
+        if len(e) != 3 or not all(isinstance(x, str) and x for x in e):
+            raise ValueError(f"{d.get('name')}: own clip {e!r} is not [tag, vanilla descriptor, Skyrim clip]")
+        own_clips.append((e[0], e[1].lower(), e[2]))
+    tags = [t.lower() for t, _l, _c in own_clips]
+    if len(set(tags)) != len(tags):
+        raise ValueError(f"{d.get('name')}: an own clip tag is given twice")
+    rig_graph = dict(d.get("rig_graph") or {})
+    if rig_graph:
+        need = ["graph"] + (["bank_blend", "pitch_blend"] if rig_graph.get("flight") else [])
+        missing = [k for k in need if not rig_graph.get(k)]
+        if missing:
+            raise ValueError(f"{d.get('name')}: rig_graph lacks {missing}")
+        known = set(tags) | {c[0].lower() for c in clips}
+        unknown = sorted({t for sets in (rig_graph.get("flight") or {}).values() for s in sets for t in s
+                          if t.lower() not in known})
+        if unknown:
+            raise ValueError(f"{d.get('name')}: rig_graph plays {unknown}, neither an own clip nor a mapped descriptor")
     return Profile(name=d["name"].lower(), display=d.get("display", d["name"].title()), template=d["template"],
                    form_slot=int(d["form_slot"]), skyrim=dict(d.get("skyrim", {})), clips=clips,
                    mirrored=_pairs(d.get("mirrored")), deaths=_pairs(d.get("deaths"), int),
                    death_droop=_pairs(d.get("death_droop"), float), ragdoll_kg=d.get("ragdoll_kg"),
                    template_clips=bool(d.get("template_clips", True)), ai=ai,
-                   factions=None if factions is None else [str(f) for f in factions], notes=d.get("notes", ""))
+                   factions=None if factions is None else [str(f) for f in factions], own_clips=own_clips,
+                   rig_graph=rig_graph, notes=d.get("notes", ""))
 
 
 def load(path: str) -> Profile:

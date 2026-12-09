@@ -811,6 +811,65 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   e.g. Idle swapped to an existing, already-indexed death clip that ends lying still, versus the new tag. Add a
   control with the vanilla graph, and have the owner watch live rather than relying on frames alone.
 
+## Step 3, Skyrim's flight blends in our graph (2026-12-09, owner: "just go to step 3")
+* **Skyrim's cruise** (dragonbehavior.hkx, BHR_Flight_Default_Cruise; verified, read from the file): a state machine
+  Flap / Glide / Feather, switched by the events Flap / Glide / Feather that Skyrim's AI sends.
+  * Flap: a blend on FlightPitchBlend of a TurnDeltaDamped blend (MTBankRight / MTFastForward_Flap / MTBankLeft) and
+    the climb set (MTAscend_ClimbBankRight / MTAscend_Climb / MTAscend_ClimbBankLeft).
+  * Glide: the same on the glide set (MTForward_GlideBankRight / MTForward_Glide / MTForward_GlideBankLeft) and the
+    dive set (MTDescend_DiveBankRight / MTDescend_Dive / MTDescend_DiveBankLeft).
+  * Feather: MTFeatherSlow and its banks. Hurt variants on iInjured. A neck state machine (shouts, roar) over all.
+* **Starfield's flyer** (Creature_Flying.agx; verified, read from the file): one forward clip, with turning, leaning
+  and pitch laid over it as additive layers.
+  * Locomotion: Speed blends Walk (graph ref Creature_Flying_Walk) and Run. Run merges a bUseSoaring switch
+    (RunForward, or a state machine alternating RunForward / SoarForward on timers), the start clips and a
+    Direction blend.
+  * An additive pitch blend on VerticalDirection (PitchUp / None / PitchDown) is merged on top.
+  * Pathing merges an additive lean on TurnDeltaSmoothed (-90..90: LeanRight / None / mirrored LeanRight) and
+    additive turns on NPCHeadingOffset.
+  * The dragon's additive slots hold the rest pose (gate 2: a full Skyrim pose added on the hover broke the wings),
+    so in game those layers add nothing. That is why the dragon flew straight-winged into turns.
+* **Mapping:** Skyrim's full-pose form, driven by the variables Starfield's graph already reads. They are assumed to
+  be the ones the flight AI sets; only the game can show it.
+  * TurnDeltaSmoothed takes the place of TurnDeltaDamped, with the bank clips in the vanilla lean blend's order
+    (right input first).
+  * VerticalDirection takes the place of FlightPitchBlend: dive / level / climb on the "Up and Down" blend's
+    DownFull / Middle / UpFull.
+  * RunForward is the flap; SoarForward is the glide. Both dive and climb the same way (Skyrim's glide has no climb;
+    a climbing glider flaps).
+* **Built** (offline):
+  * `flight_graph.flight_graph` replaces every unmirrored RunForward and SoarForward animation node in our copy
+    (three places: Locomotion's Run, and the flap and soar states of its state machine) with an embedded blend tree.
+    The tree holds three bank blends (copies of Pathing's lean blend) and a pitch blend over them (a copy of
+    Locomotion's "Up and Down" blend), and the pitch blend is its output.
+  * The replacement is a single node, so no index or link elsewhere changes. The vanilla blend curves are kept
+    (lean: full bank at +-90 with a narrow dead zone).
+  * `graph_fork.add_rig_input` gives Creature_Flying the dragon's rig input (step 1's change, now in the build).
+  * dragon.json `own_clips`: 10 clips under tags of our own (S2S_FlapBankRight, S2S_Dive, ...). The climb and flap
+    banks copy RunForward's descriptor, the dive and glide ones SoarForward's (full-body; the Pitch / Lean / Turn
+    descriptors are additive, and the build refuses those).
+  * `rig_graph` applies the graph in every own-race build.
+  * `scripts/npc/animinfo_add_clips.py` adds the 10 table lines the CK skips (step 2's hand edit, as a tool that
+    backs the table up first). It must be run after every GenerateAnimInfo run.
+  * Tests: test_flight_graph, test_animfiledata, and new cases in test_graph_fork / test_creature_profile /
+    test_creature_build (all synthetic).
+* **Build and install:**
+  * `creature_build --own-race --all` ran into `C:\Modding\work\s2s\creatures_step3` (3 min 45 s). The dragon has 35
+    mapped clips plus the 10 own clips: 31 frames for the flap banks, 41 for the rest. None carries events, so
+    AnimationOffsets does not come up for these clips.
+  * Compared with the installed "S2S Creatures": the dragon's plugin entry and its 35 clips are identical. The
+    plugin's chicken / wolf entries differ (the installed one keeps gate 1's wrapper graphs for chicken, chickenb,
+    chickenc, wolfb and wolfc, which this build had no `--own-graph` for).
+  * So only the 20 new clip files, the two graphs (creature_flying.agx with the rig input, s2s_dragon_flying.agx)
+    and the dragon's report were installed. The installed plugin was kept.
+  * `animinfo_add_clips.py` added the 10 lines to set 14572916692505685073 (34 -> 44 clips).
+  * Originals are in `animinfo_stale\2026-12-09_step3` (the old report, and `table_before\`).
+* What the in-game test asks: does the dragon bank into turns, climb and dive with Skyrim's clips? Or does it hold a
+  pose, freeze, or bank the wrong way (a sign error in the right-first order)? It is not run yet; the owner is asked
+  first.
+* After this: hover turns (3b). Our own full-body clips for MTFlightHoverTurnLeft90 / Right90, in place of the
+  additive NPCHeadingOffset turns (graph_fork.unmirror is ready for the left clip).
+
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
 * Whether the same holds for a new-named graph with new structure (nodes of ours, not a retagged vanilla copy).
@@ -820,5 +879,8 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   crash get-up in place of the idle).
 * Whether a hand-added clip with event data also needs AnimationOffsets entries (the CK does not write them for
   tags behind the rig input).
+* Step 3: whether the flight AI sets TurnDeltaSmoothed and VerticalDirection for the dragon in the ranges the
+  copied blends expect (-90..90, -1..1), which sign of TurnDeltaSmoothed is a right turn, and whether embedded blend
+  trees of ours inside Locomotion and its state machine play.
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
 * How big actors path and collide (the capsule from the skeleton shell; shared with the ground dragon).

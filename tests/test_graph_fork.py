@@ -142,5 +142,79 @@ class GraphForkTests(unittest.TestCase):
             creature_race.set_graphs(subs[:1], G.record_paths(mapping))
 
 
+NL = "\r\n"
+
+
+def _anim(tag, mirror):
+    return (f"<node>{NL}\t<node_type>NT_ANIMATION_NODE</node_type>{NL}\t<property_sheet>{NL}"
+            + ROW.format("TagName", tag) + ROW.format("Mirror", mirror) + f"\t</property_sheet>{NL}</node>{NL}")
+
+
+def _input(name, i, node):
+    return (f"\t<input> <name>{name}</name> <id>{i + 1}</id> <idx>{i}</idx>{NL}{NL}\t\t<link>{NL}"
+            f"\t\t\t<node>{node}</node> <output>0</output> <hidden>False</hidden>{NL}\t\t</link>{NL} </input>{NL}")
+
+
+# Creature_Flying's shape (2026-12-09): animation nodes (one nested in an embedded graph), then the rig switch last,
+# its default input and one folder input, a Rig Name sheet with a row per input.
+FLYING = ("<root>" + NL + NAME.format("Creature_Flying")
+          + _anim("TurnRight", "False") + _anim("TurnRight", "True")
+          + f"<node>{NL}\t<node_type>NT_BLEND_TREE_EMBEDDED</node_type>{NL}<graph>{NL}"
+          + _anim("LeanRight", "True") + f"</graph>{NL}</node>{NL}"
+          + f"<node>{NL}\t<node_type>NT_RIG_SWITCH</node_type>{NL}" + _input("", 0, 1)
+          + _input("Actors\\FlyerA\\Animations", 1, 2)
+          + f"\t<output> <name>Out</name> <id>3</id> <idx>0</idx>{NL} </output>{NL}"
+          + f"\t<property_sheet>{NL}\t\t<num_columns>1</num_columns>{NL}"
+          + f"\t\t<column> <header>Rig Name</header> <types>2</types> </column>{NL}"
+          + f"\t\t<row>{NL}\t\t\t<prop> <type>2</type> <value></value> </prop>{NL}\t\t</row>{NL}"
+          + f"\t\t<row>{NL}\t\t\t<prop> <type>2</type> <value>Actors\\FlyerA\\Animations</value> </prop>{NL}\t\t</row>{NL}"
+          + f"\t</property_sheet>{NL}</node>{NL}</root>{NL}").encode()
+RIG = "Actors\\S2S\\Dragon\\Animations"
+
+
+class RigBranchTests(unittest.TestCase):
+    def test_add_rig_input(self):
+        out, idx = G.add_rig_input(FLYING, RIG, "S2S_Dragon_Flying", "guid-1")
+        self.assertEqual(idx, 5)                                   # 4 top-level nodes, the new ref 5th (1-based)
+        text = out.decode()
+        spans = G.top_nodes(text)
+        self.assertEqual(len(spans), 5)
+        ref = text[spans[-1][0]:spans[-1][1]]
+        self.assertIn("<node_type>NT_GRAPH_REF</node_type>", ref)
+        self.assertIn("<value>S2S_Dragon_Flying</value>", ref)
+        self.assertIn("<guid>guid-1</guid>", ref)
+        rig = text[spans[3][0]:spans[3][1]]
+        self.assertIn(f"<input> <name>{RIG}</name> <id>4</id> <idx>2</idx>", rig)   # ids 1-3 taken, idx after 1
+        self.assertRegex(rig, re.compile(re.escape(RIG) + r"</name>.*?<node>5</node>", re.S))
+        self.assertIn(f"<value>{RIG}</value>", rig)                # the Rig Name row
+        self.assertLess(rig.index(f"<name>{RIG}</name>"), rig.index("<output> <name>Out</name>"))
+        # everything before the rig switch and both old inputs stay byte for byte
+        self.assertTrue(out.startswith(FLYING[:FLYING.index(b"<node_type>NT_RIG_SWITCH")]))
+        self.assertIn(_input("Actors\\FlyerA\\Animations", 1, 2), text)
+        self.assertIn("\r\n", text)
+        with self.assertRaisesRegex(ValueError, "already"):
+            G.add_rig_input(out, RIG.lower(), "X", "g")
+        with self.assertRaisesRegex(ValueError, "no top-level NT_RIG_SWITCH"):
+            G.add_rig_input(GRAPHS["Critter_Root"], RIG, "X", "g")
+
+    def test_self_named(self):
+        out = G.self_named(FLYING, "S2S_Dragon_Flying").decode()
+        self.assertIn("<Name>Data\\Meshes\\AnimTextData\\Tables\\Graphs\\S2S_Dragon_Flying.agx</Name>", out)
+        self.assertEqual(out.count("<Name>"), 1)
+        self.assertEqual(len(out), len(FLYING.decode()) + len("S2S_Dragon_Flying") - len("Creature_Flying"))
+
+    def test_unmirror(self):
+        out, n = G.unmirror(FLYING, "turnright", "TurnLeft")       # tag matched in any case
+        self.assertEqual(n, 1)
+        text = out.decode()
+        self.assertIn(_anim("TurnRight", "False"), text)            # the right turn stays
+        self.assertIn(_anim("TurnLeft", "False"), text)             # the mirrored copy: its own left clip
+        self.assertNotIn(_anim("TurnRight", "True"), text)
+        out, n = G.unmirror(out, "LeanRight", "LeanLeft")           # nested in an embedded graph too
+        self.assertEqual(n, 1)
+        self.assertIn(_anim("LeanLeft", "False"), out.decode())
+        self.assertEqual(G.unmirror(out, "LeanRight", "LeanLeft")[1], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

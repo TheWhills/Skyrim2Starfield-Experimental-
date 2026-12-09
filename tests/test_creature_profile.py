@@ -60,6 +60,39 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual((plan["pitchup"], plan["pitchdown"]), (["MTAscend_Climb"], ["MTDescend_Dive"]))
         self.assertFalse([k for k in plan if "/" in k])
         self.assertFalse(d.template_clips)
+        # step 3: Skyrim's flight blends behind the dragon's own rig input, under tags of our own
+        own = {t: (like, sky) for t, like, sky in d.own_clips}
+        self.assertEqual(own["S2S_FlapBankLeft"], ("runforward", "MTBankLeft"))
+        self.assertEqual(own["S2S_DiveBankRight"], ("soarforward", "MTDescend_DiveBankRight"))
+        self.assertEqual(d.rig_graph["graph"], t.graph_chain[1])
+        sets = d.rig_graph["flight"]
+        self.assertEqual(sorted(sets), ["RunForward", "SoarForward"])
+        self.assertEqual(sets["RunForward"][1], ["S2S_FlapBankRight", "RunForward", "S2S_FlapBankLeft"])  # level
+        self.assertEqual([s[1] for s in sets["RunForward"]], ["S2S_Dive", "RunForward", "S2S_Climb"])  # centres
+        self.assertEqual(sets["RunForward"][0], sets["SoarForward"][0])         # both dive the same way
+        played = {x for v in sets.values() for s in v for x in s}
+        self.assertEqual(played - set(own), {"RunForward", "SoarForward"})       # the rest: the mapped descriptors
+        self.assertFalse(set(own) - played)                                     # every own clip is played
+
+    def test_own_clips_and_rig_graph_checked(self):
+        base = {"name": "x", "template": "flyera", "form_slot": 9, "clips": [["runforward", "MTFastForward_Flap"]]}
+        flight = {"RunForward": [["A", "RunForward", "A"]] * 3}
+        p = CP.from_dict(dict(base, own_clips=[["A", "RunForward", "MTBankLeft"]],
+                              rig_graph={"graph": "Creature_Flying", "bank_blend": [1], "pitch_blend": [2],
+                                         "flight": flight}))
+        self.assertEqual(p.own_clips, [("A", "runforward", "MTBankLeft")])     # the descriptor lower case
+        self.assertEqual(CP.from_dict(base).rig_graph, {})
+        with self.assertRaisesRegex(ValueError, "not \\[tag, vanilla descriptor"):
+            CP.from_dict(dict(base, own_clips=[["A", "runforward"]]))
+        with self.assertRaisesRegex(ValueError, "given twice"):
+            CP.from_dict(dict(base, own_clips=[["A", "runforward", "X"], ["a", "soarforward", "Y"]]))
+        with self.assertRaisesRegex(ValueError, "lacks \\['bank_blend', 'pitch_blend'\\]"):
+            CP.from_dict(dict(base, own_clips=[["A", "runforward", "X"]],
+                              rig_graph={"graph": "Creature_Flying", "flight": flight}))
+        with self.assertRaisesRegex(ValueError, "plays \\['A'\\]"):
+            CP.from_dict(dict(base, rig_graph={"graph": "G", "bank_blend": [1], "pitch_blend": [2],
+                                                 "flight": flight}))
+        self.assertEqual(CP.from_dict(dict(base, rig_graph={"graph": "G"})).rig_graph, {"graph": "G"})
 
     def test_load_dir_refuses_shared_slot(self):
         with tempfile.TemporaryDirectory() as d:

@@ -170,6 +170,12 @@ class MainTests(unittest.TestCase):
                                                      b"<filename>Idle.af</filename></root>",
                     B.CRITTER["anims"] + "death_right01.afx": b"<root><tag>Death</tag>"
                                                               b"<filename>Death_Right01.af</filename></root>"}
+        # a flyer-shaped graph with a rig switch (test_flight_graph's, plus test_graph_fork's switch), for rig_graph
+        import test_flight_graph as TF
+        import test_graph_fork as TG
+        from fo4sf import graph_fork as G
+        flying = TF.GRAPH.replace(b"</root>", G.node_of(TG.FLYING, "NT_RIG_SWITCH").encode() + b"</root>")
+        sf_files[G.key_of("Creature_Flying")] = flying
 
         class Ba2:
             names = list(sf_files)
@@ -188,10 +194,11 @@ class MainTests(unittest.TestCase):
                                  ["Pelvis", "HEAD"], [[(0, 1.0)], [(1, 1.0)], [(1, 1.0)]], {"Pelvis": pel, "HEAD": head})
         clip = {"fps": 30.0, "duration": 1 / 15, "frames": 3, "bones": ["Pelvis"],
                 "tracks": [[((0, 0, 10), (0, 0, 0, 1), (1,))] * 3], "annotations": []}
-        calls = []
+        calls, likes = [], {}
 
         def fake_write(lib, out_dir, name, bones, parents, rest_t, rest_q, clip_t, clip_q, rig_path=None, **kw):
             calls.append((name, bones, rig_path, kw.get("file_name"), kw.get("package_like")))
+            likes[kw["file_name"]] = kw.get("like_afx")
             os.makedirs(out_dir, exist_ok=True)
             for ext in (".af", ".afx"):
                 open(os.path.join(out_dir, kw["file_name"] + ext), "wb").write(b"x")
@@ -225,6 +232,37 @@ class MainTests(unittest.TestCase):
                     mock.patch.object(sfplugin, "header_info", lambda _p: {"hedr_version": 0.96, "form_version": 555}):
                 self.assertEqual(B.main(["--skyrim-data", d, "--starfield-data", d, "--calumi", "x.dll", "--out", own,
                                          "--own-race"]), 0)
+                # a clip under a tag of our own, and a branch behind the flyer graph's rig switch playing it
+                import dataclasses
+                flyer = dataclasses.replace(CHICKEN, own_clips=[("S2S_Hop", "idle", "MT_Idle")], rig_graph={
+                    "graph": "Creature_Flying", "bank_blend": [0, 1], "pitch_blend": [0, 2],
+                    "flight": {"RunForward": [["S2S_Hop", "S2S_Hop", "S2S_Hop"]] * 3}})
+                rig_out = os.path.join(d, "S2S Chicken Rig")
+                with mock.patch.object(CP, "load_dir", lambda _d: {"chicken": flyer}):
+                    self.assertEqual(B.main(["--skyrim-data", d, "--starfield-data", d, "--calumi", "x.dll",
+                                             "--out", rig_out, "--own-race"]), 0)
+                with open(os.path.join(rig_out, "creature_build.json")) as fh:
+                    rrep = json.load(fh)
+                self.assertEqual(rrep["table_clips"], {"folder": "actors\\s2s\\chicken\\animations",
+                                                       "clips": ["S2S_Hop"]})
+                self.assertEqual(rrep["own_clips"][0]["skyrim"],
+                                 "meshes\\actors\\ambient\\chicken\\animations\\mt_idle.hkx")
+                for ext in (".af", ".afx"):
+                    rel = B.own_paths(CHICKEN)["anims"] + "S2S_Hop" + ext
+                    self.assertTrue(os.path.isfile(os.path.join(rig_out, *rel.split("/"))), rel)
+                self.assertIn(b"<tag>S2S_Hop</tag>", likes["S2S_Hop"])     # the idle's descriptor, retagged
+                self.assertIn(b"<filename>S2S_Hop.af</filename>", likes["S2S_Hop"])
+                gdir = os.path.join(rig_out, *G.GRAPH_DIR.strip("/").split("/"))
+                with open(os.path.join(gdir, "creature_flying.agx"), "rb") as fh:
+                    parent = fh.read().decode()
+                self.assertIn("<name>Actors\\S2S\\Chicken\\Animations</name>", parent)
+                self.assertIn("<value>S2S_Chicken_Flying</value>", parent)
+                with open(os.path.join(gdir, "s2s_chicken_flying.agx"), "rb") as fh:
+                    child = fh.read().decode()
+                self.assertIn("Graphs\\S2S_Chicken_Flying.agx</Name>", child)
+                self.assertEqual(child.count("<value>S2S_Hop</value>"), 9)
+                self.assertEqual(rrep["graphs"]["flight_trees"], {"RunForward": 1})
+                self.assertEqual(rrep["graphs"]["rig_input"], "Actors\\S2S\\Chicken\\Animations")
             with open(os.path.join(own, "creature_build.json")) as fh:
                 orep = json.load(fh)
             mine = B.own_paths(CHICKEN)

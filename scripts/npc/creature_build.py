@@ -308,8 +308,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
     droop = tuple(p.death_droop) if p.death_droop else creature.DEATH_DROOP
     rig_name = "S2S" + p.display.replace(" ", "")
 
-    def prepared(key, src_clip):
-        vafx = sf_read(key)
+    def prepared(key, src_clip, own_afx=None):
+        vafx = own_afx or sf_read(key)
         desc = agx.read_descriptor(vafx)
         if "Additive" in desc["flags"]:                # an additive slot: rest pose, no change (creature.additive_neutral)
             lt, lq = creature.additive_neutral(cr)
@@ -333,7 +333,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             lt, lq = creature.mirror_clip(cr, lt, lq, mirror_of)
             if moving:
                 rt, rq = lt[:, 0].copy(), lq[:, 0].copy()
-        vafx = sf_read(key)
+        vafx = own_afx or sf_read(key)
         stem = os.path.splitext(agx.read_descriptor(vafx)["filename"] or posixpath.basename(key))[0]
         return lt, lq, rt, rq, moving, vafx, stem, combat_events(clip.get("annotations"))
 
@@ -391,7 +391,44 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                              "events": sorted({(int(round(e["time"] * 30)), e["text"]) for e in events}) or None,
                              "root_motion_m_deg": None if not moving else
                              [round(float(v), 3) for v in rt[-1]] + [round(rootmotion.yaw_degrees(rq[-1]), 1)]})
+    # clips under tags of our own (p.own_clips): the vanilla descriptor's .afx under the new tag, for the rig graph
+    if p.own_clips and a.own_race:
+        rep["own_clips"] = []
+        for tag, like, sky_clip in p.own_clips:
+            key = anims + like + ".afx"
+            if key not in sf_names:
+                raise ValueError(f"{p.name}: own clip {tag}: no vanilla descriptor {key}")
+            src_clip = CP.pick_clip(clips_by_stem, [sky_clip],
+                                    [x for x in p.skyrim.get("suffixes", "").split(",") if x])
+            if src_clip is None:
+                raise ValueError(f"{p.name}: own clip {tag}: Skyrim has no {sky_clip}.hkx in {folder}")
+            vafx = sf_read(key)
+            if "Additive" in agx.read_descriptor(vafx)["flags"]:
+                raise ValueError(f"{p.name}: own clip {tag}: {like} is an additive slot, a full Skyrim pose on it "
+                                 "breaks the pose; copy a full-body descriptor")
+            own_afx = af_writer.set_tag(vafx, tag, tag + ".af")
+            lt, lq, rt, rq, moving, _v, _stem, events = prepared(key, src_clip, own_afx)
+            vaf = agx.read_descriptor(vafx)["filename"]
+            vaf_key = posixpath.dirname(key) + "/" + vaf.lower() if vaf else None
+            vframes = af_writer.af_frames(sf_read(vaf_key) if vaf_key in index else None)
+            r = af_writer.write(a.calumi, anim_out, tag, cr.names, cr.parents, cr.t, cr.q, lt, lq, rig_path=rig_file,
+                                rig_name=rig_name, like_afx=own_afx,
+                                like_last=None if vframes is None else vframes - 1, file_name=tag,
+                                omit=() if moving else (creature.ROOT,), events=events or None)
+            if moving:
+                rootmotion.patch_header(os.path.join(anim_out, tag + ".af"), rt[-1], rq[-1])
+            for ext in (".af", ".afx"):
+                with open(os.path.join(anim_out, tag + ext), "rb") as fh:
+                    put(dest["anims"] + tag + ext, fh.read())
+            rep["own_clips"].append({"tag": tag, "like": like, "skyrim": src_clip, "frames": r["frames"],
+                                     "events": sorted({(int(round(e["time"] * 30)), e["text"]) for e in events})
+                                     or None})
+        # the CK skips tags only a graph behind a rig input plays: animinfo_add_clips.py adds these lines
+        rep["table_clips"] = {"folder": dest["anims"][len("meshes/"):].strip("/").replace("/", "\\"),
+                              "clips": [t for t, _l, _c in p.own_clips]}
     modes = getattr(a, "own_graph_modes", None) or {}
+    if p.rig_graph and a.own_race and p.name not in modes:
+        rig_graph(p, sf_read, put, rep)
     if p.name in modes:
         own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None, modes[p.name],
                    getattr(a, "embed_tag", None) or EMBED_TEST_TAG)
@@ -436,6 +473,30 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
             factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
             graphs=reps[p.name].get("graph_paths")))
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
+
+
+def rig_graph(p: CP.Profile, sf_read, put, rep: dict):
+    """The profile's branch behind the template graph's rig switch (dragon-flight spike, steps 1 - 3): the vanilla
+    graph (p.rig_graph["graph"]) with one more rig input, the race's animation folder (Actors\\S2S\\<Name>\\Animations,
+    as DNAM / SAPT write it), linked to a graph ref naming our copy, and the copy itself, renamed in its header, its
+    forward clips replaced by Skyrim's bank / pitch blends (flight_graph). The race keeps the vanilla graphs; every
+    other creature on the vanilla graph keeps its branch. In game the dragon played the copy (supported, step 2)."""
+    from fo4sf import flight_graph, graph_fork
+    spec = p.rig_graph
+    graph = spec["graph"]
+    child = spec.get("name") or f"{p.edid_prefix}_{graph.split('_', 1)[-1]}"
+    vanilla = sf_read(graph_fork.key_of(graph))
+    rig_name = p.plugin_folder + "\\Animations"
+    parent, ref_index = graph_fork.add_rig_input(vanilla, rig_name, child,
+                                                 str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{graph}/{child}")))
+    if spec.get("flight"):
+        data, counts = flight_graph.flight_graph(vanilla, child, spec)
+    else:
+        data, counts = graph_fork.self_named(vanilla, child), {}
+    put(graph_fork.GRAPH_DIR + graph.lower() + ".agx", parent)
+    put(graph_fork.GRAPH_DIR + child.lower() + ".agx", data)
+    rep["graphs"] = {"mode": "rig", "graph": graph, "rig_input": rig_name, "graph_ref_node": ref_index, "copy": child,
+                     "flight_trees": counts, "tags": flight_graph.tags_of(spec) if spec.get("flight") else []}
 
 
 GRAPH_MODES = ("rename", "wrap", "wrap-copy", "wrap-anim", "wrap-ref", "wrap-own", "wrap-switch",

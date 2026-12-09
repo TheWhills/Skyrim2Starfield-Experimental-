@@ -310,3 +310,107 @@ def record_paths(mapping: Dict[str, str]) -> Dict[str, str]:
     """{old record path, lower case: new record path} for RACE NAM6 / SGNM."""
     return {(RECORD_DIR + old + ".agx").lower(): RECORD_DIR + new + ".agx" for old, new in mapping.items()}
 
+
+
+# ---- a branch of our own behind a vanilla graph's rig switch (dragon-flight spike, steps 1 - 3) ---------------------
+
+def add_rig_input(data: bytes, rig_name: str, graph_ref: str, guid: str) -> Tuple[bytes, int]:
+    """(data, new node's 1-based index): the graph with one more input on its top-level NT_RIG_SWITCH, named rig_name
+    (an animation folder as a race's DNAM / SAPT writes it, Actors\\S2S\\Dragon\\Animations), linked to a new top-level
+    NT_GRAPH_REF naming graph_ref, and the matching "Rig Name" row. Every other byte stays the vanilla one, so the
+    creatures whose folders the switch already names keep their branch.
+
+    Read from Creature_Flying.agx (2026-12-09, verified): its last top-level node is an NT_RIG_SWITCH whose inputs are
+    "" (default) and Actors\\FlyerA / MantaA / SwimmerA\\Animations; links are 1-based sibling indices; a graph ref's
+    output 0 feeds its user. In game the dragon (folder Actors\\S2S\\Dragon\\Animations) played the graph behind its
+    own input (supported hypothesis, owner's observation, 2026-12-09). Raises ValueError without a rig switch, or
+    when rig_name is already an input."""
+    text = data.decode("utf-8")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    spans = top_nodes(text)
+    rig = [(s, e) for s, e in spans if "<node_type>NT_RIG_SWITCH</node_type>" in text[s:e]]
+    if not rig:
+        raise ValueError("no top-level NT_RIG_SWITCH")
+    s, e = rig[0]
+    node = text[s:e]
+    if re.search(r"<input> <name>" + re.escape(rig_name) + r"</name>", node, re.I):
+        raise ValueError(f"the rig switch already has an input {rig_name}")
+    new_index = len(spans) + 1
+    ids = [int(x) for x in re.findall(r"<id>(\d+)</id>", node)]
+    idxs = [int(x) for x in re.findall(r"<input> <name>[^<]*</name> <id>\d+</id> <idx>(\d+)</idx>", node)]
+    new_in = (f"\t<input> <name>{rig_name}</name> <id>{max(ids) + 1}</id> <idx>{max(idxs) + 1}</idx>{nl}{nl}"
+              f"\t\t<link>{nl}\t\t\t<node>{new_index}</node> <output>0</output> <hidden>False</hidden>{nl}"
+              f"\t\t</link>{nl} </input>{nl}")
+    last_in = node.rfind(" </input>" + nl) + len(" </input>" + nl)
+    node = node[:last_in] + new_in + node[last_in:]
+    m = re.search(r"<header>Rig Name</header>.*?(\t</property_sheet>)", node, re.S)
+    if not m:
+        raise ValueError("the rig switch has no Rig Name sheet")
+    row = (f"\t\t<row>{nl}\t\t\t<prop> <type>2</type> <value>{rig_name}</value> </prop>{nl}\t\t</row>{nl}")
+    node = node[:m.start(1)] + row + node[m.start(1):]
+    ref = nl.join([
+        "<node>", "\t<node_type>NT_GRAPH_REF</node_type>", "\t<noninstanced>False</noninstanced>",
+        f"\t<name>{graph_ref}</name>", "\t<pos_x>0</pos_x>", "\t<pos_y>0</pos_y>", "\t<expanded_pos_x>0</expanded_pos_x>",
+        "\t<expanded_pos_y>0</expanded_pos_y>", "\t<use_color_2>False</use_color_2>", "\t<user_id>0</user_id>",
+        "\t<collapsed>False</collapsed>", f"\t<guid>{guid}</guid>",
+        f"\t<output> <name>Out</name> <id>1</id> <idx>0</idx>{nl} </output>",
+        f"\t<output> <name>Out</name> <id>2</id> <idx>1</idx>{nl} </output>",
+        "\t<property_sheet>", "\t\t<num_columns>2</num_columns>",
+        "\t\t<column> <header>Property</header> <types>5</types> </column>",
+        "\t\t<column> <header>Value</header> <types>5</types> </column>",
+        "\t\t<row>", "\t\t\t<prop> <type>2</type> <value>Graph Ref</value> </prop>",
+        f"\t\t\t<prop> <type>2</type> <value>{graph_ref}</value> </prop>", "\t\t</row>",
+        "\t\t<row>", "\t\t\t<prop> <type>2</type> <value>Wrapped Graph</value> </prop>",
+        "\t\t\t<prop> <type>3</type> <value>False</value> </prop>", "\t\t</row>",
+        "\t</property_sheet>", "</node>", ""])
+    last_end = spans[-1][1]
+    text = text[:s] + node + text[e:last_end] + ref + text[last_end:] if (s, e) != spans[-1] else \
+        text[:s] + node + ref + text[e:]
+    return text.encode("utf-8"), new_index
+
+
+def self_named(data: bytes, new_stem: str) -> bytes:
+    """The graph with its <Name> header naming new_stem's file. A new-named graph whose header still names the vanilla
+    file froze in game; with its own name it loaded (dragon-flight spike, header test, 2026-12-09, verified)."""
+    text = data.decode("utf-8")
+    text, n = re.subn(r"<Name>[^<]*</Name>", lambda m: "<Name>" + NAME_DIR + stem(new_stem) + ".agx</Name>", text,
+                      count=1)
+    if n != 1:
+        raise ValueError("no <Name> header")
+    return text.encode("utf-8")
+
+
+def _animation_nodes(text: str):
+    """[(start, end)] spans of every NT_ANIMATION_NODE's property area at any depth (from its node_type line to its
+    closing </node>; animation nodes hold no nested nodes)."""
+    out = []
+    for m in re.finditer(r"<node_type>NT_ANIMATION_NODE</node_type>", text):
+        end = text.find("</node>", m.end())
+        out.append((m.start(), end if end >= 0 else len(text)))
+    return out
+
+
+def _prop(block: str, prop: str):
+    m = re.search(r"<value>" + re.escape(prop) + r"</value> </prop>\s*<prop> <type>\d+</type> <value>([^<]*)</value>",
+                  block)
+    return None if m is None else m.group(1)
+
+
+def unmirror(data: bytes, tag: str, new_tag: str) -> Tuple[bytes, int]:
+    """(data, count): every animation node playing tag mirrored (Mirror True) set to play new_tag unmirrored.
+
+    Starfield's flyer graph makes its left turns from the right clips mirrored (Creature_Flying.agx, 2026-12-09,
+    verified: TurnRight mirrored under the TurnLeft inputs of the NPCHeadingOffset blends, LeanRight under the
+    TurnDeltaSmoothed blend's). Skyrim's dragon has its own left clips (MTFlightHoverTurnLeft90, MTBankLeft), which a
+    mirrored right clip is not. The unmirrored nodes stay as they are."""
+    text = data.decode("utf-8")
+    out, pos, count = [], 0, 0
+    for s, e in _animation_nodes(text):
+        block = text[s:e]
+        if (_prop(block, "TagName") or "").lower() == tag.lower() and (_prop(block, "Mirror") or "") == "True":
+            block = set_prop(set_prop(block, "TagName", new_tag), "Mirror", "False")
+            count += 1
+        out.append(text[pos:s] + block)
+        pos = e
+    out.append(text[pos:])
+    return "".join(out).encode("utf-8"), count

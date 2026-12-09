@@ -1,0 +1,164 @@
+"""Skyrim's flight blends inside a copy of Starfield's flyer graph (dragon-flight spike, step 3).
+
+Skyrim's DragonBehavior (BHR_Flight_Default_Cruise, read 2026-12-09, verified from dragonbehavior.hkx) flies on
+full-pose blends: the flap (MTFastForward_Flap) blended with MTBankRight / MTBankLeft by TurnDeltaDamped, the climb and
+dive sets the same way, and FlightPitchBlend choosing between level, climb and dive; the glide likewise.
+
+Starfield's Creature_Flying (read 2026-12-09, verified) flies one forward clip (RunForward, or SoarForward while
+bUseSoaring) and lays its turning, leaning and pitch over it as additive layers: LeanRight on TurnDeltaSmoothed,
+PitchUp / PitchDown on VerticalDirection, merged onto the locomotion. The dragon's additive slots hold the rest pose
+(a full Skyrim pose added broke the wings, owner, 2026-12-08), so those layers add nothing.
+
+bank_pitch_tree builds Skyrim's form from vanilla nodes of the same graph: three bank blends (copies of the lean
+blend, TurnDeltaSmoothed) for dive, level and climb, and a pitch blend over them (a copy of the "Up and Down" blend,
+VerticalDirection), inside one embedded blend tree. replace_animation_nodes puts that tree where the forward clip was,
+so no node index of the graph changes. Which variable the flight AI drives how is read from the vanilla graph, not
+known from the game's code: the result is to be judged in game.
+"""
+import re
+import uuid
+from typing import Callable, Dict, List, Sequence, Tuple
+
+from fo4sf import graph_fork as G
+
+
+def _graph_body(node: str) -> Tuple[int, int]:
+    """(start, end) of the text between a node's own <graph> line and its matching </graph>."""
+    m = re.search(r"^<graph>\r?\n", node, re.M)
+    if not m:
+        raise ValueError("node has no embedded graph")
+    depth, pos = 0, m.start()
+    for line in node[m.start():].splitlines(keepends=True):
+        s = line.strip()
+        if s == "<graph>":
+            depth += 1
+        elif s == "</graph>":
+            depth -= 1
+            if depth == 0:
+                return m.end(), pos
+        pos += len(line)
+    raise ValueError("unclosed <graph>")
+
+
+def node_at(data: bytes, path: Sequence[int]) -> str:
+    """The text of the node at path: 0-based indices, the first among the top-level nodes, each next one among the
+    nodes of the previous node's embedded graph (Creature_Flying [20, 24]: Pathing's lean blend)."""
+    text = data.decode("utf-8")
+    for depth, k in enumerate(path):
+        spans = G.top_nodes(text)
+        if not 0 <= k < len(spans):
+            raise ValueError(f"path {list(path)}: no node {k} at depth {depth} ({len(spans)} there)")
+        text = text[spans[k][0]:spans[k][1]]
+        if depth < len(path) - 1:
+            s, e = _graph_body(text)
+            text = text[s:e]
+    return text
+
+
+def _with_guid(node: str, guid: str) -> str:
+    return re.sub(r"<guid>[^<]*</guid>", "<guid>" + guid + "</guid>", node, count=1)
+
+
+def relinked(node: str, targets: Sequence[int]) -> str:
+    """node with its inputs' links pointed, in order, at targets (1-based node indices of its graph)."""
+    links = list(re.finditer(r"(<link>\s*<node>)(\d+)(</node>)", node))
+    if len(links) != len(targets):
+        raise ValueError(f"node has {len(links)} links, {len(targets)} targets given")
+    out, pos = [], 0
+    for m, t in zip(links, targets):
+        out.append(node[pos:m.start(2)] + str(int(t)))
+        pos = m.end(2)
+    return "".join(out) + node[pos:]
+
+
+def animation(template: str, tag: str, guid: str) -> str:
+    """An animation node playing tag unmirrored, every other property the template's (Sync System, crops...)."""
+    return _with_guid(G.set_prop(G.set_prop(template, "TagName", tag), "Mirror", "False"), guid)
+
+
+def bank_pitch_tree(anim: str, bank: str, pitch: str, sets: Sequence[Sequence[str]], name: str, seed: str,
+                    nl: str = "\r\n") -> str:
+    """An NT_BLEND_TREE_EMBEDDED node: for each of sets ((right, centre, left) tags for the pitch blend's inputs in
+    order, dive / level / climb for Creature_Flying's DownFull / Middle / UpFull) three animation nodes (copies of
+    anim) and a bank blend (a copy of bank, three inputs in the same right / centre / left order), then the pitch blend
+    (a copy of pitch, one input per set) last, as the tree's output. guids are uuid5 of seed, so a rebuild is
+    byte-stable."""
+    n_bank = len(re.findall(r"<link>", bank))
+    n_pitch = len(re.findall(r"<link>", pitch))
+    if n_bank != 3:
+        raise ValueError(f"the bank blend has {n_bank} inputs, not 3 (right, centre, left)")
+    if n_pitch != len(sets):
+        raise ValueError(f"the pitch blend has {n_pitch} inputs, {len(sets)} sets given")
+    gid = iter(str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{seed}/{i}")) for i in range(10 ** 6))
+    nodes: List[str] = []
+    outs = []
+    for tags in sets:
+        if len(tags) != 3:
+            raise ValueError(f"set {tags!r} is not (right, centre, left)")
+        first = len(nodes) + 1
+        nodes += [animation(anim, t, next(gid)) for t in tags]
+        nodes.append(_with_guid(relinked(bank, [first, first + 1, first + 2]), next(gid)))
+        outs.append(len(nodes))
+    nodes.append(_with_guid(relinked(pitch, outs), next(gid)))
+    inner = "".join(n if n.endswith("\n") else n + nl for n in nodes)
+    return G.embed_blend_tree(name, inner, next(gid), nl)
+
+
+def _animation_spans(text: str):
+    """[(start, end)] of every NT_ANIMATION_NODE block at any depth (they hold no nested nodes)."""
+    out = []
+    for m in re.finditer(r"<node_type>NT_ANIMATION_NODE</node_type>", text):
+        s = max(text.rfind("\n<node>\r\n", 0, m.start()), text.rfind("\n<node>\n", 0, m.start())) + 1
+        e = text.find("</node>", m.end())
+        e = text.find("\n", e) + 1
+        out.append((s, e))
+    return out
+
+
+def replace_animation_nodes(data: bytes, tag: str, make: Callable[[str], str]) -> Tuple[bytes, int]:
+    """(data, count): every animation node (any depth) playing tag unmirrored replaced by make(its text), so the
+    graph's node indices and links stay as they are."""
+    text = data.decode("utf-8")
+    out, pos, count = [], 0, 0
+    for s, e in _animation_spans(text):
+        block = text[s:e]
+        tg = re.search(r"<value>TagName</value> </prop>\s*<prop> <type>\d+</type> <value>([^<]*)<", block)
+        mi = re.search(r"<value>Mirror</value> </prop>\s*<prop> <type>\d+</type> <value>([^<]*)<", block)
+        if tg and tg.group(1).lower() == tag.lower() and not (mi and mi.group(1) == "True"):
+            out.append(text[pos:s] + make(block))
+            pos = e
+            count += 1
+    out.append(text[pos:])
+    return "".join(out).encode("utf-8"), count
+
+
+def flight_graph(vanilla: bytes, new_stem: str, spec: Dict) -> Tuple[bytes, Dict[str, int]]:
+    """(our graph, {forward tag: animation nodes replaced}): vanilla renamed to new_stem (graph_fork.self_named), each
+    forward clip named in spec["flight"] ({tag: [[right, centre, left] per pitch input]}) replaced by its
+    bank_pitch_tree, the bank and pitch blends copied from the vanilla nodes at spec["bank_blend"] and
+    spec["pitch_blend"] (node_at paths). Raises ValueError when a tag is found nowhere."""
+    nl = "\r\n" if b"\r\n" in vanilla else "\n"
+    bank, pitch = node_at(vanilla, spec["bank_blend"]), node_at(vanilla, spec["pitch_blend"])
+    data = G.self_named(vanilla, new_stem)
+    counts = {}
+    for tag, sets in spec["flight"].items():
+        seen = [0]
+
+        def make(block, tag=tag, sets=sets, seen=seen):
+            seen[0] += 1                               # each copy its own guids
+            return bank_pitch_tree(block, bank, pitch, sets, f"S2S_Flight_{tag}", f"{new_stem}/{tag}/{seen[0]}", nl)
+        data, counts[tag] = replace_animation_nodes(data, tag, make)
+        if counts[tag] == 0:
+            raise ValueError(f"no unmirrored animation node plays {tag}")
+    return data, counts
+
+
+def tags_of(spec: Dict) -> List[str]:
+    """Every tag the flight blocks of spec play, in order, each once."""
+    seen = []
+    for sets in spec["flight"].values():
+        for tags in sets:
+            for t in tags:
+                if t not in seen:
+                    seen.append(t)
+    return seen
