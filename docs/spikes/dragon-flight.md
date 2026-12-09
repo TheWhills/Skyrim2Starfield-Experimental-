@@ -628,11 +628,30 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   test). Whether its own clips play is **unresolved**: the trilobite seen from above cannot show it. Next: a creature
   whose gait pose reads from the side (the wolf on Creature_NonStrafing, or the dragon itself), with a clip whose
   pose is unmistakable while it moves. Test files in `after_spin_test`, `after_control2` and `after_spin2`.
+* **Wolf test (2026-12-09, run by Claude; owner: "Yes"):** the same form on Creature_NonStrafing, used by the plain
+  S2S wolf (NPC 0x807, `player.placeatme 16000807`). Its set 6421996091148502555 (folder actors\s2s\wolf, 114
+  clips) names Creature_NonStrafing.agx and lists JumpRunForwardFallLoop. The chain is
+  Creature_NonStrafing_Pathing -> Graph Ref Creature_NonStrafing_IdleLocomotion (verified, Animations.ba2), like the
+  critter's. Loose: Creature_NonStrafing_Pathing.agx with its Graph Ref value changed to S2S_Test_WolfLoco (line
+  674; the second occurrence, a label, left as is), and S2S_Test_WolfLoco.agx, the vanilla IdleLocomotion with its
+  `<Name>` header renamed and all ten gait tags set to JumpRunForwardFallLoop: Walk / Jog / Run Forward, Walk / Jog
+  / Run Backward and the four WalkForward_Turn* (11 lines). In game: tgm, `player.placeatme 16000807`, then the
+  player backs away so the hostile wolf follows. Filmed at about 10 frames/s (scratch wolf6d_*).
+  **Result:** the wolf travels about 1 to 2 m toward the camera over 9 consecutive frames (~0.9 s) in **one held
+  pose**: forelegs stretched down and forward together, hind legs back, no stepping from frame to frame. A run cycle
+  would show the legs in a new phase every frame. Standing and attacking, it looks normal (vanilla clips, not ours).
+  **Verified (shots):** while travelling, the wolf's legs are driven by our new-named, Graph-Ref-only graph. That
+  graph is a loose file whose `<Name>` header names it, referenced from a loose override of a vanilla graph. Its own
+  clips play. **Supported:** the held pose is JumpRunForwardFallLoop (it matches the clip; not compared frame by
+  frame, and no same-session vanilla-run control shot). So the route is open: the dragon's own graph can be
+  new-named files under a vanilla graph, as long as every header names its own file. Note for the session script:
+  Starfield relaunched itself once (the first PID died), so the script waited on the wrong process. The run was
+  finished by hand in the same game. Files in `2026-12-08_newname_test\after_wolf6`; the graphs folder is empty.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
-* Whether a new-named child graph's own content plays. That it loads by a Graph Ref, loose, with its `<Name>`
-  header renamed is verified (2026-12-09). The trilobite tests could not show its clips: its travel ignores the gait
-  clips.
+* Whether the same holds for a new-named graph with new structure (nodes of ours, not a retagged vanilla copy), and
+  for a flying graph. Loading by a Graph Ref with the `<Name>` header renamed, and its clips playing, are verified
+  (trilobite and wolf, 2026-12-09).
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
 * How big actors path and collide (the capsule from the skeleton shell; shared with the ground dragon).
