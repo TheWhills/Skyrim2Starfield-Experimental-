@@ -527,6 +527,16 @@ Starfield 1.16.244, project `Starfiled 44`, scripts/re/ghidra_query.py. Not answ
   Critter_NonStrafing_IdleLocomotion.agx), with one Graph Ref pointed at a byte-identical copy of its child under a
   new name. Frozen = new names referenced from inside a graph are the problem; normal = they are not, and the
   earlier freezes came from the root or the tables.
+* **New-name test (built and installed 2026-12-08, owner: "Yes"):** chain Critter_NonStrafing -> graph ref
+  Critter_NonStrafing_Pathing -> graph ref Critter_NonStrafing_IdleLocomotion (verified, Animations.ba2). The CK
+  tables of Critter_NonStrafing (ClipGeneratorData / AnimEventInfo 4632244) name only Critter_NonStrafing.agx, not its
+  children (verified), so no CK run. Loose, in "S2S Creature AnimInfo\Meshes\AnimTextData\Tables\Graphs": the vanilla
+  Critter_NonStrafing_Pathing.agx with only its Graph Ref value changed to S2S_Test_IdleLocomotion (one line; the
+  state-name label left as is), and S2S_Test_IdleLocomotion.agx, byte-identical to the vanilla IdleLocomotion (its
+  internal <Name> still the vanilla path). Affects every critter on Critter_NonStrafing (trilobites, the chickens).
+  In game: vanilla trilobite `player.placeatme 2C180F`. Walks and idles normally = a new-named graph referenced from
+  inside a graph loads and plays; frozen = it does not (then a control: the same Pathing override with the vanilla
+  ref, to rule out the override itself). Remove both files after the test.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
