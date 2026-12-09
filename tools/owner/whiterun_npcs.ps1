@@ -39,8 +39,15 @@
 #     and each town's interiors (before: one whole run per town, the outfits / faces / guards redone in each). The step
 #     times print at the end (docs/ai/optimization.md has the measured before / after).
 #   powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1 -Town All
+# 2026-12-08 (owner: "Should we do the lesser cities (winterhold, dawnstar, dragonsbridge etc)", "Yes start with
+#     dawnstar"): -Town Dawnstar does a town on Skyrim's open map (Tamriel), Riverwood's way: its interiors by name
+#     ($OpenTowns: Find), its people outdoors by Skyrim's location (town_npcs.py --location DawnstarLocation), and its
+#     interiors, people, outdoor furniture / items / containers and the navmesh around it (Nav) into its own
+#     Skyrim<Town>.esm on the installed exterior (C:\Modding\staging\skyrim_all; no city staging needed, no turning
+#     parts: FO4Port.esm has them). Its guards and their greetings as the cities' (DawnstarLocation, DialogueDawnstar).
+#   powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1 -Town Dawnstar
 param(
-    [ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth", "All")][string]$Town = "Whiterun",
+    [ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth", "Dawnstar", "All")][string]$Town = "Whiterun",
     [string]$SKY = "C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data",
     [string]$SF = "D:\SteamLibrary\steamapps\common\Starfield",
     [string]$Work = "C:\Modding\work\s2s\whiterun_npcs",
@@ -86,7 +93,11 @@ function Times {
 # Whiterun x 4..7 y -3..0, Solitude -17..-13 / 24..27, Windhelm 31..34 / 8..10, Riften 41..43 / -25..-23, Markarth
 # -44..-43 / -1..1); -NavRadius 2 around these covers each
 $NavAt = @{ Whiterun = "6,-1"; Solitude = "-15,25"; Windhelm = "32,9"; Riften = "42,-24"; Markarth = "-43,0" }
-$AllTowns = @("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth")
+# towns on the open map (Tamriel): their interiors' EditorIDs (Dawnstar: not the Dark Brotherhood's sanctuary, a dungeon
+# outside the town) and the cell their navmesh / outdoor furniture is built around (Dawnstar, verified: Skyrim's 12
+# exterior cells in DawnstarLocation are x 6..8, y 23..27; -NavRadius 2 around 7,25 covers them)
+$OpenTowns = @{ Dawnstar = @{ Find = "^Dawnstar(?!Sanctuary)"; Nav = "7,25" } }
+$AllTowns = @("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth", "Dawnstar")
 $Towns = @(if ($Town -eq "All") { $AllTowns } else { $Town })
 $bound = $PSBoundParameters
 function Get-TownDirs($name) {
@@ -98,6 +109,10 @@ function Get-TownDirs($name) {
             Work = "C:\Modding\work\s2s\$($low)_npcs"; Interiors = "C:\Modding\work\s2s\$($low)_interiors"
             City = "C:\Modding\staging\sky_$($low)world" }
     if ($name -eq "Whiterun") { $d.Work = $Work; $d.Interiors = $Interiors; $d.City = $City }
+    if ($OpenTowns.ContainsKey($name)) {
+        $d.World = "Tamriel"; $d.Find = $OpenTowns[$name].Find; $d.Nav = $OpenTowns[$name].Nav
+        $d.Location = "$($name)Location"; $d.City = "C:\Modding\staging\skyrim_all"
+    }
     elseif ($Towns.Count -eq 1) {
         if ($bound.ContainsKey("Work")) { $d.Work = $Work }
         if ($bound.ContainsKey("Interiors")) { $d.Interiors = $Interiors }
@@ -141,7 +156,9 @@ foreach ($t in $Towns) {
     Step "1. who lives in $t, and what is missing"
     # Whiterun's list also has Whiterun Hold's guards outside (Riverwood, the farms, the watchtowers), placed by Riverwood's build
     $outside = @(); if ($t -eq "Whiterun") { $outside = @("--outside-guards", "Tamriel") }
-    & python -I scripts\npc\town_npcs.py --skyrim-data $SKY --work $d.Interiors --from-world $d.World --exterior $d.City `
+    # where its people are: a walled city's worldspace and staged cells, or an open-map town's interiors and location
+    $from = if ($d.Find) { @("--find", $d.Find, "--location", $d.Location, "--location-world", $d.World) } else { @("--from-world", $d.World, "--exterior", $d.City) }
+    & python -I scripts\npc\town_npcs.py --skyrim-data $SKY --work $d.Interiors @from `
         --clothes "$mods\S2S Clothes" --faces "$face\faces.json" --out $d.Work @outside @skyargs |
         Select-String -Pattern "^(Status|New items|Items already|Adults whose|Children per|-Actors)"
     if ($LASTEXITCODE -ne 0) { Fail "town_npcs ($t)" }
@@ -334,13 +351,26 @@ foreach ($t in $Towns) {
         if ($guardFaces) { $wa += @("-GuardFaces", $guardFaces) }
         & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "whiterun_interiors.ps1") @wa
         if ($LASTEXITCODE -ne 0) { Fail "Whiterun build" }
+    } elseif ($d.Find) {
+        Step "4b. $t on the open map: its interiors and people (Skyrim$t.esm)"
+        # Riverwood's way (riverwood_doors.ps1 -Find), into its own plugin: the installed exterior's doors linked to its
+        # interiors, the navmesh, outdoor furniture / items / containers around -NavAround; -NoSpin (FO4Port.esm has the
+        # turning parts of the whole exterior)
+        $ta = @("-Plugin", "Skyrim$t.esm", "-Find", $d.Find, "-Exterior", $d.City, "-Work", $d.Interiors,
+                "-NavWorld", "Tamriel", "-NavAround", $d.Nav, "-NavRadius", "2", "-Actors", (@($plans[$t].actors) -join ","),
+                "-TalkQuests", "Dialogue$t")
+        if ($guardFaces) { $ta += @("-GuardFaces", $guardFaces) }
+        & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") @ta -NoSpin -Furniture -Items -Navmesh
+        if ($LASTEXITCODE -ne 0) { Fail "$t build" }
     } else {
         Step "4b. $t's interiors with its people (Skyrim$t.esm)"
         # as whiterun_interiors.ps1: the interiors with load doors into the city and one door further, their furniture,
         # items, containers, the city's navmesh and outdoor furniture / items around -NavAround; the guards whose post
-        # is in Tamriel are another build's
+        # is in Tamriel are another build's; small talk from the town's own dialogue quest (2026-12-08: the cities and
+        # Dawnstar had none: small_talk.py's default quests are Whiterun's and Riverwood's)
         $ta = @("-Plugin", "Skyrim$t.esm", "-FromWorld", $d.World, "-Depth", "1", "-Exterior", $d.City, "-Work", $d.Interiors,
-                "-NavWorld", $d.World, "-NavAround", $d.Nav, "-NavRadius", "2", "-Actors", (@($plans[$t].actors) -join ","))
+                "-NavWorld", $d.World, "-NavAround", $d.Nav, "-NavRadius", "2", "-Actors", (@($plans[$t].actors) -join ","),
+                "-TalkQuests", "Dialogue$t")
         if ($guardFaces) { $ta += @("-GuardFaces", $guardFaces, "-PostsElsewhere", "Tamriel") }
         & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") @ta -NoSpin -Furniture -Items -Navmesh
         if ($LASTEXITCODE -ne 0) { Fail "$t build" }

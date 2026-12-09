@@ -2159,7 +2159,10 @@ if (extDir != null)
 }
 P3Float ExtPos(JsonElement p) => new(p[0].GetSingle() / UnitsPerMetre - extOx, p[1].GetSingle() / UnitsPerMetre - extOy,
                                      p[2].GetSingle() / UnitsPerMetre + extOz);
-int extIn = 0, extInLost = 0, extInClosed = 0;
+int extIn = 0, extInLost = 0, extInClosed = 0, extInAuto = 0;
+// Starfield's walk-in load door for caves (DOOR AutoloadDoor_Cave, verified in Starfield.esm: FNAM 02 Automatic, model
+// autoloadmarker01.nif as Skyrim's AutoLoadDoor01; its 92 vanilla references carry only XTEL / XNDP / DATA / XSCL)
+var autoloadDoorCave = new FormKey(sfEsm, 0x24F9CE);
 if (extDir != null && (extDoorsPath != null || extNavPath != null))
 {
     // their masters' styles (Mutagen needs them to read a plugin with masters; as dotnet/ReferenceLinks/PluginReader.cs):
@@ -2188,6 +2191,8 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
     // doors Skyrim places Initially Disabled (exterior_doors "disabled"; 2026-12-08: Riften's Ratway porthole into
     // the Thieves Guild, opened by a quest): left closed, as a new game shows them
     var wantDisabled = new HashSet<FormKey>();
+    // walk-in doors the exterior has no reference for (exterior_doors "auto"; 2026-12-08: Dawnstar's mines)
+    var wantAuto = new List<(string src, JsonElement tele, JsonElement auto)>();
     if (extDoorsPath != null)
     foreach (var d in JsonDocument.Parse(File.ReadAllText(extDoorsPath)).RootElement.Clone().GetProperty("doors").EnumerateArray())
     {
@@ -2198,6 +2203,7 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
             want[wk] = (src, d.GetProperty("teleport"));
             if (d.TryGetProperty("disabled", out var dis) && dis.ValueKind == JsonValueKind.True) wantDisabled.Add(wk);
         }
+        else if (d.TryGetProperty("auto", out var au)) wantAuto.Add((src, d.GetProperty("teleport"), au));
         else extInLost++;                                        // not placed out there (outside the region / not converted)
     }
     var cellOverrides = new Dictionary<FormKey, Cell>();
@@ -2306,9 +2312,29 @@ if (extDir != null && (extDoorsPath != null || extNavPath != null))
                     extIn++;
                 }
     extInLost += want.Count;                                         // listed, placed, but not found in the world
+    // Skyrim's walk-in load doors (an invisible marker, left out of the exterior): Starfield's own walk-in door at the
+    // Skyrim spot, persistent as every vanilla load door
+    foreach (var (asrc, atele, auto) in wantAuto)
+    {
+        if (!placedAll.ContainsKey(atele.GetProperty("door").GetString()!)) { extInLost++; continue; }
+        var ad = new PlacedObject(Id("EXTAUTO:" + asrc), release)
+        {
+            Base = new FormLinkNullable<IPlaceableObjectGetter>(autoloadDoorCave),
+            Position = ExtPos(auto.GetProperty("pos")), Rotation = Rot(auto.GetProperty("rot")),
+        };
+        var asc = auto.GetProperty("scale").GetSingle();
+        if (Math.Abs(asc - 1f) > 1e-4) ad.Scale = asc;
+        ad.MajorRecordFlagsRaw |= 0x400;
+        Link(ad, atele);
+        tco.Persistent.Add(ad);
+        extDoorFor[asrc] = ad.FormKey;
+        extLoadDoors.Add(ad);
+        extIn++; extInAuto++;
+    }
     if (extDoorsPath != null)
         Console.WriteLine($"exterior doors into the interiors: {extIn} made load doors (override of {wg.EditorID}), {extInLost} not" +
-                          (extInClosed > 0 ? $" ({extInClosed} of them Initially Disabled in Skyrim: left closed)" : ""));
+                          (extInClosed > 0 ? $" ({extInClosed} of them Initially Disabled in Skyrim: left closed)" : "") +
+                          (extInAuto > 0 ? $"; {extInAuto} of the made ones walk-in (Starfield's AutoloadDoor_Cave)" : ""));
     foreach (var (em, ep) in extMarkers) { em.Position = ExtPos(ep); tco.Persistent.Add(em); }
     if (extMarkers.Count > 0)
         Console.WriteLine($"outdoor package spots: {extMarkers.Count} markers in {wg.EditorID}'s persistent cell");
