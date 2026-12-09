@@ -415,6 +415,36 @@ class names, plain names). Output read from the owner's install; labels per docs
   default for all creatures: QuadrupedA's flinches / LookDirections and Critter's Idle_FlavorLoops had the same
   fault). Supported hypothesis: Starfield adds the difference from the rig's rest. Clip contents only (same names):
   no CK run; installed. Next: real bank / pitch deltas in those slots.
+* **2c (2026-12-08), turning while hovering** (owner: "the hover looks fine its the turning while hovering"). Two
+  causes, both fixed, installed, not yet retested:
+  * Descriptor events were scaled by the largest event frame instead of the vanilla clip's length, so every loop's
+    mid-cycle SyncRightFoot sat on our last frame (dragon Idle 30 of 30; vanilla 13 of 26). Fix: af_writer.af_frames
+    reads the length from the .af header (u16 at byte 44; **verified** against CALUMI read-back on five FlyerA clips;
+    the format word at byte 40 is 5 on all 17821 actor clips). Applies to every creature.
+  * WalkForward was MTFeatherSlow, which holds the wings still (wing tip height 199-204 over 41 frames; the hover
+    sweeps -179 to 495). FlyerA blends Idle and WalkForward by speed, and a hovering turn has a little speed. Now the
+    flap (MTFastForward_Flap, 31 frames like the hover).
+
+## Flight AI in Starfield.exe (2026-12-08, headless Ghidra)
+Starfield 1.16.244 (MD5 0a73ecdc1d54b14a91818cddeb03aa9e, the installed exe), the owner's analysed project
+`Starfiled 44`, scripts/re/ghidra_query.py (read-only). Owner's question: would the Fallout 4 decomp help? We already
+have Starfield's own binary analysed, so the question went straight to it.
+* **verified (RTTI names in the binary):** Skyrim's dragon flight stack is present:
+  * path requests `PathingRequestFly`, `FlyAction`, `FlyHover`, `FlyLand`, `FlyOrbit`, `FlyTakeOff`; movement
+    messages `MovementMessageTakeOff`, `MovementMessageBeginLandingApproach`;
+  * package procedures `BGSProcedureOrbit`, `BGSProcedureHover`, `BGSProcedureFlightGrab` (with exec states);
+  * combat: `CombatBehaviorTreeFlight` (vtable 0x144cec668, referenced in FUN_1401d91b0), `CombatPathRequestFlight`,
+    `Hover`, `Landing`, `FlyingAttack`;
+  * settings `fCombatDiveBombChanceMin/Max`, `fCombatDiveBombSlowDownDistance`, `fCombatHoverChanceMin/Max`,
+    `fCombatFlyingAttackChanceMin/Max`, `fCombatFlyingAttackTargetDistanceThreshold`, `fCombatPerchAttackTimeMax`,
+    `fFlyingActorDefaultTurningSpeed`.
+  * Fly / FlyAction / FlyHover request vtables are referenced from FUN_140ea4910, FUN_140ea49b0, FUN_140ea4e70,
+    FUN_140eaad70, FUN_140ea55e0, FUN_141d319d0 (code that builds them).
+* **unresolved:** whether this runs for a creature today, and what switches an actor onto the flight combat tree
+  (in Skyrim: the race's flight flag plus the combat style's flight values, hover / dive bomb / ground attack / perch
+  chances). FlyerA flies low and straight at the player, which looks like its combat style's values, not missing code.
+* Next: decompile FUN_1401d91b0 (who picks CombatBehaviorTreeFlight) and the readers of the fCombat* settings; read
+  FlyerA's and Skyrim's dragon combat styles (CSTY flight data) and compare.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
