@@ -49,6 +49,11 @@ public:
     void Update();                  // once per frame
     bool active() const { return locked_.has_value(); }
     bool BlocksLook() const { return locked_.has_value() && s_.block_look; }
+    // The third-person camera's yaw (radians, the player's angle.z convention) when that camera is the current one.
+    std::optional<float> CameraYaw() {
+        if (auto a = CameraAngles()) return a->yaw;
+        return std::nullopt;
+    }
 
 private:
     // every nearby actor (key presses), or with `only` just the actor behind that handle (each frame while locked:

@@ -1,5 +1,10 @@
 #include "s2s/hand_cast.h"
 
+#include <algorithm>
+#include <cmath>
+
+#include "s2s/combat.h"
+
 namespace s2s::combat {
 
 const char* caster_state_name(int state) {
@@ -66,6 +71,13 @@ bool HandCast::stalled(int state, double now, double seconds) const {
     return active_ && !fired_ && !stopped_ &&
            (state == static_cast<int>(CasterState::Requested) || state == static_cast<int>(CasterState::None)) &&
            now - requested_at_ > seconds;
+}
+
+float cast_turn_yaw(float player_yaw, float aim_yaw, float dt, float rate, float snap) {
+    if (!(rate > 0.0f) || !std::isfinite(aim_yaw) || !std::isfinite(player_yaw)) return player_yaw;
+    const float gap = wrap_pi(aim_yaw - player_yaw);
+    if (std::fabs(gap) <= snap) return wrap_pi(aim_yaw);
+    return wrap_pi(player_yaw + gap * std::clamp(rate * dt, 0.0f, 1.0f));
 }
 
 }  // namespace s2s::combat

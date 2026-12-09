@@ -68,6 +68,7 @@ struct Settings {
     bool cast_skip_checks = false;                  // the caster's cast check passes (cost, conditions): probe only
     bool cast_no_hand_action = true;                // the player's hand casts send no ActionLeft/RightAttack (block, punch)
     int cast_log = 400;                             // log lines at most
+    float cast_turn_rate = 12.0f;                   // the body turns to the camera's aim while a hand casts (0 = off)
 };
 
 class Plugin {
@@ -125,6 +126,9 @@ private:
     std::string cast_why_[2];
     bool cast_stall_logged_[2] = {false, false};
     int cast_graph_ = -1, cast_lines_ = 0, cast_dumps_ = 0;
+    double cast_turn_last_ = -1.0;                       // last frame the body turned (dt)
+    bool cast_turning_ = false;                          // logged once per cast
+    int cast_turn_logs_ = 0;
 
     std::mutex lock_;
     combat::Controller controller_;

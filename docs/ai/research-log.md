@@ -870,3 +870,13 @@ Owner: "yes" (items 5 to 7). Details: docs/magic/README.md "Grip IK, equip slots
 - Seen: the body does not turn toward the aim (camera swung 90 deg, the ball still went along the camera), and with no
   casting animation the hands hang at the hips, so the ball leaves from hip height. Both belong to the casting
   animation step.
+
+## 2026-12-09 The body turns toward the aim while a hand casts (fCastTurnRate)
+- Change: while a cast key is held or the hand's cast runs, S2SCombat turns the player's heading (angle.z) toward the
+  third-person camera's yaw (ThirdPersonState rotation, the lock-on's verified read; combat::cast_turn_yaw closes
+  rate x dt of the gap, default 12/s, lands within 0.01 rad). Off while the lock-on holds the view or outside the
+  third-person camera.
+- **verified** (Claude's run 13:40, S2SCombat.log + shot.ps1): "body turns toward the aim: camera yaw -90.3 deg, body
+  358.1 deg"; 0.7 s into the charge the body faced the camera's way (side view before), the ball burst at the
+  crosshair, the right MagicNode moved to the new right side (-8.35 0.21 0.58, player at -8.44 -0.04). The body
+  rotates in place without a turning step clip (feet slide); the body stays turned after the cast.

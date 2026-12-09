@@ -1,6 +1,7 @@
 // Tests for per-hand casting (s2s/hand_cast.h). Same mini harness as test_combat.cpp.
 #include "s2s/hand_cast.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -107,6 +108,22 @@ static void stalled_request() {
     CHECK(!h.stalled(Charging, 1.5));
 }
 
+// The body turns to the aim: part of the gap per frame, the short way round, then lands on it; off at rate 0.
+static void body_turns_toward_aim() {
+    const float pi = 3.14159265f;
+    float y = cast_turn_yaw(0.0f, pi / 2, 0.05f, 10.0f);              // half the gap in one 50 ms frame
+    CHECK(std::fabs(y - pi / 4) < 1e-4f);
+    y = cast_turn_yaw(3.0f, -3.0f, 0.05f, 10.0f);                      // across +-pi: the short way (0.28 rad)
+    CHECK(y > 3.0f || y < -3.1f);
+    CHECK(std::fabs(cast_turn_yaw(1.0f, 1.005f, 0.01f, 10.0f) - 1.005f) < 1e-6f);   // within snap: lands
+    CHECK(std::fabs(cast_turn_yaw(0.0f, 2.0f, 1.0f, 10.0f) - 2.0f) < 1e-6f);        // long frame: no overshoot
+    CHECK(cast_turn_yaw(0.5f, 2.0f, 0.05f, 0.0f) == 0.5f);                          // off
+    CHECK(cast_turn_yaw(0.5f, NAN, 0.05f, 10.0f) == 0.5f);                          // no aim read
+    float t = 0.0f;
+    for (int i = 0; i < 60; ++i) t = cast_turn_yaw(t, -2.5f, 1.0f / 60, 12.0f);   // one second at 60 fps
+    CHECK(std::fabs(t + 2.5f) < 1e-6f);
+}
+
 int main() {
     names();
     fire_and_forget_charged_release();
@@ -117,6 +134,7 @@ int main() {
     concentration_hold_and_release();
     concentration_released_before_ready();
     stalled_request();
+    body_turns_toward_aim();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

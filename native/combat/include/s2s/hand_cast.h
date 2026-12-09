@@ -45,4 +45,11 @@ private:
     double requested_at_ = 0.0;
 };
 
+// The body turns toward the aim while a hand casts: in Skyrim's third person the caster faces the crosshair, while
+// Starfield's camera turns on its own and leaves the body behind (Claude's run 2026-12-09: camera 90 deg off, the ball
+// still went along the camera). Returns the player's next heading (radians, the angle.z convention of s2s/combat.h):
+// it closes min(1, rate * dt) of the gap the short way round and lands on the aim once within `snap`. rate <= 0 leaves
+// the heading as it is.
+float cast_turn_yaw(float player_yaw, float aim_yaw, float dt, float rate, float snap = 0.01f);
+
 }  // namespace s2s::combat

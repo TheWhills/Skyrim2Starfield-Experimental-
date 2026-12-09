@@ -159,10 +159,14 @@ void Plugin::LoadSettings(const std::string& ini_path) {
     settings_.cast_skip_checks = to_int(cast, "bcastskipchecks", 0) != 0;
     settings_.cast_no_hand_action = to_int(cast, "bcastnohandaction", 1) != 0;
     settings_.cast_log = to_int(cast, "icastlog", settings_.cast_log);
+    if (auto it = cast.find("fcastturnrate"); it != cast.end() && !it->second.empty()) {
+        try { settings_.cast_turn_rate = std::stof(it->second); } catch (...) { REX::WARN("[Casting] fCastTurnRate = {}: not a number", it->second); }
+    }
     if (settings_.cast_probe)
-        REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own), skip checks {}, hand actions {}",
+        REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own), skip checks {}, hand actions {}, body turn rate {}",
                   settings_.cast_key[0], settings_.cast_key[1], settings_.cast_spell[0], settings_.cast_spell[1],
-                  settings_.cast_skip_checks ? "on" : "off", settings_.cast_no_hand_action ? "off" : "sent");
+                  settings_.cast_skip_checks ? "on" : "off", settings_.cast_no_hand_action ? "off" : "sent",
+                  settings_.cast_turn_rate);
 
     const auto lk = combat::ini_section(ini, "Lock");
     LockSettings ls;
@@ -1028,6 +1032,26 @@ void Plugin::TickCasting(double now) {
             cast_stall_logged_[i] = true;
             CastLog(std::format("{} hand: requested 1 s ago, still {} (never started charging)", hand_name[i],
                                 combat::caster_state_name(c.state)));
+        }
+    }
+    // The body faces the aim while a hand casts (Skyrim's third person). Starfield's third-person camera turns on its
+    // own, so the cast went along the camera while the body faced elsewhere (Claude's run 2026-12-09). Not while the
+    // lock-on holds the view (it steers on its own) or outside the third-person camera (CameraYaw: nullopt).
+    const bool casting = cast_held_[0] || cast_held_[1] || hands_[0].active() || hands_[1].active();
+    const float dt = cast_turn_last_ < 0 ? 0.0f : static_cast<float>(std::min(0.1, now - cast_turn_last_));
+    cast_turn_last_ = now;
+    if (!casting) cast_turning_ = false;
+    if (casting && settings_.cast_turn_rate > 0 && !Lock::Get().active()) {
+        auto* player = game::Player();
+        if (const auto aim = Lock::Get().CameraYaw(); player && aim) {
+            const float before = player->data.angle.z;
+            player->data.angle.z = combat::cast_turn_yaw(before, *aim, dt, settings_.cast_turn_rate);
+            if (!cast_turning_ && cast_turn_logs_ < 20) {
+                ++cast_turn_logs_;
+                CastLog(std::format("body turns toward the aim: camera yaw {:.1f} deg, body {:.1f} deg", *aim * 57.29578f,
+                                    before * 57.29578f));
+            }
+            cast_turning_ = true;
         }
     }
     // the casting graph variables the caster sets (RequestCastImpl: bWantCast<hand>) and the graph would set
