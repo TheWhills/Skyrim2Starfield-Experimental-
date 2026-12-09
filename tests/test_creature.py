@@ -388,6 +388,17 @@ class FileTests(unittest.TestCase):
         np.testing.assert_allclose(mq[1, 0], (0, 0, -h, h), atol=1e-9)                # a right turn
         np.testing.assert_allclose(mt[1, 0], (-0.2, 0.1, 0), atol=1e-9)
 
+    def test_additive_neutral(self):
+        # an additive slot gets the rig's rest pose on every frame: the engine adds nothing (the dragon's hover broke
+        # with full Skyrim poses in FlyerA's additive walk / turn / pitch slots, 2026-12-08)
+        cr = self._legs()
+        lt, lq = C.additive_neutral(cr, frames=3)
+        self.assertEqual(lt.shape, (3,) + np.asarray(cr.t).shape)
+        self.assertEqual(lq.shape, (3,) + np.asarray(cr.q).shape)
+        for f in range(3):
+            np.testing.assert_allclose(lt[f], cr.t)
+            np.testing.assert_allclose(lq[f], cr.q)
+
     def test_death_clip(self):
         from fo4sf.retarget import qrot
         cr = self._legs()

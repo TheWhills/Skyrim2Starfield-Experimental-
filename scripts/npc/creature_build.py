@@ -309,6 +309,12 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
     rig_name = "S2S" + p.display.replace(" ", "")
 
     def prepared(key, src_clip):
+        vafx = sf_read(key)
+        desc = agx.read_descriptor(vafx)
+        if "Additive" in desc["flags"]:                # an additive slot: rest pose, no change (creature.additive_neutral)
+            lt, lq = creature.additive_neutral(cr)
+            stem = os.path.splitext(desc["filename"] or posixpath.basename(key))[0]
+            return lt, lq, None, None, False, vafx, stem, []
         if src_clip.startswith(DEATH_SRC):            # a fall-over from the idle's first pose (creature.death_clip)
             clip = retarget.resample(skyrimhkx.decode_clip(sky._read(idle_src), sk_desc["bones"]))
             st, sq = creature.clip_locals(clip, sk, cr)
@@ -372,7 +378,9 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         for ext in (".af", ".afx"):
             with open(os.path.join(anim_out, stem + ext), "rb") as fh:
                 put(dest["anims"] + stem + ext, fh.read())
-        rep["clips"].append({"descriptor": key, "skyrim": src_clip, "mirrored": key in mirrored_keys,
+        additive = "Additive" in agx.read_descriptor(vafx)["flags"]
+        rep["clips"].append({"descriptor": key, "skyrim": None if additive else src_clip, "additive_neutral": additive,
+                             "mirrored": key in mirrored_keys,
                              "frames": r["frames"], "keys": r["keys"],
                              "events": sorted({(int(round(e["time"] * 30)), e["text"]) for e in events}) or None,
                              "root_motion_m_deg": None if not moving else

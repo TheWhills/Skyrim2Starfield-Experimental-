@@ -86,7 +86,7 @@ def summary(graph: Dict) -> Dict:
 
 def read_descriptor(data: bytes) -> Dict:
     """An .afx: {"tag", "filename", "is_state", "rampout", "events": [(frame, name, payload)],
-    "variables": [(name, start, end)]}."""
+    "variables": [(name, start, end)], "flags": [...]} (flags as written: "Motion Driven", "Additive" ...)."""
     r = ET.fromstring(data.decode("utf-8-sig", "replace"))
 
     def num(x):
@@ -99,7 +99,8 @@ def read_descriptor(data: bytes) -> Dict:
             "events": [(num(e.findtext("frame")), e.findtext("name"), e.findtext("payload") or "")
                        for e in r.iter("event")],
             "variables": [(v.findtext("name"), num(v.findtext("start")), num(v.findtext("end")))
-                          for v in r.iter("variable")]}
+                          for v in r.iter("variable")],
+            "flags": [(f.text or "").strip() for f in r.iter("flag")]}
 
 
 def set_link_blend(data: bytes, event: str, blend: float):

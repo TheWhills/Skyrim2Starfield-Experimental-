@@ -543,6 +543,17 @@ def mirror_clip(cr: "CreatureRig", lt, lq, mirror: Sequence[int]):
     return out_t, out_q
 
 
+def additive_neutral(cr: "CreatureRig", frames: int = 2):
+    """A clip (frames, B, 3) / (frames, B, 4) that changes nothing when played additively: every bone at its rest
+    (the rig's bind pose). Starfield's additive descriptors (<flag>Additive</flag>: FlyerA's TurnLeft / TurnRight /
+    LeanRight / PitchUp / PitchDown) hold one-frame poses on a few bones, the untouched ones at the rig's rest (LeanRight's
+    C_spine = the idle's), so the engine adds the difference from rest (supported hypothesis, CALUMI read-back
+    2026-12-08). A full Skyrim pose there doubles the base pose: the dragon's wings broke while it hovered and turned."""
+    t = np.repeat(np.asarray(cr.t, dtype=np.float64)[None], frames, axis=0)
+    q = np.repeat(np.asarray(cr.q, dtype=np.float64)[None], frames, axis=0)
+    return t, q
+
+
 DEATH_FRAMES, DEATH_ROLL_DEG, DEATH_LIE_M = 21, 85.0, 0.09
 DEATH_DROOP = (("Neck0", -25.0), ("Neck1", -20.0), ("Neck2", -15.0))
 

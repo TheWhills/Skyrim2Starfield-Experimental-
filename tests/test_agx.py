@@ -51,6 +51,10 @@ class AgxTests(unittest.TestCase):
         self.assertEqual((d["tag"], d["filename"], d["rampout"]), ("MeleeAttack_A", "Sneak_MeleeAttack_A.af", 6))
         self.assertEqual(d["events"], [(8, "PreHitFrame", ""), (20, "HitFrame", "")])
         self.assertEqual(d["variables"], [("bDontAllowBlock", 0, 30)])
+        self.assertEqual(d["flags"], [])
+        add = (b"<root>\r\n\t<is_state>0</is_state>\r\n\t<tag>TurnRight</tag>\r\n\t<filename>TurnRight.af</filename>\r\n"
+               b"\t<flags>\r\n\t\t<flag>Additive</flag>\r\n\t\t<flag>Motion Driven</flag>\r\n\t</flags>\r\n</root>")
+        self.assertEqual(agx.read_descriptor(add)["flags"], ["Additive", "Motion Driven"])   # FlyerA's TurnRight.afx
 
 
 class LinkBlendTests(unittest.TestCase):
