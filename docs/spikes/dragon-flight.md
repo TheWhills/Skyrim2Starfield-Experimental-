@@ -443,8 +443,30 @@ have Starfield's own binary analysed, so the question went straight to it.
 * **unresolved:** whether this runs for a creature today, and what switches an actor onto the flight combat tree
   (in Skyrim: the race's flight flag plus the combat style's flight values, hover / dive bomb / ground attack / perch
   chances). FlyerA flies low and straight at the player, which looks like its combat style's values, not missing code.
-* Next: decompile FUN_1401d91b0 (who picks CombatBehaviorTreeFlight) and the readers of the fCombat* settings; read
-  FlyerA's and Skyrim's dragon combat styles (CSTY flight data) and compare.
+* (Most of this list was already in the Findings above from flight_probe's RTTI scan; what is new is below.)
+* **What sends an actor into flight combat (verified, decompiled):** FUN_1401d91b0 only registers the tree under the
+  name "Flight". `CombatBehaviorTreeMovement` (FUN_141d84110) builds a "Flight Link" value node: FUN_1418db1e0(actor)
+  OR `ActorState::GetFlyState() != <constant>`. FUN_1418db1e0 is true when actor+0x4b0 has bit 0x80, the graph bool
+  `Injured` is false, actor+0xfc has bit 7 set and bit 4 clear, and the actor value at slot 0x21 (`Health`) is > 0.
+  * **supported hypothesis:** bit 0x80 is the race's "Flies" flag (Skyrim's RACE DATA bit 7, same value); not traced
+    to where +0x4b0 is filled. The fly-state constant was not read (likely "none").
+  * So the switch is not a special setting: a creature that flies and is healthy is on the flight tree. FlyerA flies,
+    so our dragon almost certainly already runs it.
+* **What steers it is the combat style's CSFL** (the fCombat*Min/Max settings are only registered in their
+  initialisers here; their readers were not found by xref, they are probably read through the tree's expressions).
+  * Our dragon NPC (copied from the Bat audio template) has **no combat style**: no FlyerARace NPC in Starfield.esm
+    has one (verified, flight_probe). The CCT flyers' cs_CCT_Flyer_Flanking_Balanced is referenced by no NPC_ record.
+  * Starfield has no default-object combat style for NPCs (DFOB: only the player bot and power armour styles).
+  * **supported hypothesis:** without one, the engine uses a built-in default with the record defaults every generic
+    style carries: hover 0.5, **dive bomb 1.0**, ground attack 0.5, hover time 0.5, ground attack time 0.5, perch
+    0.5 / 0.5, flying attack 0.75. A dive-bomb chance of 1.0 fits the owner's report ("so low and right at me").
+    Skyrim's csDragon: hover 0.52, dive bomb 0.36, ground attack 0.85, hover time 0.42, ground attack time 1.0,
+    perch 0.5 / 0.5, flying attack 0.75.
+  * Landing (Skyrim's ground attack) also needs what FlyerA lacks: separate ground / flying movement types and a
+    graph with take-off and landing (Findings above), so a combat style alone can make it circle and hover more, not
+    land.
+* Next: the dragon gets its own CSTY (a copy of cs_CCT_Flyer_Flanking_Balanced, CSFL = csDragon's) and the NPC points
+  at it; in game: does it orbit and hover instead of diving straight in. Then the movement types and landing graph.
 
 ## Unresolved
 * Whether Starfield's flight AI still works (gate 2) and which events its handlers listen to (gate 3).
