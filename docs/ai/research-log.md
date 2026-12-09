@@ -898,3 +898,23 @@ CastTargetStart on "," and S2S_CastTest on "." ("taken by the graph" / "not take
   loose animationfiledata / animationoffsets / animeventinfo already there as its base, "copie sauvegardée").
 - Consequence: our casting states can use their own events (S2S_...), declared in the same fragment as their new clip
   tags; no borrowed NPC event names (the dodge's workaround, decisions.md 2026-10-23).
+
+## 2026-12-09 Right-hand casting moves in game: the graph and the fire work, the whole-body clips hunch
+Test (Claude's runs 14:41-14:44, save S2SCastTest in Sven and Hilde's House): cast_pack.py's four right-hand states and
+clips installed in "S2S Magic Nodes", S2SCombat with bCastAnimations = 1; "=" held 1.5-2.5 s, third person.
+- **verified**: every move is taken by the graph in order ("S2S_CastRightCharge / Ready / Release taken by the
+  graph"); Ready comes 0.45 s after the request (fCastChargeTime 0.5); after the release the character returns to idle.
+- **verified**: the release clip's own SpellFireRightHand fires the spell: 0.14-0.17 s after S2S_CastRightRelease the
+  caster goes Ready -> None and the plugin logs "the game fired it itself" (it never needed the timeout). The missile
+  (ArtifactPowerSolarFlare_Spell) hit the wall at the screen's centre, where the camera aims.
+- **verified**, the problem: during the charge and ready moves the torso bends far forward (head down near the camera's
+  height, both arms in front), looking like ~45 degrees; it straightens at the end of the release.
+- **supported hypothesis**, why: Skyrim's casting stance is a whole-body pose. Measured on mrh_readyloop frame 0 against
+  the upright last frame of mrh_release (Skyrim skeleton, world): COM turned 40 degrees (mostly yaw, ~17 degrees
+  forward pitch), pelvis 61, Spine2 57, head only 10 (it looks ahead while the body turns side-on); COM 7 units lower
+  (bent knees). Starfield layers the clip over its own legs and hips through Player_Melee's upper-body Copy Bone
+  Weights, so the twist and lean meant to sit on bent legs land on straight ones. Which bones the mask takes (COM,
+  pelvis?) is **unresolved**.
+- Next: a cut of the clips for the upper-body layer, the arm (clavicle down) from Skyrim and the spine kept near
+  Starfield's own cast pose (the open question in decisions.md 2026-12-09, now answered: the whole-body clips do not
+  work as they are).
