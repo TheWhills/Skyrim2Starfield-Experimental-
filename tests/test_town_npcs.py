@@ -108,6 +108,16 @@ class TownCellTests(unittest.TestCase):
             T.world_cell_names = orig
         self.assertEqual(calls, [("SolitudeWorld", 1)])
 
+    def test_taken_by_another_town(self):
+        # 2026-12-08: Rorikstead's guards are in Whiterun's list (outside guards): another town's placed NPCs only
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "town_npcs.json")
+            with open(p, "w", encoding="utf-8") as fh:
+                json.dump({"npcs": [{"edid": "GuardRoriksteadImperial", "status": "guard"},
+                                    {"edid": "Erik", "status": "elsewhere"}, {"edid": "Mralki", "status": "place"},
+                                    {"edid": "MS10Pirate1", "status": "quest"}]}, fh)
+            self.assertEqual(T.taken_npcs([p, os.path.join(d, "missing.json")]), {"guardroriksteadimperial", "mralki"})
+
     def test_open_map_town_by_name(self):
         # 2026-12-08 (Dawnstar): a town on the open map has no worldspace: its interiors by EditorID (-Find)
         orig = T.find_cell_names
@@ -170,14 +180,32 @@ class BuildScriptTests(unittest.TestCase):
     def test_other_towns_keep_every_towns_guards_and_children(self):
         with open(os.path.join(ROOT, "tools", "owner", "whiterun_npcs.ps1"), encoding="utf-8") as fh:
             ps = fh.read()
-        self.assertIn('[ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth", "Dawnstar", "All")][string]$Town = "Whiterun"', ps)
+        self.assertIn('[string]$Town = "Whiterun",', ps)
+        # several towns per run (2026-12-08), each checked against the list
+        self.assertIn('$Town.Split(",") | ForEach-Object { $_.Trim() }', ps)
+        self.assertIn("if ($AllTowns -notcontains $t)", ps)
+        self.assertIn('$AllTowns = @("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth") + @($OpenTowns.Keys)', ps)
+        # the other open-map towns (2026-12-08): each with its area, no two overlapping, Riverwood's (2..6, -14..-10) too
+        import re as _re
+        areas = {"Riverwood": (2, 6, -14, -10)}
+        for m in _re.finditer(r'(\w+) = @\{ Find = "[^"]+"; Nav = "(-?\d+),(-?\d+)"; Radius = (\d+); Quest = "(\w*)" \}', ps):
+            x, y, r = int(m.group(2)), int(m.group(3)), int(m.group(4))
+            areas[m.group(1)] = (x - r, x + r, y - r, y + r)
+        self.assertGreaterEqual(len(areas), 20)
+        names = sorted(areas)
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                A, B = areas[a], areas[b]
+                self.assertFalse(A[0] <= B[1] and B[0] <= A[1] and A[2] <= B[3] and B[2] <= A[3], (a, b))
+        self.assertIn('foreach ($other in $townListOf.Keys) { if ($other -ne $t -and (Test-Path $townListOf[$other])) { $from += @("--taken", $townListOf[$other]) } }', ps)
+        self.assertIn('if ($d.Quest) { $ta += @("-TalkQuests", $d.Quest) }', ps)
         # 2026-12-08 (owner: "Yes start with dawnstar"): a town on the open map, Riverwood's way, into its own plugin
-        self.assertIn('$OpenTowns = @{ Dawnstar = @{ Find = "^Dawnstar(?!Sanctuary)"; Nav = "7,25" } }', ps)
+        self.assertIn('Dawnstar = @{ Find = "^Dawnstar(?!Sanctuary)"; Nav = "7,25"; Radius = 2; Quest = "DialogueDawnstar" }', ps)
         self.assertIn('@("--find", $d.Find, "--location", $d.Location, "--location-world", $d.World)', ps)
         self.assertIn('"-Plugin", "Skyrim$t.esm", "-Find", $d.Find, "-Exterior", $d.City', ps)
         self.assertIn("@ta -NoSpin -Furniture -Items -Navmesh", ps)
         # each town's small talk from its own dialogue quest (2026-12-08: the cities and Dawnstar had none)
-        self.assertEqual(ps.count('"-TalkQuests", "Dialogue$t")'), 2)
+        self.assertEqual(ps.count('"-TalkQuests", "Dialogue$t")'), 1)
         with open(os.path.join(ROOT, "tools", "owner", "riverwood_doors.ps1"), encoding="utf-8") as fh:
             rw = fh.read()
         self.assertIn('if ($TalkQuests) { $ta += @("--quests", $TalkQuests) }', rw)
@@ -185,7 +213,7 @@ class BuildScriptTests(unittest.TestCase):
         self.assertIn("Where-Object { $_.child }", ps)                 # children fitted before keep their shape
         self.assertIn('"-Plugin", "Skyrim$t.esm", "-FromWorld", $d.World', ps)
         # -Town All (2026-12-08): every town's list, then ONE outfit / face_fit / guards run, then each town's build
-        self.assertIn('$Towns = @(if ($Town -eq "All") { $AllTowns } else { $Town })', ps)
+        self.assertIn('$Towns = @(if ($Town -eq "All") { $AllTowns } else { $Town.Split(",")', ps)
         self.assertEqual(ps.count(r"scripts\npc\face_fit.py"), 1)
         self.assertEqual(ps.count(r"scripts\npc\guard_convert.py @ga"), 1)
         # 2026-12-08 (spacesuits, Starfield voices): after face_fit every town plugin built before takes the new face
@@ -196,6 +224,11 @@ class BuildScriptTests(unittest.TestCase):
         self.assertIn(r'& python -I scripts\npc\refresh_town_voices.py --face "$face\S2SFaceTest.esm" --mods $mods '
                       r'--starfield $SF @townPlugins', ps)
         self.assertLess(ps.index(r"scripts\npc\refresh_town_npcs.py"), ps.index(r"scripts\npc\refresh_town_voices.py"))
+        # 2026-12-09: and again over the towns this run built (3c runs before 4b: the four rebuilt cities' voice files
+        # stayed under older voice types)
+        tail = ps[ps.index("$built += \"Skyrim$t.esm\""):]
+        self.assertIn(r'& python -I scripts\npc\refresh_town_voices.py --face "$face\S2SFaceTest.esm" --mods $mods '
+                      r'--starfield $SF @builtPlugins', tail)
         self.assertLess(ps.index(r"scripts\npc\skyrim_voice.py"), ps.index(r"scripts\npc\face_fit.py"))
         self.assertIn("(@($voiceDone) + $voiceNew | Select-Object -Unique)", ps)
         self.assertIn("--voice-lines $voiceDir", ps)

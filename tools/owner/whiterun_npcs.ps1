@@ -46,8 +46,17 @@
 #     Skyrim<Town>.esm on the installed exterior (C:\Modding\staging\skyrim_all; no city staging needed, no turning
 #     parts: FO4Port.esm has them). Its guards and their greetings as the cities' (DawnstarLocation, DialogueDawnstar).
 #   powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1 -Town Dawnstar
+# 2026-12-08 (owner: "just merge it and then go ahead and do the others, so at least the face fit for all can be cached
+#     and we can get everything in game"): every town on the open map ($OpenTowns: its interiors, the ones in
+#     <Town>Location in Skyrim.esm, its dungeons left out; its outdoor area around Nav, Radius cells each side, covering
+#     its exterior cells plus one, no two towns' areas overlapping, Riverwood's and Dawnstar's included; its dialogue
+#     quest), and -Town takes several towns ("Solitude,Winterhold"), one outfit / face_fit / guards run for all of them.
+#     A town's list leaves out the NPCs another town's list places (town_npcs.py --taken: Rorikstead's guards are
+#     Whiterun Hold's, placed by Riverwood's build).
+#   powershell -ExecutionPolicy Bypass -File tools\owner\whiterun_npcs.ps1 -Town "Winterhold,Falkreath"
 param(
-    [ValidateSet("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth", "Dawnstar", "All")][string]$Town = "Whiterun",
+    # one town, several separated by commas, or All (checked against $AllTowns below)
+    [string]$Town = "Whiterun",
     [string]$SKY = "C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data",
     [string]$SF = "D:\SteamLibrary\steamapps\common\Starfield",
     [string]$Work = "C:\Modding\work\s2s\whiterun_npcs",
@@ -94,11 +103,37 @@ function Times {
 # -44..-43 / -1..1); -NavRadius 2 around these covers each
 $NavAt = @{ Whiterun = "6,-1"; Solitude = "-15,25"; Windhelm = "32,9"; Riften = "42,-24"; Markarth = "-43,0" }
 # towns on the open map (Tamriel): their interiors' EditorIDs (Dawnstar: not the Dark Brotherhood's sanctuary, a dungeon
-# outside the town) and the cell their navmesh / outdoor furniture is built around (Dawnstar, verified: Skyrim's 12
-# exterior cells in DawnstarLocation are x 6..8, y 23..27; -NavRadius 2 around 7,25 covers them)
-$OpenTowns = @{ Dawnstar = @{ Find = "^Dawnstar(?!Sanctuary)"; Nav = "7,25" } }
-$AllTowns = @("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth", "Dawnstar")
-$Towns = @(if ($Town -eq "All") { $AllTowns } else { $Town })
+# outside the town), the cell their navmesh / outdoor furniture is built around and how many cells each side (Dawnstar,
+# verified: Skyrim's 12 exterior cells in DawnstarLocation are x 6..8, y 23..27; 2 around 7,25 covers them) and their
+# dialogue quest (small talk; Mixwater Mill has none). The others (2026-12-08, verified in Skyrim.esm): the interiors
+# whose XLCN is in <Town>Location, without Ivarstead's Shroud Hearth Barrow and Winterhold's College Midden (dungeons);
+# Helgen (a ruin) and Riverwood (FO4Port.esm) are not here
+$OpenTowns = [ordered]@{
+    Dawnstar = @{ Find = "^Dawnstar(?!Sanctuary)"; Nav = "7,25"; Radius = 2; Quest = "DialogueDawnstar" }
+    Winterhold = @{ Find = "^(WinterholdJarlsLonghouse|WinterholdKorirshouse|WinterholdRanmirshouse|WinterholdTheFrozenHearth|WinterholdTheFrozenHearthCellar)$"; Nav = "27,24"; Radius = 3; Quest = "DialogueWinterhold" }
+    Falkreath = @{ Find = "^(FalkreathBarracks|FalkreathBarracksJail|FalkreathCorpselightFarm|FalkreathDeadMansDrink|FalkreathDengeirsHall|FalkreathGraveConcoctions|FalkreathGrayPineGoods|FalkreathHouseofArkay|FalkreathJarlsLonghouse|FalkreathLodsHouse)$"; Nav = "-8,-22"; Radius = 3; Quest = "DialogueFalkreath" }
+    Morthal = @{ Find = "^(MorthalAlvasHouse|MorthalAlvasHouseCellar|MorthalFalionsHouse|MorthalGuardhouse|MorthalGuardhouseJail|MorthalHighmoonHall|MorthalJorgenandLamisHouse|MorthalMoorsideInn|MorthalThaumaturgistsHut|MorthalThonnirsHouse)$"; Nav = "-10,16"; Radius = 3; Quest = "DialogueMorthal" }
+    DragonBridge = @{ Find = "^(DragonBridgeFarm|DragonBridgeFourShieldsTavern|DragonBridgeHorgeirsHouse|DragonBridgeLumberCamp|DragonBridgePenitusOculatusOutpost)$"; Nav = "-26,19"; Radius = 2; Quest = "DialogueDragonBridge" }
+    Rorikstead = @{ Find = "^(RoriksteadCowflopFarm|RoriksteadFrostfruitInn|RoriksteadLemkilsFarm|RoriksteadRoriksManor)$"; Nav = "-21,1"; Radius = 2; Quest = "DialogueRorikstead" }
+    Ivarstead = @{ Find = "^(IvarsteadFellstarFarm|IvarsteadKlimmeksHouse|IvarsteadVilemyrInn)$"; Nav = "18,-17"; Radius = 3; Quest = "DialogueIvarstead" }
+    Karthwasten = @{ Find = "^(KarthwastenEnmonsHouse|KarthwastenFennsGulchMine|KarthwastenHall|KarthwastenMinersBarracks|KarthwastenSanuarachMine)$"; Nav = "-33,9"; Radius = 3; Quest = "DialogueKarthwasten" }
+    ShorsStone = @{ Find = "^(ShorsStoneFilnjarsHouse|ShorsStoneOdfelsandGrogmarsHouse|ShorsStoneRedbellyMine|ShorsStoneSylgjasHouse)$"; Nav = "39,-16"; Radius = 2; Quest = "DialogueShorsStone" }
+    Kynesgrove = @{ Find = "^(KynesgroveBraidwoodInn|KynesgroveSteamscorchGullyMine)$"; Nav = "33,2"; Radius = 3; Quest = "DialogueKynesgrove" }
+    DarkwaterCrossing = @{ Find = "^(DarkwaterCrossingGoldenrockMine|DarkwaterCrossingVernersHouse)$"; Nav = "29,-9"; Radius = 2; Quest = "DialogueDarkwaterCrossing" }
+    Stonehills = @{ Find = "^(StonehillsMine|StonehillsSorlisHouse)$"; Nav = "-3,15"; Radius = 2; Quest = "DialogueStonehills" }
+    SoljundsSinkhole = @{ Find = "^(SoljundsSinkhole01|SoljundsSinkholeMinersHouse)$"; Nav = "-29,1"; Radius = 1; Quest = "DialogueSoljundsSinkhole" }
+    OldHroldan = @{ Find = "^(OldHroldanInn)$"; Nav = "-29,-3"; Radius = 2; Quest = "DialogueOldHroldan" }
+    HeartwoodMill = @{ Find = "^(HeartwoodMill)$"; Nav = "32,-24"; Radius = 1; Quest = "DialogueHeartwoodMill" }
+    AngasMill = @{ Find = "^(AngasMillAerisHouse|AngasMillCommonHouse)$"; Nav = "26,8"; Radius = 2; Quest = "DialogueAngasMill" }
+    HalfMoonMill = @{ Find = "^(HalfMoonMill)$"; Nav = "-11,-15"; Radius = 1; Quest = "DialogueHalfMoonMill" }
+    MixwaterMill = @{ Find = "^(MixwaterMillGilfresHouse|MixwaterMillWorkersHouse)$"; Nav = "26,-2"; Radius = 1; Quest = "" }
+    LeftHandMine = @{ Find = "^(LeftHandMine|LeftHandMineDaighresHouse|LeftHandMineMinersBarracks|LeftHandMineSkaggisHouse)$"; Nav = "-41,-1"; Radius = 2; Quest = "DialogueLeftHandMine" }
+}
+$AllTowns = @("Whiterun", "Solitude", "Windhelm", "Riften", "Markarth") + @($OpenTowns.Keys)
+$Towns = @(if ($Town -eq "All") { $AllTowns } else { $Town.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ } })
+foreach ($t in $Towns) {
+    if ($AllTowns -notcontains $t) { Write-Host "-Town $t`: not a town here ($($AllTowns -join ', '), All)" -ForegroundColor Red; exit 1 }
+}
 $bound = $PSBoundParameters
 function Get-TownDirs($name) {
     # a town's folders: Whiterun's are this script's -Work / -Interiors / -City (their defaults); another town's are
@@ -108,11 +143,12 @@ function Get-TownDirs($name) {
     $d = @{ Name = $name; World = "$($name)World"; Nav = $NavAt[$name]
             Work = "C:\Modding\work\s2s\$($low)_npcs"; Interiors = "C:\Modding\work\s2s\$($low)_interiors"
             City = "C:\Modding\staging\sky_$($low)world" }
-    if ($name -eq "Whiterun") { $d.Work = $Work; $d.Interiors = $Interiors; $d.City = $City }
-    if ($OpenTowns.ContainsKey($name)) {
+    if ($OpenTowns.Contains($name)) {
         $d.World = "Tamriel"; $d.Find = $OpenTowns[$name].Find; $d.Nav = $OpenTowns[$name].Nav
+        $d.Radius = $OpenTowns[$name].Radius; $d.Quest = $OpenTowns[$name].Quest
         $d.Location = "$($name)Location"; $d.City = "C:\Modding\staging\skyrim_all"
     }
+    if ($name -eq "Whiterun") { $d.Work = $Work; $d.Interiors = $Interiors; $d.City = $City }
     elseif ($Towns.Count -eq 1) {
         if ($bound.ContainsKey("Work")) { $d.Work = $Work }
         if ($bound.ContainsKey("Interiors")) { $d.Interiors = $Interiors }
@@ -158,6 +194,8 @@ foreach ($t in $Towns) {
     $outside = @(); if ($t -eq "Whiterun") { $outside = @("--outside-guards", "Tamriel") }
     # where its people are: a walled city's worldspace and staged cells, or an open-map town's interiors and location
     $from = if ($d.Find) { @("--find", $d.Find, "--location", $d.Location, "--location-world", $d.World) } else { @("--from-world", $d.World, "--exterior", $d.City) }
+    # the NPCs another town's list places stay that town's (Rorikstead's guards: Whiterun's outside guards)
+    foreach ($other in $townListOf.Keys) { if ($other -ne $t -and (Test-Path $townListOf[$other])) { $from += @("--taken", $townListOf[$other]) } }
     & python -I scripts\npc\town_npcs.py --skyrim-data $SKY --work $d.Interiors @from `
         --clothes "$mods\S2S Clothes" --faces "$face\faces.json" --out $d.Work @outside @skyargs |
         Select-String -Pattern "^(Status|New items|Items already|Adults whose|Children per|-Actors)"
@@ -357,8 +395,8 @@ foreach ($t in $Towns) {
         # interiors, the navmesh, outdoor furniture / items / containers around -NavAround; -NoSpin (FO4Port.esm has the
         # turning parts of the whole exterior)
         $ta = @("-Plugin", "Skyrim$t.esm", "-Find", $d.Find, "-Exterior", $d.City, "-Work", $d.Interiors,
-                "-NavWorld", "Tamriel", "-NavAround", $d.Nav, "-NavRadius", "2", "-Actors", (@($plans[$t].actors) -join ","),
-                "-TalkQuests", "Dialogue$t")
+                "-NavWorld", "Tamriel", "-NavAround", $d.Nav, "-NavRadius", "$($d.Radius)", "-Actors", (@($plans[$t].actors) -join ","))
+        if ($d.Quest) { $ta += @("-TalkQuests", $d.Quest) }
         if ($guardFaces) { $ta += @("-GuardFaces", $guardFaces) }
         & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "riverwood_doors.ps1") @ta -NoSpin -Furniture -Items -Navmesh
         if ($LASTEXITCODE -ne 0) { Fail "$t build" }
@@ -376,6 +414,15 @@ foreach ($t in $Towns) {
         if ($LASTEXITCODE -ne 0) { Fail "$t build" }
     }
     $built += "Skyrim$t.esm"
+}
+# 4c. the towns just built: their voiced lines under the voice type each speaker has (2026-12-09: Solitude, Windhelm,
+# Riften and Markarth rebuilt in one run packed 88-114 files each under older voice types; 3c runs before 4b, so its
+# voice refresh never saw the new builds. refresh_town_voices.py --check over all 33 town plugins: only those four)
+$builtPlugins = @($built | ForEach-Object { "$SF\Data\$_" } | Where-Object { Test-Path $_ })
+if ($builtPlugins.Count -gt 0) {
+    Step "4c. the towns just built: voiced lines under their speakers' voice types"
+    & python -I scripts\npc\refresh_town_voices.py --face "$face\S2SFaceTest.esm" --mods $mods --starfield $SF @builtPlugins
+    if ($LASTEXITCODE -ne 0) { Fail "refresh_town_voices (4c)" }
 }
 Times
 if ($built.Count -gt 0) {

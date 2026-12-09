@@ -31,6 +31,9 @@ city's cells do not fit. --find REGEX picks its interiors by EditorID (as riverw
 --location LCTN --location-world WORLD its people outdoors: a reference in WORLD whose own location (XLCN), else its
 cell's, else that of the exterior cell under its position, is LCTN or inside it (Dawnstar, verified: 12 exterior
 cells in DawnstarLocation; Leif Wayfinder, Guthrum, Ravam Verethi and the guards outdoors, all with their own XLCN).
+2026-12-08 (owner: "just merge it and then go ahead and do the others"): --taken LIST (another town's town_npcs.json,
+repeatable) marks the NPCs that town already places as status "elsewhere" (not placed here): Rorikstead's guards are
+Whiterun's list's outside guards, placed by Riverwood's build.
 """
 import argparse
 import json
@@ -301,6 +304,19 @@ def classify(row):
     return "child" if row["child"] else "place"
 
 
+PLACED = ("place", "child", "guard")
+
+
+def taken_npcs(paths):
+    """{EditorID lower} of the NPCs other towns' lists (town_npcs.json) place: status place / child / guard."""
+    out = set()
+    for p in paths:
+        if p and os.path.exists(p):
+            with open(p, encoding="utf-8") as fh:
+                out |= {r["edid"].lower() for r in json.load(fh).get("npcs", []) if r.get("status") in PLACED}
+    return out
+
+
 def outfit_status(outfit, have):
     """(items [{edid, converted}], outfit converted?) against S2SClothes' ids (None: unknown)."""
     if not outfit:
@@ -379,6 +395,8 @@ def main(argv=None):
                     help="the NPCs placed outdoors in --location-world inside this location (a town on the open map: "
                          "DawnstarLocation), instead of --exterior's cells")
     ap.add_argument("--location-world", default="Tamriel", metavar="WORLD")
+    ap.add_argument("--taken", action="append", default=[], metavar="LIST",
+                    help="another town's town_npcs.json (repeatable): the NPCs it places are 'elsewhere' here")
     ap.add_argument("--exterior", default="", help="the town's staged exterior (formids.json): NPCs placed outdoors too")
     ap.add_argument("--clothes", default="", help="the S2S Clothes mod folder (S2SClothes_ids.json)")
     ap.add_argument("--faces", default="", help="face_fit.py's faces.json")
@@ -504,13 +522,21 @@ def main(argv=None):
         for npc in o["npcs"]:
             by_npc[npc.lower()] = info
     fitted = {e.lower() for e in faces_order}
+    # the list being rewritten is not "another town" (its own earlier run)
+    own = os.path.normcase(os.path.abspath(os.path.join(a.out, "town_npcs.json")))
+    taken = taken_npcs([t for t in a.taken if os.path.normcase(os.path.abspath(t)) != own])
     for r in rows:
         r["outfit"] = by_npc.get(r["edid"].lower())
         r["items"], r["outfit_converted"] = outfit_status(r["outfit"], have)
         r["face_fitted"] = r["edid"].lower() in fitted
         r["status"] = classify(r)
+        if r["status"] in PLACED and r["edid"].lower() in taken:
+            r["status"] = "elsewhere"
         r.pop("outfit_fid", None)
     p = plan(rows, faces_order)
+    if taken:
+        notes.append("placed by another town (--taken): " + (", ".join(r["edid"] for r in rows if r["status"] == "elsewhere")
+                                                            or "none"))
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "town_npcs.json"), "w", encoding="utf-8") as fh:
         json.dump({"npcs": rows, "plan": p, "notes": notes}, fh, indent=1)
