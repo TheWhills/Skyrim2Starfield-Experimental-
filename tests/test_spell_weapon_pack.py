@@ -53,6 +53,15 @@ class SpellWeaponPackTests(unittest.TestCase):
             self.assertNotIn(b"SpellFireRightHand", idle)
             self.assertNotIn(b"bRightHandCasting", idle)
 
+    def test_fragment_lists_the_spell_weapon_copies(self):
+        files = P.cast_pack.fragment_files(("Right",), [P.stance_plugin.magic_folder("Right")])
+        clips = files["meshes/animtextdata/fragments/S2SMagic/animations.txt"].decode().split("\r\n")
+        folder = "Meshes" + B + P.stance_plugin.magic_folder("Right") + B
+        self.assertIn(folder + "S2S_MRh_Release.afx", clips)
+        self.assertIn("Meshes" + B + "actors" + B + "human" + B + "animations" + B + "melee" + B + "unarmed" + B
+                      + "player" + B + "S2S_MRh_Release.af", clips)                   # cast_pack's own stay
+        self.assertEqual(len([c for c in clips if c]), 20)                         # 5 states x 2 files x 2 folders
+
     def test_replace_args_player_folder_first(self):
         player, unarmed = P.VANILLA_FOLDERS
         names = {f"{player}{B}equip.afx", f"{unarmed}{B}equip.afx",               # both: the player's

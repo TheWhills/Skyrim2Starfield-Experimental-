@@ -155,13 +155,16 @@ def build_graph(raw: bytes, hands=("Right",), blend_in=0.15, blend_out=0.3):
     return agx_edit.dump(root, raw), report
 
 
-def fragment_files(hands=("Right",)):
-    """{relative path: bytes}: the SAM fragment (clip list, tags, events)."""
+def fragment_files(hands=("Right",), extra_dirs=()):
+    """{relative path: bytes}: the SAM fragment (clip list, tags, events). extra_dirs: more folders holding copies of
+    the hands' clips under the same tags (Meshes-relative, e.g. the spell weapon's: scripts/magic/spell_weapon_pack.py);
+    the Creation Kit's animation index does not list our tags, so a copy is found only when the fragment lists it."""
     base = "Meshes\\" + "\\".join(CLIP_DIR[1:])
     clips, tags, events = "", "", ""
     for hand in hands:
         for st in STATES:
-            clips += "".join(f"{base}\\{tag(hand, st)}.{ext}\r\n" for ext in ("af", "afx"))
+            for folder in (base,) + tuple("Meshes\\" + d for d in extra_dirs):
+                clips += "".join(f"{folder}\\{tag(hand, st)}.{ext}\r\n" for ext in ("af", "afx"))
             tags += f"\t<entry><name>{tag(hand, st)}</name></entry>\r\n"
         for ev in hand_events(hand):
             # the vanilla row format of CastTargetStart (Starfield - Animations.ba2 anim_events.xtbl)

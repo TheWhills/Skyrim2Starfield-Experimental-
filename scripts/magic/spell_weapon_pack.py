@@ -19,6 +19,9 @@ from Skyrim's clips as they are: cast_pack converts them with --upright-body (hi
 Starfield's straight-legged idle, but standing, the cast layer shows the clip's legs too (game test 2026-12-10: after
 a cast the spell weapon's stance turned into the upright clip's straight legs). Under the spell weapon the idle is
 Skyrim's own stance, so its own casting clips fit it, as in Skyrim; the tag lookup takes this folder first.
+The Creation Kit's index
+does not list our S2S_ tags (verified 2026-12-10: none of cast_pack's clips are in it), so the pack rewrites cast_pack's
+SAM fragment (S2SMagic) with these copies added to its clip list: install it after cast_pack's, into the same mod.
 
     python -I scripts\\magic\\spell_weapon_pack.py --calumi "<CALUMI.Animation.dll>" --skyrim-data "<Skyrim>\\Data"
         --starfield-data "<Starfield>\\Data" --out "<MO2 mods>\\S2S Spell Weapons" [--hand Right]
@@ -163,6 +166,13 @@ def main(argv=None) -> int:
         report["hands"][hand] = {"folder": folder, "clips": dict(pairs), "no_vanilla_descriptor": missing,
                                  "failed": failed + [r["clip"] for r in crows if r.get("error")],
                                  "files": copied + 2 * len(cast_tags), "cast_clips": cast_tags, "work": work}
+    hands = tuple(a.hand or ["Right"])
+    for rel, blob in cast_pack.fragment_files(hands, [stance_plugin.magic_folder(h) for h in hands]).items():
+        p = os.path.join(out, *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as fh:
+            fh.write(blob)
+    report["fragment"] = cast_pack.FRAGMENT
     with open(os.path.join(out, "spell_weapon_pack.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)
     print(json.dumps({h: {k: v for k, v in r.items() if k != "clips"} for h, r in report["hands"].items()}, indent=1))
