@@ -27,6 +27,32 @@ class SpellWeaponPackTests(unittest.TestCase):
         stems = [s for s, _k in P.clip_map()]
         self.assertEqual(len(stems), len(set(stems)))                              # one clip per tag
 
+    def test_cast_args_skyrim_clips_under_our_tags(self):
+        args = P.cast_args("Right")
+        self.assertEqual(len(args), 5)
+        self.assertIn("mrh_release.hkx::" + P.cast_pack.VANILLA_AFX + "::S2S_MRh_Release", args[3])
+        self.assertTrue(all(a.startswith(P.SKY_ANIMS) for a in args))
+
+    def test_cast_descriptors_fire_event_on_release_only(self):
+        import tempfile
+        afx = (b"<root><is_state>0</is_state><tag>CastTarget</tag><filename>CastTarget.af</filename>"
+               b"<rampout>7</rampout></root>")
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dst:
+            rows = []
+            for st in P.cast_pack.STATES:
+                t = P.cast_pack.tag("Right", st)
+                for ext, blob in ((".af", b"af"), (".afx", afx)):
+                    with open(os.path.join(src, t + ext), "wb") as fh:
+                        fh.write(blob)
+                rows.append({"af": "C:" + B + "w" + B + t + ".af", "frames": 20})
+            done = P.cast_descriptors(src, dst, rows, "Right")
+            self.assertEqual(len(done), 5)
+            rel = open(os.path.join(dst, "S2S_MRh_Release.afx"), "rb").read()
+            idle = open(os.path.join(dst, "S2S_MRh_Idle.afx"), "rb").read()
+            self.assertIn(b"SpellFireRightHand", rel)
+            self.assertNotIn(b"SpellFireRightHand", idle)
+            self.assertNotIn(b"bRightHandCasting", idle)
+
     def test_replace_args_player_folder_first(self):
         player, unarmed = P.VANILLA_FOLDERS
         names = {f"{player}{B}equip.afx", f"{unarmed}{B}equip.afx",               # both: the player's

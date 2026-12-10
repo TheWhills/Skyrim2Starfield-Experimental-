@@ -14,6 +14,12 @@ vanilla descriptor (player folder first, else melee\\unarmed) fitted to the Skyr
 tag. No root motion: Starfield moves the player itself (the vanilla loops are in place). Needs the Creation Kit's
 GenerateAnimInfo run over S2SStances.esm afterwards (a new folder; OWNER-SETUP, as for the stances).
 
+The casting moves (scripts/magic/cast_pack.py's S2S_MRh_* states in MeleeActions.agx) get their own copies here too,
+from Skyrim's clips as they are: cast_pack converts them with --upright-body (hips, spine and legs at rest) for
+Starfield's straight-legged idle, but standing, the cast layer shows the clip's legs too (game test 2026-12-10: after
+a cast the spell weapon's stance turned into the upright clip's straight legs). Under the spell weapon the idle is
+Skyrim's own stance, so its own casting clips fit it, as in Skyrim; the tag lookup takes this folder first.
+
     python -I scripts\\magic\\spell_weapon_pack.py --calumi "<CALUMI.Animation.dll>" --skyrim-data "<Skyrim>\\Data"
         --starfield-data "<Starfield>\\Data" --out "<MO2 mods>\\S2S Spell Weapons" [--hand Right]
 """
@@ -30,6 +36,9 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, os.path.join(REPO, "scripts", "armor"))
 
 import stance_plugin  # noqa: E402
+
+sys.path.insert(0, HERE)
+import cast_pack  # noqa: E402
 
 SKY_ANIMS = "meshes\\actors\\character\\animations"
 SF_ANIMS = "meshes\\actors\\human\\animations\\melee\\unarmed"
@@ -58,6 +67,33 @@ def clip_map(hand: str = "Right") -> list:
                 out.append((f"{m}_{sf_gait}{d}", f"mag_{sky_gait}{d}"))
     out.append(("sprint", "magic_sprintforward"))
     return out
+
+
+def cast_args(hand: str = "Right") -> list:
+    """hkx_to_af --replace values for the hand's casting moves: Skyrim's clip, CastTarget's descriptor, our tag."""
+    clips = cast_pack.HANDS[hand]["clips"]
+    return [f"{SKY_ANIMS}\\{clips[st]}.hkx::{cast_pack.VANILLA_AFX}::{cast_pack.tag(hand, st)}"
+            for st in cast_pack.STATES]
+
+
+def cast_descriptors(src: str, dst: str, report_rows, hand: str) -> list:
+    """Copies the hand's converted casting clips from src to dst with cast_pack's descriptors (the hand's fire event
+    and casting variable); returns the tags written."""
+    # hkx_to_af's report row: the written file under "af" (with --into), the replaced vanilla path under "replaces"
+    frames = {os.path.splitext(os.path.basename(r.get("af") or r["replaces"]).replace("\\", "/").split("/")[-1])[0]:
+              int(r["frames"]) for r in report_rows if r.get("frames") and (r.get("af") or r.get("replaces"))}
+    done = []
+    for st in cast_pack.STATES:
+        t = cast_pack.tag(hand, st)
+        if t not in frames:
+            sys.exit(f"{t}: not converted (see the work folder's report.json)")
+        shutil.copyfile(os.path.join(src, t + ".af"), os.path.join(dst, t + ".af"))
+        with open(os.path.join(src, t + ".afx"), "rb") as fh:
+            afx = cast_pack.hand_descriptor(fh.read(), hand, frames[t] - 1, st == "Release", casting=st != "Idle")
+        with open(os.path.join(dst, t + ".afx"), "wb") as fh:
+            fh.write(afx)
+        done.append(t)
+    return done
 
 
 def replace_args(pairs, vanilla_names, folder: str):
@@ -114,8 +150,19 @@ def main(argv=None) -> int:
             if fn.lower().endswith((".af", ".afx")):
                 shutil.copyfile(os.path.join(src, fn), os.path.join(dst, fn))
                 copied += 1
+        cwork = out + f"_{hand.lower()}_cast_work"
+        cmd = [sys.executable, "-I", os.path.join(REPO, "scripts", "armor", "hkx_to_af.py"), "--calumi", a.calumi,
+               "--skyrim-data", a.skyrim_data, "--starfield-data", a.starfield_data, "--out", cwork,
+               "--no-root-motion", "--into", folder]            # no --upright-body: see the module doc
+        for r in cast_args(hand):
+            cmd += ["--replace", r]
+        subprocess.run(cmd, check=True)
+        with open(os.path.join(cwork, "report.json"), encoding="utf-8") as fh:
+            crows = json.load(fh)
+        cast_tags = cast_descriptors(os.path.join(cwork, *folder.split("\\")), dst, crows, hand)
         report["hands"][hand] = {"folder": folder, "clips": dict(pairs), "no_vanilla_descriptor": missing,
-                                 "failed": failed, "files": copied, "work": work}
+                                 "failed": failed + [r["clip"] for r in crows if r.get("error")],
+                                 "files": copied + 2 * len(cast_tags), "cast_clips": cast_tags, "work": work}
     with open(os.path.join(out, "spell_weapon_pack.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)
     print(json.dumps({h: {k: v for k, v in r.items() if k != "clips"} for h, r in report["hands"].items()}, indent=1))
