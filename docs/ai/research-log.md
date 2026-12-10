@@ -1120,3 +1120,12 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   is the left one, or its source byte says left. Next: read which caster the plugin's right-hand request uses and
   what +0x254 holds for it.
 - **verified**: the stance holds through the whole cast and returns after (same as game 4).
+
+## 2026-12-10 Spell weapon game 6 (qasmoke, tfc camera front-right of the character, burst capture)
+- Seen: with the camera in front, the projectile first shows (3421-3430 ms) just behind the RIGHT shoulder (the
+  one with the blue patch) at head height, while the release swings the left arm out to the other side.
+- This disagrees with game 5's back view (first seen at the left hand). One world point cannot be at both, so the
+  launch point depends on the camera (with tfc the aim comes from the free camera; game 5 used the normal
+  third-person camera), or one of the two views is misread. **Correction of game 5**: "launches from the left
+  hand" is downgraded from verified to **unresolved**.
+- **verified**: the stance holds through the cast and returns after, also from the front.
