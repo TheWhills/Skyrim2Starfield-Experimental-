@@ -16,10 +16,11 @@ class SpellWeaponPackTests(unittest.TestCase):
     def test_clip_map(self):
         m = dict(P.clip_map("Right"))
         self.assertEqual(m["equip"], "mrh_equip")
-        self.assertEqual({m[k] for k in ("unequip", "ready_unequip", "relaxed_unequip")}, {"mrh_unequip"})
-        self.assertEqual((m["ready_idle"], m["relaxed_idle"]), ("mrh_idle", "mrh_idle"))
+        self.assertEqual({m[k] for k in ("unequip", "ready_unequip")}, {"mrh_unequip"})
+        self.assertEqual((m["ready_idle"], m["ready_idle_taunt01"]), ("mrh_idle", "mrh_idle"))
+        self.assertFalse([s for s in m if s.startswith("relaxed")])               # the sheathed clips stay vanilla
         self.assertEqual(m["ready_walkforward"], "mag_walkforward")
-        self.assertEqual(m["relaxed_jogbackwardleft"], "mag_runbackwardleft")      # jog: Skyrim's run
+        self.assertEqual(m["ready_jogbackwardleft"], "mag_runbackwardleft")        # jog: Skyrim's run
         self.assertEqual(m["ready_runright"], "mag_runright")
         self.assertEqual(m["sprint"], "magic_sprintforward")
         self.assertEqual(dict(P.clip_map("Left"))["ready_idle"], "mlh_idle")

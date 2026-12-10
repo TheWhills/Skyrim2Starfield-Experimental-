@@ -8,7 +8,8 @@ that folder first and falls back to the unarmed folders for anything this pack l
 jumps, attacks, hit reactions). Skyrim's own flow (magicbehavior.hkx): MRh_Equip -> mrh_equip, then MRh_Ready_State
 (mrh_idle) until a cast; the mag_* clips are its magic-drawn locomotion, magic_sprintforward its sprint.
 
-Every clip goes through scripts/armor/hkx_to_af.py --replace "<Skyrim clip>::<vanilla .afx>" --into <the folder>: the
+Only the Ready_ tags: the Relaxed_ ones are also the sheathed weapon's (S2SCombat keeps the drawn spell weapon
+Ready, Skyrim's way). Every clip goes through scripts/armor/hkx_to_af.py --replace "<Skyrim clip>::<vanilla .afx>" --into <the folder>: the
 vanilla descriptor (player folder first, else melee\\unarmed) fitted to the Skyrim clip under the vanilla file name and
 tag. No root motion: Starfield moves the player itself (the vanilla loops are in place). Needs the Creation Kit's
 GenerateAnimInfo run over S2SStances.esm afterwards (a new folder; OWNER-SETUP, as for the stances).
@@ -38,15 +39,19 @@ VANILLA_FOLDERS = (SF_ANIMS + "\\player", SF_ANIMS)      # the unarmed player ro
 DIRECTIONS = ("forward", "backward", "left", "right", "forwardleft", "backwardleft", "backwardright")
 # Starfield gait <- Skyrim gait: jog is the drawn player's default pace, run the faster one; Skyrim has walk and run
 GAITS = (("walk", "walk"), ("jog", "run"), ("run", "run"))
-MOODS = ("ready", "relaxed")                              # Starfield's two drawn moods: both the magic-ready pose
+# Starfield's moods (ActorStateController.agx, iSyncRelaxReadySneak): Ready on the draw, attacks and casts; Relaxed on
+# RelaxedStart and on sheathing. The Relaxed_ clips are the sheathed weapon's too (game test 2026-12-10: the magic pose
+# showed sheathed), so only Ready_ gets Skyrim's magic clips and S2SCombat keeps the drawn spell weapon Ready.
+MOODS = ("ready",)
 
 
 def clip_map(hand: str = "Right") -> list:
     """[(Starfield file stem, Skyrim clip stem)] for one hand: draw, sheathe, stance, locomotion, sprint."""
     h = {"Right": "mrh", "Left": "mlh"}[hand]
     out = [("equip", f"{h}_equip")]
-    out += [(stem, f"{h}_unequip") for stem in ("unequip", "ready_unequip", "relaxed_unequip")]
+    out += [(stem, f"{h}_unequip") for stem in ("unequip", "ready_unequip")]
     out += [(f"{m}_idle", f"{h}_idle") for m in MOODS]
+    out += [(f"ready_idle_taunt0{k}", f"{h}_idle") for k in (1, 2)]   # the ready idle's flavours: the stance too
     for m in MOODS:
         for sf_gait, sky_gait in GAITS:
             for d in DIRECTIONS:

@@ -128,6 +128,8 @@ private:
     std::atomic_bool cast_fire_event_[2] = {false, false};   // SpellFireLeftHand / RightHand seen (any thread)
     std::atomic_bool cast_held_[2] = {false, false};
     std::atomic_bool cast_cut_{false};                   // a blocking menu opened: held cast keys count as let go
+    combat::SpellReadyKeeper spell_ready_;               // the drawn spell weapon stays in the Ready mood
+    int spell_ready_logs_ = 0;
     combat::SpellAttack spell_attack_;                   // the attack button as the right hand's cast key (lock_)
     std::atomic_int spell_weapon_{-1};                   // the right hand holds the spell weapon (-1 not known yet)
     std::atomic_int weapon_drawn_{-1};                   // weaponDraw / weaponSheathe, or Papyrus IsWeaponDrawn

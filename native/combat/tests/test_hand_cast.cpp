@@ -251,6 +251,17 @@ static void spell_weapon_attack_button() {
     CHECK(!a.on_button(false, true));          // the late release is not taken twice
 }
 
+static void spell_weapon_stays_ready() {
+    SpellReadyKeeper k;
+    CHECK(!k.step(false, 0, 1.0));             // not drawn: the game's own mood
+    CHECK(!k.step(true, 1, 1.0));              // drawn and Ready: nothing to do
+    CHECK(!k.step(true, 2, 1.0));              // sneaking: left alone
+    CHECK(k.step(true, 0, 1.0));               // relaxed while drawn: ReadyStart
+    CHECK(!k.step(true, 0, 1.2));              // not again before the gap
+    CHECK(k.step(true, 0, 1.6));
+    CHECK(k.step(true, 3, 2.2));               // alert: ReadyStart too
+}
+
 int main() {
     names();
     fire_and_forget_charged_release();
@@ -267,6 +278,7 @@ int main() {
     animated_tap_and_concentration();
     cancelled_by_menu();
     spell_weapon_attack_button();
+    spell_weapon_stays_ready();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

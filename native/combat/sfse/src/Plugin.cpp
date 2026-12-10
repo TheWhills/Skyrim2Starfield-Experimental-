@@ -516,7 +516,7 @@ void Plugin::OnAnimEvent(std::string_view tag, std::string_view payload) {
         if (tag == "weaponDraw" || tag == "weaponSheathe" || tag == "UnequipComplete" || tag == "BeginWeaponDraw")
             game::RecheckHandNodes();
         if (tag == "weaponDraw") weapon_drawn_ = 1;      // the spell weapon's attack button (OnButton)
-        if (tag == "weaponSheathe" || tag == "UnequipComplete") weapon_drawn_ = 0;
+        if (tag == "BeginWeaponSheathe" || tag == "weaponSheathe" || tag == "UnequipComplete") weapon_drawn_ = 0;
         left_copy_action = left_copy_.on_event(tag);
         if (armor_blade_on_.load() || left_blade_.parked())          // a worn blade (not the pair weapon)
             if (const auto a = left_blade_.on_event(tag); a != combat::LeftBlade::Action::None)
@@ -625,6 +625,20 @@ void Plugin::Tick() {
                 spell_missing_logged_ = true;
                 CastLog(std::format("spell weapon: keyword {} not found (S2SStances.esm without spell weapons?): the "
                                     "attack button stays the game's", settings_.spell_keyword));
+            }
+        }
+    }
+    // Drawn, the spell weapon stays in Skyrim's magic-ready stance: Starfield would relax the unarmed set (Relaxed_
+    // clips, arms down) after a while; the Relaxed_ clips stay vanilla for the sheathed weapon.
+    if (settings_.cast_probe && settings_.spell_attack && spell_weapon_.load() == 1 && weapon_drawn_.load() == 1 &&
+        !menus_.blocked()) {
+        int mood = -1;
+        if (game::GraphInt("iSyncRelaxReadySneak", mood) && spell_ready_.step(true, mood, now)) {
+            const bool taken = game::SendEvent("ReadyStart");
+            if (spell_ready_logs_ < 20) {
+                ++spell_ready_logs_;
+                CastLog(std::format("spell weapon drawn, mood {} (0 relaxed, 3 alert): ReadyStart {}", mood,
+                                    taken ? "taken by the graph" : "not taken"));
             }
         }
     }

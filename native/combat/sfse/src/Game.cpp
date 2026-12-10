@@ -1823,6 +1823,14 @@ bool GraphBool(std::string_view name, bool& out) {
     return player && player->GetGraphVariableImplBool(RE::BSFixedString(std::string(name).c_str()), out);
 }
 
+bool GraphInt(std::string_view name, int& out) {
+    auto* player = Player();
+    std::int32_t v = 0;
+    if (!player || !player->GetGraphVariableImplInt(RE::BSFixedString(std::string(name).c_str()), v)) return false;
+    out = v;
+    return true;
+}
+
 std::uint32_t SpellInfo(std::uint32_t form_id, int* cast_type, std::string* name) {
     auto* form = form_id ? RE::TESForm::LookupByID(form_id) : nullptr;
     if (!form || form->GetFormType() != RE::FormType::kSPEL) return 0;

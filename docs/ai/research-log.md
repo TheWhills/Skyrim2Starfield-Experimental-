@@ -1018,3 +1018,14 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   shows the plain idle. So the relaxed_* tags (mapped to the magic clips) play with the weapon put away, and the
   drawn character's own idle after the first seconds is not one of the replaced tags. **unresolved**: which tags
   Player_Melee.agx plays for the drawn-relaxed and the sheathed idle (to read from the graph before the next build).
+
+## 2026-12-10 Spell weapon: the Ready / Relaxed mood (offline, Starfield - Animations.ba2)
+- **verified** (ActorStateController.agx, the variable combiner writing iSyncRelaxReadySneak): Relaxed (0) on
+  RelaxedStart and Unequip; Ready (1) on ReadyStart, MeleeAttackStart / PowerStart / SprintStart, SightedStart,
+  CastTargetStart, CastSelfStart, CoverEnd and the cover entries; Alert (3) on AlertStart; Sneak (2) on SneakStart.
+  Player_Melee.agx and Biped_IdleLocomotion.agx pick the Relaxed / Ready / Sneak tag prefix by it.
+- So the Relaxed_ clips are the sheathed weapon's as well as a drawn one's after it relaxes: the spell weapon pack
+  keeps them vanilla (27 Ready_ clips) and S2SCombat sends ReadyStart while the spell weapon is drawn and the mood
+  reads Relaxed or Alert. Owner (2026-12-10): the cast should start from the magic stance, not from standing; with
+  the drawn idle kept Ready it does (the cast states layer over the idle). **unresolved** until the next game test.
+  Our log shows only events the graph sends out (ReadyStart on the draw), not RelaxedStart coming in.

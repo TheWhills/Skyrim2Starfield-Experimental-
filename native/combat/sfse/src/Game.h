@@ -155,6 +155,7 @@ struct CasterInfo {
 };
 CasterInfo ReadCaster(int source);
 bool GraphBool(std::string_view name, bool& out);   // the player's graph variable (false: no such variable)
+bool GraphInt(std::string_view name, int& out);     // the same, an int variable
 // The spell form `form_id` if it is a SPEL; its casting type (0 constant, 1 fire and forget, 2 concentration) in
 // *cast_type and its EditorID (if the game kept it) in *name. Returns 0 when not a spell.
 std::uint32_t SpellInfo(std::uint32_t form_id, int* cast_type, std::string* name = nullptr);

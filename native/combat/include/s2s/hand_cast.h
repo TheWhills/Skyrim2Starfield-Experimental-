@@ -92,6 +92,23 @@ private:
     bool held_ = false;
 };
 
+// Skyrim keeps a drawn spell in its magic-ready stance. Starfield's unarmed set relaxes: the player graph's
+// iSyncRelaxReadySneak (ActorStateController.agx: 0 Relaxed on RelaxedStart / Unequip, 1 Ready on ReadyStart, attacks
+// and casts, 2 Sneak, 3 Alert) picks the Relaxed_ clips (arms down), which are also the sheathed ones. So while the
+// spell weapon is drawn and the mood reads Relaxed or Alert, ReadyStart goes to the graph (at most every `gap`
+// seconds); Sneak is left alone. step: true = send it now.
+class SpellReadyKeeper {
+public:
+    bool step(bool spell_drawn, int mood, double now, double gap = 0.5) {
+        if (!spell_drawn || (mood != 0 && mood != 3) || now - last_ < gap) return false;
+        last_ = now;
+        return true;
+    }
+
+private:
+    double last_ = -1e9;
+};
+
 // The body turns toward the aim while a hand casts: in Skyrim's third person the caster faces the crosshair, while
 // Starfield's camera turns on its own and leaves the body behind (Claude's run 2026-12-09: camera 90 deg off, the ball
 // still went along the camera). Returns the player's next heading (radians, the angle.z convention of s2s/combat.h):

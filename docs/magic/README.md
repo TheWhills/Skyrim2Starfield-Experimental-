@@ -279,7 +279,7 @@ Open (in game): whether the loop states loop; the stance from the front, and wha
 (Mx_PreAimedCon, the AimedConcentration loop), first person.
 
 
-## Spell weapon (2026-12-10, right hand built, not yet in game)
+## Spell weapon (2026-12-10, right hand, first game test done)
 
 Owner, 2026-12-10: "can we get spells as their own weapon". In Skyrim a spell in a hand is drawn and sheathed like a
 weapon (mrh_equip / mrh_unequip), the drawn character stands in the magic-ready pose (mrh_idle) and walks and runs with
@@ -294,9 +294,12 @@ spell is a weapon of its own:
   template) without its model, object templates, attach points, naming rules and description; AnimOneHanded,
   AnimSword and WeaponTypeMelee1H swapped for AnimUnarmed, WeaponTypeUnarmed and the hand's keyword. FormIDs are fixed
   per hand from `MAGIC_INDEX` (the left hand's keyword and weapon are reserved after the right's).
-* **Clips** (`scripts/magic/spell_weapon_pack.py`, 45 clips): mrh_equip -> equip; mrh_unequip -> unequip,
-  ready_unequip, relaxed_unequip; mrh_idle -> ready_idle, relaxed_idle; mag_walk* -> ready_ / relaxed_walk*; mag_run*
-  -> ready_ / relaxed_jog* and run*; magic_sprintforward -> sprint. Each through `hkx_to_af --replace ... --into` with
+* **Clips** (`scripts/magic/spell_weapon_pack.py`, 27 clips): mrh_equip -> equip; mrh_unequip -> unequip,
+  ready_unequip; mrh_idle -> ready_idle, ready_idle_taunt01 / 02; mag_walk* -> ready_walk*; mag_run* -> ready_jog*
+  and ready_run*; magic_sprintforward -> sprint. Ready_ only: Starfield's mood variable iSyncRelaxReadySneak
+  (ActorStateController.agx, **verified** from the file: Relaxed on RelaxedStart and Unequip, Ready on ReadyStart,
+  attacks and CastTargetStart / CastSelfStart, Sneak, Alert on AlertStart) picks the Relaxed_ or Ready_ clips, and the
+  Relaxed_ ones are also the sheathed weapon's (first game test: the magic pose showed sheathed). Each through `hkx_to_af --replace ... --into` with
   the vanilla unarmed descriptor (player folder first) under the vanilla file name and tag, in place (no root motion:
   Starfield moves the player). Tags without a vanilla descriptor are left out (ready_jogforwardleft and the relaxed
   forward-left walk / jog / run): those, the start / stop steps, turns, jumps and hit reactions fall back to the
@@ -305,7 +308,10 @@ spell is a weapon of its own:
   weapon carries the keyword (Papyrus GetEquippedWeapon + HasKeyword); drawn (weaponDraw / weaponSheathe, or
   IsWeaponDrawn when it comes on) the attack button (PrimaryAttack: left mouse, right trigger) is the right hand's
   cast key and is kept from the game (no punch); the casting moves above play from it. `combat::SpellAttack` keeps a
-  press and its release together.
+  press and its release together. Skyrim never relaxes a drawn spell: while the spell weapon is drawn and the graph's
+  iSyncRelaxReadySneak reads Relaxed (0) or Alert (3), S2SCombat sends ReadyStart (`combat::SpellReadyKeeper`, at most
+  every 0.5 s), so the character stays in the magic stance and every cast starts from it (the cast states are an
+  upper-body layer over that idle; from the relaxed arms-down idle the cast started from a plain standing pose).
 
 Needs the Creation Kit's GenerateAnimInfo run over S2SStances.esm (a new folder; as for the stances) before the clips
 are found. Unresolved until the game test: whether a weapon without a model draws and sheathes cleanly, whether the
