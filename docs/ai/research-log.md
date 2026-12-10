@@ -1090,3 +1090,20 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
 - **supported hypothesis**: the glow is this LeftHand power's casting art, placed on the left hand by the spell's
   slot (or by an art path that does not ask the casting caster). Test: a copy with ETYP RightHand
   (stance_plugin MAGIC_TEST_SPELL, S2S_TestSpellRight, not built into the installed plugin yet).
+
+## 2026-12-10 Spell weapon game 4 (qasmoke, 15:37-15:40): own casting clips, right-hand test spell
+- Installed: S2SStances.esm with S2S_TestSpellRight (1200083C in game, ETYP RightHand), uCastSpellRight =
+  1200083C, the spell weapon pack with Skyrim's own casting clips, and the S2SMagic fragment listing them.
+- **verified** (Creation Kit index, before the fragment change): the index lists none of our S2S_MRh_* clips, in
+  any folder; they are found through the SAM fragment's clip list only. The fragment now lists the spell weapon's
+  copies too (cast_pack.fragment_files extra_dirs).
+- **verified** (shots from behind, 2 casts, and from the front, 1 cast): the legs stay in Skyrim's wide stance
+  through charge, ready and release, the body turns side-on as in Skyrim, and 3.5 s after the release the stance
+  is the drawn magic stance again (game 3's straight-legged post-cast pose is gone). Log: Charge / Ready / Release
+  taken, request 1200083C accepted, SpellFireRightHand.
+- **verified** (same shots): with the RightHand copy no glow shows on the left hand at any point; the release flash
+  starts by the right hand beside the head. No glow shows on the right hand during the charge either.
+- **supported hypothesis**: the left-hand glow of game 3 was the vanilla spell's LeftHand slot; the casting art
+  (ARTO 000C17B5) is not shown for the right-hand copy at all. Where the game attaches casting art (and whether it
+  does for a RightHand spell) is still **unresolved** (Ghidra: not found yet). Converted Skyrim spells will carry
+  their own slot and art.
