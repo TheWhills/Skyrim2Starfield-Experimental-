@@ -1167,3 +1167,15 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
 - **unresolved**: whether the left flash and the ball are one projectile (hidden by the body between) or two things
   (e.g. a release flash placed elsewhere and the projectile from the right hand). The node is only logged at the
   request; the game's own fire reads the cache later. A front view, or a log of +0x1C8 at the fire, will tell.
+
+## 2026-12-10 Spell weapon game 9 (owner's front view, the character facing the camera, new DLL)
+- **verified** (log 16:13:12 and 16:13:30): both requests found 'NPC R MagicNode [RMag]' in the 3rd-person 3D.
+- **verified** (every frame 3.38-3.64 s, about 20 ms apart): the right hand thrusts forward, palm open; the ball
+  appears at 3444 ms beside the helmet on the character's LEFT, at head height, and bursts close by.
+- So the 1st-person node cache was real but is not the whole cause: with the 3rd-person right-hand node cached at
+  the request, the ball still starts on the left, by the head. **unresolved**: what the game's own fire (on
+  SpellFireRightHand) launches from: the cached node, a lookup redone after a clear, or a point that is not the
+  hand node at all for the player in third person (the cast 0x141758740 reads the node; its other inputs are not
+  read yet).
+- Next (offline): read 0x141758740's launch point in Ghidra; log at the fire the cached node (+0x1C8), its world
+  position, both wrists and the player's heading, so the side is computed instead of read off shots.
