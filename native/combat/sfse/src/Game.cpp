@@ -2011,6 +2011,26 @@ bool PlayerInFirstPerson() {
     return cam && cam->IsInFirstPerson();
 }
 
+std::string NodeLookupReport(const RE::NiAVObject* node) {
+    std::string cam_state = "no camera";
+    if (auto* cam = RE::PlayerCamera::GetSingleton()) {
+        cam_state = "camera state ?";
+        for (int i = 0; i < RE::CameraState::kTotal; ++i)
+            if (cam->cameraStates[i] && cam->currentState == cam->cameraStates[i]) cam_state = std::format("camera state {}", i);
+    }
+    if (!node || !Readable(node, 0xC0)) return cam_state + "; node: none";
+    auto* player = Player();
+    const char* n = node->name.c_str();
+    std::string where = InPlayer3D(node) ? "in the 3rd-person 3D" : "outside the 3rd-person 3D";
+    if (player) {
+        const auto& p = player->data.location;
+        const auto* t = reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(node) + 0xB0);
+        const auto o = combat::body_offset(t[0] - p.x, t[1] - p.y, player->data.angle.z);
+        where += std::format(", right {:+.2f} forward {:+.2f} up {:.2f}", o.right, o.forward, t[2] - p.z);
+    }
+    return std::format("{}; node '{}' {}", cam_state, n ? n : "?", where);
+}
+
 std::string LaunchReport(const float* origin) {
     auto* player = Player();
     if (!player || !origin) return {};

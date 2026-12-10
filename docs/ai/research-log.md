@@ -1206,3 +1206,16 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   casters with the camera not in first person, a node outside the 3rd-person 3D is replaced by that hand's
   3rd-person node and cached (hand_cast.h use_third_person_node, unit test
   third_person_node_replaces_first_person_one); each replacement is logged. Not yet run in game.
+
+## 2026-12-10 Spell weapon game 11: the 3rd-person node swap (S2SCombat.dll E94597CA) did not take
+- Both hooks installed (slot 15 was 0x1417455d0). **verified** (log 16:32:31-16:32:34): the launch point was again
+  by the left hand (right -0.41 forward -0.36 up 0.97; 3rd-person LMag -0.36 -0.32 0.87, RMag +0.20 +0.81 1.12),
+  and the swap never logged.
+- **verified** (Ghidra): the cast 0x141758740 takes the origin from the caster's vtable +0x78 (the hooked slot),
+  node +0xB0/+0xB8, else the actor's position; 0x14175db40 passes it unchanged through 0x1402d0620 to the launch
+  0x141b3bd50. The other caller of 0x14175db40, 0x14175d170, aims from the head and the target and is not this
+  path. Only one copy of each hand node shows under the 3rd-person root, so the 3D walk is not fooled by a
+  1st-person skeleton hung below it.
+- **unresolved**: which check let the left-hand node through (the camera read as first person, or the actor /
+  source bytes). The wrap now logs every player hand-node lookup (hand, camera state index, node name, whether
+  it is in the 3rd-person 3D, its place in the player's frame) for the next run.

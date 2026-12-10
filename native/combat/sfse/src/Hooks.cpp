@@ -555,6 +555,7 @@ void InstallCastAction() {
 using MagicNode_t = RE::NiAVObject*(void*);
 MagicNode_t* g_magic_node_original = nullptr;
 std::atomic_int g_magic_node_logged{0};
+std::atomic_int g_magic_node_seen{0};
 
 RE::NiAVObject* MagicNodeThirdPerson(void* caster) {
     auto* node = g_magic_node_original(caster);
@@ -565,6 +566,9 @@ RE::NiAVObject* MagicNodeThirdPerson(void* caster) {
     if (!player || source > 1) return node;
     const bool first = game::PlayerInFirstPerson();
     const bool in3p = node && game::InPlayer3D(node);
+    if (g_magic_node_seen.fetch_add(1) < 40)
+        REX::INFO("casting: {} hand's node lookup (first person {}): {}", source ? "right" : "left", first,
+                  game::NodeLookupReport(node));
     if (!combat::use_third_person_node(player, source, first, in3p)) return node;
     auto* fixed = game::PlayerNodeNamed(source ? "NPC R MagicNode [RMag]" : "NPC L MagicNode [LMag]");
     if (g_magic_node_logged.fetch_add(1) < 40)

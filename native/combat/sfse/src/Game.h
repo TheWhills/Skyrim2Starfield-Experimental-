@@ -177,5 +177,7 @@ std::string LaunchReport(const float* origin);
 bool InPlayer3D(const RE::NiAVObject* node);
 RE::NiAVObject* PlayerNodeNamed(std::string_view name);
 bool PlayerInFirstPerson();
+// For the lookup wrap's log: the camera state index and where the node sits in the player's frame.
+std::string NodeLookupReport(const RE::NiAVObject* node);
 
 }  // namespace s2s::sfse::game
