@@ -1156,3 +1156,14 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
 - Fix: the plugin clears caster +0x1C8 before each hand request and fire (hand_cast.h refreshes_magic_node, unit
   test magic_node_looked_up_again) and logs on each request which 3D the node is in. Not yet tested in game; the
   game must restart for the DLL.
+
+## 2026-12-10 Spell weapon game 8 (fresh start, node cache cleared per cast, normal 3rd-person camera, from behind)
+- Installed S2SCombat.dll A947F369 (cache clear + node log), iCastLog 400 -> 4000. Game restarted, coc qasmoke,
+  tgm, spell weapon equipped, third person before the first cast.
+- **verified** (log 16:10:34.584): request 1200083C accepted; "hand node 'NPC R MagicNode [RMag]' in the
+  3rd-person 3D". The game fired it itself on SpellFireRightHand (16:10:36.935).
+- Seen (every frame, about 10 ms apart): a flash at left-shoulder height by the swung-out left arm at 3481-3530 ms,
+  nothing visible 3539-3593 ms, then the ball above the right side of the helmet at 3605 ms, flying on to the aim.
+- **unresolved**: whether the left flash and the ball are one projectile (hidden by the body between) or two things
+  (e.g. a release flash placed elsewhere and the projectile from the right hand). The node is only logged at the
+  request; the game's own fire reads the cache later. A front view, or a log of +0x1C8 at the fire, will tell.
