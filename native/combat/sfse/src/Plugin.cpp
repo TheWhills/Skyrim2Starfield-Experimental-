@@ -358,6 +358,10 @@ void Plugin::OnMenu(std::string_view name, bool opening) {
         REX::INFO("menu: '{}' {}", name, opening ? "opened" : "closed");
     }
     menus_.on_menu(name, opening);
+    // A cast key held into a menu (the console, the pause menu) comes up inside it, and that release never reaches the
+    // plugin: the key stayed "down", the hand kept casting and the body kept turning to the camera (owner's run
+    // 2026-12-10: '-' pressed at 13:16:18, the console opened 1.4 s later, no key up). TickCasting lets go of it.
+    if (opening && menus_.blocked() && (cast_held_[0] || cast_held_[1])) cast_cut_ = true;
     {
         combat::LeftCopy::Action a;
         {
@@ -992,6 +996,14 @@ void Plugin::CastLog(const std::string& line) {
 // changes logged; with a cast key held the hand's HandCast decides what to ask the game's caster for.
 void Plugin::TickCasting(double now) {
     static const char* hand_name[2] = {"left", "right"};
+    if (cast_cut_.exchange(false)) {
+        for (int i = 0; i < 2; ++i) {
+            if (!cast_held_[i].exchange(false)) continue;
+            hands_[i].cancel();
+            CastLog(std::format("{} hand: a menu opened over the held cast key: let go, the cast is cancelled",
+                                hand_name[i]));
+        }
+    }
     if (cast_pressed_.exchange(false) && cast_dumps_ < 20) {
         ++cast_dumps_;
         CastLog("player's spell pointers:" + game::DumpSpellSlots());

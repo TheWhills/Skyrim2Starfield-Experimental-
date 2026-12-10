@@ -125,6 +125,7 @@ private:
     combat::HandCast hands_[2];
     std::atomic_bool cast_fire_event_[2] = {false, false};   // SpellFireLeftHand / RightHand seen (any thread)
     std::atomic_bool cast_held_[2] = {false, false};
+    std::atomic_bool cast_cut_{false};                   // a blocking menu opened: held cast keys count as let go
     std::atomic_bool cast_pressed_{false};               // a cast key went down: the spell slots go to the log
     int cast_state_[2] = {-2, -2};
     std::string cast_why_[2];

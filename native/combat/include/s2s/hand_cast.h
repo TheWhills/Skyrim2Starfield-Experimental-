@@ -53,13 +53,17 @@ public:
     void on_fire_event() { fire_event_ = true; }
     AnimCue take_cue() { const AnimCue c = cue_; cue_ = AnimCue::None; return c; }
     bool waiting_for_clip() const { return waiting_; }
+    // The button was cut off rather than let go (a menu opened over a held key: its release never reaches the plugin).
+    // The next step() interrupts a cast still charging or ready (Interrupt, Stop cue) instead of firing it; a release
+    // clip already playing finishes as usual.
+    void cancel() { if (active_ && !fired_ && !stopped_ && !waiting_) cancel_ = true; }
 
 private:
     bool active_ = false;       // a cast asked for by this button press
     bool fired_ = false;
     bool stopped_ = false;      // Interrupt sent for this press
     double requested_at_ = 0.0;
-    bool animate_ = false, ready_cued_ = false, waiting_ = false, fire_event_ = false;
+    bool animate_ = false, ready_cued_ = false, waiting_ = false, fire_event_ = false, cancel_ = false;
     double charge_time_ = 0.5, fire_timeout_ = 0.4, released_at_ = 0.0;
     AnimCue cue_ = AnimCue::None;
 };

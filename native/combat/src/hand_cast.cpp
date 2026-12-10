@@ -48,12 +48,23 @@ CastAction HandCast::step(bool held, int state, CastType type, double now) {
     if (!active_) {
         if (held && idle(state)) {
             active_ = true;
-            fired_ = stopped_ = ready_cued_ = waiting_ = fire_event_ = false;
+            fired_ = stopped_ = ready_cued_ = waiting_ = fire_event_ = cancel_ = false;
             requested_at_ = now;
             if (animate_) cue_ = AnimCue::Charge;
             return CastAction::Request;
         }
         return CastAction::None;
+    }
+    // cut off (cancel): interrupt what is still charging or ready, without firing it
+    if (cancel_) {
+        cancel_ = false;
+        const bool charging = state == S(CasterState::Requested) || state == S(CasterState::Charging) ||
+                              state == S(CasterState::Ready);
+        if (!fired_ && !stopped_ && !waiting_ && charging) {
+            stopped_ = true;
+            if (animate_) cue_ = AnimCue::Stop;
+            return CastAction::Interrupt;
+        }
     }
     // the release clip plays: its SpellFire event (or the timeout) fires the caster, unless the game already did
     if (waiting_) {

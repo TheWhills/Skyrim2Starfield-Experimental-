@@ -198,6 +198,43 @@ static void animated_tap_and_concentration() {
     CHECK(std::strcmp(anim_cue_name(AnimCue::Release), "Release") == 0);
 }
 
+// A menu opened over a held cast key (owner's run 2026-12-10): the key comes up inside the menu, unseen. The plugin
+// lets go of it and cancels: a ready spell is interrupted, not fired, and the hand goes idle (no endless body turn).
+static void cancelled_by_menu() {
+    HandCast h;
+    h.set_animation(true, 0.5, 0.4);
+    const auto F = CastType::FireAndForget;
+    CHECK(h.step(true, None, F, 0.0) == CastAction::Request);
+    h.step(true, Ready, F, 0.6);
+    CHECK(h.take_cue() == AnimCue::Ready);
+    h.cancel();
+    CHECK(h.step(false, Ready, F, 0.7) == CastAction::Interrupt);       // not Fire, no release clip
+    CHECK(h.take_cue() == AnimCue::Stop);
+    CHECK(h.step(false, Interrupted, F, 0.8) == CastAction::None);
+    CHECK(!h.active());
+    CHECK(h.step(true, None, F, 1.0) == CastAction::Request);           // the next press casts again
+    // cancelled while charging, without moves
+    HandCast c;
+    c.step(true, None, F, 0.0);
+    c.cancel();
+    CHECK(c.step(false, Charging, F, 0.1) == CastAction::Interrupt);
+    CHECK(c.take_cue() == AnimCue::None);
+    // nothing under way, or the release clip already playing: cancel changes nothing
+    HandCast idle;
+    idle.cancel();
+    CHECK(idle.step(false, None, F, 0.0) == CastAction::None);
+    CHECK(!idle.active());
+    HandCast r;
+    r.set_animation(true, 0.5, 0.4);
+    r.step(true, None, F, 0.0);
+    r.step(true, Ready, F, 0.6);
+    r.step(false, Ready, F, 1.0);                                        // the release clip starts
+    CHECK(r.waiting_for_clip());
+    r.cancel();
+    r.on_fire_event();
+    CHECK(r.step(false, Ready, F, 1.1) == CastAction::Fire);            // the release still fires
+}
+
 int main() {
     names();
     fire_and_forget_charged_release();
@@ -212,6 +249,7 @@ int main() {
     animated_release_fires_on_clip_event();
     animated_release_timeout_and_game_fire();
     animated_tap_and_concentration();
+    cancelled_by_menu();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;
