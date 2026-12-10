@@ -341,7 +341,7 @@ fists. Skyrim's PC buttons are per hand (left mouse the left hand, right mouse t
 attack button casts it. Next: the left hand (mlh_, its own weapon and keyword), a spell in each hand, sword + spell.
 
 
-## First person (2026-12-10, right hand built, not yet in game)
+## First person (2026-12-10, right hand, game 15 done)
 
 Owner: in first person the spell weapon showed no hand moves and the ball did not leave the drawn fist. First person
 has its own graph (`1stPerson_MeleeActions.agx`, idle state "None") and its own skeleton, so the S2S_Cast* events
@@ -371,6 +371,8 @@ Where the ball starts: the plugin moves the first-person launch to the 1st-perso
 fists pose that node is inward of the drawn fist, so the ball showed just right of the centre; with these clips the
 right wrist, RMag's parent, is at the casting hand (offline: the ready hand 31° right and 25° down of the view centre,
 the release palm ~16° right and ~6° down). The launch log now prints the launch point and the 1st-person Camera,
-wrists and MagicNodes in the camera's own frame, to check the start in game. No FOV conversion is needed by default
-(fFPGeometryFOV is never read). Open (in game): that the 1st-person graph takes the events; the moves; the start at the
-drawn fist on every cast. Next: the left hand.
+wrists and MagicNodes in the camera's own frame. No FOV conversion is needed (fFPGeometryFOV is never read).
+
+Game 15 (research log, **verified**): the 1st-person graph takes Charge / Ready / Release, the drawn right hand charges,
+holds and pushes, and the ball leaves the drawn palm at the same spot on every cast (camera frame +0.15 right, 0.72
+ahead, 0.13 down, within 2 mm over 7 casts). Open: a short tap also casts; the left hand (mlh_) is next.

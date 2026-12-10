@@ -1324,3 +1324,28 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   test_xform), so the next run shows where on screen the ball starts.
 - Unresolved until run in game: that the 1st-person graph takes the S2S_Cast* events; that the drawn right hand
   charges and releases; that the ball leaves the drawn fist at the same screen spot each cast. Left hand not built.
+
+## 2026-12-10 First-person casting, game 15: the drawn right hand casts and the ball leaves its palm (S2SCombat.dll D1700BB7)
+Installed (owner: "yes"; the earlier game closed first): the 59 first-person files, 1stperson_meleeactions.agx and the
+fragment's clip list into "S2S Magic Nodes" (the installed MeleeActions.agx kept: the rebuild differed only in five
+state GUIDs), S2SStances.esm with the two 1st-person spell-weapon rows into "S2S Stances", the DLL, and the Creation
+Kit's GenerateAnimInfo over S2SStances.esm (185 s; 799 AnimationFileData files against 797) mirrored into
+"S2S AnimInfo". Backups: C:\Modding\work\s2s\backup_fp_cast_20261210_1747. Launched through MO2, coc qasmoke, first
+person, spell weapon 1200083A drawn; four held casts (2.5 s) each after a short tap; full-screen bursts (~17 frames/s).
+- **verified** (shot 18:10:18): drawn in first person, both hands come up open-palmed in Skyrim's magic-ready pose
+  (the 1st-person spell-weapon idle); before, the fists.
+- **verified** (log 18:10:21-18:11:27, 7 casts): S2S_CastRightCharge, S2S_CastRightReady and S2S_CastRightRelease
+  "taken by the graph" in first person (before: not taken); the release clip's SpellFireRightHand arrived each time
+  (~0.18 s after the release), so the 1st-person release clip plays and carries the fire event.
+- **verified** (bursts A-D): the right hand curls while charging, holds in the ready loop and pushes forward on the
+  release; the ball shows at the drawn right palm and flies to the crate.
+- **verified** (launch log, new camera fields): all 7 launch points at the 1st-person RMag, in the camera root's frame
+  (x right, y forward, z up) +0.151..+0.152, +0.719, -0.134..-0.136 m: the same spot within 2 mm each cast; R_Wrist at
+  +0.18, +0.60, -0.17. Projected with the plain 85° view (2560x1440) that point falls on the drawn palm in every burst
+  (A_release.png, ABCD_fire.png in C:\Modding\work\s2s\fp_game_shots). So the world FOV is the arms' FOV: no
+  conversion and no camera offset needed (confirms the correction above).
+- **verified** (log): the camera root sat at right -0.00 forward -0.05 up 1.67 in the player's frame; the game's own
+  aimed-cast origin was right -0.27 forward +0.44 up 1.39 (moved to RMag as before).
+- Seen, not this task's: a short tap (0.12 s) also casts (Charge, then Release before Ready; the game fires); the
+  left hand shows only its fingers low on the left in the stance (left hand not built yet); no hand glow while
+  charging (the spell has no hand effect).
