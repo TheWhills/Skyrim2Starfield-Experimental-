@@ -1107,3 +1107,16 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   (ARTO 000C17B5) is not shown for the right-hand copy at all. Where the game attaches casting art (and whether it
   does for a RightHand spell) is still **unresolved** (Ghidra: not found yet). Converted Skyrim spells will carry
   their own slot and art.
+
+## 2026-12-10 Spell weapon game 5 (qasmoke, normal 3rd-person camera, burst capture ~110 frames/s)
+- **Correction of game 4**: the release does NOT start at the right hand. Every frame from 3.33 to 3.72 s
+  (about 8 ms apart, from behind) shows the projectile appear first beside the LEFT hand, which the release clip
+  swings out and down (3444 ms), then cross behind the helmet to the right side (3485-3494 ms) and fly on to the
+  target (3.62 s). Game 4's shots were too far apart and caught it only once it was on the right.
+- **verified**: with the RightHand copy (1200083C, request accepted, SpellFireRightHand) the projectile still
+  launches from the left hand. So the hand glow went away with the slot change, but the launch point did not move.
+- **supported hypothesis**: the launch point comes from the caster's MagicNode choice (ActorMagicCaster slot +0x78
+  = 0x1417455d0 picks L/R by the source byte +0x254), not from the spell's equip slot; the caster we cast through
+  is the left one, or its source byte says left. Next: read which caster the plugin's right-hand request uses and
+  what +0x254 holds for it.
+- **verified**: the stance holds through the whole cast and returns after (same as game 4).
