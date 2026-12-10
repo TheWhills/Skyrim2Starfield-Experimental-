@@ -1909,6 +1909,25 @@ std::string CastCheck(void* caster, RE::TESForm* spell, RE::Actor* actor, int so
     return out;
 }
 
+// One of the player's two 3Ds the way the caster's magic node lookup asks for it: actor vtable +0x558 (actor, &holder,
+// flag); the holder is a counted reference (count at +8, vtable slot 1 frees it), released after `f` has seen the root
+// (null when there is none).
+template <class F>
+static void WithPlayer3D(RE::Actor* player, bool flag, F&& f) {
+    const auto* avt = At<const std::uintptr_t*>(player, 0);
+    void* holder = nullptr;
+    auto** got = reinterpret_cast<void** (*)(RE::Actor*, void**, bool)>(avt[0x558 / 8])(player, &holder, flag);
+    auto* root = got ? static_cast<RE::NiAVObject*>(*got) : nullptr;
+    f(root && Readable(root, 0x120) ? root : nullptr);
+    if (holder) {
+        auto* rc = reinterpret_cast<volatile long*>(static_cast<std::byte*>(holder) + 8);
+        if (_InterlockedDecrement(rc) == 0) {
+            const auto* hvt = At<const std::uintptr_t*>(holder, 0);
+            reinterpret_cast<void (*)(void*)>(hvt[1])(holder);
+        }
+    }
+}
+
 // Where the caster launches from: its own magic node lookup (vtable +0x78, 0x1417455d0: the node named NPC L/R
 // MagicNode in the 3D the actor's vtable +0x558 gives, cached at +0x1C8; none = the actor's position), that node's
 // world position (+0xB0), and what the player's 3D holds: the MagicNode nodes, L_Wrist, R_Wrist (world positions).
@@ -1932,11 +1951,8 @@ std::string MagicNodeReport(void* caster, RE::Actor* player) {
     const auto* avt = At<const std::uintptr_t*>(player, 0);
     const bool v568 = reinterpret_cast<bool (*)(RE::Actor*)>(avt[0x568 / 8])(player);
     out += std::format("; actor +0x568 = {} (the lookup asks for 3D flag {})", v568, !v568);
-    for (const bool flag : {false, true}) {
-        void* holder = nullptr;
-        auto** got = reinterpret_cast<void** (*)(RE::Actor*, void**, bool)>(avt[0x558 / 8])(player, &holder, flag);
-        auto* root = got ? static_cast<RE::NiAVObject*>(*got) : nullptr;
-        if (!root || !Readable(root, 0x120)) {
+    for (const bool flag : {false, true}) WithPlayer3D(player, flag, [&](RE::NiAVObject* root) {
+        if (!root) {
             out += std::format("; 3D flag {}: none", flag);
         } else {
             const char* rn = root->name.c_str();
@@ -1954,14 +1970,7 @@ std::string MagicNodeReport(void* caster, RE::Actor* player) {
             });
             out += std::format(" ({} nodes walked{})", seen, found ? "" : ", no MagicNode or wrist");
         }
-        if (holder) {
-            auto* rc = reinterpret_cast<volatile long*>(static_cast<std::byte*>(holder) + 8);
-            if (_InterlockedDecrement(rc) == 0) {
-                const auto* hvt = At<const std::uintptr_t*>(holder, 0);
-                reinterpret_cast<void (*)(void*)>(hvt[1])(holder);
-            }
-        }
-    }
+    });
     return out;
 }
 
@@ -2053,6 +2062,38 @@ std::string LaunchReport(const float* origin) {
     std::string out = std::format("launch point ({:.2f} {:.2f} {:.2f}): {}; player heading {:.0f} deg",
                                   origin[0], origin[1], origin[2], frame(origin[0], origin[1], origin[2]),
                                   heading * 57.29578);
+    // Where on screen the ball starts: the launch point in the camera's own frame (PlayerCamera::cameraRoot, its world
+    // at +0x80 in the engine's row layout, s2s/xform.h; no axis is assumed: the log gives local x y z) and, in first
+    // person, the 1st-person 3D's Camera node, wrists and magic nodes in that frame too (the drawn arms: the research
+    // log, 2026-12-10).
+    auto* cam = RE::PlayerCamera::GetSingleton();
+    auto* croot = cam ? cam->cameraRoot.get() : nullptr;
+    if (croot && Readable(croot, 0xC0)) {
+        const auto cw = combat::load_engine(
+            reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(croot) + 0x80));
+        const auto in_cam = [&](const float* t) {
+            const auto l = combat::local_point(cw, {t[0], t[1], t[2]});
+            return std::format("({:+.3f} {:+.3f} {:+.3f})", l[0], l[1], l[2]);
+        };
+        const bool first = cam->IsInFirstPerson();
+        out += std::format("; camera {} ({}), launch point in its frame {}", frame(cw.t[0], cw.t[1], cw.t[2]),
+                           first ? "first person" : "not first person", in_cam(origin));
+        if (first) {
+            for (const bool flag : {false, true}) WithPlayer3D(player, flag, [&](RE::NiAVObject* fp) {
+                if (!fp || fp == Player3D()) return;
+                int budget = 6000;
+                Walk(fp, 0, budget, [&](RE::NiAVObject* o, int) {
+                    const char* n = o->name.c_str();
+                    if (!n) return;
+                    const std::string_view v(n);
+                    if (v != "Camera" && v != "R_Wrist" && v != "L_Wrist" && v.find("MagicNode") == std::string_view::npos)
+                        return;
+                    const auto* t = reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(o) + 0xB0);
+                    out += std::format("; 1st-person '{}' {}", n, in_cam(t));
+                });
+            });
+        }
+    }
     auto* root = Player3D();
     if (!root) return out + "; no 3rd-person 3D";
     int budget = 6000;

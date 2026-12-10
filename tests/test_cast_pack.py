@@ -54,6 +54,39 @@ def actions_graph() -> bytes:
     return agx_edit.dump(root, raw)
 
 
+def fp_actions_graph() -> bytes:
+    """1stPerson_MeleeActions-like: an empty Animation "None" is the idle every action ends in (verified 2026-12-10 on
+    the vanilla file: CastTarget -> None event-less, None -> None on ActionInterrupt)."""
+    g = {"name": "Data\\Meshes\\AnimTextData\\Tables\\Graphs\\1stPerson_MeleeActions.agx", "default": 0,
+         "nodes": [{"kind": "anim", "tag": "None"},
+                   {"kind": "anim", "tag": "CastTarget", "props": {"Sync System": "SyncCastPower"}},
+                   {"kind": "anim", "tag": "CastSelf", "props": {"Sync System": "SyncCastPower"}}],
+         "links": [(1, 1, {"event": "CastTargetStart", "blend": 0}), (2, 2, {"event": "CastSelfStart", "blend": 0}),
+                   (1, 0, {"blend": 0.3}), (2, 0, {"blend": 0.3}), (0, 0, {"event": "ActionInterrupt"})]}
+    raw = agx_write.write(g)
+    root = agx_edit.load(raw)
+    node = agx_edit.machine(root).findall("node")[1]
+    node.append(event_sheet("Enter Events", ["BeginCastLeft"]))
+    node.append(event_sheet("Exit Events", ["CastEnd"]))
+    return agx_edit.dump(root, raw)
+
+
+def write_clips(clips, clip_dir, frames=(131, 101, 116, 26, 201)):
+    src = os.path.join(clips, *clip_dir)
+    os.makedirs(src)
+    rows = []
+    for s, n in zip(C.STATES, frames):
+        t = C.tag("Right", s)
+        with open(os.path.join(src, t + ".af"), "wb") as fh:
+            fh.write(b"AF")
+        with open(os.path.join(src, t + ".afx"), "wb") as fh:
+            fh.write(CAST_AFX.replace(b"S2S_MRh_Release", t.encode()))
+        rows.append({"frames": n, "replaces": "/".join(clip_dir) + f"/{t}.af"})
+    import json
+    with open(os.path.join(clips, "report.json"), "w") as fh:
+        json.dump(rows, fh)
+
+
 def flags(node):
     return [f.text for f in node.iter("flag")]
 
@@ -91,6 +124,20 @@ class CastPackTests(unittest.TestCase):
         self.assertEqual(agx_edit._rows(nodes[1])["Sync System"], "SyncCastPower")
         with self.assertRaises(agx_edit.AgxEditError):                    # applying twice is refused
             C.build_graph(data)
+
+    def test_first_person_graph_ends_in_none(self):
+        """1stPerson_MeleeActions: the same five states, leaving to its "None" idle state on the same links."""
+        data, rep = C.build_graph(fp_actions_graph(), idle_state=C.FP_IDLE)
+        g = agx_edit.machine(agx_edit.load(data))
+        self.assertEqual(len(g.findall("node")), 3 + 5)
+        idx = {k: v["index"] for k, v in rep["hands"]["Right"]["states"].items()}
+        t = agx_edit.transitions(g)
+        self.assertIn((idx["Charge"], idx["Charge"], "S2S_CastRightCharge", ""), t)
+        self.assertIn((idx["Release"], idx["Idle"], "", ""), t)
+        self.assertIn((idx["Idle"], idx["Idle"], "S2S_CastRightStop", ""), t)
+        self.assertFalse(any(s in idx.values() and d == 0 for s, d, _e, _c in t))     # none back to "None"
+        with self.assertRaises(agx_edit.AgxEditError):                    # the 3rd-person idle is not there
+            C.build_graph(fp_actions_graph())
 
     def test_both_hands(self):
         data, rep = C.build_graph(actions_graph(), hands=("Right", "Left"))
@@ -131,6 +178,32 @@ class CastPackTests(unittest.TestCase):
         evs = ET.fromstring(files[root + "tables/anim_events.xtbl"])
         rows = [(e.findtext("name0"), e.findtext("name1"), e.findtext("name2")) for e in evs.iter("entry")]
         self.assertEqual(rows, [(e, "Graph Event", "True") for e in C.hand_events("Right")])
+
+    def test_fragment_first_person(self):
+        files = C.fragment_files(("Right",), first_person=True)
+        clips = files["meshes/animtextdata/fragments/S2SMagic/animations.txt"].decode().split("\r\n")
+        self.assertIn("Meshes\\actors\\human\\_1stperson\\animations\\melee\\unarmed\\S2S_MRh_Release.afx", clips)
+        self.assertIn("Meshes\\actors\\human\\animations\\melee\\unarmed\\player\\S2S_MRh_Release.af", clips)
+        self.assertEqual(len([c for c in clips if c]), 20)
+        tags = ET.fromstring(files["meshes/animtextdata/fragments/S2SMagic/tables/anim_actions.xtbl"])
+        self.assertEqual(len(list(tags.iter("entry"))), 5)                # tags once, both views share them
+
+    def test_convert_first_person(self):
+        import types
+        seen = []
+        real = C.subprocess.run
+        C.subprocess.run = lambda cmd, check: seen.append(cmd)
+        try:
+            C.convert(types.SimpleNamespace(calumi="c.dll", skyrim_data="sky", starfield_data="sf"), ("Right",), "out",
+                      "first")
+        finally:
+            C.subprocess.run = real
+        cmd = seen[0]
+        self.assertIn("--first-person", cmd)
+        self.assertNotIn("--upright-body", cmd)
+        reps = [cmd[i + 1] for i, x in enumerate(cmd) if x == "--replace"]
+        self.assertEqual(reps[3], "meshes\\actors\\character\\_1stperson\\animations\\mrh_release.hkx::"
+                         + C.FP_VANILLA_AFX + "::S2S_MRh_Release")
 
     def test_convert_asks_for_upright_body(self):
         import types
@@ -180,6 +253,34 @@ class CastPackTests(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(out, *C.GRAPH_REL)))
             self.assertTrue(os.path.exists(os.path.join(out, "meshes", "animtextdata", "fragments", "S2SMagic",
                                                         "tables", "anim_events.xtbl")))
+
+    def test_main_first_person(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clips, fp_clips = os.path.join(tmp, "clips"), os.path.join(tmp, "fp_clips")
+            write_clips(clips, C.CLIP_DIR)
+            # hkx_to_af writes the 1st-person clips beside their template, casttarget.afx (common), not FP_CLIP_DIR
+            fp_src = tuple(C.FP_VANILLA_AFX.split("\\")[:-1])
+            self.assertNotEqual(fp_src, C.FP_CLIP_DIR)
+            write_clips(fp_clips, fp_src, frames=(121, 61, 116, 26, 121))
+            graph, fp_graph = os.path.join(tmp, "meleeactions.agx"), os.path.join(tmp, "fp.agx")
+            with open(graph, "wb") as fh:
+                fh.write(actions_graph())
+            with open(fp_graph, "wb") as fh:
+                fh.write(fp_actions_graph())
+            out = os.path.join(tmp, "pack")
+            self.assertEqual(C.main(["--clips", clips, "--graph", graph, "--fp-clips", fp_clips, "--fp-graph",
+                                     fp_graph, "--first-person", "--out", out]), 0)
+            with open(os.path.join(out, *C.FP_CLIP_DIR, "S2S_MRh_Release.afx"), "rb") as fh:
+                rel = fh.read()
+            self.assertEqual(af_writer.event_frame(rel, "SpellFireRightHand"), C.RELEASE_FIRE_FRAME)
+            with open(os.path.join(out, *C.FP_CLIP_DIR, "S2S_MRh_Idle.afx"), "rb") as fh:
+                self.assertIn(b"<is_state>", fh.read())
+            with open(os.path.join(out, *C.FP_GRAPH_REL), "rb") as fh:
+                g = agx_edit.machine(agx_edit.load(fh.read()))
+            self.assertEqual(len(g.findall("node")), 3 + 5)
+            self.assertTrue(os.path.exists(os.path.join(out, *C.GRAPH_REL)))
+            with open(os.path.join(out, "meshes", "animtextdata", "fragments", "S2SMagic", "animations.txt")) as fh:
+                self.assertIn("_1stperson", fh.read())
 
 
 if __name__ == "__main__":

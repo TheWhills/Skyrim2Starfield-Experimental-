@@ -23,8 +23,16 @@ The Creation Kit's index
 does not list our S2S_ tags (verified 2026-12-10: none of cast_pack's clips are in it), so the pack rewrites cast_pack's
 SAM fragment (S2SMagic) with these copies added to its clip list: install it after cast_pack's, into the same mod.
 
+First person (--first-person, 2026-12-10): the 1st-person arms take their clips from the 1st-person rows'
+folders (stance_plugin.magic_folder(hand, first_person=True) first, then _1stperson\\animations\\melee\\unarmed,
+melee\\common, common), under the 1st-person unarmed tags, which have no Ready_ prefix (idle, idle_flavor01..07,
+walk / run forward / backward / left / right, equip, unequip, sprint). Skyrim's own 1st-person clips
+(_1stperson\\mrh_equip, mrh_idle, mag_walk*, mag_run*, magic_sprintforward, and the five casting clips) go there through
+hkx_to_af --first-person (the 1st-person skeletons; the wrists put against the camera bone as Skyrim has them). Use it
+with cast_pack --first-person in the same mod: the rewritten fragment then lists both views' clips.
+
     python -I scripts\\magic\\spell_weapon_pack.py --calumi "<CALUMI.Animation.dll>" --skyrim-data "<Skyrim>\\Data"
-        --starfield-data "<Starfield>\\Data" --out "<MO2 mods>\\S2S Spell Weapons" [--hand Right]
+        --starfield-data "<Starfield>\\Data" --out "<MO2 mods>\\S2S Spell Weapons" [--hand Right] [--first-person]
 """
 import argparse
 import json
@@ -56,10 +64,25 @@ GAITS = (("walk", "walk"), ("jog", "run"), ("run", "run"))
 # showed sheathed), so only Ready_ gets Skyrim's magic clips and S2SCombat keeps the drawn spell weapon Ready.
 MOODS = ("ready",)
 
+# First person: Skyrim's 1st-person clips, the 1st-person unarmed row's folders (verified 2026-12-10 on the generated
+# table and Starfield - Animations.ba2: 1st-person unarmed tags have no mood prefix, four directions, no jog)
+SKY_ANIMS_FP = cast_pack.FP_SKY_ANIMS
+SF_ANIMS_FP = "meshes\\actors\\human\\_1stperson\\animations\\melee\\unarmed"
+VANILLA_FOLDERS_FP = (SF_ANIMS_FP, "meshes\\actors\\human\\_1stperson\\animations\\melee\\common",
+                      "meshes\\actors\\human\\_1stperson\\animations\\common")
+DIRECTIONS_FP = ("forward", "backward", "left", "right")
 
-def clip_map(hand: str = "Right") -> list:
+
+def clip_map(hand: str = "Right", first_person: bool = False) -> list:
     """[(Starfield file stem, Skyrim clip stem)] for one hand: draw, sheathe, stance, locomotion, sprint."""
     h = {"Right": "mrh", "Left": "mlh"}[hand]
+    if first_person:
+        out = [("equip", f"{h}_equip"), ("unequip", f"{h}_unequip"), ("idle", f"{h}_idle")]
+        out += [(f"idle_flavor0{k}", f"{h}_idle") for k in range(1, 8)]     # the fists' fidgets: the stance too
+        for gait in ("walk", "run"):
+            out += [(f"{gait}{d}", f"mag_{gait}{d}") for d in DIRECTIONS_FP]
+        out.append(("sprint", "magic_sprintforward"))
+        return out
     out = [("equip", f"{h}_equip")]
     out += [(stem, f"{h}_unequip") for stem in ("unequip", "ready_unequip")]
     out += [(f"{m}_idle", f"{h}_idle") for m in MOODS]
@@ -72,11 +95,11 @@ def clip_map(hand: str = "Right") -> list:
     return out
 
 
-def cast_args(hand: str = "Right") -> list:
+def cast_args(hand: str = "Right", first_person: bool = False) -> list:
     """hkx_to_af --replace values for the hand's casting moves: Skyrim's clip, CastTarget's descriptor, our tag."""
     clips = cast_pack.HANDS[hand]["clips"]
-    return [f"{SKY_ANIMS}\\{clips[st]}.hkx::{cast_pack.VANILLA_AFX}::{cast_pack.tag(hand, st)}"
-            for st in cast_pack.STATES]
+    sky, tpl = (SKY_ANIMS_FP, cast_pack.FP_VANILLA_AFX) if first_person else (SKY_ANIMS, cast_pack.VANILLA_AFX)
+    return [f"{sky}\\{clips[st]}.hkx::{tpl}::{cast_pack.tag(hand, st)}" for st in cast_pack.STATES]
 
 
 def cast_descriptors(src: str, dst: str, report_rows, hand: str) -> list:
@@ -99,23 +122,62 @@ def cast_descriptors(src: str, dst: str, report_rows, hand: str) -> list:
     return done
 
 
-def replace_args(pairs, vanilla_names, folder: str):
+def replace_args(pairs, vanilla_names, folder: str, first_person: bool = False):
     """(hkx_to_af --replace values, [Starfield stems with no vanilla descriptor]): each stem's descriptor from the first
-    of VANILLA_FOLDERS that holds it (vanilla_names: lower-case archive paths with backslashes)."""
+    of VANILLA_FOLDERS (VANILLA_FOLDERS_FP in first person) that holds it (vanilla_names: lower-case archive paths
+    with backslashes)."""
+    folders, sky_dir = (VANILLA_FOLDERS_FP, SKY_ANIMS_FP) if first_person else (VANILLA_FOLDERS, SKY_ANIMS)
     have = {n.lower().replace("/", "\\") for n in vanilla_names}
     args, missing = [], []
     for stem, sky in pairs:
-        afx = next((f"{d}\\{stem}.afx" for d in VANILLA_FOLDERS if f"{d}\\{stem}.afx".lower() in have), None)
+        afx = next((f"{d}\\{stem}.afx" for d in folders if f"{d}\\{stem}.afx".lower() in have), None)
         if afx is None:
             missing.append(stem)
             continue
-        args.append(f"{SKY_ANIMS}\\{sky}.hkx::{afx}")
+        args.append(f"{sky_dir}\\{sky}.hkx::{afx}")
     return args, missing
 
 
 def archive_names(starfield_data: str) -> set:
     from fo4sf.ba2 import Ba2
     return {n.lower().replace("/", "\\") for n in Ba2(os.path.join(starfield_data, "Starfield - Animations.ba2")).names}
+
+
+def run_hkx_to_af(a, work: str, folder: str, replaces, first_person: bool):
+    cmd = [sys.executable, "-I", os.path.join(REPO, "scripts", "armor", "hkx_to_af.py"), "--calumi", a.calumi,
+           "--skyrim-data", a.skyrim_data, "--starfield-data", a.starfield_data, "--out", work,
+           "--no-root-motion", "--into", folder] + (["--first-person"] if first_person else [])
+    for r in replaces:
+        cmd += ["--replace", r]
+    subprocess.run(cmd, check=True)
+    with open(os.path.join(work, "report.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def hand_pass(a, out: str, names, hand: str, first_person: bool = False) -> dict:
+    """One hand in one view: the draw / stance / locomotion clips, then the casting moves (no --upright-body: see the
+    module doc), into the hand's folder of that view."""
+    folder = "meshes\\" + stance_plugin.magic_folder(hand, first_person)
+    pairs = clip_map(hand, first_person)
+    reps, missing = replace_args(pairs, names, folder, first_person)
+    view = "_fp" if first_person else ""
+    work = out + f"_{hand.lower()}{view}_work"
+    rows = run_hkx_to_af(a, work, folder, reps, first_person)
+    src = os.path.join(work, *folder.split("\\"))
+    dst = os.path.join(out, *folder.split("\\"))
+    os.makedirs(dst, exist_ok=True)
+    failed = [r["clip"] for r in rows if r.get("error")]
+    copied = 0
+    for fn in os.listdir(src):
+        if fn.lower().endswith((".af", ".afx")):
+            shutil.copyfile(os.path.join(src, fn), os.path.join(dst, fn))
+            copied += 1
+    cwork = out + f"_{hand.lower()}{view}_cast_work"
+    crows = run_hkx_to_af(a, cwork, folder, cast_args(hand, first_person), first_person)
+    cast_tags = cast_descriptors(os.path.join(cwork, *folder.split("\\")), dst, crows, hand)
+    return {"folder": folder, "clips": dict(pairs), "no_vanilla_descriptor": missing,
+            "failed": failed + [r["clip"] for r in crows if r.get("error")],
+            "files": copied + 2 * len(cast_tags), "cast_clips": cast_tags, "work": work}
 
 
 def main(argv=None) -> int:
@@ -125,49 +187,21 @@ def main(argv=None) -> int:
     ap.add_argument("--skyrim-data", required=True)
     ap.add_argument("--starfield-data", required=True)
     ap.add_argument("--hand", action="append", choices=("Right", "Left"), help="default: Right")
+    ap.add_argument("--first-person", action="store_true", help="the 1st-person clips too (see the module doc)")
     a = ap.parse_args(argv)
     out = os.path.abspath(a.out)
     if out.lower().startswith(os.path.abspath(REPO).lower()):
         sys.exit("--out must be outside the repository")
     names = archive_names(a.starfield_data)
     report = {"hands": {}}
-    for hand in a.hand or ["Right"]:
-        folder = "meshes\\" + stance_plugin.magic_folder(hand)
-        pairs = clip_map(hand)
-        reps, missing = replace_args(pairs, names, folder)
-        work = out + f"_{hand.lower()}_work"
-        cmd = [sys.executable, "-I", os.path.join(REPO, "scripts", "armor", "hkx_to_af.py"), "--calumi", a.calumi,
-               "--skyrim-data", a.skyrim_data, "--starfield-data", a.starfield_data, "--out", work,
-               "--no-root-motion", "--into", folder]
-        for r in reps:
-            cmd += ["--replace", r]
-        subprocess.run(cmd, check=True)
-        src = os.path.join(work, *folder.split("\\"))
-        dst = os.path.join(out, *folder.split("\\"))
-        os.makedirs(dst, exist_ok=True)
-        with open(os.path.join(work, "report.json"), encoding="utf-8") as fh:
-            rows = json.load(fh)
-        failed = [r["clip"] for r in rows if r.get("error")]
-        copied = 0
-        for fn in os.listdir(src):
-            if fn.lower().endswith((".af", ".afx")):
-                shutil.copyfile(os.path.join(src, fn), os.path.join(dst, fn))
-                copied += 1
-        cwork = out + f"_{hand.lower()}_cast_work"
-        cmd = [sys.executable, "-I", os.path.join(REPO, "scripts", "armor", "hkx_to_af.py"), "--calumi", a.calumi,
-               "--skyrim-data", a.skyrim_data, "--starfield-data", a.starfield_data, "--out", cwork,
-               "--no-root-motion", "--into", folder]            # no --upright-body: see the module doc
-        for r in cast_args(hand):
-            cmd += ["--replace", r]
-        subprocess.run(cmd, check=True)
-        with open(os.path.join(cwork, "report.json"), encoding="utf-8") as fh:
-            crows = json.load(fh)
-        cast_tags = cast_descriptors(os.path.join(cwork, *folder.split("\\")), dst, crows, hand)
-        report["hands"][hand] = {"folder": folder, "clips": dict(pairs), "no_vanilla_descriptor": missing,
-                                 "failed": failed + [r["clip"] for r in crows if r.get("error")],
-                                 "files": copied + 2 * len(cast_tags), "cast_clips": cast_tags, "work": work}
     hands = tuple(a.hand or ["Right"])
-    for rel, blob in cast_pack.fragment_files(hands, [stance_plugin.magic_folder(h) for h in hands]).items():
+    for hand in hands:
+        report["hands"][hand] = hand_pass(a, out, names, hand)
+        if a.first_person:
+            report["hands"][hand + " (first person)"] = hand_pass(a, out, names, hand, first_person=True)
+    folders = [stance_plugin.magic_folder(h) for h in hands]
+    folders += [stance_plugin.magic_folder(h, first_person=True) for h in hands] if a.first_person else []
+    for rel, blob in cast_pack.fragment_files(hands, folders, first_person=a.first_person).items():
         p = os.path.join(out, *rel.split("/"))
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "wb") as fh:

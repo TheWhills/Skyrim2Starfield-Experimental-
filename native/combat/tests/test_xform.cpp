@@ -77,6 +77,14 @@ int main() {
     const Xform scaled = yaw(45, 1, 2, 3, 2.0f);                       // scaled parents too
     CHECK(near(compose(scaled, local_for(scaled, wrist)), wrist));
     CHECK(near(compose(yaw(10, 1, 0, 0), yaw(20, 0, 1, 0)), compose(yaw(10, 1, 0, 0), yaw(20, 0, 1, 0))));
+    // local_point: a child at local t is seen at t from its parent; a camera turned 90 deg left sees a point on the
+    // world's +y axis straight ahead on its own +x (2 m away, at scale 2: 1 local unit)
+    const Xform child_world = compose(weapon, local);
+    const auto back = local_point(weapon, child_world.t);
+    CHECK(std::fabs(back[0] - local.t[0]) < 1e-3f && std::fabs(back[1] - local.t[1]) < 1e-3f &&
+          std::fabs(back[2] - local.t[2]) < 1e-3f);
+    const auto seen = local_point(yaw(90, 1, 2, 3, 2.0f), {1, 4, 3});
+    CHECK(std::fabs(seen[0] - 1) < 1e-4f && std::fabs(seen[1]) < 1e-4f && std::fabs(seen[2]) < 1e-4f);
     Xform zero;
     zero.s = 0.0f;                                                     // no division by zero
     CHECK(inverse(zero).s == 1.0f);

@@ -339,3 +339,38 @@ are found. Unresolved until the game test: whether a weapon without a model draw
 converted loops play at the right pace for the player's speed, whether the stance and the cast moves layer as with the
 fists. Skyrim's PC buttons are per hand (left mouse the left hand, right mouse the right); with one spell weapon the
 attack button casts it. Next: the left hand (mlh_, its own weapon and keyword), a spell in each hand, sword + spell.
+
+
+## First person (2026-12-10, right hand built, not yet in game)
+
+Owner: in first person the spell weapon showed no hand moves and the ball did not leave the drawn fist. First person
+has its own graph (`1stPerson_MeleeActions.agx`, idle state "None") and its own skeleton, so the S2S_Cast* events
+did nothing there (research log, 2026-12-10). The packs now build both views with `--first-person`:
+
+* **Casting moves:** `cast_pack.py --first-person` converts Skyrim's `_1stperson` mrh_ clips (through
+  `hkx_to_af --first-person`: Skyrim's skeletonfirst.hkx, Starfield's `_1stperson` skeleton, no foot plant, each hand
+  anchored to the camera bone so it is drawn where Skyrim draws it) and adds the same five states, events and tags to
+  `1stPerson_MeleeActions.agx` (template: its CastTarget, beside `_1stperson\animations\common\casttarget.af`). The
+  clips go to `_1stperson\animations\melee\unarmed`; the S2SMagic fragment lists that folder too.
+* **Spell weapon:** `spell_weapon_pack.py --first-person` writes 19 1st-person clips (equip, unequip, idle and the
+  idle flavours, walk / run in four directions, sprint) and the five casting clips into
+  `_1stperson\animations\melee\s2s_magic\right`.
+* **S2SStances.esm:** `stance_plugin.py` adds, per 1st-person AnimUnarmed weapon row (flags `01 00 01 00`), a copy
+  with the hand's keyword and `_1stperson\...\melee\s2s_magic\right` first. Rebuild it, then run the Creation Kit's
+  GenerateAnimInfo over it again (a new folder).
+
+```powershell
+python scripts\magic\cast_pack.py --calumi <CALUMI.Animation.dll> --skyrim-data <Skyrim SE Data> --starfield-data <Starfield Data> --out <S2S Magic Nodes mod folder> --first-person
+```
+
+```powershell
+python scripts\magic\spell_weapon_pack.py --calumi <CALUMI.Animation.dll> --skyrim-data <Skyrim SE Data> --starfield-data <Starfield Data> --out <S2S Magic Nodes mod folder> --first-person
+```
+
+Where the ball starts: the plugin moves the first-person launch to the 1st-person RMag (game 14). With the vanilla
+fists pose that node is inward of the drawn fist, so the ball showed just right of the centre; with these clips the
+right wrist, RMag's parent, is at the casting hand (offline: the ready hand 31° right and 25° down of the view centre,
+the release palm ~16° right and ~6° down). The launch log now prints the launch point and the 1st-person Camera,
+wrists and MagicNodes in the camera's own frame, to check the start in game. No FOV conversion is needed by default
+(fFPGeometryFOV is never read). Open (in game): that the 1st-person graph takes the events; the moves; the start at the
+drawn fist on every cast. Next: the left hand.

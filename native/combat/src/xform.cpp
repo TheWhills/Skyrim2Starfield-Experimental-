@@ -41,4 +41,10 @@ Xform inverse(const Xform& a) {
     return o;
 }
 
+std::array<float, 3> local_point(const Xform& world, const std::array<float, 3>& p) {
+    Xform at;
+    at.t = p;
+    return compose(inverse(world), at).t;
+}
+
 }  // namespace s2s::combat

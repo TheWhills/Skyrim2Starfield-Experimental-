@@ -617,6 +617,41 @@ class RetargetTests(unittest.TestCase):
         self.assertTrue(np.allclose(wt[:, c], wt0[:, c]))             # its child stays where it was
         self.assertTrue(np.allclose(np.delete(wt, a, 1), np.delete(wt0, a, 1)))
 
+    def test_camera_anchor_puts_the_wrist_where_skyrims_hand_is_from_its_camera(self):
+        """First person (2026-12-10): Skyrim's 1st-person camera bone has the root's axes; Starfield's looks down its
+        -z with y up (x right). The wrist ends where Skyrim's hand sits from its camera, scaled by the cameras'
+        heights, the hand keeping its world rotation; nothing changes without the camera bones."""
+        unit = R.SKYRIM_M_PER_UNIT
+        sk = R.Rig(["NPC Root [Root]", "Camera1st [Cam1]", "NPC R Clavicle [RClv]", "NPC R Hand [RHnd]"],
+                   [-1, 0, 0, 2], [(0, 0, 0), (0, 0, 120), (10, 0, 100), (20, 30, -10)], [I] * 4)
+        cam_q = qaxis((1, 0, 0), 90)                                     # local y -> world z, local z -> world -y
+        sf = R.Rig(["Root", "Camera", "R_Biceps", "R_Forearm", "R_Wrist", "R_Middle1"], [-1, 0, 0, 2, 3, 4],
+                   [(0, 0, 0), (0, 0, 1.6), (0.18, 0.0, 1.45), (0.28, 0, 0), (0.25, 0, 0), (0.08, 0, 0)],
+                   [I, cam_q, qaxis((0, 1, 0), 60), qaxis((0, 0, 1), 40), qaxis((1, 0, 0), 15), I])
+        F = 2
+        lt_sk = np.repeat(sk.t[None], F, 0)
+        lq_sk = np.repeat(sk.q[None], F, 0)
+        lt_sk[1, 3] = (22, 27, -12)                                      # the hand moves on frame 1
+        wt_sk, wq_sk = sk.fk(lt_sk, lq_sk)
+        lt = np.repeat(sf.t[None], F, 0)
+        lq = np.repeat(sf.q[None], F, 0)
+        _wt0, wq0 = sf.fk(lt, lq)
+        lt2, lq2, rep = R.camera_anchor(sk, sf, lt, lq, wt_sk, wq_sk, unit,
+                                        arms=(("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),))
+        scale = 1.6 / (120 * unit)
+        self.assertAlmostEqual(rep["scale"], round(scale, 4))
+        self.assertEqual(rep["wrists"]["R_Wrist"]["after_m"], 0.0)
+        wt, wq = sf.fk(lt2, lq2)
+        c, w = sf.index["Camera"], sf.index["R_Wrist"]
+        for f in range(F):
+            want_world = (wt_sk[f, 3] - wt_sk[f, 1]) * unit * scale      # right / forward / up from the camera
+            got_cam = R.qrot(R.qinv(wq[f, c]), wt[f, w] - wt[f, c])     # in Starfield's camera axes
+            np.testing.assert_allclose(got_cam, [want_world[0], want_world[2], -want_world[1]], atol=1e-6)
+            self.assertAlmostEqual(abs(float(np.dot(wq[f, w], wq0[f, w]))), 1.0, places=9)
+        bare = R.Rig(["Root", "R_Biceps"], [-1, 0], [(0, 0, 0), (0, 0, 1)], [I, I])
+        t3, q3, none = R.camera_anchor(sk, bare, bare.t[None], bare.q[None], wt_sk[:1], wq_sk[:1], unit)
+        self.assertIsNone(none)
+
     def test_ease_out_settles_on_last_pose(self):
         F = 12
         lt = np.zeros((F, 1, 3))

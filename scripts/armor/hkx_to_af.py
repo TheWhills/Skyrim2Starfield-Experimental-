@@ -54,6 +54,18 @@ from fo4sf import (af_writer, animdata, ba2, bfco, bsa, retarget, rootmotion, sk
 SKY_SKELETON = r"meshes\actors\character\character assets\skeleton.hkx"
 SF_SKELETON_RX = re.compile(r"meshes/actors/human/characterassets/skeleton\.nif$", re.I)
 SF_RIG_RX = re.compile(r"actors/human/.*characterassets/skeleton\.rig$", re.I)
+# --first-person: both games' 1st-person skeletons (Skyrim's skeletonfirst.hkx; Starfield's _1stperson skeleton NIF
+# and rig, the bones its 1st-person clips index) and retarget.camera_anchor (the hands placed against the camera bone)
+SKY_SKELETON_FP = r"meshes\actors\character\_1stperson\characterassets\skeletonfirst.hkx"
+SF_SKELETON_FP_RX = re.compile(r"meshes/actors/human/_1stperson/characterassets/skeleton\.nif$", re.I)
+SF_RIG_FP_RX = re.compile(r"meshes/actors/human/_1stperson/characterassets/skeleton\.rig$", re.I)
+
+
+def skeleton_sources(first_person: bool):
+    """(Skyrim skeleton path, Starfield skeleton NIF pattern, Starfield rig pattern) for the view."""
+    if first_person:
+        return SKY_SKELETON_FP, SF_SKELETON_FP_RX, SF_RIG_FP_RX
+    return SKY_SKELETON, SF_SKELETON_RX, SF_RIG_RX
 
 
 FPS = 30.0                                     # Starfield clip rate
@@ -330,6 +342,10 @@ def main(argv=None):
     ap.add_argument("--look-ahead", type=float, default=0.0, metavar="DEG",
                     help="turn neck and head so the head faces the character's forward, at most DEG from the chest's "
                          "facing (what Skyrim's player head tracking does in game; retarget.look_ahead). 0 = off")
+    ap.add_argument("--first-person", action="store_true",
+                    help="1st-person clips: both games' 1st-person skeletons by default (skeleton_sources) and the "
+                         "wrists placed against the camera bone as Skyrim has them (retarget.camera_anchor); no foot "
+                         "planting")
     ap.add_argument("--align-com", action="store_true",
                     help="with --replace: shift the clip so its mean COM sits where the vanilla clip's does, "
                          "horizontally (seat / furniture position; reads the vanilla .af beside the .afx)")
@@ -382,14 +398,15 @@ def main(argv=None):
               f"({auto_report.get('by_behavior', 0)} generators mapped by behaviour, {auto_report.get('by_name', 0)} "
               f"by name)")
     sky = bsa.SkyrimArchives(a.skyrim_data) if a.skyrim_data else None
-    sk_desc = skyrimhkx.describe(read_any(a.skyrim_skeleton or SKY_SKELETON, sky))
+    sky_skeleton, sf_skeleton_rx, sf_rig_rx = skeleton_sources(a.first_person)
+    sk_desc = skyrimhkx.describe(read_any(a.skyrim_skeleton or sky_skeleton, sky))
     sk = retarget.rig_from_hkx_skeleton(next(s for s in sk_desc["skeletons"] if len(s["bones"]) > 20))
     if a.starfield_skeleton:
         sf_nif = read_any(a.starfield_skeleton)
     else:
         if not a.starfield_data:
             sys.exit("give --starfield-skeleton or --starfield-data")
-        name, sf_nif = starfield_find(a.starfield_data, SF_SKELETON_RX)
+        name, sf_nif = starfield_find(a.starfield_data, sf_skeleton_rx)
         if sf_nif is None:
             sys.exit("Starfield human skeleton.nif not found in the Meshes archives")
         print(f"Starfield skeleton: {name}")
@@ -399,7 +416,7 @@ def main(argv=None):
         if a.starfield_rig:
             rig_path = a.starfield_rig
         elif a.starfield_data:
-            name, data = starfield_find(a.starfield_data, SF_RIG_RX, ("starfield - animations",))
+            name, data = starfield_find(a.starfield_data, sf_rig_rx, ("starfield - animations",))
             if data is not None:
                 rig_path = os.path.join(out, "vanilla_skeleton.rig")
                 with open(rig_path, "wb") as fh:
@@ -507,7 +524,10 @@ def main(argv=None):
             events = [e for e in clip["annotations"] if not rootmotion.is_motion_annotation(e.get("text", ""))]
             res = retarget.retarget(clip, sk, sf, weapon_in_hand=a.weapon_in_hand, left_weapon=a.left_weapon,
                                     two_hand_grip=a.two_hand_grip, body_profiles=profiles,
-                                    shoulder_offsets=shoulders, props=props or None, look_ahead_deg=a.look_ahead)
+                                    shoulder_offsets=shoulders, props=props or None, look_ahead_deg=a.look_ahead,
+                                    first_person=a.first_person)
+            if res.get("first_person"):
+                row["first_person"] = res["first_person"]
             if res.get("props"):
                 row["props"] = res["props"]
             if res.get("two_hand_grip"):
@@ -518,7 +538,7 @@ def main(argv=None):
                 row["shoulders_turned_deg"] = res["shoulders"]
             if res.get("look_ahead"):
                 row["look_ahead"] = res["look_ahead"]
-            if not a.no_foot_plant:
+            if not (a.no_foot_plant or a.first_person):
                 res = retarget.plant_feet(clip, sk, sf, res)
             chk = retarget.check(clip, sk, sf, res)
             out_rig, out_t, out_q = sf, res["t"], res["q"]

@@ -33,9 +33,18 @@ converted with hkx_to_af --upright-body: the torso, neck and head upright at res
 keeping their world rotation turned back by the chest's side-on twist, so the hand is cocked by the head and thrown
 forward on the release where Skyrim's is (retarget.upright_body).
 
+First person (2026-12-10, research log "First person: the 1st-person graph"): the player's 1st-person arms run a
+graph of their own, Human_1stPersonRoot.agx -> 1stPerson_Melee.agx -> 1stPerson_MeleeActions.agx (the generated table's
+"Weapon 1st" rows: AnimUnarmed -> _1stperson\\animations\\melee\\unarmed, melee\\common, common), and in first person
+the plugin's events reach that graph only (game 14: S2S_CastRightCharge "not taken"). --first-person adds the same five
+states to 1stPerson_MeleeActions.agx (its CastTarget as the template, its idle state "None") and Skyrim's own
+1st-person clips (_1stperson\\mrh_*), converted with hkx_to_af --first-person (the 1st-person skeletons, the wrists
+placed against the camera bone as Skyrim has them), beside the vanilla 1st-person casttarget (common).
+
     python -I scripts\\magic\\cast_pack.py --calumi "<CALUMI.Animation.dll>" --skyrim-data "$sky" ^
-        --starfield-data "$sf\\Data" --out <mod folder>
-    (--clips DIR: use clips hkx_to_af already wrote there; --graph FILE: MeleeActions.agx instead of the BA2's)
+        --starfield-data "$sf\\Data" --out <mod folder> [--first-person]
+    (--clips DIR / --fp-clips DIR: use clips hkx_to_af already wrote there; --graph FILE / --fp-graph FILE:
+     MeleeActions.agx / 1stPerson_MeleeActions.agx instead of the BA2's)
 """
 import argparse
 import json
@@ -64,6 +73,19 @@ TEMPLATE_VARIABLES = ("bLeftHandCasting", "bWeaponLeftToLAnimObject")
 TEMPLATE_EVENTS = ("SpellFireLeftHand", "SpellFireRightHand")
 # CastTarget's flags the resting stance drops (they belong to a cast under way)
 IDLE_DROPPED_FLAGS = ("Should Pivot to Camera", "Is Attack Not Ready", "Block POV Switch")
+
+# First person: the graph, the clips' folder (the 1st-person unarmed row's first), CastTarget's 1st-person descriptor
+FP_CLIP_DIR = ("meshes", "actors", "human", "_1stperson", "animations", "melee", "unarmed")
+FP_GRAPH_REL = ("meshes", "animtextdata", "tables", "graphs", "1stperson_meleeactions.agx")
+FP_VANILLA_AFX = "meshes\\actors\\human\\_1stperson\\animations\\common\\casttarget.afx"
+FP_SKY_ANIMS = "meshes\\actors\\character\\_1stperson\\animations"
+FP_IDLE = "None"                      # 1stPerson_MeleeActions' idle state (an empty Animation; CastTarget ends there)
+
+# Per view: (clips' folder, graph, template descriptor, Skyrim clips' folder, idle state, hkx_to_af options)
+VIEWS = {
+    "third": (CLIP_DIR, GRAPH_REL, VANILLA_AFX, SKY_ANIMS, IDLE, ("--upright-body",)),
+    "first": (FP_CLIP_DIR, FP_GRAPH_REL, FP_VANILLA_AFX, FP_SKY_ANIMS, FP_IDLE, ("--first-person",)),
+}
 
 HANDS = {
     "Right": {"prefix": "MRh", "fire": "SpellFireRightHand", "casting": "bRightHandCasting",
@@ -115,18 +137,19 @@ def hand_descriptor(afx: bytes, hand: str, last_frame: int, release: bool, casti
     return out
 
 
-def build_graph(raw: bytes, hands=("Right",), blend_in=0.15, blend_out=0.3):
-    """(graph bytes, report): the hands' casting states in MeleeActions.agx's top machine (see the module doc)."""
+def build_graph(raw: bytes, hands=("Right",), blend_in=0.15, blend_out=0.3, idle_state=IDLE):
+    """(graph bytes, report): the hands' casting states in MeleeActions.agx's top machine (see the module doc);
+    idle_state FP_IDLE for 1stPerson_MeleeActions.agx."""
     root = agx_edit.load(raw)
     g = agx_edit.machine(root)
     nodes = g.findall("node")
-    tpl, idle = agx_edit.state(g, TEMPLATE), agx_edit.state(g, IDLE)
+    tpl, idle = agx_edit.state(g, TEMPLATE), agx_edit.state(g, idle_state)
     enter = next((l for l in agx_edit._links_into(nodes[tpl])
                   if int(l.findtext("node")) - 1 == tpl and agx_edit._rows(l).get("Event")), None)
     leave = next((l for l in agx_edit._links_into(nodes[idle])
                   if int(l.findtext("node")) - 1 == tpl and not agx_edit._rows(l).get("Event")), None)
     if enter is None or leave is None:
-        raise agx_edit.AgxEditError(f"{TEMPLATE}: no any-state start link or no event-less link into {IDLE}")
+        raise agx_edit.AgxEditError(f"{TEMPLATE}: no any-state start link or no event-less link into {idle_state}")
     existing = {e for _s, _d, e, _c in agx_edit.transitions(g)}
     report = {"hands": {}}
     for hand in hands:
@@ -155,11 +178,14 @@ def build_graph(raw: bytes, hands=("Right",), blend_in=0.15, blend_out=0.3):
     return agx_edit.dump(root, raw), report
 
 
-def fragment_files(hands=("Right",), extra_dirs=()):
+def fragment_files(hands=("Right",), extra_dirs=(), first_person=False):
     """{relative path: bytes}: the SAM fragment (clip list, tags, events). extra_dirs: more folders holding copies of
     the hands' clips under the same tags (Meshes-relative, e.g. the spell weapon's: scripts/magic/spell_weapon_pack.py);
-    the Creation Kit's animation index does not list our tags, so a copy is found only when the fragment lists it."""
+    the Creation Kit's animation index does not list our tags, so a copy is found only when the fragment lists it.
+    first_person: the 1st-person clips' folder (FP_CLIP_DIR) too. Tags and events are the same in both views."""
     base = "Meshes\\" + "\\".join(CLIP_DIR[1:])
+    if first_person:
+        extra_dirs = ("\\".join(FP_CLIP_DIR[1:]),) + tuple(extra_dirs)
     clips, tags, events = "", "", ""
     for hand in hands:
         for st in STATES:
@@ -175,46 +201,37 @@ def fragment_files(hands=("Right",), extra_dirs=()):
             root + "tables/anim_events.xtbl": wrap(events)}
 
 
-def convert(a, hands, clip_out):
+def convert(a, hands, clip_out, view="third"):
     """Runs hkx_to_af on the hands' Skyrim clips (beside casttarget.af, CastTarget's descriptor as template)."""
+    _dir, _graph, template, sky, _idle, options = VIEWS[view]
     cmd = [sys.executable, "-I", os.path.join(REPO, "scripts", "armor", "hkx_to_af.py"), "--calumi", a.calumi,
            "--skyrim-data", a.skyrim_data, "--starfield-data", a.starfield_data, "--out", clip_out, "--no-root-motion",
-           "--upright-body"]
+           *options]
     for hand in hands:
         for st in STATES:
-            cmd += ["--replace", f"{SKY_ANIMS}\\{HANDS[hand]['clips'][st]}.hkx::{VANILLA_AFX}::{tag(hand, st)}"]
+            cmd += ["--replace", f"{sky}\\{HANDS[hand]['clips'][st]}.hkx::{template}::{tag(hand, st)}"]
     subprocess.run(cmd, check=True)
 
 
-def vanilla_graph(starfield_data: str) -> bytes:
+def vanilla_graph(starfield_data: str, rel=GRAPH_REL) -> bytes:
     from fo4sf.ba2 import Ba2
     b = Ba2(os.path.join(starfield_data, "Starfield - Animations.ba2"))
-    return b.read("/".join(GRAPH_REL))
+    return b.read("/".join(rel))
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--out", required=True, help="the mod folder to write (meshes\\...)")
-    ap.add_argument("--calumi")
-    ap.add_argument("--skyrim-data")
-    ap.add_argument("--starfield-data")
-    ap.add_argument("--clips", help="hkx_to_af's output folder from an earlier run (skips the conversion)")
-    ap.add_argument("--graph", help="MeleeActions.agx to start from (default: the BA2's)")
-    ap.add_argument("--hand", action="append", choices=sorted(HANDS), help="default: Right")
-    a = ap.parse_args(argv)
-    hands = tuple(a.hand or ["Right"])
-    clips = a.clips
-    if not clips:
-        if not (a.calumi and a.skyrim_data and a.starfield_data):
-            ap.error("--calumi, --skyrim-data and --starfield-data are needed to convert the clips (or --clips)")
-        clips = os.path.join(a.out + "_clips")
-        convert(a, hands, clips)
+def clip_frames(clips: str) -> dict:
+    """{file stem: frames} from hkx_to_af's report.json in `clips`."""
     with open(os.path.join(clips, "report.json"), encoding="utf-8") as fh:
-        frames = {}
-        for r in json.load(fh):
-            if r.get("frames") and r.get("replaces"):
-                frames[os.path.splitext(os.path.basename(r["replaces"]))[0]] = int(r["frames"])
-    src_dir, dst_dir = os.path.join(clips, *CLIP_DIR), os.path.join(a.out, *CLIP_DIR)
+        return {os.path.splitext(os.path.basename(r["replaces"]))[0]: int(r["frames"])
+                for r in json.load(fh) if r.get("frames") and r.get("replaces")}
+
+
+def write_view(view, hands, clips, out, raw):
+    """Copies one view's converted clips (with the hands' descriptors) and writes its graph; returns the report."""
+    clip_dir, graph_rel, template, _sky, idle, _opts = VIEWS[view]
+    frames = clip_frames(clips)
+    # hkx_to_af writes each clip beside its template (1st person: _1stpersonnimations\common)
+    src_dir, dst_dir = os.path.join(clips, *template.split("\\")[:-1]), os.path.join(out, *clip_dir)
     os.makedirs(dst_dir, exist_ok=True)
     report = {"clips": {}}
     for hand in hands:
@@ -228,23 +245,52 @@ def main(argv=None) -> int:
             with open(os.path.join(dst_dir, t + ".afx"), "wb") as fh:
                 fh.write(afx)
             report["clips"][t] = {"frames": frames[t], "fire_frame": af_writer.event_frame(afx, HANDS[hand]["fire"])}
-    if a.graph:
-        with open(a.graph, "rb") as fh:
-            raw = fh.read()
-    elif a.starfield_data:
-        raw = vanilla_graph(a.starfield_data)
-    else:
-        ap.error("--graph or --starfield-data is needed for MeleeActions.agx")
-    data, report["graph"] = build_graph(raw, hands)
-    gpath = os.path.join(a.out, *GRAPH_REL)
+    data, report["graph"] = build_graph(raw, hands, idle_state=idle)
+    gpath = os.path.join(out, *graph_rel)
     os.makedirs(os.path.dirname(gpath), exist_ok=True)
     with open(gpath, "wb") as fh:
         fh.write(data)
-    for rel, blob in fragment_files(hands).items():
+    return report
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--out", required=True, help="the mod folder to write (meshes\\...)")
+    ap.add_argument("--calumi")
+    ap.add_argument("--skyrim-data")
+    ap.add_argument("--starfield-data")
+    ap.add_argument("--clips", help="hkx_to_af's output folder from an earlier run (skips the conversion)")
+    ap.add_argument("--graph", help="MeleeActions.agx to start from (default: the BA2's)")
+    ap.add_argument("--hand", action="append", choices=sorted(HANDS), help="default: Right")
+    ap.add_argument("--first-person", action="store_true",
+                    help="the first-person states and clips too (1stPerson_MeleeActions.agx; see the module doc)")
+    ap.add_argument("--fp-clips", help="--first-person: hkx_to_af's 1st-person output from an earlier run")
+    ap.add_argument("--fp-graph", help="--first-person: 1stPerson_MeleeActions.agx to start from (default: the BA2's)")
+    a = ap.parse_args(argv)
+    hands = tuple(a.hand or ["Right"])
+    views = [("third", a.clips, a.graph)] + ([("first", a.fp_clips, a.fp_graph)] if a.first_person else [])
+    report = {}
+    for view, clips, graph in views:
+        if not clips:
+            if not (a.calumi and a.skyrim_data and a.starfield_data):
+                ap.error("--calumi, --skyrim-data and --starfield-data are needed to convert the clips "
+                         "(or --clips / --fp-clips)")
+            clips = a.out + ("_clips" if view == "third" else "_fp_clips")
+            convert(a, hands, clips, view)
+        if graph:
+            with open(graph, "rb") as fh:
+                raw = fh.read()
+        elif a.starfield_data:
+            raw = vanilla_graph(a.starfield_data, VIEWS[view][1])
+        else:
+            ap.error(f"--{'fp-' if view == 'first' else ''}graph or --starfield-data is needed for the graph")
+        report[view] = write_view(view, hands, clips, a.out, raw)
+    for rel, blob in fragment_files(hands, first_person=a.first_person).items():
         p = os.path.join(a.out, *rel.split("/"))
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "wb") as fh:
             fh.write(blob)
+    report = report["third"] if not a.first_person else report
     with open(os.path.join(a.out, "cast_pack.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)
     print(json.dumps(report, indent=1))

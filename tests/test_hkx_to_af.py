@@ -97,6 +97,18 @@ class ClipPartsTest(unittest.TestCase):
         self.assertEqual(H.clip_parts("x.hkx+d/y.hkx"), ["x.hkx", "d/y.hkx"])
         self.assertEqual(H.clip_parts("m/x.hkx"), ["m/x.hkx"])
 
+    def test_first_person_skeleton_sources(self):
+        """--first-person: Skyrim's skeletonfirst.hkx and Starfield's _1stperson skeleton NIF / rig, not the
+        3rd-person ones (the default rig pattern also matches the 1st-person rig)."""
+        sky, nif_rx, rig_rx = H.skeleton_sources(True)
+        self.assertTrue(sky.lower().endswith("_1stperson\characterassets\skeletonfirst.hkx"))
+        self.assertTrue(nif_rx.search("meshes/actors/human/_1stperson/characterassets/skeleton.nif"))
+        self.assertFalse(nif_rx.search("meshes/actors/human/characterassets/skeleton.nif"))
+        self.assertTrue(rig_rx.search("meshes/actors/human/_1stperson/characterassets/skeleton.rig"))
+        self.assertFalse(rig_rx.search("meshes/actors/human/characterassets/skeleton.rig"))
+        self.assertFalse(rig_rx.search("meshes/actors/human/_1stperson/characterassets/female/skeleton.rig"))
+        self.assertEqual(H.skeleton_sources(False), (H.SKY_SKELETON, H.SF_SKELETON_RX, H.SF_RIG_RX))
+
 
 if __name__ == "__main__":
     unittest.main()

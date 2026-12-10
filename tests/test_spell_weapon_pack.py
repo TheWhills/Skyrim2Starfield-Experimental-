@@ -27,6 +27,29 @@ class SpellWeaponPackTests(unittest.TestCase):
         stems = [s for s, _k in P.clip_map()]
         self.assertEqual(len(stems), len(set(stems)))                              # one clip per tag
 
+    def test_clip_map_first_person(self):
+        """1st-person unarmed tags have no mood prefix, four directions and no jog (Starfield - Animations.ba2)."""
+        m = dict(P.clip_map("Right", first_person=True))
+        self.assertEqual((m["equip"], m["unequip"], m["idle"], m["idle_flavor07"]),
+                         ("mrh_equip", "mrh_unequip", "mrh_idle", "mrh_idle"))
+        self.assertEqual((m["walkleft"], m["runbackward"], m["sprint"]),
+                         ("mag_walkleft", "mag_runbackward", "magic_sprintforward"))
+        self.assertFalse([s for s in m if s.startswith(("ready_", "relaxed")) or "jog" in s])
+        self.assertEqual(len(m), 3 + 7 + 8 + 1)
+        self.assertEqual(dict(P.clip_map("Left", first_person=True))["idle"], "mlh_idle")
+
+    def test_first_person_args(self):
+        args = P.cast_args("Right", first_person=True)
+        self.assertEqual(args[3], "meshes" + B + "actors" + B + "character" + B + "_1stperson" + B + "animations" + B
+                         + "mrh_release.hkx::" + P.cast_pack.FP_VANILLA_AFX + "::S2S_MRh_Release")
+        unarmed, common = P.VANILLA_FOLDERS_FP[0], P.VANILLA_FOLDERS_FP[2]
+        names = {f"{unarmed}{B}idle.afx", f"{common}{B}equip.afx", f"{P.VANILLA_FOLDERS[0]}{B}walkleft.afx"}
+        reps, missing = P.replace_args([("idle", "mrh_idle"), ("equip", "mrh_equip"), ("walkleft", "mag_walkleft")],
+                                       names, "x", first_person=True)
+        self.assertEqual(reps, [f"{P.SKY_ANIMS_FP}{B}mrh_idle.hkx::{unarmed}{B}idle.afx",
+                                f"{P.SKY_ANIMS_FP}{B}mrh_equip.hkx::{common}{B}equip.afx"])
+        self.assertEqual(missing, ["walkleft"])                     # a 3rd-person descriptor is never used
+
     def test_cast_args_skyrim_clips_under_our_tags(self):
         args = P.cast_args("Right")
         self.assertEqual(len(args), 5)

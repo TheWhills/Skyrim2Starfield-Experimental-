@@ -1279,3 +1279,48 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   and only ~0.04 m in front, beside the head and outside the view (the huge glow at 3221 ms in game 14). The ball
   first shows where its flight enters the view, which depends on the aim, so it looks like a different start
   each time. Not checked: the camera position at the fire, or the aim of each cast.
+
+## 2026-12-10 First-person casting: the 1st-person graph, its events and the arms' FOV (offline)
+- **verified** (Starfield - Animations.ba2, the graphs extracted with fo4sf.ba2): first person has its own graph
+  chain, Human_1stPersonRoot.agx → 1stPerson_Melee.agx → 1stPerson_MeleeActions.agx. Its actions machine idles in
+  a state named "None" (MeleeActions.agx's is "Idle") and has a CastTarget state playing
+  `_1stperson\animations\common\casttarget.af`, the template for our states (scripts/magic/cast_pack.py VIEWS).
+- **verified** (humanrace.txt, the generated subgraph table): the unarmed weapon's 1st-person row has the flags
+  `01 00 01 00` (3rd person: `01 00 00 00`) and its own folders (`_1stperson\...\melee\unarmed`, `...\melee\common`);
+  so the spell weapon's 1st-person clips need their own SAKD/STKD/SRAF entry (scripts/armor/stance_plugin.py
+  first_person_weapon_rows).
+- **verified** (owner's first-person casts, game 14 and the 16-cast run): the S2S_Cast* events the plugin sends did nothing in
+  first person; the vanilla 1st-person graph has no state for them.
+- **supported hypothesis** (Ghidra, Starfield.exe md5 0a73ecdc…, IAnimationGraphManagerHolder::NotifyAnimationGraph
+  0x140f09f60): the notify asks the holder for one manager (vtable +0x18) and sends the event to that one only; in
+  first person that is the 1st-person graph. So the same S2S_Cast* events reach the new 1st-person states.
+  Not run in game yet.
+- **verified** (Ghidra): `fFPGeometryFOV:Camera` (string 0x144c44dd0) is registered (0x14016db10, 0x143986e30) with
+  the same default as `fFPWorldFOV:Camera` (85), and its value (0x145f274b0) has no reads; fFPWorldFOV's value
+  (0x145f27450) is read by the camera code. So no separate arm FOV is in play by default.
+- **verified** (vanilla `_1stperson\...\casttarget.af`/idle read back with CALUMI against the 1st-person rig, in the
+  rig's own `Camera` bone frame): the idle R_Wrist sits 0.175 m right, 0.13 m down, 0.333 m ahead of the camera;
+  that is where game 14's 1st-person RMag was logged relative to the eye, and where the fists are drawn.
+- **Correction** of game 14's and the 16-cast entry's hypotheses ("the arms are drawn with their own FOV", "RMag sits
+  beside the head, outside the view"): both are wrong by the above. The ball started at the RMag of the vanilla
+  fists pose (inward of the fist, ~0.36 m ahead), which projects just right of centre; the drawn fists are lower and
+  further out. With Skyrim's 1st-person casting clips the right wrist (RMag's parent) is moved to the casting hand,
+  so the start point follows the drawn hand without an FOV conversion or a camera offset (unresolved until run).
+
+## 2026-12-10 First-person casting clips (offline build, not run in game)
+- New: hkx_to_af `--first-person` (Skyrim `_1stperson\...\skeletonfirst.hkx` → Starfield `_1stperson\...\skeleton
+  .nif/.rig`, no foot plant) and retarget `first_person=True`, which anchors each hand to the camera bone: Skyrim's
+  hand position in its Camera1st frame, scaled by the camera heights (0.97), is put into Starfield's Camera frame
+  and reached by two-bone IK (src/fo4sf/retarget.py camera_anchor; test_retarget).
+- **verified** (C:\Modding\work\s2s\fp_cast_stage, cast_pack.py `--first-person`, 5 casting clips, 0 failed; read
+  back): right-wrist error to Skyrim's camera-relative hand 0.08 m before anchoring, 0.00 after (release peak
+  0.04 m, the arm's reach). In the camera frame the ready loop's wrist is 0.27 right, 0.21 down, 0.45 ahead (31°
+  right, 25° down: inside an 85° view, lower right); the release's palm (R_Middle1) reaches 0.20 right, 0.08 down,
+  0.69 ahead (~16° right, ~6° down), as in Skyrim.
+- **verified** (spell_weapon_pack.py `--first-person`): 19 1st-person spell-weapon clips (equip, unequip, idle and
+  flavours, walk/run, sprint) written, 0 failed, under `_1stperson\animations\melee\s2s_magic\right`.
+- The plugin's launch log now gives the launch point in the camera root's own frame and, in first person, the
+  1st-person `Camera`, wrists and MagicNodes in that frame (Game.cpp LaunchReport; xform local_point,
+  test_xform), so the next run shows where on screen the ball starts.
+- Unresolved until run in game: that the 1st-person graph takes the S2S_Cast* events; that the drawn right hand
+  charges and releases; that the ball leaves the drawn fist at the same screen spot each cast. Left hand not built.

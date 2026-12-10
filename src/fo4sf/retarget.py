@@ -228,6 +228,50 @@ def two_bone_ik(rig: "Rig", lt, lq, upper: str, lower: str, end: str, target):
     return lt, lq, np.linalg.norm(wt3[:, ie] - T, axis=-1)
 
 
+# First person (docs/magic/README.md "First person"): each game's 1st-person skeleton carries the camera as a bone
+# (verified 2026-12-10 on the files: Skyrim's skeletonfirst.hkx "Camera1st [Cam1]" at 1.722 m, axes as the root's;
+# Starfield's _1stperson skeleton.nif "Camera" at 1.67 m, x right, y up, z back, looking down -z). What the player sees
+# of the arms is where the hands sit relative to that bone. Starfield's vanilla fists idle holds R_Wrist 0.175 m right,
+# 0.13 m down, 0.333 m in front of it, which is where the owner's in-game log put the 1st-person wrist (right +0.17,
+# forward +0.33, up 1.54 m), so the 1st-person bones' world positions are where the arms are drawn.
+FIRST_PERSON_CAMERAS = ("Camera1st [Cam1]", "Camera")                 # (Skyrim, Starfield)
+FIRST_PERSON_ARMS = (("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),
+                     ("NPC L Hand [LHnd]", "L_Biceps", "L_Forearm", "L_Wrist"))
+
+
+def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYRIM_M_PER_UNIT,
+                  cameras=FIRST_PERSON_CAMERAS, arms=FIRST_PERSON_ARMS):
+    """First-person locals with each wrist put where Skyrim's hand sits relative to Skyrim's 1st-person camera bone,
+    scaled by the two cameras' rest heights, by two-bone IK on the arm (the hand keeps its world rotation). The plain
+    retarget keeps Starfield's arm and spine lengths, which moved Skyrim's ready hand ~5 cm down, 6 cm in and 4 cm
+    nearer the camera (measured 2026-12-10 on mrh_readyloop), and the wrist below a 16:9 screen's edge.
+    The two cameras' rest frames are matched (both skeletons face +Y with +Z up), so a hand ahead of Skyrim's camera is
+    ahead of Starfield's. Returns (lt, lq, {wrist: {"before_m", "after_m"}} or None without the camera bones)."""
+    ck, cf = cameras
+    if ck not in sk.index or cf not in sf.index:
+        return lt, lq, None
+    ik, jc = sk.index[ck], sf.index[cf]
+    rt_sk, rq_sk = sk.rest_world()
+    rt_sf, rq_sf = sf.rest_world()
+    h_sk, h_sf = float(rt_sk[ik][2]) * unit, float(rt_sf[jc][2])
+    scale = h_sf / h_sk if h_sk > 1e-6 and h_sf > 1e-6 else 1.0
+    lt, lq = np.asarray(lt, float), np.asarray(lq, float)
+    F = lt.shape[0]
+    report = {}
+    for hand, upper, lower, end in arms:
+        if hand not in sk.index or not all(b in sf.index for b in (upper, lower, end)):
+            continue
+        wt, wq = sf.fk(lt, lq)
+        rel = qrot(qinv(wq_sk[:, ik]), wt_sk[:, sk.index[hand]] - wt_sk[:, ik]) * (unit * scale)  # Skyrim camera
+        rel_rest = qrot(np.broadcast_to(rq_sk[ik], (F, 4)), rel)                                 # the rest frame
+        to_cam = qmul(wq[:, jc], np.broadcast_to(qinv(rq_sf[jc]), (F, 4)))
+        target = wt[:, jc] + qrot(to_cam, rel_rest)
+        before = float(np.max(np.linalg.norm(wt[:, sf.index[end]] - target, axis=-1)))
+        lt, lq, left = two_bone_ik(sf, lt, lq, upper, lower, end, target)
+        report[end] = {"before_m": round(before, 4), "after_m": round(float(np.max(left)), 4)}
+    return lt, lq, {"scale": round(scale, 4), "wrists": report}
+
+
 def _smooth(x):
     x = np.clip(x, 0.0, 1.0)
     return x * x * (3 - 2 * x)
@@ -831,7 +875,7 @@ def upright_body(clip: dict, sk: Rig, bones=None, still=("Neck", "Head"), chest=
 def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weapon_in_hand: bool = False,
              left_weapon: bool = False, two_hand_grip: bool = False, body_profiles: Optional[Dict] = None,
              shoulder_offsets: Optional[Dict] = None, props: Optional[Dict[str, str]] = None,
-             look_ahead_deg: float = 0.0) -> Dict:
+             look_ahead_deg: float = 0.0, first_person: bool = False) -> Dict:
     """{"bones", "parents", "fps", "frames", "t" (F, B, 3) metres, "q" (F, B, 4), "world_t" (F, B, 3)} on sf.
 
     The weapon always sits in the fist at the vanilla grip (skeletonmap.GRIP). weapon_in_hand: also turn the gripping
@@ -846,7 +890,9 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     proportions otherwise let it slide 3-6 cm (measured 2026-10-20 on Nordic Combat Animations' greatsword set).
     body_profiles (body_profiles.json): hands near the body keep their place relative to its surface (keep_contacts).
     shoulder_offsets ({side: body-frame quaternion}, shoulder_calibration): clavicles turned so the shoulders sit as
-    Starfield's own clips have them (apply_shoulder_offsets); before the contacts, which then see the moved arms."""
+    Starfield's own clips have them (apply_shoulder_offsets); before the contacts, which then see the moved arms.
+    first_person (1st-person skeletons on both sides): the wrists placed against the camera bone as Skyrim has them
+    (camera_anchor), last; what hangs against a hand (weapon, hand IK targets) follows."""
     lt, lq = skyrim_locals(clip, sk)
     wt_sk, wq_sk = sk.fk(lt, lq)
     rt_sk, rq_sk = sk.rest_world()
@@ -1036,9 +1082,22 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     if props:
         out_t, out_q, prop_report = place_props(sk, sf, out_t, out_q, wt_sk, wq_sk, unit, props)
         wt = sf.fk(out_t, out_q)[0]
+    camera_report = None
+    if first_person:
+        before = sf.fk(out_t, out_q)
+        out_t, out_q, camera_report = camera_anchor(sk, sf, out_t, out_q, wt_sk, wq_sk, unit)
+        held = {i: g[0] for i, g in grips.items() if g[0] < i}
+        held.update({i: h for i, h in targets.items() if h < i})
+        for i in world_src:
+            hand = sf.index.get("R_Wrist" if not sf.names[i].startswith(("L_", "WeaponLeft")) else "L_Wrist")
+            if hand is not None and hand < i and i not in held:
+                held[i] = hand
+        out_t, out_q, _m = reattach(sf, out_t, out_q, before, held)
+        wt = sf.fk(out_t, out_q)[0]
     return {"bones": sf.names, "parents": sf.parents, "fps": clip.get("fps"), "frames": F, "t": out_t, "q": out_q,
             "world_t": wt, "height_scale": scale, "two_hand_grip": grip_report, "contacts": contact_report,
-            "shoulders": shoulder_report, "props": prop_report, "look_ahead": look_report}
+            "shoulders": shoulder_report, "props": prop_report, "look_ahead": look_report,
+            "first_person": camera_report}
 
 
 def place_props(sk, sf, out_t, out_q, wt_sk, wq_sk, unit, props):

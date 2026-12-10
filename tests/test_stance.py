@@ -457,7 +457,11 @@ class SpellWeaponTests(unittest.TestCase):
                  "Weapon\t3rd\tAnimArchetypePlayer\tAnimUnarmed\tPlayer_Melee.agx\tu/player,u\n"
                  "Weapon\t3rd\tAnimArchetypePlayer,Female\tAnimUnarmed\tPlayer_Melee.agx\tu/player/female,u\n"
                  "Weapon\t3rd\tAnimArchetypePirate\tAnimUnarmed\tPlayer_Melee.agx\tx\n"      # not the player: no
-                 "Weapon\t3rd\tAnimArchetypePlayer\tAnimOneHanded\tPlayer_Melee.agx\ts\n")   # not unarmed: no
+                 "Weapon\t3rd\tAnimArchetypePlayer\tAnimOneHanded\tPlayer_Melee.agx\ts\n"   # not unarmed: no
+                 # first person (2026-12-10): the arms' rows name no actor archetype
+                 "Weapon\t1st\t\tAnimUnarmed\t1stPerson_Melee.agx\tfp/u,fp/c\n"
+                 "Weapon\t1st\tAnimZeroG\tAnimUnarmed\t1stPerson_Melee_ZeroG_Wrapping.agx\tfp/u\n"  # AnimZeroG unknown
+                 "Weapon\t1st\t\tAnimOneHanded,AnimUnarmed\t1stPerson_Melee.agx\tfp/x\n")   # not unarmed alone: no
         with tempfile.TemporaryDirectory() as d:
             esm = os.path.join(d, "Starfield.esm")
             with open(esm, "wb") as fh:
@@ -472,11 +476,17 @@ class SpellWeaponTests(unittest.TestCase):
         self.assertEqual(right, sfplugin.new_form_id(SP.MAGIC_INDEX))                     # fixed FormIDs
         ents = subgraph.parse(self._records(data, [b"RACE"])[0][2])
         mine = [e for e in ents if right in e["target_keywords"]]
-        self.assertEqual([e["paths"] for e in mine], [[SP.magic_folder("Right"), "u/player", "u"],
+        self.assertEqual([e["paths"] for e in mine], [[SP.magic_folder("Right", first_person=True), "fp/u", "fp/c"],
+                                                      [SP.magic_folder("Right"), "u/player", "u"],
                                                       [SP.magic_folder("Right"), "u/player/female", "u"]])
+        self.assertEqual([e["flags"] for e in mine], ["01 00 01 00", "01 00 00 00", "01 00 00 00"])
+        self.assertEqual(SP.magic_folder("Right", first_person=True),
+                         "actors\\human\\_1stperson\\animations\\melee\\s2s_magic\\right")
+        self.assertEqual((mine[0]["actor_keywords"], mine[0]["graph"]), ([], "1stPerson_Melee.agx"))
         self.assertEqual(mine[0]["target_keywords"], [ids["animunarmed"], right])
         self.assertEqual(ents.index(mine[0]), 0)                                         # first: one keyword more
-        self.assertEqual(rep["magic"]["Right"]["entries"], 2)
+        self.assertEqual(rep["magic"]["Right"]["entries"], 3)
+        self.assertEqual(rep["magic"]["Right"]["unresolved_keywords"], ["AnimZeroG"])
         weap = self._records(data, [b"WEAP"])
         self.assertEqual(len(weap), 1)
         _t, _h, subs, fid = weap[0]

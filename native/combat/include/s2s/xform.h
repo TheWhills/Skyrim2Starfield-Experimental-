@@ -23,6 +23,9 @@ Xform compose(const Xform& a, const Xform& b);     // a * b
 void store_engine(const Xform& x, float out[16]);
 Xform load_engine(const float in[16]);
 Xform inverse(const Xform& a);                     // scale 0 is taken as 1
+// a world point in a node's own frame (the node's local coordinates: its axes, divided by its scale): the launch log's ball start as
+// seen from the camera node
+std::array<float, 3> local_point(const Xform& world, const std::array<float, 3>& p);
 // the local transform that puts a child of `parent_world` at `target_world`
 inline Xform local_for(const Xform& parent_world, const Xform& target_world) {
     return compose(inverse(parent_world), target_world);

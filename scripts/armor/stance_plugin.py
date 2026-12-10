@@ -87,6 +87,12 @@ PROP_OBJECTS = (("S2S_AnimObjectBroomSkyrim", "AnimObjectBroom", "S2S\\AnimObjec
 MAGIC_INDEX = 56
 MAGIC_HANDS = ("Right",)
 MAGIC_ROOT = "actors\\human\\animations\\melee\\s2s_magic"
+# First person (2026-12-10): the player's 1st-person arms take their clips from the generated table's "Weapon 1st" rows
+# (AnimUnarmed -> 1stPerson_Melee.agx, _1stperson\animations\melee\unarmed, melee\common, common; no actor keywords;
+# zero-g adds AnimZeroG). Starfield.esm's HumanRace holds no Weapon 1st entry of its own, but Alternate Recoil Animations
+# adds working ones (SRAF 01 00 01 00, verified 2026-10-19), so per such row an entry with the hand's keyword added and
+# the hand's 1st-person folder first.
+MAGIC_ROOT_FP = "actors\\human\\_1stperson\\animations\\melee\\s2s_magic"
 MAGIC_WEAPON_NAMES = {"Right": "Spell (right hand)", "Left": "Spell (left hand)"}
 MAGIC_TEMPLATE_KEYWORD = "AnimSword"            # the iron weapons' template (weapon_test_pack.TEMPLATE_KEYWORDS)
 MAGIC_DROP_KEYWORDS = ("AnimOneHanded", "AnimSword", "WeaponTypeMelee1H")
@@ -109,14 +115,23 @@ def magic_weapon_edid(hand: str) -> str:
     return f"S2S_SpellWeapon{hand}"
 
 
-def magic_folder(hand: str) -> str:
-    return f"{MAGIC_ROOT}\\{hand.lower()}"
+def magic_folder(hand: str, first_person: bool = False) -> str:
+    return f"{MAGIC_ROOT_FP if first_person else MAGIC_ROOT}\\{hand.lower()}"
 
 
-def magic_entries(rows, keyword_ids, hand_kw: int, folder: str):
+def magic_entries(rows, keyword_ids, hand_kw: int, folder: str, fp_folder=None):
     """(entries, unresolved keyword names): per third-person player AnimUnarmed Weapon row of the generated table, a
-    copy with `hand_kw` added to its weapon keywords and `folder` first."""
+    copy with `hand_kw` added to its weapon keywords and `folder` first; with fp_folder, the same per first-person
+    AnimUnarmed Weapon row (first_person_weapon_rows), that folder first, flagged first person."""
     out, unresolved = [], set()
+    for r in first_person_weapon_rows(rows, target="AnimUnarmed") if fp_folder else ():
+        missing = [n for n in r["actor"] + r["target"] if n.lower() not in keyword_ids]
+        if missing:
+            unresolved.update(missing)
+            continue
+        out.append({"actor_keywords": [keyword_ids[n.lower()] for n in r["actor"]],
+                    "target_keywords": [keyword_ids[n.lower()] for n in r["target"]] + [hand_kw],
+                    "graph": r["graph"], "paths": [fp_folder] + r["paths"], "flags": WEAPON_FIRST_PERSON})
     for r in player_weapon_rows(rows, target="AnimUnarmed"):
         missing = [n for n in r["actor"] + r["target"] if n.lower() not in keyword_ids]
         if missing:
@@ -270,6 +285,7 @@ def is_melee_entry(entry, first_person: bool = False) -> bool:
 
 GENERATED_TABLE = "meshes\\animtextdata\\generatedsubgraphdata\\humanrace.txt"
 WEAPON_THIRD_PERSON = "01 00 00 00"            # SRAF: role u16 1 = Weapon, perspective u16 0 = third person
+WEAPON_FIRST_PERSON = "01 00 01 00"            # perspective u16 1 = first person (Alternate Recoil Animations' entries)
 
 
 def parse_table(text: str) -> list:
@@ -291,6 +307,13 @@ def player_weapon_rows(rows, target="AnimOneHanded") -> list:
     low = lambda xs: [x.lower() for x in xs]                                  # noqa: E731
     return [r for r in rows if r["role"].lower() == "weapon" and r["perspective"].lower() == "3rd"
             and "animarchetypeplayer" in low(r["actor"]) and target.lower() in low(r["target"])]
+
+
+def first_person_weapon_rows(rows, target="AnimUnarmed") -> list:
+    """The first-person Weapon rows whose weapon keyword is `target` alone (zero-g included). They name no player
+    archetype: only the player is seen in first person."""
+    return [r for r in rows if r["role"].lower() == "weapon" and r["perspective"].lower() == "1st"
+            and [t.lower() for t in r["target"]] == [target.lower()]]
 
 
 def race_with_stances(subs, keywords: dict, first_person: bool = False, table_rows=None, keyword_ids=None,
@@ -429,7 +452,8 @@ def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text
             kid = sfplugin.new_form_id(MAGIC_INDEX + slot)
             subs = sfplugin.edit(kywd[2], {b"EDID": sfplugin.zs(magic_keyword_edid(hand))}, drop=(b"FULL", b"DESC"))
             out.append((b"KYWD", kywd[1], subs, kid))
-            ents, unres = magic_entries(all_rows, keyword_ids, kid, magic_folder(hand))
+            ents, unres = magic_entries(all_rows, keyword_ids, kid, magic_folder(hand),
+                                        magic_folder(hand, first_person=True))
             for e in ents:
                 mag += subgraph.build(e)
             wid = sfplugin.new_form_id(MAGIC_INDEX + len(MAGIC_WEAPON_NAMES) + slot)
@@ -449,6 +473,7 @@ def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text
                                   "test_spell": test,
                                   "weapon": magic_weapon_edid(hand), "weapon_form": f"{wid:08X}",
                                   "copy_of": sfplugin.edid(weaps[0][2]), "folder": magic_folder(hand),
+                                  "first_person_folder": magic_folder(hand, first_person=True),
                                   "entries": len(ents), "unresolved_keywords": sorted(unres)}
         at = next(i for i, (s_, _d) in enumerate(race_subs) if s_ in subgraph.FIELDS)
         race_subs = list(race_subs[:at]) + mag + list(race_subs[at:])         # one keyword more: first
