@@ -168,6 +168,8 @@ void Plugin::LoadSettings(const std::string& ini_path) {
     cast_float("fcastchargetime", settings_.cast_charge_time);
     cast_float("fcastfiretimeout", settings_.cast_fire_timeout);
     settings_.cast_animations = to_int(cast, "bcastanimations", 1) != 0;
+    settings_.spell_attack = to_int(cast, "bspellweaponattack", 1) != 0;
+    if (auto it = cast.find("sspellweaponkeyword"); it != cast.end()) settings_.spell_keyword = it->second;
     for (auto& h : hands_) h.set_animation(settings_.cast_animations, settings_.cast_charge_time, settings_.cast_fire_timeout);
     if (settings_.cast_probe)
         REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own), skip checks {}, hand actions {}, body turn rate {}, moves {} (charge {} s, fire wait {} s)",
@@ -175,6 +177,10 @@ void Plugin::LoadSettings(const std::string& ini_path) {
                   settings_.cast_skip_checks ? "on" : "off", settings_.cast_no_hand_action ? "off" : "sent",
                   settings_.cast_turn_rate, settings_.cast_animations ? "on" : "off", settings_.cast_charge_time,
                   settings_.cast_fire_timeout);
+    if (settings_.cast_probe)
+        REX::INFO("spell weapon: the attack button casts with the right hand while a weapon with {} is drawn ({})",
+                  settings_.spell_keyword.empty() ? "(none)" : settings_.spell_keyword,
+                  settings_.spell_attack && !settings_.spell_keyword.empty() ? "on" : "off");
 
     const auto lk = combat::ini_section(ini, "Lock");
     LockSettings ls;
@@ -287,6 +293,22 @@ bool Plugin::OnButton(std::uint32_t key, bool down, std::string_view user_event,
             cast_held_[i] = down;
             if (down) cast_pressed_ = true;
             return settings_.cast_hide_keys;
+        }
+    }
+    // The spell weapon (S2S_SpellWeaponRight, scripts/armor/stance_plugin.py MAGIC_HANDS): drawn, the attack button
+    // (PrimaryAttack: left mouse, right trigger) is the right hand's cast key, kept from the game's punch.
+    if (settings_.cast_probe && settings_.spell_attack && !settings_.spell_keyword.empty() &&
+        (user_event == "PrimaryAttack" || key == combat::key_from_mouse(0))) {
+        bool mine, holding;
+        {
+            std::scoped_lock l(lock_);
+            mine = spell_attack_.on_button(down, spell_weapon_.load() == 1 && weapon_drawn_.load() == 1);
+            holding = spell_attack_.held();
+        }
+        if (mine) {
+            cast_held_[1] = holding;
+            if (down) cast_pressed_ = true;
+            return true;
         }
     }
     if (down && key == settings_.left_copy_key) {
@@ -493,6 +515,8 @@ void Plugin::OnAnimEvent(std::string_view tag, std::string_view payload) {
             follow_invalid_ = true;                   // the weapon's 3D may be rebuilt
         if (tag == "weaponDraw" || tag == "weaponSheathe" || tag == "UnequipComplete" || tag == "BeginWeaponDraw")
             game::RecheckHandNodes();
+        if (tag == "weaponDraw") weapon_drawn_ = 1;      // the spell weapon's attack button (OnButton)
+        if (tag == "weaponSheathe" || tag == "UnequipComplete") weapon_drawn_ = 0;
         left_copy_action = left_copy_.on_event(tag);
         if (armor_blade_on_.load() || left_blade_.parked())          // a worn blade (not the pair weapon)
             if (const auto a = left_blade_.on_event(tag); a != combat::LeftBlade::Action::None)
@@ -587,6 +611,29 @@ void Plugin::Tick() {
         if (c->wants_ghost()) invulnerable = true;
     }
     if (settings_.cast_probe) TickCasting(now);
+    // The spell weapon: does the right hand hold it? Asked every 0.5 s (Papyrus GetEquippedWeapon + HasKeyword); when it
+    // comes on, whether it is drawn (after that the draw / sheathe events keep weapon_drawn_).
+    if (settings_.cast_probe && settings_.spell_attack && !settings_.spell_keyword.empty() && now >= spell_poll_at_) {
+        spell_poll_at_ = now + 0.5;
+        auto* player = game::Player();
+        if (player && player->parentCell && !menus_.blocked()) {
+            const bool sent = game::EquippedWeaponHasKeyword(settings_.spell_keyword, [this](bool has) {
+                const int v = has ? 1 : 0;
+                if (spell_weapon_.exchange(v) != v) spell_changed_ = true;
+            });
+            if (!sent && !spell_missing_logged_) {
+                spell_missing_logged_ = true;
+                CastLog(std::format("spell weapon: keyword {} not found (S2SStances.esm without spell weapons?): the "
+                                    "attack button stays the game's", settings_.spell_keyword));
+            }
+        }
+    }
+    if (spell_changed_.exchange(false)) {
+        const bool on = spell_weapon_.load() == 1;
+        if (on) game::IsWeaponDrawn([this](bool d) { weapon_drawn_ = d ? 1 : 0; });
+        CastLog(on ? "spell weapon: in the right hand (drawn, the attack button casts with it)"
+                   : "spell weapon: not in the right hand");
+    }
     // Dual wield: is the left blade (sDualWornKeyword) worn? Asked every 0.5 s; a change switches the stance group
     // (the controller), the moveset following on the re-equip. The blade put away while sheathed counts as worn.
     const auto& dual_kw = controller_.config().dual_worn_keyword;
@@ -1003,6 +1050,8 @@ void Plugin::TickCasting(double now) {
             CastLog(std::format("{} hand: a menu opened over the held cast key: let go, the cast is cancelled",
                                 hand_name[i]));
         }
+        std::scoped_lock l(lock_);
+        spell_attack_.cut();
     }
     if (cast_pressed_.exchange(false) && cast_dumps_ < 20) {
         ++cast_dumps_;
@@ -1021,7 +1070,7 @@ void Plugin::TickCasting(double now) {
             cast_state_[i] = state;
             cast_why_[i] = c.why;
         }
-        if (settings_.cast_key[i] == 0) continue;
+        if (settings_.cast_key[i] == 0 && !(i == 1 && settings_.spell_attack)) continue;
         if (!c.ok && c.why != "no caster yet") continue;          // something unexpected: read only
         const bool held = cast_held_[i];
         if (!held && !hands_[i].active()) continue;               // nothing to do: no spell lookups every frame

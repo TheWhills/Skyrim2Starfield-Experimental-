@@ -425,5 +425,75 @@ class FurnitureAnimEntriesTests(unittest.TestCase):
             self.assertEqual(rep2["furniture"]["Sit"]["unresolved_keywords"], ["AnimArchetypePirate"])
 
 
+class SpellWeaponTests(unittest.TestCase):
+    """2026-12-10 (owner: "can we get spells as their own weapon"): a keyword per hand, entries for the player's
+    AnimUnarmed rows with it, and a spell WEAP copied from a sword without its model."""
+
+    def test_keyword_entries_and_weapon(self):
+        ids = {"animarchetypeplayer": 0x0A0031, "animunarmed": 0x0A0032, "female": 0x0A0033, "animsword": 0x0A0034,
+               "animonehanded": 0x0A0035, "weapontypemelee1h": 0x0A0036, "weapontypeunarmed": 0x0A0037,
+               "objecttypeweapon": 0x0A0038}
+        hdr = lambda t: struct.pack("<4sIII", t, 0, 0, 0) + bytes(4) + struct.pack("<HH", 555, 0)  # noqa: E731
+        recs = [(b"KYWD", hdr(b"KYWD"), [(b"EDID", z_(n))], f) for n, f in
+                (("AnimArchetypePlayer", ids["animarchetypeplayer"]), ("AnimUnarmed", ids["animunarmed"]),
+                 ("Female", ids["female"]), ("AnimSword", ids["animsword"]), ("AnimOneHanded", ids["animonehanded"]),
+                 ("WeaponTypeMelee1H", ids["weapontypemelee1h"]), ("WeaponTypeUnarmed", ids["weapontypeunarmed"]),
+                 ("ObjectTypeWeapon", ids["objecttypeweapon"]))]
+        race = [(b"EDID", b"HumanRace\0")]
+        race += entry([PLAYER], [MELEE1H], "Player_Melee.agx", ["onehanded"])
+        recs.append((b"RACE", hdr(b"RACE"), race, 0x00003CDB))
+        sword_kws = [ids["animonehanded"], ids["animsword"], ids["objecttypeweapon"], ids["weapontypemelee1h"]]
+        sword = [(b"EDID", z_("Cutlass")), (b"FULL", struct.pack("<I", 7)), (b"MODL", z_("c.nif")),
+                 (b"KSIZ", struct.pack("<I", 4)), (b"KWDA", struct.pack("<4I", *sword_kws)), (b"DESC", b"\0" * 4),
+                 (b"APPR", b"\0" * 4), (b"OBTE", struct.pack("<I", 1)), (b"OBTF", b""), (b"FULL", b"\1\0\0\0"),
+                 (b"OBTS", b"\0" * 8), (b"WFLG", b"\0" * 12), (b"MOD4", z_("c.nif"))]
+        recs.append((b"WEAP", hdr(b"WEAP"), sword, 0x0026D8A5))
+        table = ("Role\tPerspective\tActor Keyword\tTarget Keyword\tBehavior\tPaths\n"
+                 "Weapon\t3rd\tAnimArchetypePlayer\tAnimUnarmed\tPlayer_Melee.agx\tu/player,u\n"
+                 "Weapon\t3rd\tAnimArchetypePlayer,Female\tAnimUnarmed\tPlayer_Melee.agx\tu/player/female,u\n"
+                 "Weapon\t3rd\tAnimArchetypePirate\tAnimUnarmed\tPlayer_Melee.agx\tx\n"      # not the player: no
+                 "Weapon\t3rd\tAnimArchetypePlayer\tAnimOneHanded\tPlayer_Melee.agx\ts\n")   # not unarmed: no
+        with tempfile.TemporaryDirectory() as d:
+            esm = os.path.join(d, "Starfield.esm")
+            with open(esm, "wb") as fh:
+                fh.write(sfplugin.build(recs, {"hedr_version": 0.96, "form_version": 555}, masters=()))
+            data, rep = SP.build(esm, stances=SP.STANCES, table_text=table, weapon_types=(), furniture_sets=(),
+                                 prop_objects=(), magic_hands=("Right",))
+            out = os.path.join(d, SP.PLUGIN)
+            with open(out, "wb") as fh:
+                fh.write(data)
+        kws = {sfplugin.edid(s_): fid for _t, _h, s_, fid in self._records(data, [b"KYWD"])}
+        right = kws["S2S_AnimMagicRight"]
+        self.assertEqual(right, sfplugin.new_form_id(SP.MAGIC_INDEX))                     # fixed FormIDs
+        ents = subgraph.parse(self._records(data, [b"RACE"])[0][2])
+        mine = [e for e in ents if right in e["target_keywords"]]
+        self.assertEqual([e["paths"] for e in mine], [[SP.magic_folder("Right"), "u/player", "u"],
+                                                      [SP.magic_folder("Right"), "u/player/female", "u"]])
+        self.assertEqual(mine[0]["target_keywords"], [ids["animunarmed"], right])
+        self.assertEqual(ents.index(mine[0]), 0)                                         # first: one keyword more
+        self.assertEqual(rep["magic"]["Right"]["entries"], 2)
+        weap = self._records(data, [b"WEAP"])
+        self.assertEqual(len(weap), 1)
+        _t, _h, subs, fid = weap[0]
+        self.assertEqual(fid, sfplugin.new_form_id(SP.MAGIC_INDEX + len(SP.MAGIC_WEAPON_NAMES)))
+        sigs = [s_ for s_, _d in subs]
+        for gone in (b"MODL", b"MOD4", b"DESC", b"APPR", b"OBTE", b"OBTF", b"OBTS"):
+            self.assertNotIn(gone, sigs)
+        self.assertEqual(sigs.count(b"FULL"), 1)                     # the templates' own names went with them
+        self.assertEqual(dict(subs)[b"FULL"], z_("Spell (right hand)"))
+        self.assertEqual(sfplugin.keywords(subs), [ids["objecttypeweapon"], ids["animunarmed"],
+                                                   ids["weapontypeunarmed"], right])
+        self.assertEqual(struct.unpack("<I", dict(subs)[b"KSIZ"])[0], 4)
+        self.assertIn(b"WFLG", sigs)
+
+    @staticmethod
+    def _records(data, sigs):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "x.esm")
+            with open(p, "wb") as fh:
+                fh.write(data)
+            return sfplugin.records(p, sigs)
+
+
 if __name__ == "__main__":
     unittest.main()

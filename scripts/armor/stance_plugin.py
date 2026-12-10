@@ -74,6 +74,87 @@ PROP_OBJECTS = (("S2S_AnimObjectBroomSkyrim", "AnimObjectBroom", "S2S\\AnimObjec
                 ("S2S_AnimObjectForgeIronSkyrim", "AnimObjectBroom", "S2S\\AnimObjects\\ForgeIronSkyrim.nif"),
                 # 2026-11-16: Skyrim's AnimObjectHammerTable (the armor workbench's hammering; added last: FormIDs keep)
                 ("S2S_AnimObjectHammerTableSkyrim", "AnimObjectBroom", "S2S\\AnimObjects\\HammerTableSkyrim.nif"))
+# Spell weapons (docs/magic/README.md, "Spell weapon"; owner 2026-12-10: "can we get spells as their own weapon"):
+# Skyrim draws and sheathes magic like a weapon, stands in its magic-ready pose and casts from it. Starfield picks the
+# player's drawn set by the weapon's keywords (the generated table's Weapon rows, as above); the unarmed rows send
+# AnimUnarmed to Player_Melee.agx with melee\unarmed\player first. Per hand a keyword (target / weapon keyword) and,
+# per third-person player AnimUnarmed row, a copy with it added and the hand's folder of converted Skyrim magic clips
+# (draw, sheathe, magic-ready idle, magic walk / run under the vanilla unarmed tags) first; a tag the folder lacks falls
+# back to the unarmed folders after it. The weapon: a copy of a vanilla one-handed melee WEAP (playable, as the iron
+# weapons) with no model, the hand's keyword and AnimUnarmed instead of its sword keywords; S2SCombat casts with the
+# attack button while it is drawn. Fixed FormIDs from MAGIC_INDEX: the hands' keywords, then their weapons.
+MAGIC_INDEX = 56
+MAGIC_HANDS = ("Right",)
+MAGIC_ROOT = "actors\\human\\animations\\melee\\s2s_magic"
+MAGIC_WEAPON_NAMES = {"Right": "Spell (right hand)", "Left": "Spell (left hand)"}
+MAGIC_TEMPLATE_KEYWORD = "AnimSword"            # the iron weapons' template (weapon_test_pack.TEMPLATE_KEYWORDS)
+MAGIC_DROP_KEYWORDS = ("AnimOneHanded", "AnimSword", "WeaponTypeMelee1H")
+MAGIC_ADD_KEYWORDS = ("AnimUnarmed", "WeaponTypeUnarmed")
+# the template's model, its mods (object templates, attach points, naming rules) and description
+MAGIC_DROP_SUBS = (b"MODL", b"MOD4", b"APPR", b"INRD", b"DESC")
+
+
+def magic_keyword_edid(hand: str) -> str:
+    return f"S2S_AnimMagic{hand}"
+
+
+def magic_weapon_edid(hand: str) -> str:
+    return f"S2S_SpellWeapon{hand}"
+
+
+def magic_folder(hand: str) -> str:
+    return f"{MAGIC_ROOT}\\{hand.lower()}"
+
+
+def magic_entries(rows, keyword_ids, hand_kw: int, folder: str):
+    """(entries, unresolved keyword names): per third-person player AnimUnarmed Weapon row of the generated table, a
+    copy with `hand_kw` added to its weapon keywords and `folder` first."""
+    out, unresolved = [], set()
+    for r in player_weapon_rows(rows, target="AnimUnarmed"):
+        missing = [n for n in r["actor"] + r["target"] if n.lower() not in keyword_ids]
+        if missing:
+            unresolved.update(missing)
+            continue
+        out.append({"actor_keywords": [keyword_ids[n.lower()] for n in r["actor"]],
+                    "target_keywords": [keyword_ids[n.lower()] for n in r["target"]] + [hand_kw],
+                    "graph": r["graph"], "paths": [folder] + r["paths"], "flags": WEAPON_THIRD_PERSON})
+    return out, unresolved
+
+
+def without_object_templates(subs):
+    """Subrecords with the object-template block (OBTE through the last OBTS, the templates' own FULL names in it)
+    removed."""
+    sigs = [s for s, _d in subs]
+    if b"OBTE" not in sigs:
+        return list(subs)
+    a = sigs.index(b"OBTE")
+    b = max(i for i, s in enumerate(sigs) if s == b"OBTS") if b"OBTS" in sigs else a
+    return list(subs[:a]) + list(subs[b + 1:])
+
+
+def set_keywords(subs, keywords):
+    """Subrecords with KWDA / KSIZ holding exactly `keywords` (FormIDs, in order)."""
+    import struct
+    kwda, ksiz = struct.pack(f"<{len(keywords)}I", *keywords), struct.pack("<I", len(keywords))
+    return [(s, kwda if s == b"KWDA" else ksiz if s == b"KSIZ" else d) for s, d in subs]
+
+
+def magic_weapon(template_subs, keyword_ids, hand_kw: int, edid: str, name: str):
+    """A spell weapon's subrecords from a melee WEAP's: no model or mods, its name as text (this plugin is not
+    localized), the sword keywords swapped for MAGIC_ADD_KEYWORDS + the hand's keyword."""
+    drop = {keyword_ids[k.lower()] for k in MAGIC_DROP_KEYWORDS if k.lower() in keyword_ids}
+    kws = [k for k in sfplugin.keywords(template_subs) if k not in drop]
+    for k in MAGIC_ADD_KEYWORDS:
+        if k.lower() not in keyword_ids:
+            raise SystemExit(f"keyword {k} not in Starfield.esm")
+        if keyword_ids[k.lower()] not in kws:
+            kws.append(keyword_ids[k.lower()])
+    kws.append(hand_kw)
+    subs = without_object_templates(template_subs)
+    subs = sfplugin.edit(subs, {b"EDID": sfplugin.zs(edid), b"FULL": sfplugin.zs(name)}, drop=MAGIC_DROP_SUBS)
+    return set_keywords(subs, kws)
+
+
 _FURN = "actors\\human\\animations\\furniture\\"
 # (set, the vanilla furniture keywords whose entries are copied with the set's keyword, the set's folder). The keyword
 # FormIDs follow this order (FURN_INDEX + position): add new sets at the end. Counter: Skyrim's counter-lean markers are
@@ -267,13 +348,14 @@ def race_with_stances(subs, keywords: dict, first_person: bool = False, table_ro
 
 
 def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text=None, common: bool = True,
-          weapon_types=WEAPON_TYPES, furniture_sets=FURNITURE_SETS, prop_objects=PROP_OBJECTS, strings=None):
+          weapon_types=WEAPON_TYPES, furniture_sets=FURNITURE_SETS, prop_objects=PROP_OBJECTS, strings=None,
+          magic_hands=()):
     """(plugin bytes, report) from Starfield.esm (+ the generated HumanRace table text, read from the archives).
     strings: Starfield.esm's string tables (lstrings.load_lstrings). The HumanRace override carries the looks menu's
     row names, which the esm holds as string ids; this plugin is not localized, so they must be written as text
     (2026-12-07, owner: looks-menu rows read "Z", "I%I" with S2SStances.esm on)."""
     info = sfplugin.header_info(esm_path)
-    recs = sfplugin.records(esm_path, [b"KYWD", b"RACE", b"ANIO"])
+    recs = sfplugin.records(esm_path, [b"KYWD", b"RACE", b"ANIO"] + ([b"WEAP"] if magic_hands else []))
     kywd = next((r for r in recs if r[0] == b"KYWD"), None)
     keyword_ids = {sfplugin.edid(r[2]).lower(): r[3] for r in recs if r[0] == b"KYWD" and sfplugin.edid(r[2])}
     rows = player_weapon_rows(parse_table(table_text)) if table_text else None
@@ -313,6 +395,34 @@ def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text
                                     "unresolved_keywords": sorted(unres)}
         at = next(i for i, (s_, _d) in enumerate(race_subs) if s_ in subgraph.FIELDS)
         race_subs = list(race_subs[:at]) + furn + list(race_subs[at:])        # one keyword more: first
+    rep["magic"] = {}
+    if magic_hands:
+        if not table_text:
+            raise SystemExit("spell weapons need the generated table (its AnimUnarmed rows); --no-magic without it")
+        all_rows = parse_table(table_text)
+        weaps = sorted((r for r in recs if r[0] == b"WEAP"
+                        and keyword_ids.get(MAGIC_TEMPLATE_KEYWORD.lower()) in sfplugin.keywords(r[2])),
+                       key=lambda r: sfplugin.edid(r[2]))
+        if not weaps:
+            raise SystemExit(f"no vanilla WEAP with {MAGIC_TEMPLATE_KEYWORD} to copy for the spell weapons")
+        mag = []
+        for hand in magic_hands:
+            slot = list(MAGIC_WEAPON_NAMES).index(hand)      # fixed per hand
+            kid = sfplugin.new_form_id(MAGIC_INDEX + slot)
+            subs = sfplugin.edit(kywd[2], {b"EDID": sfplugin.zs(magic_keyword_edid(hand))}, drop=(b"FULL", b"DESC"))
+            out.append((b"KYWD", kywd[1], subs, kid))
+            ents, unres = magic_entries(all_rows, keyword_ids, kid, magic_folder(hand))
+            for e in ents:
+                mag += subgraph.build(e)
+            wid = sfplugin.new_form_id(MAGIC_INDEX + len(MAGIC_WEAPON_NAMES) + slot)
+            out.append((b"WEAP", weaps[0][1], magic_weapon(weaps[0][2], keyword_ids, kid, magic_weapon_edid(hand),
+                                                           MAGIC_WEAPON_NAMES[hand]), wid))
+            rep["magic"][hand] = {"keyword": magic_keyword_edid(hand), "keyword_form": f"{kid:08X}",
+                                  "weapon": magic_weapon_edid(hand), "weapon_form": f"{wid:08X}",
+                                  "copy_of": sfplugin.edid(weaps[0][2]), "folder": magic_folder(hand),
+                                  "entries": len(ents), "unresolved_keywords": sorted(unres)}
+        at = next(i for i, (s_, _d) in enumerate(race_subs) if s_ in subgraph.FIELDS)
+        race_subs = list(race_subs[:at]) + mag + list(race_subs[at:])         # one keyword more: first
     out.append((b"RACE", race[1], race_subs, race[3]))
     rep["props"] = {}
     for j, (edid, vanilla, model) in enumerate(prop_objects):
@@ -361,6 +471,8 @@ def main(argv=None):
                     help="no weapon-type keywords / entries (S2S_Anim<Type>, s2s_types\\<type>)")
     ap.add_argument("--no-furniture", action="store_true",
                     help="no Skyrim furniture-animation keywords / entries (FURNITURE_SETS)")
+    ap.add_argument("--no-magic", action="store_true",
+                    help="no spell weapons (S2S_AnimMagic<Hand> keywords, entries and S2S_SpellWeapon<Hand>)")
     ap.add_argument("--no-common", action="store_true",
                     help="no shared s2s_stances\\common folder (and no neutral entries)")
     a = ap.parse_args(argv)
@@ -381,11 +493,12 @@ def main(argv=None):
                 print(f"{GENERATED_TABLE} not found in the archives: falling back to the esm's melee entries")
     strings = load_lstrings(os.path.dirname(esm))
     if not strings:
-        sys.exit("no Starfield string tables found (Data\Strings or the localization archives): the HumanRace "
+        sys.exit("no Starfield string tables found (Data\\Strings or the localization archives): the HumanRace "
                  "override would garble the looks menu's names")
     data, rep = build(esm, stances=STANCES if a.no_dual else STANCES_DUAL, first_person=a.first_person,
                       table_text=table, common=not a.no_common, weapon_types=() if a.no_types else WEAPON_TYPES,
-                      furniture_sets=() if a.no_furniture else FURNITURE_SETS, strings=strings)
+                      furniture_sets=() if a.no_furniture else FURNITURE_SETS, strings=strings,
+                      magic_hands=() if a.no_magic or table is None else MAGIC_HANDS)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, PLUGIN), "wb") as fh:
         fh.write(data)
@@ -405,6 +518,9 @@ def main(argv=None):
         print(f"  furniture {st}: {f['keyword']} ({f['form']}), {f['entries']} entries with {f['folder']} first"
               + (f"; rows skipped (keywords not in Starfield.esm): {f['unresolved_keywords']}"
                  if f["unresolved_keywords"] else ""))
+    for hand, m in rep.get("magic", {}).items():
+        print(f"  spell weapon {hand}: {m['weapon']} ({m['weapon_form']}, a copy of {m['copy_of']}), keyword "
+              f"{m['keyword']} ({m['keyword_form']}), {m['entries']} entries with {m['folder']} first")
     for f in rep["melee_first_folders"]:
         print(f"  melee entry folder: {f}")
     return 0

@@ -278,3 +278,37 @@ log reports). Concentration spells get only the Charge and Stop moves for now.
 Open (in game): whether the loop states loop; the stance from the front, and what ends it. Next: the left hand (mlh_, with MLh_PreReady), concentration
 (Mx_PreAimedCon, the AimedConcentration loop), first person.
 
+
+## Spell weapon (2026-12-10, right hand built, not yet in game)
+
+Owner, 2026-12-10: "can we get spells as their own weapon". In Skyrim a spell in a hand is drawn and sheathed like a
+weapon (mrh_equip / mrh_unequip), the drawn character stands in the magic-ready pose (mrh_idle) and walks and runs with
+the mag_* clips, and the hand's attack button charges and casts. Starfield picks the player's drawn set by the weapon's
+keywords (the generated table's Weapon rows; an esm entry with one keyword more wins, verified for the stances), so a
+spell is a weapon of its own:
+
+* **S2SStances.esm** (`scripts/armor/stance_plugin.py`, `MAGIC_HANDS`; it is the one HumanRace override): the keyword
+  `S2S_AnimMagicRight` (01000838) and, per third-person player AnimUnarmed row (8: male / female, bulky armor, zero-g),
+  a copy with that keyword added to the weapon keywords and `melee\s2s_magic\right` first (then the unarmed folders).
+  The weapon `S2S_SpellWeaponRight` "Spell (right hand)" (0100083A): a copy of the vanilla Cutlass (the iron weapons'
+  template) without its model, object templates, attach points, naming rules and description; AnimOneHanded,
+  AnimSword and WeaponTypeMelee1H swapped for AnimUnarmed, WeaponTypeUnarmed and the hand's keyword. FormIDs are fixed
+  per hand from `MAGIC_INDEX` (the left hand's keyword and weapon are reserved after the right's).
+* **Clips** (`scripts/magic/spell_weapon_pack.py`, 45 clips): mrh_equip -> equip; mrh_unequip -> unequip,
+  ready_unequip, relaxed_unequip; mrh_idle -> ready_idle, relaxed_idle; mag_walk* -> ready_ / relaxed_walk*; mag_run*
+  -> ready_ / relaxed_jog* and run*; magic_sprintforward -> sprint. Each through `hkx_to_af --replace ... --into` with
+  the vanilla unarmed descriptor (player folder first) under the vanilla file name and tag, in place (no root motion:
+  Starfield moves the player). Tags without a vanilla descriptor are left out (ready_jogforwardleft and the relaxed
+  forward-left walk / jog / run): those, the start / stop steps, turns, jumps and hit reactions fall back to the
+  fists' clips.
+* **S2SCombat** (`[Casting] bSpellWeaponAttack`, `sSpellWeaponKeyword`): every 0.5 s it asks whether the right-hand
+  weapon carries the keyword (Papyrus GetEquippedWeapon + HasKeyword); drawn (weaponDraw / weaponSheathe, or
+  IsWeaponDrawn when it comes on) the attack button (PrimaryAttack: left mouse, right trigger) is the right hand's
+  cast key and is kept from the game (no punch); the casting moves above play from it. `combat::SpellAttack` keeps a
+  press and its release together.
+
+Needs the Creation Kit's GenerateAnimInfo run over S2SStances.esm (a new folder; as for the stances) before the clips
+are found. Unresolved until the game test: whether a weapon without a model draws and sheathes cleanly, whether the
+converted loops play at the right pace for the player's speed, whether the stance and the cast moves layer as with the
+fists. Skyrim's PC buttons are per hand (left mouse the left hand, right mouse the right); with one spell weapon the
+attack button casts it. Next: the left hand (mlh_, its own weapon and keyword), a spell in each hand, sword + spell.

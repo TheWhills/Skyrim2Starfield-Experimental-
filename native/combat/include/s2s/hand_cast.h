@@ -68,6 +68,30 @@ private:
     AnimCue cue_ = AnimCue::None;
 };
 
+// The spell weapon's attack button (docs/magic/README.md "Spell weapon"; Skyrim: with a spell in a hand, that hand's
+// attack button charges and casts it). While the spell weapon is drawn a press holds the hand's cast and is kept from
+// the game (no punch); its release lets go and is kept too. A press while it is not drawn, and the release of such a
+// press, go to the game.
+class SpellAttack {
+public:
+    // true: the button is the plugin's (hide it from the game)
+    bool on_button(bool down, bool spell_drawn) {
+        if (down) {
+            if (!spell_drawn) return false;
+            held_ = true;
+            return true;
+        }
+        if (!held_) return false;
+        held_ = false;
+        return true;
+    }
+    void cut() { held_ = false; }     // a menu opened over the held button: let go (the release may never come)
+    bool held() const { return held_; }
+
+private:
+    bool held_ = false;
+};
+
 // The body turns toward the aim while a hand casts: in Skyrim's third person the caster faces the crosshair, while
 // Starfield's camera turns on its own and leaves the body behind (Claude's run 2026-12-09: camera 90 deg off, the ball
 // still went along the camera). Returns the player's next heading (radians, the angle.z convention of s2s/combat.h):

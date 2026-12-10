@@ -72,6 +72,8 @@ struct Settings {
     bool cast_animations = true;                    // the casting moves (S2S_Cast<Hand><Cue> events, scripts/magic/cast_pack.py)
     float cast_charge_time = 0.5f;                  // seconds of charge move before the ready move
     float cast_fire_timeout = 0.4f;                 // seconds the release waits for the clip's SpellFire before firing
+    bool spell_attack = true;                       // the attack button casts (right hand) while the spell weapon is drawn
+    std::string spell_keyword = "S2S_AnimMagicRight";   // the right-hand spell weapon's keyword (S2SStances.esm)
 };
 
 class Plugin {
@@ -126,6 +128,12 @@ private:
     std::atomic_bool cast_fire_event_[2] = {false, false};   // SpellFireLeftHand / RightHand seen (any thread)
     std::atomic_bool cast_held_[2] = {false, false};
     std::atomic_bool cast_cut_{false};                   // a blocking menu opened: held cast keys count as let go
+    combat::SpellAttack spell_attack_;                   // the attack button as the right hand's cast key (lock_)
+    std::atomic_int spell_weapon_{-1};                   // the right hand holds the spell weapon (-1 not known yet)
+    std::atomic_int weapon_drawn_{-1};                   // weaponDraw / weaponSheathe, or Papyrus IsWeaponDrawn
+    std::atomic_bool spell_changed_{false};
+    double spell_poll_at_ = 0.0;
+    bool spell_missing_logged_ = false;
     std::atomic_bool cast_pressed_{false};               // a cast key went down: the spell slots go to the log
     int cast_state_[2] = {-2, -2};
     std::string cast_why_[2];

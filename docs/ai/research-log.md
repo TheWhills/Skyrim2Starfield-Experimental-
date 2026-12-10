@@ -982,3 +982,17 @@ third-person camera; plugin f3db5bea, clips from upright_body bcddb747, cast pac
   sheathed them (BeginWeaponSheathe, UnequipComplete) into the plain idle.
 - Seen: the casts ran with the fists holstered. With nothing drawn the stance has no end of its own (Skyrim's ends when
   the spells are put away). Not yet looked at: a punch over the stance, first person, the left hand, concentration.
+
+## 2026-12-10 Spell weapon, right hand (offline)
+- **verified** (Starfield - Animations.ba2's generated humanrace.txt): 8 third-person player AnimUnarmed Weapon rows,
+  all Player_Melee.agx (Player_Melee_ZeroG_Wrapping.agx in zero-g), folders melee\unarmed\player (+ female /
+  armorbulky), melee\unarmed, melee\common, common. No first-person unarmed player rows in that table.
+- **verified** (Starfield.esm): the only WEAP with AnimUnarmed is UnarmedHuman (000001F4): no FULL, no MODL, WFLG byte 4
+  = 1 (meaning unresolved). The spell weapon copies the Cutlass instead (playable, as the iron weapons).
+- **verified** (Skyrim archives): mrh_ / mlh_ equip, unequip, idle; mag_walk* / mag_run* (8 directions each),
+  magcast_* (the casting variants), magic_sprintforward.
+- Built: S2SStances.esm with S2S_AnimMagicRight (01000838), 8 entries first, S2S_SpellWeaponRight (0100083A); against
+  the installed plugin only those two records and the race differ (the other 775 entries unchanged). 45 clips converted,
+  none failed (Skyrim's mrh_equip 11 frames against the vanilla equip's 28; mag_runforward 20 against ready_jogforward's
+  49). S2SCombat built with the attack button as the right cast key while the spell weapon is drawn.
+- **unresolved** until the cache run and the game test: the weapon without a model, the loops' pace, the layering.

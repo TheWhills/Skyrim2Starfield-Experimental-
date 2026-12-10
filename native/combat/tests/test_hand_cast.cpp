@@ -235,6 +235,22 @@ static void cancelled_by_menu() {
     CHECK(r.step(false, Ready, F, 1.1) == CastAction::Fire);            // the release still fires
 }
 
+static void spell_weapon_attack_button() {
+    SpellAttack a;
+    CHECK(!a.on_button(true, false));          // not drawn: the game's punch
+    CHECK(!a.held());
+    CHECK(!a.on_button(false, false));         // its release goes to the game too
+    CHECK(a.on_button(true, true));            // drawn: the plugin's, the cast held
+    CHECK(a.held());
+    CHECK(a.on_button(false, false));          // sheathed while held: the release is still the plugin's
+    CHECK(!a.held());
+    CHECK(!a.on_button(false, true));          // a second release: nothing held, the game's
+    CHECK(a.on_button(true, true));
+    a.cut();                                   // a menu opened over it
+    CHECK(!a.held());
+    CHECK(!a.on_button(false, true));          // the late release is not taken twice
+}
+
 int main() {
     names();
     fire_and_forget_charged_release();
@@ -250,6 +266,7 @@ int main() {
     animated_release_timeout_and_game_fire();
     animated_tap_and_concentration();
     cancelled_by_menu();
+    spell_weapon_attack_button();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;
