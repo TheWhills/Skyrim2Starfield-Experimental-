@@ -314,6 +314,12 @@ spell is a weapon of its own:
   upper-body layer over that idle; from the relaxed arms-down idle the cast started from a plain standing pose).
   The attack button is kept from the game's controls too (Hooks.cpp ControlsInput), not only from the UI: in the
   second game test the kept Ready stance let the press start Starfield's unarmed punch combo.
+* **Casting moves under the spell weapon:** the pack also writes the five casting clips (S2S_MRh_PreCharge,
+  ChargeLoop, ReadyLoop, Release, Idle) into the spell weapon's folder from Skyrim's clips as they are, without
+  cast_pack's --upright-body (which sets hips, spine and legs to rest for Starfield's straight-legged idle). Standing,
+  the cast layer shows the clip's legs too (third game test: from the first cast on, the stance became the upright
+  clip's straight legs with the hand at the chest, until a new draw). Under the spell weapon the idle is Skyrim's
+  stance, so Skyrim's own casting clips fit it; other weapons keep cast_pack's upright set (melee\unarmed\player).
 
 Needs the Creation Kit's GenerateAnimInfo run over S2SStances.esm (a new folder; as for the stances) before the clips
 are found. Unresolved until the game test: whether a weapon without a model draws and sheathes cleanly, whether the

@@ -1053,3 +1053,17 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   state or clip plays that pose (the cast states' exit, or ReadyStart taken in the post-cast state).
 - The hidden attack button was logged with the power attack's message (once per held frame, up to iLogCommands);
   it now says so for the spell weapon.
+
+## 2026-12-10 Spell weapon: the post-cast pose (offline)
+- **verified** (cast_pack.py, retarget.upright_body): our cast states end in their own looping Idle state
+  (S2S_MRh_Idle = mrh_idle converted with --upright-body: COM, pelvis, spine, legs, neck and head at rest on every
+  frame). The pose after the cast in game 3 (straight legs together, upright, right hand at the chest) is that clip.
+- **supported hypothesis**: standing, the MeleeActions layer (Copy Bone Weights over Biped_IdleLocomotion) gives the
+  clip's legs too: the ReadyLoop frames (1.2 s into the hold) also show straight legs, while the base idle is
+  Skyrim's wide stance. The README's assumption (bones a mask clip leaves out weigh 0) is in doubt.
+- Fix: spell_weapon_pack.py writes Skyrim's unmodified casting clips under the same S2S_MRh_* tags into the spell
+  weapon's folder (found first for it); other weapons keep the upright set. Built (64 files), not yet in game.
+- Owner (watching game 3): the spell seemed to leave the left hand. The camera was in front of the character, so
+  its right hand is on screen left, where the burst starts in all three release shots; the release clip sent
+  SpellFireRightHand and the right caster fired. **unresolved** until a view from behind: the game fired it itself,
+  so S2SCombat did not log the launch node this time.
