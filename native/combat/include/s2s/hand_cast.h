@@ -33,6 +33,12 @@ const char* cast_action_name(CastAction a);
 // the node up again in the current view.
 inline bool refreshes_magic_node(CastAction a) { return a == CastAction::Request || a == CastAction::Fire; }
 
+// A world offset (dx, dy) from the actor seen in the actor's own frame, for the launch log: heading is the actor's
+// angle.z in radians (0 = facing +Y, turning clockwise seen from above, so facing +X at pi/2). right > 0 is the
+// actor's right side, forward > 0 in front.
+struct BodyOffset { double right = 0, forward = 0; };
+BodyOffset body_offset(double dx, double dy, double heading);
+
 // The casting moves (scripts/magic/cast_pack.py states in MeleeActions.agx): the graph event the plugin sends for the
 // hand this frame, S2S_Cast<Hand><Cue>. Charge on the press, Ready once the caster is ready and the charge time has
 // passed (the caster goes to Ready at once: its charge time is skipped), Release on letting go of a ready spell (the

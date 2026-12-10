@@ -1179,3 +1179,15 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   read yet).
 - Next (offline): read 0x141758740's launch point in Ghidra; log at the fire the cached node (+0x1C8), its world
   position, both wrists and the player's heading, so the side is computed instead of read off shots.
+
+## 2026-12-10 The cast's launch point in the exe; a launch log
+- **verified** (Ghidra, 0x141758740 the cast): the launch point is the caster's hand node (vtable +0x78) world
+  position (+0xB0 / +0xB8), else the actor's; for a projectile spell it goes to 0x14175db40, which builds the
+  launch data with it (0x1402d0620: origin x, y, z first, then the cell) and calls 0x141b3bd50 (supported
+  hypothesis: the projectile launch, 6 callers) at 0x14175df17. Nothing on that path swaps the origin for the
+  player; whether the launch itself moves it is **unresolved**.
+- Added: the plugin routes that one call through a logger (offset hook, checked for the E8 call to 0x141b3bd50
+  first) and logs each launch within 4 m of the player: the origin and the player's 3rd-person LMag / RMag /
+  L_Wrist / R_Wrist, each as metres right / forward / up of the player in the player's frame (hand_cast.h
+  body_offset, unit test launch_side_in_body_frame). One cast then says which side the projectile starts on, and
+  whether it starts at the right-hand node. Not yet run in game.

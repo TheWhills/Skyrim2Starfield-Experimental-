@@ -548,6 +548,40 @@ void InstallCastAction() {
     REX::INFO("casting: the player's hand casts send no ActionLeft/RightAttack (bCastNoHandAction)");
 }
 
+// Where a magic projectile really starts (research log 2026-12-10, games 5-9): the caster's projectile cast
+// (0x14175db40) builds the launch data from the hand node's world position (0x1402d0620: origin x, y, z first) and
+// calls the projectile launch 0x141b3bd50 (handle out, launch data, flag) at 0x14175df17. That one call is routed
+// through LaunchLogged, which logs the origin next to the player's hand nodes (game::LaunchReport) and goes on. Hooked
+// by offset in Starfield 1.16.244 (no Address Library ID at hand), only when the bytes there are that call.
+using Launch_t = std::uint64_t(void*, void*, std::uint64_t);
+Launch_t* g_launch_original = nullptr;
+std::atomic_int g_launch_logged{0};
+
+std::uint64_t LaunchLogged(void* handle_out, void* data, std::uint64_t flag) {
+    if (data && g_launch_logged.load() < 60) {
+        if (const auto r = game::LaunchReport(static_cast<const float*>(data)); !r.empty()) {
+            ++g_launch_logged;
+            REX::INFO("casting: {}", r);
+        }
+    }
+    return g_launch_original(handle_out, data, flag);
+}
+
+void InstallLaunchLog() {
+    const auto site = REL::Offset(0x175df17).address();
+    const auto want = REL::Offset(0x1b3bd50).address();
+    const auto* b = reinterpret_cast<const std::uint8_t*>(site);
+    std::int32_t rel = 0;
+    std::memcpy(&rel, b + 1, 4);
+    if (b[0] != 0xE8 || site + 5 + rel != want) {
+        REX::WARN("casting: no projectile launch call at +175DF17 (not this game version?): launch log off");
+        return;
+    }
+    REL::GetTrampoline().create(64);
+    g_launch_original = reinterpret_cast<Launch_t*>(REL::GetTrampoline().write_call<5>(site, &LaunchLogged));
+    REX::INFO("casting: projectile launch points logged (up to 60, within 4 m of the player)");
+}
+
 }  // namespace
 
 bool Install() {
@@ -572,6 +606,7 @@ bool Install() {
     InstallControls();
     if (Plugin::Get().settings().log_weapon_attach) InstallAttachLog(player);
     if (Plugin::Get().settings().cast_probe && Plugin::Get().settings().cast_no_hand_action) InstallCastAction();
+    if (Plugin::Get().settings().cast_probe) InstallLaunchLog();
 
     ui->RegisterSink<RE::MenuOpenCloseEvent>(&g_menu_sink);
     // CommonLibSF (9d090c4, its latest as of 2026-10-21) has no Address Library ID for this on Starfield 1.16: ID 0, and

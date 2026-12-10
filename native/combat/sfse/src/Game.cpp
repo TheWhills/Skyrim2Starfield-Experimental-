@@ -1983,6 +1983,34 @@ static std::string MagicNodeWhere(void* caster) {
     return std::format("hand node '{}' in the {}", n ? n : "?", where);
 }
 
+std::string LaunchReport(const float* origin) {
+    auto* player = Player();
+    if (!player || !origin) return {};
+    const auto& p = player->data.location;
+    const float dx = origin[0] - p.x, dy = origin[1] - p.y, dz = origin[2] - p.z;
+    if (dx * dx + dy * dy + dz * dz > 16.0f) return {};
+    const double heading = player->data.angle.z;
+    const auto frame = [&](float x, float y, float z) {
+        const auto o = combat::body_offset(x - p.x, y - p.y, heading);
+        return std::format("right {:+.2f} forward {:+.2f} up {:.2f}", o.right, o.forward, z - p.z);
+    };
+    std::string out = std::format("launch point ({:.2f} {:.2f} {:.2f}): {}; player heading {:.0f} deg",
+                                  origin[0], origin[1], origin[2], frame(origin[0], origin[1], origin[2]),
+                                  heading * 57.29578);
+    auto* root = Player3D();
+    if (!root) return out + "; no 3rd-person 3D";
+    int budget = 6000;
+    Walk(root, 0, budget, [&](RE::NiAVObject* o, int) {
+        const char* n = o->name.c_str();
+        if (!n) return;
+        const std::string_view v(n);
+        if (v.find("MagicNode") == std::string_view::npos && v != "L_Wrist" && v != "R_Wrist") return;
+        const auto* t = reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(o) + 0xB0);
+        out += std::format("; '{}' {}", n, frame(t[0], t[1], t[2]));
+    });
+    return out;
+}
+
 std::string CasterCommand(int source, int action, std::uint32_t spell_id, bool skip_checks) {
     auto* player = Player();
     if (!player) return "no player";

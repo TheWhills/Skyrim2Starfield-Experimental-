@@ -7,6 +7,11 @@
 
 namespace s2s::combat {
 
+BodyOffset body_offset(double dx, double dy, double heading) {
+    const double s = std::sin(heading), c = std::cos(heading);
+    return {dx * c - dy * s, dx * s + dy * c};   // right = (cos h, -sin h), forward = (sin h, cos h)
+}
+
 const char* caster_state_name(int state) {
     static const char* names[] = {"None", "Requested", "Charging", "Ready", "Casting", "Released", "Concentrating",
                                   "Failed (spell disabled)", "Failed (busy)", "Interrupted"};

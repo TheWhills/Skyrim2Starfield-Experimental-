@@ -168,5 +168,9 @@ std::uint32_t SelectedSpell(int source);
 // 3 interrupt. A request first logs the caster's own cast check (spell type, cost, the fail reason); skip_checks sets
 // the caster's skip bit so the check passes. Returns what happened, for the log.
 std::string CasterCommand(int source, int action, std::uint32_t spell_id, bool skip_checks = false);
+// A magic projectile's launch point (the origin the caster passes to the projectile launch) next to the player's
+// 3rd-person hand nodes and wrists, each as metres right / forward / up of the player in the player's own frame
+// (combat::body_offset). "" when the point is more than 4 m from the player (someone else's cast).
+std::string LaunchReport(const float* origin);
 
 }  // namespace s2s::sfse::game

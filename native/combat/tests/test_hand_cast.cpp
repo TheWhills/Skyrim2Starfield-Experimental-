@@ -273,6 +273,24 @@ static void magic_node_looked_up_again() {
           static_cast<int>(CastAction::Interrupt) == 3);   // the plugin's CasterCommand action numbers
 }
 
+static void launch_side_in_body_frame() {
+    const auto near = [](double a, double b) { return a - b < 1e-9 && b - a < 1e-9; };
+    // facing +Y: +X is the right side, +Y in front
+    auto o = body_offset(1, 0, 0);
+    CHECK(near(o.right, 1) && near(o.forward, 0));
+    o = body_offset(0, 2, 0);
+    CHECK(near(o.right, 0) && near(o.forward, 2));
+    // facing +X (heading pi/2, clockwise): the right side is -Y
+    const double half_pi = 1.5707963267948966;
+    o = body_offset(0, -1, half_pi);
+    CHECK(near(o.right, 1) && near(o.forward, 0));
+    o = body_offset(3, 0, half_pi);
+    CHECK(near(o.right, 0) && near(o.forward, 3));
+    // facing -Y: +X is now on the left
+    o = body_offset(1, 0, 2 * half_pi);
+    CHECK(near(o.right, -1));
+}
+
 int main() {
     names();
     fire_and_forget_charged_release();
@@ -291,6 +309,7 @@ int main() {
     spell_weapon_attack_button();
     spell_weapon_stays_ready();
     magic_node_looked_up_again();
+    launch_side_in_body_frame();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;
