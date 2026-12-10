@@ -1236,3 +1236,14 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   the origin (argument 5) becomes that hand's MagicNode in the 3rd-person 3D (hand_cast.h
   launches_from_third_person_hand / hand_magic_node, unit test launch_moves_to_third_person_hand). Each cast logs
   the path, the old origin and the new one. Not yet run in game.
+
+## 2026-12-10 Spell weapon game 13: the ball starts at the right hand (S2SCombat.dll 248F8A26)
+- All three hooks installed (both projectile cast calls had the expected bytes).
+- **verified** (log 16:48:28.775): the cast went through the aimed cast (0x14175d170); its origin was right -0.38
+  forward -0.39 up 0.98 (by the left hand) and was moved to the 3rd-person RMag at right +0.14 forward +0.84 up 1.13;
+  the launch log shows the projectile launched there. This also confirms the game 12 hypothesis: this spell's launch
+  goes through the aimed cast.
+- **verified** (burst from behind, 3512-3757 ms): the ball first shows on the character's right, by the outstretched
+  right hand, and flies to the target; in games 4-9 it started beside the helmet on the left.
+- Still open: the aimed cast's left-hand fallback itself (which branch gives that point) is not traced; first
+  person is not checked; the vtable +0x78 wrap from game 11 never acted and only logs now.

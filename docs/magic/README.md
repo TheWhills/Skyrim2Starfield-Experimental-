@@ -221,6 +221,12 @@ Items 5 to 7 (grip IK, equip slots, magic nodes) follow below.
   1st-person skeleton's hand, beside the body, not the hand seen. The plugin now clears the cache (+0x1C8 = 0, what
   slot +0x80 does) before each hand request and fire (`refreshes_magic_node`), and logs on each request which 3D the
   node came from.
+- **Correction (games 11-13, 2026-12-10):** the cache was not why the spell weapon's ball left the left hand. Its
+  launch goes through the aimed cast 0x14175d170, which never asks the caster's hand node; its origin fell by the
+  left hand. The plugin wraps both calls into the projectile cast 0x14175db40 (+1759FEF from the hand cast,
+  +175DAF5 from the aimed cast; bytes checked) and, for the player's hand casters in third person, sets the origin
+  to that hand's MagicNode in the 3rd-person 3D (`launches_from_third_person_hand`). Verified in game 13: the ball
+  starts at the right hand. First person is left as the game aims it (not yet checked there).
 
 Next to build, in order: the S2SCombat probe in game (answers the open checks above), then the magic nodes, then the
 first one-arm clip set with its layer in Player_Melee.
