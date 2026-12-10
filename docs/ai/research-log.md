@@ -1256,3 +1256,15 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
 - Fix: in first person the origin becomes the hand's node as the caster's own lookup (vtable slot 15, cache +0x1C8
   cleared first as slot 16 does) finds it in the view's 3D, used only when it is outside the 3rd-person 3D
   (hand_cast.h hand_launch, unit test launch_moves_to_third_person_hand). Third person unchanged. Not yet run in game.
+
+## 2026-12-10 Spell weapon game 14: first person from the 1st-person hand node (S2SCombat.dll A35D240B)
+- Driving note: after ~10 s idle the spell weapon relaxes (WPN_Unarmed_ReadyToRelaxed, weaponSheathe); the next
+  press only raises it (weaponDraw, no cast request). A short tap first, then the held cast, casts.
+- **verified** (log 17:00:16-17:00:18): the request found RMag in the 1st-person 3D; at the fire (aimed cast) the
+  origin moved from the eye point (right -0.10 forward +0.36 up 1.59) to the 1st-person RMag at right +0.08
+  forward +0.40 up 1.59.
+- **verified** (burst, first person, 3221-3466 ms): the ball appears just right of the screen centre and a little
+  below it, then flies to the target; before, it started left of centre. It is not at the visible right fist, which
+  is drawn low on the right of the screen.
+- **supported hypothesis**: the 1st-person arms are drawn with their own field of view, so the hand node's world
+  position does not project where the fist is drawn. Not checked: the FOV settings, or the arms' render camera.
