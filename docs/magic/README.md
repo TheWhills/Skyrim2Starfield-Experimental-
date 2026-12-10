@@ -216,6 +216,11 @@ Items 5 to 7 (grip IK, equip slots, magic nodes) follow below.
 - Fix: two empty nodes named `NPC L MagicNode [LMag]` / `NPC R MagicNode [RMag]` under L_Wrist / R_Wrist (Skyrim has
   them in the palms), in the 3rd- and 1st-person skeletons. Any node with that name in the 3D works, since the lookup
   is by name.
+- The cache keeps the 3D of the view at the first lookup (the player's actor vtable +0x568 picks the 1st- or
+  3rd-person 3D through +0x558). A node cached in first person stayed in use in third person, so the spell left the
+  1st-person skeleton's hand, beside the body, not the hand seen. The plugin now clears the cache (+0x1C8 = 0, what
+  slot +0x80 does) before each hand request and fire (`refreshes_magic_node`), and logs on each request which 3D the
+  node came from.
 
 Next to build, in order: the S2SCombat probe in game (answers the open checks above), then the magic nodes, then the
 first one-arm clip set with its layer in Player_Melee.

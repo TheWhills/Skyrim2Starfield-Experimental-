@@ -3,6 +3,7 @@
 #include <cmath>
 #include <set>
 #include "s2s/controller.h"
+#include "s2s/hand_cast.h"
 #include "s2s/left_copy.h"
 #include "s2s/xform.h"
 
@@ -1767,6 +1768,7 @@ constexpr std::ptrdiff_t kSpellType = 0x410;         // spell vtable: the spell 
 constexpr std::ptrdiff_t kFlags = 0x258;             // bit 1: the cast check passes at once
 constexpr std::ptrdiff_t kActorCasters = 0x308;      // Actor: ActorMagicCaster* [4]
 constexpr std::ptrdiff_t kSpell = 0x128, kState = 0x130, kTimer = 0x134, kActor = 0x1C0, kSource = 0x254;
+constexpr std::ptrdiff_t kNodeCache = 0x1C8;         // the hand node found by vtable +0x78; vtable +0x80 zeroes it
 constexpr std::size_t kSize = 0x260;
 }  // namespace mc
 
@@ -1963,6 +1965,24 @@ std::string MagicNodeReport(void* caster, RE::Actor* player) {
     return out;
 }
 
+// The caster's hand node (its own lookup, vtable +0x78, which caches it) and the 3D it hangs in: loadedData's is the
+// 3rd-person one; any other is the 1st-person one.
+static std::string MagicNodeWhere(void* caster) {
+    const auto* cvt = At<const std::uintptr_t*>(caster, 0);
+    auto* node = reinterpret_cast<RE::NiAVObject* (*)(void*)>(cvt[0x78 / 8])(caster);
+    if (!node || !Readable(node, 0xC0)) return "hand node: none (launches from the actor)";
+    const char* n = node->name.c_str();
+    const auto* root = Player3D();
+    const char* where = "other 3D (1st person)";
+    auto* o = node;
+    for (int i = 0; i < 64 && o; ++i) {
+        if (o == root) { where = "3rd-person 3D"; break; }
+        if (!Readable(o, 0x40)) break;
+        o = reinterpret_cast<RE::NiAVObject*>(o->parent);
+    }
+    return std::format("hand node '{}' in the {}", n ? n : "?", where);
+}
+
 std::string CasterCommand(int source, int action, std::uint32_t spell_id, bool skip_checks) {
     auto* player = Player();
     if (!player) return "no player";
@@ -1976,6 +1996,10 @@ std::string CasterCommand(int source, int action, std::uint32_t spell_id, bool s
     }
     if (auto why = CheckCaster(caster, source, player); !why.empty()) return why;
     const int state = At<std::int32_t>(caster, mc::kState);
+    // the caster's cached hand node (s2s/hand_cast.h refreshes_magic_node): cleared the way its own vtable +0x80 does,
+    // so the next lookup picks the node in the 3D of the current view (the vtable was checked by CheckCaster)
+    if (combat::refreshes_magic_node(static_cast<combat::CastAction>(action)))
+        *reinterpret_cast<void**>(static_cast<std::byte*>(caster) + mc::kNodeCache) = nullptr;
     switch (action) {
         case 1: {
             auto* form = spell_id ? RE::TESForm::LookupByID(spell_id) : nullptr;
@@ -1987,8 +2011,8 @@ std::string CasterCommand(int source, int action, std::uint32_t spell_id, bool s
             }
             using req_t = bool (*)(void*, RE::TESForm*, void*, bool);
             const bool ok = reinterpret_cast<req_t>(REL::ID(mc::kIdRequestCast).address())(caster, form, nullptr, false);
-            return check + std::format("request {:08X}: {} (state {} -> {})", spell_id, ok ? "accepted" : "refused", state,
-                               At<std::int32_t>(caster, mc::kState));
+            return check + std::format("request {:08X}: {} (state {} -> {}); {}", spell_id, ok ? "accepted" : "refused",
+                               state, At<std::int32_t>(caster, mc::kState), MagicNodeWhere(caster));
         }
         case 2: {
             if (state != 3) return std::format("fire skipped: state {} (not Ready)", state);

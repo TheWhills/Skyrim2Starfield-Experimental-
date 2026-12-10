@@ -1140,3 +1140,19 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
 - So the hand glow went with the spell's equip slot (game 4), but the launch point did not: it comes from the
   caster. Next: find which caster the plugin's right-hand cast goes through and what its source byte (+0x254,
   read by 0x1417455d0) holds.
+
+## 2026-12-10 Why the right-hand spell leaves the left side: the caster's cached hand node
+- **verified** (S2SCombat.log 15:45:41-44, the plugin's own fires of 1200083C): the caster's node was
+  'NPC R MagicNode [RMag]', but the one in the 1st-person 3D (actor +0x568 = false, so the lookup asked +0x558 for
+  flag true; 145 nodes), about 0.3 m from the 3rd-person RMag. On 12-08 in third person +0x568 was true and the
+  3rd-person node was used.
+- **verified** (Ghidra, Starfield 1.16.244): 0x1417455d0 returns caster +0x1C8 when set and only looks the node up
+  when it is 0; 0x141745710 (caster vtable +0x80, its only reference) is the one place that zeroes it. So the 3D
+  of the first lookup stays in use. In game 5 the view went to first person once (shot sw5_cam3).
+- **supported hypothesis**: the projectile seen by the left side in games 5 and 7 left the 1st-person skeleton's
+  right hand, which in third person sits beside the body, not the visible right hand.
+- **unresolved**: what actor +0x568 is exactly (the decompiled player vtable slot at 0x144cbbcd0 +0x568 is a
+  sub-object's, not the actor's); whether it reads false while tfc is on.
+- Fix: the plugin clears caster +0x1C8 before each hand request and fire (hand_cast.h refreshes_magic_node, unit
+  test magic_node_looked_up_again) and logs on each request which 3D the node is in. Not yet tested in game; the
+  game must restart for the DLL.

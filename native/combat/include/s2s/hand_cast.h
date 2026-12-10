@@ -26,6 +26,13 @@ enum class CastType : int { Constant = 0, FireAndForget = 1, Concentration = 2 }
 enum class CastAction { None, Request, Fire, Interrupt };
 const char* cast_action_name(CastAction a);
 
+// The caster keeps the hand node it launches from (+0x1C8) after its first lookup and never looks again until its own
+// vtable +0x80 clears it (Ghidra 2026-12-10: 0x1417455d0 / 0x141745710). The lookup reads the 1st- or 3rd-person 3D
+// by the view at that moment, so a node found in first person stayed in use in third person: the spell left the
+// 1st-person skeleton's hand, away from the hand seen. The plugin clears it before these actions, so each cast looks
+// the node up again in the current view.
+inline bool refreshes_magic_node(CastAction a) { return a == CastAction::Request || a == CastAction::Fire; }
+
 // The casting moves (scripts/magic/cast_pack.py states in MeleeActions.agx): the graph event the plugin sends for the
 // hand this frame, S2S_Cast<Hand><Cue>. Charge on the press, Ready once the caster is ready and the charge time has
 // passed (the caster goes to Ready at once: its charge time is skipped), Release on letting go of a ready spell (the

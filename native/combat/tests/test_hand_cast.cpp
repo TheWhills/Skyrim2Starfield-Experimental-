@@ -262,6 +262,17 @@ static void spell_weapon_stays_ready() {
     CHECK(k.step(true, 3, 2.2));               // alert: ReadyStart too
 }
 
+static void magic_node_looked_up_again() {
+    // the caster's cached hand node is cleared before a request and a fire (each cast finds it in the current view),
+    // not before an interrupt or nothing
+    CHECK(refreshes_magic_node(CastAction::Request));
+    CHECK(refreshes_magic_node(CastAction::Fire));
+    CHECK(!refreshes_magic_node(CastAction::Interrupt));
+    CHECK(!refreshes_magic_node(CastAction::None));
+    CHECK(static_cast<int>(CastAction::Request) == 1 && static_cast<int>(CastAction::Fire) == 2 &&
+          static_cast<int>(CastAction::Interrupt) == 3);   // the plugin's CasterCommand action numbers
+}
+
 int main() {
     names();
     fire_and_forget_charged_release();
@@ -279,6 +290,7 @@ int main() {
     cancelled_by_menu();
     spell_weapon_attack_button();
     spell_weapon_stays_ready();
+    magic_node_looked_up_again();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;
