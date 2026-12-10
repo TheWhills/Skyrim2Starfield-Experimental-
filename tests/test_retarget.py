@@ -56,9 +56,10 @@ class UprightBodyTests(unittest.TestCase):
 
     def rig(self):
         names = ["NPC Root [Root]", "NPC COM [COM ]", "NPC Spine [Spn0]", "NPC Spine1 [Spn1]", "NPC R UpperArm [RUar]",
-                 "NPC R Hand [RHnd]", "NPC Neck [Neck]", "NPC Head [Head]", "NPC R Thigh [RThg]"]
-        parents = [-1, 0, 1, 2, 3, 4, 3, 6, 1]
-        t = [(0, 0, 0), (0, 0, 60), (0, 0, 5), (0, 0, 20), (13, 0, 15), (0, 25, 0), (0, 0, 22), (0, 0, 5), (7, 0, -5)]
+                 "NPC R Hand [RHnd]", "NPC Neck [Neck]", "NPC Head [Head]", "NPC R Thigh [RThg]", "NPCEyeBone"]
+        parents = [-1, 0, 1, 2, 3, 4, 3, 6, 1, 7]
+        t = [(0, 0, 0), (0, 0, 60), (0, 0, 5), (0, 0, 20), (13, 0, 15), (0, 25, 0), (0, 0, 22), (0, 0, 5), (7, 0, -5),
+             (0, 3, 4)]
         return R.Rig(names, parents, t, [I] * len(names))
 
     def test_body_bones(self):
@@ -67,33 +68,33 @@ class UprightBodyTests(unittest.TestCase):
         self.assertEqual(R.body_bones(names), [0, 1, 2, 3, 4])
         self.assertEqual(R.body_bones(["NPC Neck [Neck]", "NPC Head [Head]"], ("Neck",)), [0])
 
-    def test_body_upright_arms_untwisted_head_keeps_aim(self):
+    def test_body_and_head_upright_arms_untwisted(self):
         sk = self.rig()
         lean = qaxis((1, 0, 0), -25)                        # COM leans forward
         turn = qaxis((0, 0, 1), -60)                        # spine turns the chest side-on
         back = qaxis((0, 0, 1), 55)                         # the neck turns the head back to the front
+        nod = qaxis((1, 0, 0), -15)                         # and the head looks down
         arm = qaxis((0, 1, 0), 40)
         frames = [{"NPC COM [COM ]": ((0, 0, 52), lean), "NPC Spine1 [Spn1]": ((0, 0, 20), turn),
-                   "NPC R UpperArm [RUar]": ((13, 0, 15), arm), "NPC Neck [Neck]": ((0, 0, 22), back)}] * 2
+                   "NPC R UpperArm [RUar]": ((13, 0, 15), arm), "NPC Neck [Neck]": ((0, 0, 22), back),
+                   "NPC Head [Head]": ((0, 0, 5), nod), "NPCEyeBone": ((0, 3, 4), arm)}] * 2
         c = {"frames": 2, "fps": 30.0, "bones": list(sk.names),
              "tracks": [[f.get(n, (tuple(sk.t[i]), I)) + ((1, 1, 1),) for f in frames]
                         for i, n in enumerate(sk.names)]}
         u = R.upright_body(c, sk, chest="NPC Spine1 [Spn1]")
-        self.assertEqual(u["upright_bones"], ["NPC COM [COM ]", "NPC R Thigh [RThg]", "NPC Spine [Spn0]",
-                                              "NPC Spine1 [Spn1]"])
+        self.assertEqual(u["upright_bones"], ["NPC COM [COM ]", "NPC Head [Head]", "NPC Neck [Neck]",
+                                              "NPC R Thigh [RThg]", "NPC Spine [Spn0]", "NPC Spine1 [Spn1]",
+                                              "NPCEyeBone"])
         twist = u["chest_twist_deg"][0]
         self.assertLess(abs(twist + 60), 8)                                 # the chest's side-on turn, read back
         ot, oq = sk.fk(*R.skyrim_locals(c, sk))
         ult, ulq = R.skyrim_locals(u, sk)
         nt, nq = sk.fk(ult, ulq)
         rt, rq = sk.rest_world()
-        for b in ("NPC COM [COM ]", "NPC Spine1 [Spn1]"):          # body at rest: upright, rest height
-            i = sk.index[b]
+        for b in ("NPC COM [COM ]", "NPC Spine1 [Spn1]", "NPC Neck [Neck]", "NPC Head [Head]", "NPCEyeBone"):
+            i = sk.index[b]                                 # body, neck, head and below at rest: upright, facing ahead
             np.testing.assert_allclose(nq[0, i], rq[i], atol=1e-6)
             np.testing.assert_allclose(nt[0, i], rt[i], atol=1e-6)
-        for b in ("NPC Neck [Neck]", "NPC Head [Head]"):           # the head looks where it looked
-            i = sk.index[b]
-            self.assertAlmostEqual(abs(float(np.dot(nq[0, i], oq[0, i]))), 1.0, places=6)
         undo = np.array(qaxis((0, 0, 1), -twist))
         for b in ("NPC R UpperArm [RUar]", "NPC R Hand [RHnd]"):  # the arm: world rotation turned back by the twist
             i = sk.index[b]

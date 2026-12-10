@@ -775,12 +775,15 @@ def _yaw_about_z(q, axis):
     return np.arctan2(-f[..., 0], f[..., 1])
 
 
-def upright_body(clip: dict, sk: Rig, bones=None, world=("Neck",), chest="NPC Spine2 [Spn2]") -> dict:
+def upright_body(clip: dict, sk: Rig, bones=None, still=("Neck", "Head"), chest="NPC Spine2 [Spn2]") -> dict:
     """The clip with the body bones (body_bones: COM, pelvis, spine, legs) at the skeleton's rest pose on every frame,
     for Skyrim's casting clips on Starfield's upper-body layer (scripts/magic/cast_pack.py). Their stance turns the
     whole body ~60 degrees side-on, lowers it and leans it forward over bent knees (research log 2026-12-09); over
     Starfield's straight legs that showed as a deep hunch.
-    - the bones named with a word in `world` (the neck) keep their world rotation: the head looks where it looked;
+    - the bones named with a word in `still` (neck, head) and all below them are at rest too: the head sits on the upright
+      chest facing forward. Tried before (2026-12-10, in game): the neck's world rotation kept (Skyrim's neck is twisted
+      ~60 degrees and bent ~48 forward against its side-on, leaning chest) pushed the head forward and aside and swung it
+      ~85 degrees in the first frames of the release; Skyrim's head itself faces ahead (yaw within ~3 degrees);
     - the other bones hanging off the body (the clavicles, so the arms) keep their world rotation turned about the
       vertical by the chest's side-on twist (the `chest` bone's yaw from its rest facing): the arm faces forward with
       the chest, its height and reach as in Skyrim. Tried before (2026-12-09, in game): the arms' plain world rotation
@@ -792,7 +795,11 @@ def upright_body(clip: dict, sk: Rig, bones=None, world=("Neck",), chest="NPC Sp
     lt, lq = skyrim_locals(clip, sk)
     _wt, wq = sk.fk(lt, lq)
     reset = set(body_bones(sk.names) if bones is None else bones)
-    keep_world = set(body_bones(sk.names, world)) - reset
+    head = set(body_bones(sk.names, still))
+    for i, p in enumerate(sk.parents):                                 # parents come first: whole subtrees
+        if p in head:
+            head.add(i)
+    reset |= head
     _rt, rq = sk.rest_world()
     ci = sk.index.get(chest)
     if ci is not None:
@@ -808,9 +815,6 @@ def upright_body(clip: dict, sk: Rig, bones=None, world=("Neck",), chest="NPC Sp
         if i in reset:
             nlt[:, i], nlq[:, i] = sk.t[i], sk.q[i]
             nwq[:, i] = nlq[:, i] if p < 0 else qmul(nwq[:, p], nlq[:, i])
-        elif p >= 0 and i in keep_world:
-            nlq[:, i] = qmul(qinv(nwq[:, p]), wq[:, i])
-            nwq[:, i] = wq[:, i]
         elif p >= 0 and p in reset:
             nwq[:, i] = qmul(untwist, wq[:, i])
             nlq[:, i] = qmul(qinv(nwq[:, p]), nwq[:, i])

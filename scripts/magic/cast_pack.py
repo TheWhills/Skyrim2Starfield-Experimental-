@@ -22,8 +22,9 @@ ones are refused and make their transitions fire unprompted).
 
 Skyrim's casting stance is a whole-body pose (the body turned ~60 degrees, lowered and leaning over bent knees); on
 Starfield's upper-body layer over straight legs it showed as a deep hunch (research log 2026-12-09). The clips are
-converted with hkx_to_af --upright-body: the torso upright at rest, the arms and the head keeping their world rotation,
-so the hand is cocked at the hip and thrown forward on the release where Skyrim's is.
+converted with hkx_to_af --upright-body: the torso, neck and head upright at rest (the head facing forward), the arms
+keeping their world rotation turned back by the chest's side-on twist, so the hand is cocked by the head and thrown
+forward on the release where Skyrim's is (retarget.upright_body).
 
     python -I scripts\\magic\\cast_pack.py --calumi "<CALUMI.Animation.dll>" --skyrim-data "$sky" ^
         --starfield-data "$sf\\Data" --out <mod folder>
