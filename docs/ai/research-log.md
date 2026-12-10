@@ -1191,3 +1191,18 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   L_Wrist / R_Wrist, each as metres right / forward / up of the player in the player's frame (hand_cast.h
   body_offset, unit test launch_side_in_body_frame). One cast then says which side the projectile starts on, and
   whether it starts at the right-hand node. Not yet run in game.
+
+## 2026-12-10 Spell weapon game 10: the launch log (S2SCombat.dll 220182FD, normal 3rd-person camera)
+- Launch hook installed (the bytes at +175DF17 were the call to 0x141b3bd50).
+- **verified** (log 16:23:07-16:23:09): request 1200083C found RMag in the 3rd-person 3D; at the fire
+  (SpellFireRightHand 16:23:09.795) the launch point was right -0.39 forward -0.38 up 0.97 m of the player
+  (heading 359 deg). The 3rd-person L_Wrist was right -0.34 forward -0.33 up 1.02, LMag right -0.35 forward -0.34
+  up 0.88; R_Wrist right +0.18 forward +0.70 up 1.08, RMag right +0.17 forward +0.83 up 1.13. The projectile
+  starts by the left hand, 1.3 m from the right-hand node.
+- **supported hypothesis**: at the fire the lookup ran again (the cache emptied after the request) in the
+  1st-person 3D, whose RMag sat within 0.13 m of the 3rd-person LMag in the 15:45 log. The launch point (the
+  origin into the projectile launch) is the node position, so the projectile is not moved after the launch.
+- Fix: the plugin wraps the caster's lookup (vtable slot 15, checked to be 0x1417455d0): for the player's hand
+  casters with the camera not in first person, a node outside the 3rd-person 3D is replaced by that hand's
+  3rd-person node and cached (hand_cast.h use_third_person_node, unit test
+  third_person_node_replaces_first_person_one); each replacement is logged. Not yet run in game.

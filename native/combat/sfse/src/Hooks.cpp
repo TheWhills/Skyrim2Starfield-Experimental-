@@ -548,6 +548,47 @@ void InstallCastAction() {
     REX::INFO("casting: the player's hand casts send no ActionLeft/RightAttack (bCastNoHandAction)");
 }
 
+// The caster's hand node lookup (ActorMagicCaster vtable slot 15, +0x78: 0x1417455d0, which caches its answer at
+// +0x1C8). s2s/hand_cast.h use_third_person_node: for the player's two hand casters, with the camera not in first
+// person, a node outside the 3rd-person 3D (the 1st-person skeleton's, which sits by the other hand in third person)
+// is replaced by the same hand's node in the 3rd-person 3D, cached as the game caches its own.
+using MagicNode_t = RE::NiAVObject*(void*);
+MagicNode_t* g_magic_node_original = nullptr;
+std::atomic_int g_magic_node_logged{0};
+
+RE::NiAVObject* MagicNodeThirdPerson(void* caster) {
+    auto* node = g_magic_node_original(caster);
+    auto* b = static_cast<std::byte*>(caster);
+    const void* actor = *reinterpret_cast<void**>(b + 0x1C0);
+    const int source = *reinterpret_cast<std::uint8_t*>(b + 0x254);
+    const bool player = actor && actor == game::Player();
+    if (!player || source > 1) return node;
+    const bool first = game::PlayerInFirstPerson();
+    const bool in3p = node && game::InPlayer3D(node);
+    if (!combat::use_third_person_node(player, source, first, in3p)) return node;
+    auto* fixed = game::PlayerNodeNamed(source ? "NPC R MagicNode [RMag]" : "NPC L MagicNode [LMag]");
+    if (g_magic_node_logged.fetch_add(1) < 40)
+        REX::INFO("casting: {} hand's node lookup gave {} outside the 3rd-person 3D in third person: {}",
+                  source ? "right" : "left", node ? "a node" : "none",
+                  fixed ? "the 3rd-person node used instead" : "no 3rd-person node to use, left as it was");
+    if (!fixed) return node;
+    *reinterpret_cast<RE::NiAVObject**>(b + 0x1C8) = fixed;
+    return fixed;
+}
+
+void InstallMagicNode() {
+    REL::Relocation<std::uintptr_t> vtbl{REL::ID(448530)};   // ActorMagicCaster
+    const auto want = REL::Offset(0x17455d0).address();
+    const auto have = *reinterpret_cast<const std::uintptr_t*>(vtbl.address() + 15 * 8);
+    if (have != want) {
+        REX::WARN("casting: ActorMagicCaster slot 15 is {:X}, not the node lookup {:X}: hand nodes left as they are",
+                  have, want);
+        return;
+    }
+    g_magic_node_original = reinterpret_cast<MagicNode_t*>(vtbl.write_vfunc(15, &MagicNodeThirdPerson));
+    REX::INFO("casting: the player's hand casts launch from the 3rd-person hand nodes when not in first person");
+}
+
 // Where a magic projectile really starts (research log 2026-12-10, games 5-9): the caster's projectile cast
 // (0x14175db40) builds the launch data from the hand node's world position (0x1402d0620: origin x, y, z first) and
 // calls the projectile launch 0x141b3bd50 (handle out, launch data, flag) at 0x14175df17. That one call is routed
@@ -607,6 +648,7 @@ bool Install() {
     if (Plugin::Get().settings().log_weapon_attach) InstallAttachLog(player);
     if (Plugin::Get().settings().cast_probe && Plugin::Get().settings().cast_no_hand_action) InstallCastAction();
     if (Plugin::Get().settings().cast_probe) InstallLaunchLog();
+    if (Plugin::Get().settings().cast_probe) InstallMagicNode();
 
     ui->RegisterSink<RE::MenuOpenCloseEvent>(&g_menu_sink);
     // CommonLibSF (9d090c4, its latest as of 2026-10-21) has no Address Library ID for this on Starfield 1.16: ID 0, and

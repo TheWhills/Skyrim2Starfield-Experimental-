@@ -33,6 +33,14 @@ const char* cast_action_name(CastAction a);
 // the node up again in the current view.
 inline bool refreshes_magic_node(CastAction a) { return a == CastAction::Request || a == CastAction::Fire; }
 
+// The game's own lookup can still hand back a node from the 1st-person 3D at the fire (game 10, 2026-12-10: the
+// request found the 3rd-person RMag, the launch log put the projectile at the left hand, where the 1st-person RMag
+// sits in third person). The plugin wraps the lookup (vtable +0x78): for the player's left / right caster, with the
+// camera not in first person, a node outside the 3rd-person 3D is replaced by that hand's node in the 3rd-person 3D.
+inline bool use_third_person_node(bool player, int source, bool first_person, bool node_in_third_person_3d) {
+    return player && (source == 0 || source == 1) && !first_person && !node_in_third_person_3d;
+}
+
 // A world offset (dx, dy) from the actor seen in the actor's own frame, for the launch log: heading is the actor's
 // angle.z in radians (0 = facing +Y, turning clockwise seen from above, so facing +X at pi/2). right > 0 is the
 // actor's right side, forward > 0 in front.

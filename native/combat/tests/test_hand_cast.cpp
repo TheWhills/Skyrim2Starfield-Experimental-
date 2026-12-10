@@ -291,6 +291,15 @@ static void launch_side_in_body_frame() {
     CHECK(near(o.right, -1));
 }
 
+static void third_person_node_replaces_first_person_one() {
+    CHECK(use_third_person_node(true, 1, false, false));    // player's right hand, third person, 1st-person node
+    CHECK(use_third_person_node(true, 0, false, false));    // left hand too
+    CHECK(!use_third_person_node(true, 1, false, true));    // already the 3rd-person node
+    CHECK(!use_third_person_node(true, 1, true, false));    // first person: the 1st-person node is right
+    CHECK(!use_third_person_node(false, 1, false, false));  // NPCs left alone
+    CHECK(!use_third_person_node(true, 2, false, false));   // the head / other source left alone
+}
+
 int main() {
     names();
     fire_and_forget_charged_release();
@@ -310,6 +319,7 @@ int main() {
     spell_weapon_stays_ready();
     magic_node_looked_up_again();
     launch_side_in_body_frame();
+    third_person_node_replaces_first_person_one();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

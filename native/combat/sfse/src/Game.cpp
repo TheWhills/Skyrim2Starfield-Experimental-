@@ -1983,6 +1983,34 @@ static std::string MagicNodeWhere(void* caster) {
     return std::format("hand node '{}' in the {}", n ? n : "?", where);
 }
 
+bool InPlayer3D(const RE::NiAVObject* node) {
+    const auto* root = Player3D();
+    auto* o = const_cast<RE::NiAVObject*>(node);
+    for (int i = 0; i < 64 && o && root; ++i) {
+        if (o == root) return true;
+        if (!Readable(o, 0x40)) return false;
+        o = reinterpret_cast<RE::NiAVObject*>(o->parent);
+    }
+    return false;
+}
+
+RE::NiAVObject* PlayerNodeNamed(std::string_view name) {
+    auto* root = Player3D();
+    if (!root) return nullptr;
+    RE::NiAVObject* found = nullptr;
+    int budget = 6000;
+    Walk(root, 0, budget, [&](RE::NiAVObject* o, int) {
+        const char* n = o->name.c_str();
+        if (!found && n && name == n) found = o;
+    });
+    return found;
+}
+
+bool PlayerInFirstPerson() {
+    auto* cam = RE::PlayerCamera::GetSingleton();
+    return cam && cam->IsInFirstPerson();
+}
+
 std::string LaunchReport(const float* origin) {
     auto* player = Player();
     if (!player || !origin) return {};

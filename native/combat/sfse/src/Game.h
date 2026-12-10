@@ -172,5 +172,10 @@ std::string CasterCommand(int source, int action, std::uint32_t spell_id, bool s
 // 3rd-person hand nodes and wrists, each as metres right / forward / up of the player in the player's own frame
 // (combat::body_offset). "" when the point is more than 4 m from the player (someone else's cast).
 std::string LaunchReport(const float* origin);
+// For the caster's node lookup wrap (Hooks.cpp): whether a node hangs in the player's 3rd-person 3D (loadedData's),
+// the node of that name in it (nullptr if none), and whether the camera is in first person.
+bool InPlayer3D(const RE::NiAVObject* node);
+RE::NiAVObject* PlayerNodeNamed(std::string_view name);
+bool PlayerInFirstPerson();
 
 }  // namespace s2s::sfse::game
