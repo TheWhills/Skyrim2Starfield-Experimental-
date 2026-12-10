@@ -947,3 +947,17 @@ rotation), same graph, tags and events.
   cast (15:14:11) logged "S2S_CastRightCharge taken by the graph" (its clip, S2S_MRh_PreCharge, one of the swapped
   files) and nothing after; the game was gone, no crash log. Do not swap clips under a running game: relaunch.
 
+
+## 2026-12-10 Casting arm turned back by the chest's twist, seen from the front
+Test (Claude's run 13:12, relaunch through MO2, coc qasmoke, tfc camera flown in front of the character): the four
+right-hand clips from upright_body's current form (arm world rotation turned back by the chest's twist), loaded at
+launch.
+- **verified**: moves taken in order: Charge 13:12:36.207, Ready +0.46 s, Release on letting go (37.675), the release
+  clip's SpellFireRightHand 0.17 s later, the caster left Ready on it (the game fired), CastEnd, back to idle. No hang:
+  clips loaded at launch work (unlike the swap under the running game, 2026-12-09).
+- **verified** (front shots): the right elbow stands out from the side in the ready pose; the upper arm is no longer
+  pressed against the chest. The hand sits by the chin, in front of the helmet's right edge, not as far out beside the
+  head as the offline numbers suggest (29 right of the head) - perspective from a camera slightly to the character's
+  left may account for part of it (unresolved). The release pushes the hand forward in front of the chest.
+- The missile went to the free camera's crosshair (behind the character), as tfc moves the aim; not a fault of the clips.
+- Not yet looked at: first person, the left hand, concentration.
