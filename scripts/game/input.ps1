@@ -55,7 +55,8 @@ foreach ($s in $steps) {
   switch ($k) {
     'click' { $xy = $v.Split(','); [In]::Click([int]$xy[0], [int]$xy[1]) }
     'hold' { $hk, $ms = $v.Split(','); $vk = $names[$hk.ToLower()]; if (-not $vk) { $vk = [In]::VkKeyScan($hk[0]) -band 0xFF }; $sc = [In]::MapVirtualKey($vk,0); [In]::Legacy([byte]$vk,[byte]$sc,$false,$false); Start-Sleep -Milliseconds ([int]$ms); [In]::Legacy([byte]$vk,[byte]$sc,$true,$false) }
-    'move' { $xy = $v.Split(','); [In]::mouse_event(1, [int]$xy[0], [int]$xy[1], 0, [IntPtr]::Zero) }
+    'lhold' { [In]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds ([int]$v); [In]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }   # left button held where the cursor is
+    'move' { $xy = $v.Split(',');[In]::mouse_event(1, [int]$xy[0], [int]$xy[1], 0, [IntPtr]::Zero) }
     'wait' { Start-Sleep -Milliseconds ([int]$v) }
     'key'  { $vk = $names[$v.ToLower()]; if (-not $vk -and $v.Length -eq 1) { $vk = [In]::VkKeyScan($v[0]) -band 0xFF }; Tap $vk }
     'type' { foreach ($c in $v.ToCharArray()) { $r = [In]::VkKeyScan($c); Tap ($r -band 0xFF) ((($r -shr 8) -band 1) -eq 1) } }

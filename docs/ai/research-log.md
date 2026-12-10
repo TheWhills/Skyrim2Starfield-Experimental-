@@ -996,3 +996,25 @@ third-person camera; plugin f3db5bea, clips from upright_body bcddb747, cast pac
   none failed (Skyrim's mrh_equip 11 frames against the vanilla equip's 28; mag_runforward 20 against ready_jogforward's
   49). S2SCombat built with the attack button as the right cast key while the spell weapon is drawn.
 - **unresolved** until the cache run and the game test: the weapon without a model, the loops' pace, the layering.
+
+## 2026-12-10 Spell weapon, right hand, first game test (Claude's run 14:08, owner: "yes do all 4")
+Installed: S2SStances.esm with the spell weapon, the 45 clips in "S2S Magic Nodes", S2SCombat 3f77b554, the Creation
+Kit's GenerateAnimInfo over S2SStances.esm (226 s; 797 AnimationFileData files against 789: the 8 new entries, which
+list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched through MO2, coc qasmoke.
+- **verified**: `help S2S_SpellWeaponRight 4` -> WEAP 1200083A 'Spell (right hand)'; player.additem / equipitem:
+  "Spell (right hand) was equipped", the HUD shows a melee icon. No model, no crash.
+- **verified** (log): the plugin's poll found the keyword on the right-hand weapon once the console closed.
+- **verified**: R drew it (BeginWeaponDraw, weaponDraw, WPN_Unarmed_EquipUp) into Skyrim's magic-ready pose (right hand
+  raised in front, wide stance; shots 0.9-3 s after the press).
+- **verified**: left mouse held 1.9 s while drawn: PrimaryAttack taken by the plugin, Charge / Ready / Release / the
+  release clip's SpellFireRightHand / CastEnd, the spell fired (particles in the release shot); no weaponSwing or
+  HitFrame (no punch). The graph logged AttackStart / AttackEnd at the charge.
+- **verified**: run forward / back / strafe while drawn: footsteps (FootLeft / FootRight, run foley), no slide seen.
+  The camera angle (behind) does not show the arms well enough to judge the mag_* clips.
+- **verified**: holding R (a tap is reload) sheathed it (BeginWeaponSheathe, WPN_Unarmed_ReadyToRelaxed,
+  UnequipComplete).
+- **verified**, needs fixing: a few seconds after the draw the character stands arms down, and the magic pose comes
+  back now and then (IdleFlavor events every ~10 s); the same alternation continues after sheathing, where Skyrim
+  shows the plain idle. So the relaxed_* tags (mapped to the magic clips) play with the weapon put away, and the
+  drawn character's own idle after the first seconds is not one of the replaced tags. **unresolved**: which tags
+  Player_Melee.agx plays for the drawn-relaxed and the sheathed idle (to read from the graph before the next build).
