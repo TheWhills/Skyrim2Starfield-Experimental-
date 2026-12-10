@@ -961,3 +961,24 @@ launch.
   left may account for part of it (unresolved). The release pushes the hand forward in front of the chest.
 - The missile went to the free camera's crosshair (behind the character), as tfc moves the aim; not a fault of the clips.
 - Not yet looked at: first person, the left hand, concentration.
+
+## 2026-12-10 Head at rest, the magic-ready stance, a cast key held into the console
+Owner's run 13:16 and Claude's run 13:43 (relaunch through MO2, coc qasmoke, tfc camera in front, then the normal
+third-person camera; plugin f3db5bea, clips from upright_body bcddb747, cast pack 5f69d12e).
+- **verified** (log 13:16): '-' (left cast key) went down at 13:16:18.245, the console opened 1.4 s later, no key up
+  was ever logged; the hand stayed "held" and the plugin's cast turn kept turning the body to the camera (one "body
+  turns" line, logged on the start of a turn only). Fixed: a blocking menu opening over a held cast key lets it go and
+  cancels the cast (HandCast::cancel).
+- **verified** (front shots 13:43): with the neck and head at rest the head stays straight over the upright chest
+  through the charge, ready and release (owner's "the head also moved weird" was the neck keeping Skyrim's world
+  rotation: ~60 degrees twist, ~48 degrees bend, an ~85 degree swing in the release).
+- **verified**: moves in order (Charge 13:43:24.98, Ready +0.43 s, Release 26.950 on letting go, the clip's
+  SpellFireRightHand 0.17 s later, CastEnd), then the new Idle state: the character holds Skyrim's magic-ready stance
+  (mrh_idle, right hand raised in front of the chest) for at least 5 s instead of dropping to the plain idle.
+- **verified**: in the stance (fists holstered) the third-person camera turned ~90 degrees and the body did not follow
+  in 2.5 s; no "body turns" line after the cast. The '=' key up arrived (held 1.83 s).
+- **verified**: holding R drew the fists (BeginWeaponDraw, weaponDraw) and ended the stance; with the fists drawn the
+  body faced the camera's aim (Starfield's own drawn-weapon behaviour, no plugin turn logged); holding R again
+  sheathed them (BeginWeaponSheathe, UnequipComplete) into the plain idle.
+- Seen: the casts ran with the fists holstered. With nothing drawn the stance has no end of its own (Skyrim's ends when
+  the spells are put away). Not yet looked at: a punch over the stance, first person, the left hand, concentration.
