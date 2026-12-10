@@ -1129,3 +1129,14 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   third-person camera), or one of the two views is misread. **Correction of game 5**: "launches from the left
   hand" is downgraded from verified to **unresolved**.
 - **verified**: the stance holds through the cast and returns after, also from the front.
+
+## 2026-12-10 Spell weapon game 7 (qasmoke, tfc camera straight in front, the character facing it)
+- **verified** (every frame 3.29-3.52 s, about 12 ms apart): the release clip thrusts the RIGHT hand forward, palm
+  open, and swings the left arm out to the side; the projectile appears at 3441 ms on the character's LEFT side,
+  by the left hand at chest height, then flies off. Same as game 5's back view.
+- **Correction of game 6**: its front-right view was misread (the body is side-on there and the sides are hard to
+  tell apart). The launch is from the left hand, with the RightHand spell copy (1200083C) and the right-hand
+  request.
+- So the hand glow went with the spell's equip slot (game 4), but the launch point did not: it comes from the
+  caster. Next: find which caster the plugin's right-hand cast goes through and what its source byte (+0x254,
+  read by 0x1417455d0) holds.
