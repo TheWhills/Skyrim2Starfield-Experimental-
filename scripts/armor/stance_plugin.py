@@ -25,6 +25,7 @@ Creation Kit's animation-cache rebuild.
 import argparse
 import json
 import os
+import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -92,6 +93,12 @@ MAGIC_DROP_KEYWORDS = ("AnimOneHanded", "AnimSword", "WeaponTypeMelee1H")
 MAGIC_ADD_KEYWORDS = ("AnimUnarmed", "WeaponTypeUnarmed")
 # the template's model, its mods (object templates, attach points, naming rules) and description
 MAGIC_DROP_SUBS = (b"MODL", b"MOD4", b"APPR", b"INRD", b"DESC")
+# A test spell per hand: a copy of Starfield's ArtifactPowerSolarFlare_Spell (a visible fire missile) with its equip
+# slot set to the hand. The vanilla one is a LeftHand power (ETYP 00013F43), and in game 3 (2026-12-10, owner's shot
+# from behind) its casting glow sat on the left hand while the right hand cast it. The copy shows whether the slot
+# is why. FormIDs after the keywords and weapons: MAGIC_INDEX + 2 * len(MAGIC_WEAPON_NAMES) + slot.
+MAGIC_TEST_SPELL = 0x002C5A59
+MAGIC_TEST_SLOTS = {"Right": "RightHand", "Left": "LeftHand"}
 
 
 def magic_keyword_edid(hand: str) -> str:
@@ -137,6 +144,16 @@ def set_keywords(subs, keywords):
     import struct
     kwda, ksiz = struct.pack(f"<{len(keywords)}I", *keywords), struct.pack("<I", len(keywords))
     return [(s, kwda if s == b"KWDA" else ksiz if s == b"KSIZ" else d) for s, d in subs]
+
+
+def magic_test_spell_edid(hand: str) -> str:
+    return f"S2S_TestSpell{hand}"
+
+
+def magic_test_spell(spell_subs, equip_slot: int, edid: str, name: str):
+    """The test spell's subrecords: the vanilla spell's, with its EditorID, its name as text and the hand's slot."""
+    return sfplugin.edit(spell_subs, {b"EDID": sfplugin.zs(edid), b"FULL": sfplugin.zs(name),
+                                      b"ETYP": struct.pack("<I", equip_slot)})
 
 
 def magic_weapon(template_subs, keyword_ids, hand_kw: int, edid: str, name: str):
@@ -355,7 +372,8 @@ def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text
     row names, which the esm holds as string ids; this plugin is not localized, so they must be written as text
     (2026-12-07, owner: looks-menu rows read "Z", "I%I" with S2SStances.esm on)."""
     info = sfplugin.header_info(esm_path)
-    recs = sfplugin.records(esm_path, [b"KYWD", b"RACE", b"ANIO"] + ([b"WEAP"] if magic_hands else []))
+    recs = sfplugin.records(esm_path, [b"KYWD", b"RACE", b"ANIO"]
+                            + ([b"WEAP", b"SPEL", b"EQUP"] if magic_hands else []))
     kywd = next((r for r in recs if r[0] == b"KYWD"), None)
     keyword_ids = {sfplugin.edid(r[2]).lower(): r[3] for r in recs if r[0] == b"KYWD" and sfplugin.edid(r[2])}
     rows = player_weapon_rows(parse_table(table_text)) if table_text else None
@@ -417,7 +435,18 @@ def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text
             wid = sfplugin.new_form_id(MAGIC_INDEX + len(MAGIC_WEAPON_NAMES) + slot)
             out.append((b"WEAP", weaps[0][1], magic_weapon(weaps[0][2], keyword_ids, kid, magic_weapon_edid(hand),
                                                            MAGIC_WEAPON_NAMES[hand]), wid))
+            spell = next((r for r in recs if r[0] == b"SPEL" and r[3] == MAGIC_TEST_SPELL), None)
+            slots = {sfplugin.edid(r[2]): r[3] for r in recs if r[0] == b"EQUP"}
+            test = None
+            if spell is not None and MAGIC_TEST_SLOTS[hand] in slots:
+                sid = sfplugin.new_form_id(MAGIC_INDEX + 2 * len(MAGIC_WEAPON_NAMES) + slot)
+                out.append((b"SPEL", spell[1], magic_test_spell(spell[2], slots[MAGIC_TEST_SLOTS[hand]],
+                                                                magic_test_spell_edid(hand),
+                                                                f"Solar Flare ({hand.lower()} hand test)"), sid))
+                test = {"spell": magic_test_spell_edid(hand), "form": f"{sid:08X}", "slot": MAGIC_TEST_SLOTS[hand],
+                        "copy_of": sfplugin.edid(spell[2])}
             rep["magic"][hand] = {"keyword": magic_keyword_edid(hand), "keyword_form": f"{kid:08X}",
+                                  "test_spell": test,
                                   "weapon": magic_weapon_edid(hand), "weapon_form": f"{wid:08X}",
                                   "copy_of": sfplugin.edid(weaps[0][2]), "folder": magic_folder(hand),
                                   "entries": len(ents), "unresolved_keywords": sorted(unres)}

@@ -448,6 +448,11 @@ class SpellWeaponTests(unittest.TestCase):
                  (b"APPR", b"\0" * 4), (b"OBTE", struct.pack("<I", 1)), (b"OBTF", b""), (b"FULL", b"\1\0\0\0"),
                  (b"OBTS", b"\0" * 8), (b"WFLG", b"\0" * 12), (b"MOD4", z_("c.nif"))]
         recs.append((b"WEAP", hdr(b"WEAP"), sword, 0x0026D8A5))
+        for slot, fid in (("RightHand", 0x013F42), ("LeftHand", 0x013F43)):
+            recs.append((b"EQUP", hdr(b"EQUP"), [(b"EDID", z_(slot))], fid))
+        flare = [(b"EDID", z_("ArtifactPowerSolarFlare_Spell")), (b"FULL", struct.pack("<I", 9)),
+                 (b"ETYP", struct.pack("<I", 0x013F43)), (b"SPIT", b"\0" * 27), (b"EFID", struct.pack("<I", 0x2C5A81))]
+        recs.append((b"SPEL", hdr(b"SPEL"), flare, SP.MAGIC_TEST_SPELL))
         table = ("Role\tPerspective\tActor Keyword\tTarget Keyword\tBehavior\tPaths\n"
                  "Weapon\t3rd\tAnimArchetypePlayer\tAnimUnarmed\tPlayer_Melee.agx\tu/player,u\n"
                  "Weapon\t3rd\tAnimArchetypePlayer,Female\tAnimUnarmed\tPlayer_Melee.agx\tu/player/female,u\n"
@@ -485,6 +490,14 @@ class SpellWeaponTests(unittest.TestCase):
                                                    ids["weapontypeunarmed"], right])
         self.assertEqual(struct.unpack("<I", dict(subs)[b"KSIZ"])[0], 4)
         self.assertIn(b"WFLG", sigs)
+        spel = self._records(data, [b"SPEL"])                        # the right-hand test spell
+        self.assertEqual(len(spel), 1)
+        _t, _h, ssubs, sfid = spel[0]
+        self.assertEqual(sfid, sfplugin.new_form_id(SP.MAGIC_INDEX + 2 * len(SP.MAGIC_WEAPON_NAMES)))
+        self.assertEqual(sfplugin.edid(ssubs), "S2S_TestSpellRight")
+        self.assertEqual(struct.unpack("<I", dict(ssubs)[b"ETYP"])[0], 0x013F42)
+        self.assertEqual(dict(ssubs)[b"EFID"], struct.pack("<I", 0x2C5A81))    # the vanilla effect kept
+        self.assertEqual(rep["magic"]["Right"]["test_spell"]["slot"], "RightHand")
 
     @staticmethod
     def _records(data, sigs):
