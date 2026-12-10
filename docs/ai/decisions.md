@@ -3442,3 +3442,14 @@ degrees, and deep treads left out. Starfield's own helpers are parallel to their
 **Alternatives:** a single plane lifted over the highest nosing (floats over every other step); the upper hull of the
 nosings (floats up to 0.3 m over a low first step); the FO4 path's 40-degree cap (floated a 21-step 46-degree flight
 1.3 m); per-step quads following each tread's own edge (needed for spirals, not done yet).
+
+## 2026-12-10: stair-ramp code out of the model checkpoint signature; signature migrations (Claude)
+**Decision:** stairramp.py is checked per model (the checkpoint keeps the digest of the model's ramps; a stair change
+reconverts the models whose ramps it changes), and checkpoints can carry over a code change that does not change the
+output through scripts/terrain/checkpoint_migrations.json (a file's old and new digest, or a key dropped).
+**Why:** owner: "I don't want to get stuck in a hours long process"; the stair fix would have reconverted every model
+of every build (the interiors alone ~11,300), when 65 change. Moving the code out of the signature itself changed the
+signature, so without a migration every checkpoint was lost once more.
+**Alternatives:** keep stairramp in the signature (every stair tweak a full rebuild); a "stair relevant" flag like
+flame_relevant (a model can gain a ramp it never had, so every native-collision model is relevant: the digest check is
+what makes it cheap); restamping the owner's checkpoint files by hand (not repeatable, nothing tests it).

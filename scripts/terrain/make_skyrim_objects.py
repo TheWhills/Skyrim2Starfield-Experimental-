@@ -253,6 +253,13 @@ CONVERT_ROOTS = ("skyrimconvert", "convert_static", "bsa", "checkpoints")
 # kept out of the global signature; their digest + the flame style are checked per model (flame_key) instead, so a
 # flame change reconverts the candles and hearths, not all ~265 models
 FLAME_MODULES = ("skyrimfire", "skyrimflames")   # skyrimflames: the converter's flame methods (2026-11-21)
+# the stair-ramp code (2026-12-10, owner: "will this rebuild ANYTHING else ... I don't want to get stuck in a hours long
+# process"): out of the global signature like the flames; a model with native collision keeps the digest of its ramps
+# (stair_key + stairramp.ramp_digest), so a stair change reconverts only the models whose ramps it changes
+STAIR_MODULES = ("stairramp",)
+# earlier signatures that still hold (checkpoints.signature_matches): code changes that did not change what the
+# conversion writes, so the checkpoints made before them are reused
+CHECKPOINT_MIGRATIONS = os.path.join(HERE, "checkpoint_migrations.json")
 
 
 def flame_key(a, extra: str = "") -> str:
@@ -268,6 +275,52 @@ def flame_key(a, extra: str = "") -> str:
     h.update(f"{getattr(a, 'candle_exposure', None)}".encode())
     h.update(extra.encode())
     return h.hexdigest()[:16]
+
+
+def stair_key() -> str:
+    """Digest of the stair-ramp code (STAIR_MODULES): a native-collision model's checkpoint is reused while its stair
+    key matches, or while the code now builds the same ramps for it (stair_check)."""
+    from pathlib import Path
+    h = hashlib.sha256()
+    for m in STAIR_MODULES:
+        h.update((Path(REPO, "src", "fo4sf") / f"{m}.py").read_bytes())
+    return h.hexdigest()[:16]
+
+
+def stair_relevant(r: dict) -> bool:
+    """A model the stair code touches (or could): its own collision converted to native Starfield bodies, or tried
+    and fell back to boxes (the stair code may have been what failed)."""
+    c = r.get("collision_report") or {}
+    return c.get("source") == "skyrim-native" or bool(c.get("native_error"))
+
+
+def previous_stair_digest(r: dict):
+    """The ramp digest a checkpoint was made with; for a checkpoint from before the stair key (2026-12-10), "none" when
+    it had no ramps and None (unknown: reconvert) when it had some or its native collision failed."""
+    if isinstance(r.get("stair"), dict):
+        return r["stair"].get("digest")
+    c = r.get("collision_report") or {}
+    return None if c.get("stair_ramps") or c.get("native_error") else "none"
+
+
+def stair_check(archives, nif: str, layer, memo: dict):
+    """stairramp.ramp_digest of the ramps the stair code now builds for this model (memo: per mesh, alternate-texture
+    copies share it); None when that cannot be worked out (the model is reconverted)."""
+    if nif not in memo:
+        from fo4sf import skyrimconvert, stairramp
+        try:
+            p, t, _r = skyrimconvert.placed_stair_ramps(archives, nif, layer)
+            memo[nif] = stairramp.ramp_digest(p, t)
+        except Exception:                                # noqa: BLE001  (reconverting reports the real error)
+            memo[nif] = None
+    return memo[nif]
+
+
+def checkpoint_migrations() -> list:
+    try:
+        return load(CHECKPOINT_MIGRATIONS)
+    except (OSError, ValueError):
+        return []
 
 
 def parse_particle_fire(spec: str) -> list:
@@ -292,7 +345,7 @@ def flame_relevant(r: dict) -> bool:
                 or r.get("addon_nodes") or r.get("sf_effects"))
 
 
-def converter_modules(root_dir, roots=CONVERT_ROOTS, exclude=FLAME_MODULES):
+def converter_modules(root_dir, roots=CONVERT_ROOTS, exclude=FLAME_MODULES + STAIR_MODULES):
     """The fo4sf modules the model conversion imports, directly or through each other (2026-11-15, owner: "we don't
     want to rebuild unnecessary steps"): the checkpoint signature hashed every src/fo4sf/*.py, so a change to the
     animation retarget or the body profiles threw away all 265 Riverwood model checkpoints (the owner's build:
@@ -396,18 +449,30 @@ def cmd_convert(a):
     sf_mesh = mesh_template(a)
     print("collision: " + ("native Starfield meshes from Skyrim's own collision (boxes as fallback)" if sf_mesh
                            else "boxes"))
-    cache = checkpoints.Checkpoints(staging, checkpoint_signature(a), prefix=ASSET_PREFIX) if a.resume else None
+    cache = checkpoints.Checkpoints(staging, checkpoint_signature(a), prefix=ASSET_PREFIX,
+                                    migrations=checkpoint_migrations()) if a.resume else None
     ids_path = os.path.join(staging, "editorids.json")
     ids = load(ids_path) if os.path.exists(ids_path) else {}
     taken = {v.lower() for v in ids.values()}
     conv, items, failures, reused = None, [], [], 0
     candle_mesh = sf_candle_mesh(a)
     fkey, flame_redone = flame_key(a, "sf-candle-mesh" if candle_mesh is not None else ""), 0
+    skey, stair_redone, stair_same, stair_memo = stair_key(), 0, 0, {}
     print(f"{len(names):,} models; converting up to {a.limit:,}")
     for k, name in enumerate(names[:a.limit]):
         r = cache.load(name) if cache else None
         if r is not None and flame_relevant(r) and r.get("flame_key") != fkey:
             r, flame_redone = None, flame_redone + 1        # flame code or style changed: this model only
+        if r is not None and stair_relevant(r) and (r.get("stair") or {}).get("key") != skey:
+            d = stair_check(src, jobs[name]["nif"], stair_layer(a), stair_memo)
+            if d is not None and d == previous_stair_digest(r):  # stair code changed, this model's ramps did not
+                r["stair"], stair_same = {"key": skey, "digest": d}, stair_same + 1
+                try:
+                    cache.update(name, r)
+                except (OSError, ValueError) as e:
+                    print(f"  checkpoint unavailable for {name}: {e}")
+            else:
+                r, stair_redone = None, stair_redone + 1      # its ramps change (or unknown): this model only
         if r is not None:
             reused += 1
         else:
@@ -430,6 +495,8 @@ def cmd_convert(a):
             r = conv.convert_nif(job["nif"], alt_textures=job["alt"])
             if flame_relevant(r):
                 r["flame_key"] = fkey
+            if r.get("ok") and stair_relevant(r):
+                r["stair"] = {"key": skey, "digest": stair_check(src, job["nif"], stair_layer(a), stair_memo)}
             if cache:
                 try:
                     cache.save(name, r)
@@ -457,7 +524,8 @@ def cmd_convert(a):
                   f"{time.time() - t0:.0f} s")
             save(ids_path, ids)
     stats = dict(conv.stats) if conv else {"materials_ok": 0, "materials_fallback": 0}
-    stats.update(assets=len(items), failed=len(failures), reused=reused, flame_models_redone=flame_redone)
+    stats.update(assets=len(items), failed=len(failures), reused=reused, flame_models_redone=flame_redone,
+                 stair_models_redone=stair_redone, stair_models_same=stair_same)
     reasons = {}
     for f in failures:
         r = re.sub(r"\d+", "#", f["reason"])[:80]

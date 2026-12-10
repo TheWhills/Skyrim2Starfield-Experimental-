@@ -87,10 +87,44 @@ def output_inventory(staging, result, prefix="fo4port"):
     return {name: digest(local_path(staging, name)) for name in sorted(paths)}
 
 
+def signature_matches(cached, current, migrations=()):
+    """A checkpoint's signature still holds: equal to the current one, or equal but for the code files a migration
+    names. A migration ({"dropped": [key], "changed": {key: [old digest, new digest]}}) says those files changed with no
+    effect on what the conversion writes (code moved out of the signature, e.g. stairramp.py to a per-model key): a
+    "changed" file must be at its old digest in the checkpoint and at its new one now, a "dropped" key gone from the
+    current signature, and everything else equal (2026-12-10, owner: "I don't want to get stuck in a hours long
+    process": the stair code leaving the signature threw away every model checkpoint once more)."""
+    if cached == current:
+        return True
+    if not isinstance(cached, dict) or not isinstance(current, dict) or set(cached) != set(current):
+        return False
+    if any(cached[k] != current[k] for k in current if k != "content"):
+        return False
+    old, new = cached.get("content"), current.get("content")
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return False
+    for m in migrations:
+        dropped, changed = set(m.get("dropped", ())), m.get("changed", {})
+        ok = True
+        for k in set(old) | set(new):
+            if k in dropped:
+                ok = k not in new
+            elif k in changed:
+                ok = old.get(k) == changed[k][0] and new.get(k) == changed[k][1]
+            else:
+                ok = old.get(k) == new.get(k)
+            if not ok:
+                break
+        if ok:
+            return True
+    return False
+
+
 class Checkpoints:
-    def __init__(self, staging, signature, prefix="fo4port"):
+    def __init__(self, staging, signature, prefix="fo4port", migrations=()):
         self.staging = Path(staging)
         self.signature = signature
+        self.migrations = list(migrations)   # signature_matches: earlier signatures that still hold
         self.prefix = prefix                 # converter output folder (materials/<prefix>, textures/<prefix>)
         self.directory = self.staging / ".checkpoints"
         self.expected = {}
@@ -105,7 +139,7 @@ class Checkpoints:
                 cached = json.load(f)
             if not isinstance(cached, dict) or not isinstance(cached.get("outputs"), dict) or not isinstance(cached.get("result"), dict):
                 return None
-            if cached["signature"] != self.signature or not cached["outputs"]:
+            if not signature_matches(cached["signature"], self.signature, self.migrations) or not cached["outputs"]:
                 return None
             result = cached["result"]
             if not isinstance(result.get("out_name"), str) or not result["out_name"]:
@@ -134,6 +168,19 @@ class Checkpoints:
             self.expected[source] = None
             raise
         self.expected[source] = outputs
+        self._write(source, result, outputs)
+        return True
+
+    def update(self, source, result):
+        """Rewrite a checkpoint load() returned with this result and the current signature, keeping the outputs load()
+        verified (no second pass over the model's files): a per-model key brought up to date."""
+        outputs = self.expected.get(source)
+        if not outputs or result.get("ok") is not True:
+            return self.save(source, result)
+        self._write(source, result, outputs)
+        return True
+
+    def _write(self, source, result, outputs):
         self.directory.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(dir=self.directory, prefix=".pending-")
         try:
