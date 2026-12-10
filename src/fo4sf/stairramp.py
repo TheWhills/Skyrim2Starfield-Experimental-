@@ -7,21 +7,31 @@ controller collides with, so the player walks a slope while items and projectile
 
 stair_ramps(points, triangles) finds runs of at least MIN_STEPS steps and returns ramp triangles. A step is an
 up-facing flat region whose minimum-area rectangle is narrow (STEP_DEPTH) and longer than deep; consecutive steps are
-parallel, offset along the stair direction by about one run, higher by one rise (RISE), and overlap sideways. The ramp
-goes from one run before the first step's front edge (one rise lower) to the last step's front edge, extended to the
-floor below and the landing above when a flat surface is there. Nothing is returned for meshes that are already ramps.
+parallel, offset the same way along the stair direction by about one run, higher by one rise (RISE), and overlap
+sideways. The ramp runs through the step nosings (front edges), from one run before the first step (the floor below,
+when a flat surface is there) to the landing above (when there is one), so uneven flights get a ramp that bends with
+them and no nosing pokes through. Parts steeper than MAX_SLOPE are laid back from above (the ramp floats over the lower
+steps and reaches further out over the floor). Nothing is returned for meshes that are already ramps.
+
+Vanilla Starfield (2026-12-10 survey of 1086 "stair"/"step"/"ramp" meshes, docs/ai/research-log.md): 371 carry a
+layer-31 helper parallel to the steps (median 0.4 degrees off the step angle), through the nosings or ~6 cm above them,
+never steeper than 45 degrees; the 41 flights without one have 0.2 m rises.
 """
 import math
 
 UP = 0.97                       # |normal z| for a flat, up-facing triangle
 SAME_Z = 0.012                  # metres: one tread
 RISE = (0.06, 0.45)             # metres between consecutive steps
-RUN = (0.10, 0.75)              # metres between consecutive step front edges
-STEP_DEPTH = (0.10, 0.70)       # the short side of a step's rectangle
+RUN = (0.10, 1.00)              # metres between consecutive step front edges (Imperial tower stairs: 0.82)
+STEP_DEPTH = (0.10, 0.95)       # the short side of a step's rectangle (Dawnguard 0.76, Imperial tower 0.87)
 MIN_LENGTH = 0.35               # the long side
 PARALLEL = math.radians(12)
 MIN_STEPS = 3
 MIN_SIDE_OVERLAP = 0.5          # of the narrower step
+MAX_SLOPE = 44.0                # degrees: Starfield ships 178 helpers at 45 (none steeper) and FO4's ~46-degree ones
+                                # stopped the player (meshcollision.STAIR_HELPER_MAX_SLOPE); 40 floated long 46-degree
+                                # flights up to 1.3 m over their lower steps
+PROFILE_TOL = 0.01                 # metres a nosing may stand off the ramp where the profile is simplified
 
 
 def _sub(a, b):
@@ -112,6 +122,23 @@ def _span(pts, axis):
     return min(vals), max(vals)
 
 
+def _front_in_strip(pts, d, w, lo, hi):
+    """Most forward point along d of a tread (pts: its triangles' vertices, three per triangle) between lo and hi
+    sideways (along w): where a ramp running along d must already be at the tread's height. None if the tread does not
+    reach into the strip."""
+    best = None
+    for k in range(0, len(pts) - 2, 3):
+        tri = [(p[0] * d[0] + p[1] * d[1], p[0] * w[0] + p[1] * w[1]) for p in pts[k:k + 3]]
+        cand = [dd for dd, ww in tri if lo <= ww <= hi]
+        for (d0, w0), (d1, w1) in zip(tri, tri[1:] + tri[:1]):
+            for edge in (lo, hi):
+                if (w0 - edge) * (w1 - edge) < 0:
+                    cand.append(d0 + (d1 - d0) * (edge - w0) / (w1 - w0))
+        if cand:
+            best = min(cand) if best is None else min(best, min(cand))
+    return best
+
+
 def stair_runs(points, triangles):
     """Runs of steps: [{steps: [tread], dir: (x, y) uphill, side: (x, y)}], each tread with its rectangle."""
     ts = treads(points, triangles)
@@ -121,7 +148,9 @@ def stair_runs(points, triangles):
         if STEP_DEPTH[0] <= depth <= STEP_DEPTH[1] and length >= MIN_LENGTH and length >= 1.5 * depth:
             steps.append(dict(t, ang=ang, length=length, depth=depth, centre=centre))
     steps.sort(key=lambda s: s["z"])
-    # link each step to the next one up: parallel, one rise higher, one run further across the long side, overlapping
+    # link each step to the next one up: parallel, one rise higher, one run further across the long side, overlapping.
+    # The uphill direction is kept as a vector: a step's rectangle angle is taken modulo pi, so two parallel steps can
+    # come out at 1 and 179 degrees with opposite normals (a sign per step broke such flights after two steps).
     nxt = {}
     for i, s in enumerate(steps):
         side = (math.cos(s["ang"]), math.sin(s["ang"]))
@@ -141,28 +170,35 @@ def stair_runs(points, triangles):
             b0, b1 = _span(u["pts"], side)
             if min(a1, b1) - max(a0, b0) < MIN_SIDE_OVERLAP * min(a1 - a0, b1 - b0):
                 continue
+            sgn = 1 if off > 0 else -1
+            up = (normal[0] * sgn, normal[1] * sgn)
+            if abs(off) - (u["depth"] - s["depth"]) / 2 < RUN[0] / 2:
+                continue                       # front edges in line: a strip at the foot of a riser, not the step below
             if best is None or dz < best[0]:
-                best = (dz, j, 1 if off > 0 else -1)
+                best = (dz, j, up)
         if best:
             nxt[i] = (best[1], best[2])
+    # chains from the lowest unused step up; a step left out of a chain too short to keep starts its own
     runs, used = [], set()
-    starts = set(nxt) - {j for j, _sgn in nxt.values()}
-    for i in sorted(starts, key=lambda k: steps[k]["z"]):
-        chain, sgn = [i], nxt[i][1]
-        while chain[-1] in nxt and nxt[chain[-1]][1] == sgn and nxt[chain[-1]][0] not in used:
-            chain.append(nxt[chain[-1]][0])
+    for i in range(len(steps)):
+        if i in used or i not in nxt:
+            continue
+        up = nxt[i][1]
+        chain = [i]
+        while chain[-1] in nxt and nxt[chain[-1]][0] not in used and nxt[chain[-1]][0] not in chain:
+            j, v = nxt[chain[-1]]
+            if v[0] * up[0] + v[1] * up[1] < math.cos(PARALLEL):
+                break
+            chain.append(j)
         if len(chain) < MIN_STEPS:
             continue
         used.update(chain)
-        s0 = steps[chain[0]]
-        side = (math.cos(s0["ang"]), math.sin(s0["ang"]))
-        up = (-side[1] * sgn, side[0] * sgn)
-        runs.append({"steps": [steps[k] for k in chain], "dir": up, "side": side})
+        runs.append({"steps": [steps[k] for k in chain], "dir": up, "side": (up[1], -up[0])})
     return runs, ts
 
 
 def _surface_at(ts, x, y, z, tol=0.05):
-    """A flat region at height z (within tol) whose rectangle contains (x, y)."""
+    """Height of a flat region at height z (within tol) whose rectangle contains (x, y), or None."""
     for t in ts:
         if abs(t["z"] - z) > tol:
             continue
@@ -170,8 +206,44 @@ def _surface_at(ts, x, y, z, tol=0.05):
         c, s = math.cos(ang), math.sin(ang)
         dx, dy = x - centre[0], y - centre[1]
         if abs(dx * c + dy * s) <= length / 2 + 0.02 and abs(-dx * s + dy * c) <= depth / 2 + 0.02:
-            return True
-    return False
+            return t["z"]
+    return None
+
+
+def _above(a, b, p):
+    """How far b stands above the line a -> p (points (d, z), a[0] < b[0] < p[0])."""
+    return b[1] - (a[1] + (p[1] - a[1]) * (b[0] - a[0]) / (p[0] - a[0]))
+
+
+def ramp_profile(pts, max_slope=MAX_SLOPE, tol=PROFILE_TOL):
+    """(d, z) points of a ramp over the nosings `pts` (sorted by d along the uphill direction): the lowest surface that
+    is nowhere under a nosing, never goes down and is nowhere steeper than max_slope. That is the line through the
+    nosings (one lower than a nosing before it raised to that one), laid back from above where it is steeper
+    (z_i = max(nosing_i, z_i+1 - tan(max_slope) * gap)); a lifted bottom reaches further out at the lowest point's
+    height. Points within tol of the line through their neighbours are dropped."""
+    m = math.tan(math.radians(max_slope))
+    z = [p[1] for p in pts]
+    for i in range(1, len(z)):                                       # never down: no dip behind a high nosing
+        z[i] = max(z[i], z[i - 1])
+    for i in range(len(pts) - 2, -1, -1):
+        z[i] = max(z[i], z[i + 1] - m * (pts[i + 1][0] - pts[i][0]))
+    prof = [(p[0], zz) for p, zz in zip(pts, z)]
+    if z[0] > pts[0][1] + 1e-9:
+        prof.insert(0, (pts[0][0] - (z[0] - pts[0][1]) / m, pts[0][1]))
+    out = [prof[0]]
+    for k in range(1, len(prof) - 1):
+        if abs(_above(out[-1], prof[k], prof[k + 1])) > tol:
+            out.append(prof[k])
+    return out + [prof[-1]]
+
+
+def _height(profile, d):
+    """Height of the profile at d (clamped to its ends: points are kept to 1 mm)."""
+    d = min(max(d, profile[0][0]), profile[-1][0])
+    for a, b in zip(profile, profile[1:]):
+        if a[0] <= d <= b[0]:
+            return a[1] + (b[1] - a[1]) * (d - a[0]) / (b[0] - a[0]) if b[0] > a[0] else max(a[1], b[1])
+    return None
 
 
 def stair_ramps(points, triangles):
@@ -180,35 +252,57 @@ def stair_ramps(points, triangles):
     out_p, out_t, report = [], [], []
     for r in runs:
         st, d, w = r["steps"], r["dir"], r["side"]
-        fronts = [_span(s["pts"], d)[0] for s in st]                 # each step's front edge along the uphill dir
+        # each step's front edge along the uphill dir, from its rectangle (the extreme point of a long tread turned a
+        # few degrees is a far corner, not the edge where the ramp crosses it)
+        fronts = [s["centre"][0] * d[0] + s["centre"][1] * d[1] - s["depth"] / 2 for s in st]
         zs = [s["z"] for s in st]
         n = len(st)
         rise = (zs[-1] - zs[0]) / (n - 1)
         run = (fronts[-1] - fronts[0]) / (n - 1)
         if run <= 0 or rise <= 0:
             continue
-        lo = max(_span(s["pts"], w)[0] for s in st)
-        hi = min(_span(s["pts"], w)[1] for s in st)
+        # sideways extent: what every step shares (on a curving flight, the strip a straight ramp fits); the median
+        # step's when that is too narrow (a tread split into pieces in the collision would lose the whole flight)
+        spans = [_span(s["pts"], w) for s in st]
+        lo, hi = max(a for a, _b in spans), min(b for _a, b in spans)
+        if hi - lo < MIN_LENGTH * 0.8:
+            lo, hi = sorted(a for a, _b in spans)[n // 2], sorted(b for _a, b in spans)[(n - 1) // 2]
         if hi - lo < MIN_LENGTH * 0.8:
             continue
         mid_w = (lo + hi) / 2
+        # where the ramp must reach each step's height: its front edge inside the ramp's strip (a step turned against
+        # the flight, or curving with it, is further forward at one side)
+        fronts = [f if f is not None else f0
+                  for f, f0 in ((_front_in_strip(s["pts"], d, w, lo, hi), f0) for s, f0 in zip(st, fronts))]
         at = lambda dd, ww: (d[0] * dd + w[0] * ww, d[1] * dd + w[1] * ww)    # noqa: E731
-        d0, z0 = fronts[0] - run, zs[0] - rise                          # the floor in front of the first step
-        if not _surface_at(ts, *at(d0 + run * 0.5, mid_w), z0, tol=max(0.05, rise * 0.5)):
-            d0, z0 = fronts[0], zs[0]
-        d1, z1 = fronts[-1], zs[-1]
-        if _surface_at(ts, *at(fronts[-1] + run * 1.5, mid_w), zs[-1] + rise, tol=max(0.05, rise * 0.5)):
-            d1, z1 = fronts[-1] + run, zs[-1] + rise                     # the landing's front edge
+        nosings = list(zip(fronts, zs))
+        tol = max(0.05, rise * 0.5)
+        floor = _surface_at(ts, *at(fronts[0] - run * 0.5, mid_w), zs[0] - rise, tol=tol)
+        if floor is not None:                                            # the floor in front of the first step
+            nosings.insert(0, (fronts[0] - run, floor))
+        landing = _surface_at(ts, *at(fronts[-1] + run * 1.5, mid_w), zs[-1] + rise, tol=tol)
+        if landing is not None:                                          # the landing's front edge
+            nosings.append((fronts[-1] + run, landing))
+        merged = {}                                                      # one point per position (1 mm), the highest
+        for dd, zz in nosings:
+            k = round(dd, 3)
+            merged[k] = max(merged.get(k, zz), zz)
+        profile = ramp_profile(sorted(merged.items()))
+        slopes = [math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) for a, b in zip(profile, profile[1:])]
         base = len(out_p)
-        for dd, zz in ((d0, z0), (d1, z1)):
+        for dd, zz in profile:
             for ww in (lo, hi):
                 x, y = at(dd, ww)
                 out_p.append((x, y, zz))
-        # counter-clockwise seen from above (normal up): bottom-lo, bottom-hi, top-hi / bottom-lo, top-hi, top-lo
-        a, b, c, e = base, base + 1, base + 3, base + 2
-        crossz = (out_p[b][0] - out_p[a][0]) * (out_p[c][1] - out_p[a][1]) - (out_p[b][1] - out_p[a][1]) * (out_p[c][0] - out_p[a][0])
-        out_t += [(a, b, c), (a, c, e)] if crossz > 0 else [(a, c, b), (a, e, c)]
+        for q in range(len(profile) - 1):
+            # counter-clockwise seen from above (normal up): bottom-lo, bottom-hi, top-hi / bottom-lo, top-hi, top-lo
+            a, b, c, e = base + 2 * q, base + 2 * q + 1, base + 2 * q + 3, base + 2 * q + 2
+            crossz = ((out_p[b][0] - out_p[a][0]) * (out_p[c][1] - out_p[a][1])
+                      - (out_p[b][1] - out_p[a][1]) * (out_p[c][0] - out_p[a][0]))
+            out_t += [(a, b, c), (a, c, e)] if crossz > 0 else [(a, c, b), (a, e, c)]
+        lift = max(_height(profile, f) - z for f, z in zip(fronts, zs))
         report.append({"steps": n, "rise_m": round(rise, 3), "run_m": round(run, 3), "width_m": round(hi - lo, 3),
-                       "from_z_m": round(z0, 3), "to_z_m": round(z1, 3),
-                       "slope_deg": round(math.degrees(math.atan2(z1 - z0, d1 - d0)), 1)})
+                       "from_z_m": round(profile[0][1], 3), "to_z_m": round(profile[-1][1], 3),
+                       "slope_deg": round(max(slopes), 1), "segments": len(slopes),
+                       "max_lift_m": round(lift, 3)})
     return out_p, out_t, report

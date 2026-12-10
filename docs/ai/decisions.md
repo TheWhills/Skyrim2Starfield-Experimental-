@@ -3430,3 +3430,15 @@ texture (drops Skyrim's albedo factor).
   Skyrim's brow meshes (they would not follow Starfield's face animation and expressions like the vanilla brows do);
   the brow colour as Skyrim's absolute texture x tint (every brow came out black); the hair colour name (too light,
   the owner's report).
+
+## 2026-12-10: stair ramps follow the nosings, at most 44 degrees (Claude)
+**Decision:** stairramp's ramp runs through every step's front edge (inside the ramp's strip) instead of one plane
+from the first to the last; it never goes down and is laid back from above where steeper than 44 degrees (it then
+floats over the lower steps and starts further out over the floor). Steps link by uphill vector (not a per-step sign),
+a step left out of a short chain starts its own, treads up to 0.95 m deep count, and a flight sharing too little width
+gets the median step's width. **Why:** owner: some stairs still block; the probes (research log 2026-12-10) found
+flights lost to the sign bug, tread vertices up to 0.26 m above one-plane ramps on uneven flights, ramps up to 49
+degrees, and deep treads left out. Starfield's own helpers are parallel to their steps and never over 45 degrees.
+**Alternatives:** a single plane lifted over the highest nosing (floats over every other step); the upper hull of the
+nosings (floats up to 0.3 m over a low first step); the FO4 path's 40-degree cap (floated a 21-step 46-degree flight
+1.3 m); per-step quads following each tread's own edge (needed for spirals, not done yet).
