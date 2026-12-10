@@ -49,7 +49,13 @@ def actions_graph() -> bytes:
     node = m.findall("node")[1]
     node.append(event_sheet("Enter Events", ["BeginCastLeft"]))
     node.append(event_sheet("Exit Events", ["CastEnd"]))
+    for f in ("Block POV Switch", "Is Attack Not Ready", "Should Pivot to Camera"):     # vanilla CastTarget's flags
+        agx_edit.add_flag(node, f)
     return agx_edit.dump(root, raw)
+
+
+def flags(node):
+    return [f.text for f in node.iter("flag")]
 
 
 class CastPackTests(unittest.TestCase):
@@ -58,17 +64,21 @@ class CastPackTests(unittest.TestCase):
         g = agx_edit.machine(agx_edit.load(data))
         nodes = g.findall("node")
         st = rep["hands"]["Right"]["states"]
-        self.assertEqual(len(nodes), 3 + 4)
+        self.assertEqual(len(nodes), 3 + 5)
         idx = {k: v["index"] for k, v in st.items()}
         t = agx_edit.transitions(g)
         for name, ev in (("Charge", "S2S_CastRightCharge"), ("Ready", "S2S_CastRightReady"),
                          ("Release", "S2S_CastRightRelease")):
             self.assertIn((idx[name], idx[name], ev, ""), t)             # any state -> the move on our event
         self.assertIn((idx["Charge"], idx["ChargeLoop"], "", ""), t)     # precharge runs into the charge loop
-        self.assertIn((idx["Release"], 2, "", ""), t)                    # release clip ends -> IdleTimer
-        self.assertIn((2, 2, "S2S_CastRightStop", ""), t)                # stop -> IdleTimer from anywhere
-        self.assertFalse(any(s == idx["Ready"] and not e for s, _d, e, _c in t))      # ready / charge loops stay
-        self.assertFalse(any(s == idx["ChargeLoop"] and not e for s, _d, e, _c in t))
+        self.assertIn((idx["Release"], idx["Idle"], "", ""), t)          # release clip ends -> the ready stance
+        self.assertIn((idx["Idle"], idx["Idle"], "S2S_CastRightStop", ""), t)     # stop -> the stance from anywhere
+        self.assertFalse(any(d == 2 and e == "S2S_CastRightStop" for _s, d, e, _c in t))
+        self.assertFalse(any(s == idx["Release"] and d == 2 for s, d, _e, _c in t))  # no longer to IdleTimer
+        for loop in ("Ready", "ChargeLoop", "Idle"):                     # the loops and the stance stay
+            self.assertFalse(any(s == idx[loop] and not e for s, _d, e, _c in t))
+        self.assertEqual(flags(nodes[idx["Idle"]]), [])                  # no pivot to camera, attacks allowed
+        self.assertIn("Should Pivot to Camera", flags(nodes[idx["Release"]]))   # a cast under way keeps them
         for name, i in idx.items():
             rows = agx_edit._rows(nodes[i])
             self.assertEqual(rows["TagName"], C.tag("Right", name))
@@ -84,7 +94,8 @@ class CastPackTests(unittest.TestCase):
 
     def test_both_hands(self):
         data, rep = C.build_graph(actions_graph(), hands=("Right", "Left"))
-        self.assertEqual(len(agx_edit.machine(agx_edit.load(data)).findall("node")), 3 + 8)
+        self.assertEqual(len(agx_edit.machine(agx_edit.load(data)).findall("node")), 3 + 10)
+        self.assertEqual(rep["hands"]["Left"]["states"]["Idle"]["tag"], "S2S_MLh_Idle")
         self.assertEqual(rep["hands"]["Left"]["states"]["Release"]["tag"], "S2S_MLh_Release")
 
     def test_descriptor(self):
@@ -99,6 +110,11 @@ class CastPackTests(unittest.TestCase):
         self.assertNotIn(b"SpellFire", loop)                              # charge / ready clips never fire
         self.assertNotIn(b"<events>", loop)
         self.assertIn(b"<end>115</end>", loop)
+        stance = C.hand_descriptor(CAST_AFX, "Right", 200, release=False, casting=False)
+        self.assertNotIn(b"HandCasting", stance)                          # the ready stance is not a cast
+        self.assertNotIn(b"<variables>", stance)
+        ET.fromstring(stance.decode("utf-8"))
+        self.assertNotIn(b"SpellFire", stance)
         short = C.hand_descriptor(CAST_AFX, "Left", 3, release=True)
         self.assertEqual(af_writer.event_frame(short, "SpellFireLeftHand"), 3)    # never past the last frame
         ET.fromstring(rel.decode("utf-8"))
@@ -108,7 +124,7 @@ class CastPackTests(unittest.TestCase):
         root = "meshes/animtextdata/fragments/S2SMagic/"
         clips = files[root + "animations.txt"].decode().split("\r\n")
         self.assertIn("Meshes\\actors\\human\\animations\\melee\\unarmed\\player\\S2S_MRh_Release.af", clips)
-        self.assertEqual(len([c for c in clips if c]), 8)
+        self.assertEqual(len([c for c in clips if c]), 10)
         tags = ET.fromstring(files[root + "tables/anim_actions.xtbl"])
         self.assertEqual([e.findtext("name") for e in tags.iter("entry")],
                          [C.tag("Right", s) for s in C.STATES])
@@ -129,8 +145,9 @@ class CastPackTests(unittest.TestCase):
         self.assertIn("--upright-body", cmd)
         self.assertIn("--no-root-motion", cmd)
         reps = [cmd[i + 1] for i, x in enumerate(cmd) if x == "--replace"]
-        self.assertEqual(len(reps), 4)
-        self.assertTrue(reps[-1].endswith("mrh_release.hkx::" + C.VANILLA_AFX + "::S2S_MRh_Release"))
+        self.assertEqual(len(reps), 5)
+        self.assertTrue(reps[3].endswith("mrh_release.hkx::" + C.VANILLA_AFX + "::S2S_MRh_Release"))
+        self.assertTrue(reps[4].endswith("mrh_idle.hkx::" + C.VANILLA_AFX + "::S2S_MRh_Idle"))
 
     def test_main_from_clips(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -138,7 +155,7 @@ class CastPackTests(unittest.TestCase):
             src = os.path.join(clips, *C.CLIP_DIR)
             os.makedirs(src)
             rows = []
-            for s, n in zip(C.STATES, (131, 101, 116, 26)):
+            for s, n in zip(C.STATES, (131, 101, 116, 26, 201)):
                 t = C.tag("Right", s)
                 with open(os.path.join(src, t + ".af"), "wb") as fh:
                     fh.write(b"AF")
@@ -158,6 +175,8 @@ class CastPackTests(unittest.TestCase):
                 ready = fh.read()
             self.assertIn(b"<end>115</end>", ready)
             self.assertNotIn(b"SpellFire", ready)
+            with open(os.path.join(dst, "S2S_MRh_Idle.afx"), "rb") as fh:
+                self.assertNotIn(b"bRightHandCasting", fh.read())
             self.assertTrue(os.path.exists(os.path.join(out, *C.GRAPH_REL)))
             self.assertTrue(os.path.exists(os.path.join(out, "meshes", "animtextdata", "fragments", "S2SMagic",
                                                         "tables", "anim_events.xtbl")))

@@ -6,8 +6,15 @@ Per hand (right first; LEFT is the same table with mlh_ clips and SpellFireLeftH
   ChargeLoop                       mrh_chargeloop (loops while the spell charges)
   Ready      S2S_CastRightReady   -> mrh_readyloop (loops until let go)
   Release    S2S_CastRightRelease -> mrh_release; SpellFireRightHand at frame 5 (Skyrim's MRh_SpellFire_Event at
-                                     0.167 s is a graph trigger, not in the clip); back to IdleTimer at its end
-  Stop       S2S_CastRightStop    -> IdleTimer (a cast let go before it was ready, or interrupted)
+                                     0.167 s is a graph trigger, not in the clip); at its end Idle
+  Idle       S2S_CastRightStop    -> mrh_idle, the magic-ready stance (loops): after a release, or a cast let go before
+                                     it was ready / interrupted
+Skyrim's magicbehavior.hkx does the same (read 2026-12-10): the release clip's MRh_Equipped_Event (at its end) goes to
+MRh_Ready_State (mrh_idle), and CastStop (NotCasting) to the magic-ready state; the character stays in that stance
+until the spells are put away. Here the stance is left by the graph's own any-state links (Unequip when sheathing,
+Equip, BlockStart, CastTargetStart, the throws, IdleStop, ActionInterrupt) or the next Charge. It is a copy of
+CastTarget without its "Should Pivot to Camera", "Is Attack Not Ready" and "Block POV Switch" flags (the stance must
+not turn the body to the camera or hold off attacks) and without the hand's casting variable.
 S2SCombat sends the events from the hand's key and caster state (the plugin's [Casting] section).
 
 Each state is a copy of the vanilla CastTarget (Starfield's upper-body power cast: same layer, flags) with its enter
@@ -33,6 +40,7 @@ forward on the release where Skyrim's is (retarget.upright_body).
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,17 +62,20 @@ RELEASE_FIRE_FRAME = 5                       # 0.167 s at 30 fps (Skyrim's MRh/M
 # Variables CastTarget's descriptor sets for the left hand; ours set the casting hand's own.
 TEMPLATE_VARIABLES = ("bLeftHandCasting", "bWeaponLeftToLAnimObject")
 TEMPLATE_EVENTS = ("SpellFireLeftHand", "SpellFireRightHand")
+# CastTarget's flags the resting stance drops (they belong to a cast under way)
+IDLE_DROPPED_FLAGS = ("Should Pivot to Camera", "Is Attack Not Ready", "Block POV Switch")
 
 HANDS = {
     "Right": {"prefix": "MRh", "fire": "SpellFireRightHand", "casting": "bRightHandCasting",
               "clips": {"Charge": "mrh_precharge", "ChargeLoop": "mrh_chargeloop", "Ready": "mrh_readyloop",
-                        "Release": "mrh_release"}},
+                        "Release": "mrh_release", "Idle": "mrh_idle"}},
     "Left": {"prefix": "MLh", "fire": "SpellFireLeftHand", "casting": "bLeftHandCasting",
              "clips": {"Charge": "mlh_precharge", "ChargeLoop": "mlh_chargeloop", "Ready": "mlh_readyloop",
-                       "Release": "mlh_release"}},
+                       "Release": "mlh_release", "Idle": "mlh_idle"}},
 }
-STATES = ("Charge", "ChargeLoop", "Ready", "Release")
-CLIP_NAMES = {"Charge": "PreCharge", "ChargeLoop": "ChargeLoop", "Ready": "ReadyLoop", "Release": "Release"}
+STATES = ("Charge", "ChargeLoop", "Ready", "Release", "Idle")
+CLIP_NAMES = {"Charge": "PreCharge", "ChargeLoop": "ChargeLoop", "Ready": "ReadyLoop", "Release": "Release",
+              "Idle": "Idle"}
 
 
 def tag(hand: str, state: str) -> str:
@@ -81,9 +92,10 @@ def hand_events(hand: str):
     return [event(hand, w) for w in ("Charge", "Ready", "Release", "Stop")]
 
 
-def hand_descriptor(afx: bytes, hand: str, last_frame: int, release: bool) -> bytes:
+def hand_descriptor(afx: bytes, hand: str, last_frame: int, release: bool, casting: bool = True) -> bytes:
     """CastTarget's descriptor fitted to one of our clips: its fire events and left-hand variables out; the hand's
-    casting variable over the whole clip; on the release clip the hand's SpellFire at RELEASE_FIRE_FRAME."""
+    casting variable over the whole clip (not on the resting stance: casting=False); on the release clip the hand's
+    SpellFire at RELEASE_FIRE_FRAME."""
     root = ET.fromstring(afx.decode("utf-8-sig"))
     evs = root.find("events")
     if evs is not None:
@@ -94,7 +106,10 @@ def hand_descriptor(afx: bytes, hand: str, last_frame: int, release: bool) -> by
             root.remove(evs)
     out = af_writer._afx_out(root, afx)
     out, _dropped = af_writer.drop_variables(out, TEMPLATE_VARIABLES)
-    out = af_writer.set_variable_window(out, HANDS[hand]["casting"], 0, last_frame)
+    if casting:
+        out = af_writer.set_variable_window(out, HANDS[hand]["casting"], 0, last_frame)
+    else:
+        out = re.sub(rb"[ \t]*<variables>\s*</variables>\r?\n", b"", out)    # none left: no empty block
     if release:
         out = af_writer.add_event(out, min(RELEASE_FIRE_FRAME, last_frame), HANDS[hand]["fire"])
     return out
@@ -125,13 +140,16 @@ def build_graph(raw: bytes, hands=("Right",), blend_in=0.15, blend_out=0.3):
             agx_edit.set_tag(n, tag(hand, st))
             agx_edit.set_row(n, "Sync System", "")
             agx_edit.remove_state_events(n, ["BeginCastLeft"] + ([] if st == "Release" else ["CastEnd"]))
+            if st == "Idle":
+                for f in IDLE_DROPPED_FLAGS:
+                    agx_edit.remove_flag(n, f)
             made[st] = i
         for st, what in (("Charge", "Charge"), ("Ready", "Ready"), ("Release", "Release")):
             i = made[st]
             agx_edit.add_transition(root, g, i, i, event(hand, what), blend_in, template=enter)
         agx_edit.add_transition(root, g, made["Charge"], made["ChargeLoop"], "", 0.2, template=leave)
-        agx_edit.add_transition(root, g, made["Release"], idle, "", blend_out, template=leave)
-        agx_edit.add_transition(root, g, idle, idle, event(hand, "Stop"), blend_out, template=enter)
+        agx_edit.add_transition(root, g, made["Release"], made["Idle"], "", blend_out, template=leave)
+        agx_edit.add_transition(root, g, made["Idle"], made["Idle"], event(hand, "Stop"), blend_out, template=enter)
         report["hands"][hand] = {"states": {st: {"index": i, "tag": tag(hand, st)} for st, i in made.items()},
                                  "events": hand_events(hand)}
     return agx_edit.dump(root, raw), report
@@ -203,7 +221,7 @@ def main(argv=None) -> int:
                 sys.exit(f"{t}: not in {clips}\\report.json (conversion failed?)")
             shutil.copyfile(os.path.join(src_dir, t + ".af"), os.path.join(dst_dir, t + ".af"))
             with open(os.path.join(src_dir, t + ".afx"), "rb") as fh:
-                afx = hand_descriptor(fh.read(), hand, frames[t] - 1, st == "Release")
+                afx = hand_descriptor(fh.read(), hand, frames[t] - 1, st == "Release", casting=st != "Idle")
             with open(os.path.join(dst_dir, t + ".afx"), "wb") as fh:
                 fh.write(afx)
             report["clips"][t] = {"frames": frames[t], "fire_frame": af_writer.event_frame(afx, HANDS[hand]["fire"])}
