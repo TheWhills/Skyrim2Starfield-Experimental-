@@ -179,5 +179,7 @@ RE::NiAVObject* PlayerNodeNamed(std::string_view name);
 bool PlayerInFirstPerson();
 // For the lookup wrap's log: the camera state index and where the node sits in the player's frame.
 std::string NodeLookupReport(const RE::NiAVObject* node);
+// A world point in the player's frame: "right R forward F up U" (metres from the player's position).
+std::string PlayerFrame(const float* world);
 
 }  // namespace s2s::sfse::game

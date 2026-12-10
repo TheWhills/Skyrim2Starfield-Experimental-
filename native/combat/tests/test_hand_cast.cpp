@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 using namespace s2s::combat;
 
@@ -291,6 +292,17 @@ static void launch_side_in_body_frame() {
     CHECK(near(o.right, -1));
 }
 
+static void launch_moves_to_third_person_hand() {
+    CHECK(launches_from_third_person_hand(true, 1, false));
+    CHECK(launches_from_third_person_hand(true, 0, false));
+    CHECK(!launches_from_third_person_hand(true, 1, true));    // first person: left as the game aims it
+    CHECK(!launches_from_third_person_hand(false, 1, false));  // NPCs
+    CHECK(!launches_from_third_person_hand(true, 2, false));   // other / instant sources
+    CHECK(std::string(hand_magic_node(0)) == "NPC L MagicNode [LMag]");
+    CHECK(std::string(hand_magic_node(1)) == "NPC R MagicNode [RMag]");
+    CHECK(hand_magic_node(2) == nullptr);
+}
+
 static void third_person_node_replaces_first_person_one() {
     CHECK(use_third_person_node(true, 1, false, false));    // player's right hand, third person, 1st-person node
     CHECK(use_third_person_node(true, 0, false, false));    // left hand too
@@ -320,6 +332,7 @@ int main() {
     magic_node_looked_up_again();
     launch_side_in_body_frame();
     third_person_node_replaces_first_person_one();
+    launch_moves_to_third_person_hand();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

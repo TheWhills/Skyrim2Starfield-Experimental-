@@ -41,6 +41,18 @@ inline bool use_third_person_node(bool player, int source, bool first_person, bo
     return player && (source == 0 || source == 1) && !first_person && !node_in_third_person_3d;
 }
 
+// Game 12 (2026-12-10): the launch came before any hand-node lookup, so the projectile did not take the caster's node.
+// The projectile cast 0x14175db40 (caster, ..., origin*, ...) is reached from the hand cast 0x141758740 and from the
+// aimed cast 0x14175d170, which aims from a node the caster's own lookup never picks. The plugin wraps both calls: for
+// the player's left / right caster, with the camera not in first person, the origin becomes that hand's MagicNode in
+// the 3rd-person 3D (hand_magic_node; nullptr for any other source).
+inline bool launches_from_third_person_hand(bool player_caster, int source, bool first_person) {
+    return player_caster && (source == 0 || source == 1) && !first_person;
+}
+inline const char* hand_magic_node(int source) {
+    return source == 0 ? "NPC L MagicNode [LMag]" : source == 1 ? "NPC R MagicNode [RMag]" : nullptr;
+}
+
 // A world offset (dx, dy) from the actor seen in the actor's own frame, for the launch log: heading is the actor's
 // angle.z in radians (0 = facing +Y, turning clockwise seen from above, so facing +X at pi/2). right > 0 is the
 // actor's right side, forward > 0 in front.

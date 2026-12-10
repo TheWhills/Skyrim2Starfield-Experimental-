@@ -2011,6 +2011,14 @@ bool PlayerInFirstPerson() {
     return cam && cam->IsInFirstPerson();
 }
 
+std::string PlayerFrame(const float* w) {
+    auto* player = Player();
+    if (!player || !w) return "?";
+    const auto& p = player->data.location;
+    const auto o = combat::body_offset(w[0] - p.x, w[1] - p.y, player->data.angle.z);
+    return std::format("right {:+.2f} forward {:+.2f} up {:.2f}", o.right, o.forward, w[2] - p.z);
+}
+
 std::string NodeLookupReport(const RE::NiAVObject* node) {
     std::string cam_state = "no camera";
     if (auto* cam = RE::PlayerCamera::GetSingleton()) {

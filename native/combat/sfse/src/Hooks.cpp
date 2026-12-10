@@ -622,9 +622,74 @@ void InstallLaunchLog() {
         REX::WARN("casting: no projectile launch call at +175DF17 (not this game version?): launch log off");
         return;
     }
-    REL::GetTrampoline().create(64);
     g_launch_original = reinterpret_cast<Launch_t*>(REL::GetTrampoline().write_call<5>(site, &LaunchLogged));
     REX::INFO("casting: projectile launch points logged (up to 60, within 4 m of the player)");
+}
+
+// The projectile cast 0x14175db40 (caster, ..., float* origin, ...): s2s/hand_cast.h launches_from_third_person_hand.
+// Both of its callers are wrapped: the hand cast 0x141758740 (call at +1759FEF) and the aimed cast 0x14175d170 (call
+// at +175DAF5), which aims from a node the caster's lookup never picks (game 12). For the player's hand casters in
+// third person the origin is set to that hand's MagicNode in the 3rd-person 3D before the projectile is built.
+// Arguments 5-9 are stack slots, passed through as 64-bit values whatever they hold.
+using ProjectileCast_t = std::uint8_t(void*, void*, void*, void*, float*, std::uint64_t, std::uint64_t, std::uint64_t,
+                                      void*);
+ProjectileCast_t* g_projectile_cast_original[2] = {};
+std::atomic_int g_projectile_cast_logged{0};
+constexpr const char* kProjectileCastSite[2] = {"the hand cast", "the aimed cast"};
+
+void LaunchFromHand(int site, void* caster, float* origin) {
+    if (!caster || !origin || !game::Readable(caster, 0x260)) return;
+    auto* b = static_cast<std::byte*>(caster);
+    if (*reinterpret_cast<std::uintptr_t*>(b) != REL::ID(448530).address()) return;   // ActorMagicCaster
+    const bool player = *reinterpret_cast<void**>(b + 0x1C0) == game::Player();
+    if (!player) return;
+    const int source = *reinterpret_cast<std::uint8_t*>(b + 0x254);
+    const bool first = game::PlayerInFirstPerson();
+    const bool log = g_projectile_cast_logged.fetch_add(1) < 40;
+    const std::string was = log ? game::PlayerFrame(origin) : std::string();
+    if (!combat::launches_from_third_person_hand(player, source, first)) {
+        if (log)
+            REX::INFO("casting: projectile cast via {}, source {}, first person {}: origin left at {}",
+                      kProjectileCastSite[site], source, first, was);
+        return;
+    }
+    const char* name = combat::hand_magic_node(source);
+    auto* node = game::PlayerNodeNamed(name);
+    if (!node || !game::Readable(node, 0xC0)) {
+        if (log) REX::INFO("casting: projectile cast via {}: no '{}' in the 3rd-person 3D, origin left at {}",
+                           kProjectileCastSite[site], name, was);
+        return;
+    }
+    std::memcpy(origin, reinterpret_cast<const std::byte*>(node) + 0xB0, 3 * sizeof(float));
+    if (log)
+        REX::INFO("casting: projectile cast via {}, {} hand: origin moved from {} to the 3rd-person '{}' at {}",
+                  kProjectileCastSite[site], source ? "right" : "left", was, name, game::PlayerFrame(origin));
+}
+
+template <int Site>
+std::uint8_t ProjectileCastFromHand(void* caster, void* a2, void* a3, void* a4, float* origin, std::uint64_t a6,
+                                    std::uint64_t a7, std::uint64_t a8, void* a9) {
+    LaunchFromHand(Site, caster, origin);
+    return g_projectile_cast_original[Site](caster, a2, a3, a4, origin, a6, a7, a8, a9);
+}
+
+void InstallLaunchFromHand() {
+    const auto want = REL::Offset(0x175db40).address();
+    const std::uintptr_t sites[2] = {REL::Offset(0x1759fef).address(), REL::Offset(0x175daf5).address()};
+    for (const auto site : sites) {
+        const auto* b = reinterpret_cast<const std::uint8_t*>(site);
+        std::int32_t rel = 0;
+        std::memcpy(&rel, b + 1, 4);
+        if (b[0] != 0xE8 || site + 5 + rel != want) {
+            REX::WARN("casting: no projectile cast call at {:X} (not this game version?): hand launch points left as "
+                      "they are", site);
+            return;
+        }
+    }
+    auto& t = REL::GetTrampoline();
+    g_projectile_cast_original[0] = reinterpret_cast<ProjectileCast_t*>(t.write_call<5>(sites[0], &ProjectileCastFromHand<0>));
+    g_projectile_cast_original[1] = reinterpret_cast<ProjectileCast_t*>(t.write_call<5>(sites[1], &ProjectileCastFromHand<1>));
+    REX::INFO("casting: the player's hand casts launch from the 3rd-person hand nodes in third person (both cast paths)");
 }
 
 }  // namespace
@@ -651,7 +716,9 @@ bool Install() {
     InstallControls();
     if (Plugin::Get().settings().log_weapon_attach) InstallAttachLog(player);
     if (Plugin::Get().settings().cast_probe && Plugin::Get().settings().cast_no_hand_action) InstallCastAction();
+    if (Plugin::Get().settings().cast_probe) REL::GetTrampoline().create(128);   // the call patches below
     if (Plugin::Get().settings().cast_probe) InstallLaunchLog();
+    if (Plugin::Get().settings().cast_probe) InstallLaunchFromHand();
     if (Plugin::Get().settings().cast_probe) InstallMagicNode();
 
     ui->RegisterSink<RE::MenuOpenCloseEvent>(&g_menu_sink);

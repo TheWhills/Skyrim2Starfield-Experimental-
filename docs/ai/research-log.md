@@ -1219,3 +1219,20 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
 - **unresolved**: which check let the left-hand node through (the camera read as first person, or the actor /
   source bytes). The wrap now logs every player hand-node lookup (hand, camera state index, node name, whether
   it is in the 3rd-person 3D, its place in the player's frame) for the next run.
+
+## 2026-12-10 Spell weapon game 12: the launch does not come through the caster's hand-node lookup (S2SCombat.dll BE471083)
+- **verified** (log 16:41:21-16:41:24): every player hand-node lookup returned the 3rd-person RMag, with camera state
+  20 (kThirdPerson) and first person false, so the game 11 wrap had nothing to replace. The launch (16:41:24.352,
+  right -0.40 forward -0.37 up 0.97, by the 3rd-person LMag) came before the fire's two right-hand lookups (.365),
+  and no hand lookup ran between the request (16:41:21.875) and the launch. The game 11 hypothesis (the 1st-person
+  node looked up again at the fire) is **wrong** for this launch.
+- **verified** (Ghidra): the node lookup 0x1417455d0 picks its name by the source byte (0 -> 0x145e89db8, 1 ->
+  0x145e89dc0, else 0x145e89db0); the aimed cast 0x14175d170 aims from the 0x145e89db0 node in the actor's vtable
+  +0x560 3D (not the hand node), and is called from 0x141758740 (+1758906), 0x141757660 and 0x141746460. Its call
+  into the projectile cast 0x14175db40 is at +175DAF5; the hand cast's own is at +1759FEF.
+- **supported hypothesis**: this spell's launch goes through the aimed cast, whose origin falls back to a point by
+  the left hand. Not yet shown which branch gives that point.
+- Fix: both calls into 0x14175db40 are wrapped (bytes checked); for the player's left / right caster in third person
+  the origin (argument 5) becomes that hand's MagicNode in the 3rd-person 3D (hand_cast.h
+  launches_from_third_person_hand / hand_magic_node, unit test launch_moves_to_third_person_hand). Each cast logs
+  the path, the old origin and the new one. Not yet run in game.
