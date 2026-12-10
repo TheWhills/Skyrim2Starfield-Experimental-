@@ -244,8 +244,8 @@ spells cost star power (reason 8); the laser test spell hit where the crosshair 
 ## Casting moves (2026-12-09, right hand built, not yet in game)
 
 Skyrim's right-hand fire and forget clips (mrh_precharge 4.33 s once, mrh_chargeloop 3.33 s loop, mrh_readyloop 3.83 s
-loop, mrh_release 0.83 s) are converted by `scripts/magic/cast_pack.py` (through `scripts/armor/hkx_to_af.py`, beside
-the vanilla `melee\unarmed\player\casttarget.af`, CastTarget's descriptor as the template) and played by four new
+loop, mrh_release 0.83 s, mrh_idle 6.7 s loop) are converted by `scripts/magic/cast_pack.py` (through `scripts/armor/hkx_to_af.py`, beside
+the vanilla `melee\unarmed\player\casttarget.af`, CastTarget's descriptor as the template) and played by five new
 states in `MeleeActions.agx`, copies of the vanilla CastTarget (upper-body layer, pivot to camera) without its
 BeginCastLeft, its sync group and, except on the release, its CastEnd:
 
@@ -254,8 +254,16 @@ BeginCastLeft, its sync group and, except on the release, its CastEnd:
 | Charge | S2S_MRh_PreCharge | S2S_CastRightCharge (any state) | at its end, to ChargeLoop |
 | ChargeLoop | S2S_MRh_ChargeLoop | from Charge | loops |
 | Ready | S2S_MRh_ReadyLoop | S2S_CastRightReady (any state) | loops |
-| Release | S2S_MRh_Release | S2S_CastRightRelease (any state) | at its end, to IdleTimer |
-| IdleTimer | (vanilla) | S2S_CastRightStop | |
+| Release | S2S_MRh_Release | S2S_CastRightRelease (any state) | at its end, to Idle |
+| Idle | S2S_MRh_Idle | from Release; S2S_CastRightStop (any state) | loops; the graph's own any-state links (Unequip, Equip, BlockStart, CastTargetStart, throws, IdleStop, ActionInterrupt) or the next Charge |
+
+Idle is Skyrim's magic-ready stance (added 2026-12-10, owner: "yes"). Skyrim's magicbehavior.hkx (read 2026-12-10,
+**verified** from the file): mrh_release's triggers are MRh_SpellFire_Event and MRh_WinStart at 0.167 s, MRh_WinEnd at
+0.833 s and MRh_Equipped_Event at its end, which takes MRh_ReadyCast_Behavior back to MRh_Ready_State (mrh_idle); a
+press during the release goes straight to a new precharge (MRh_SpellAimedStart); CastStop (NotCasting going true)
+leaves the casting state for the magic-ready state. The character stays in that stance until the spells are put away.
+Our Idle state drops CastTarget's "Should Pivot to Camera", "Is Attack Not Ready" and "Block POV Switch" flags and
+carries no casting variable. Unresolved: whether Starfield's ground punches (not in this machine) play over the stance.
 
 The release descriptor carries SpellFireRightHand at frame 5 (Skyrim's MRh_SpellFire_Event at 0.167 s) and
 bRightHandCasting over the clip; the others carry no fire event. Tags, events and the clip list are declared in one SAM
@@ -267,7 +275,6 @@ fire and forget spell then fires when the release clip's SpellFireRightHand arri
 graph refuses the release event, or not at all if the caster already left Ready (the game fired it itself, which the
 log reports). Concentration spells get only the Charge and Stop moves for now.
 
-Open (in game): whole-body clips through the upper-body mask or a one-arm cut; whether the loop states loop; whether
-the clip's SpellFire fires the caster by itself. Next: the left hand (mlh_, with MLh_PreReady), concentration
+Open (in game): whether the loop states loop; the stance from the front, and what ends it. Next: the left hand (mlh_, with MLh_PreReady), concentration
 (Mx_PreAimedCon, the AimedConcentration loop), first person.
 
