@@ -45,9 +45,13 @@ inline bool use_third_person_node(bool player, int source, bool first_person, bo
 // The projectile cast 0x14175db40 (caster, ..., origin*, ...) is reached from the hand cast 0x141758740 and from the
 // aimed cast 0x14175d170, which aims from a node the caster's own lookup never picks. The plugin wraps both calls: for
 // the player's left / right caster, with the camera not in first person, the origin becomes that hand's MagicNode in
-// the 3rd-person 3D (hand_magic_node; nullptr for any other source).
-inline bool launches_from_third_person_hand(bool player_caster, int source, bool first_person) {
-    return player_caster && (source == 0 || source == 1) && !first_person;
+// the 3rd-person 3D (hand_magic_node; nullptr for any other source). In first person the aimed cast started at the
+// eye (owner's casts 2026-12-10: right -0.10 forward +0.36 up 1.6-1.7), so there the origin becomes the hand's node
+// as the caster's own lookup finds it in the view's 3D (the 1st-person skeleton), as Skyrim does.
+enum class HandLaunch { Leave, ThirdPersonNode, ViewNode };
+inline HandLaunch hand_launch(bool player_caster, int source, bool first_person) {
+    if (!player_caster || (source != 0 && source != 1)) return HandLaunch::Leave;
+    return first_person ? HandLaunch::ViewNode : HandLaunch::ThirdPersonNode;
 }
 inline const char* hand_magic_node(int source) {
     return source == 0 ? "NPC L MagicNode [LMag]" : source == 1 ? "NPC R MagicNode [RMag]" : nullptr;

@@ -225,8 +225,10 @@ Items 5 to 7 (grip IK, equip slots, magic nodes) follow below.
   launch goes through the aimed cast 0x14175d170, which never asks the caster's hand node; its origin fell by the
   left hand. The plugin wraps both calls into the projectile cast 0x14175db40 (+1759FEF from the hand cast,
   +175DAF5 from the aimed cast; bytes checked) and, for the player's hand casters in third person, sets the origin
-  to that hand's MagicNode in the 3rd-person 3D (`launches_from_third_person_hand`). Verified in game 13: the ball
-  starts at the right hand. First person is left as the game aims it (not yet checked there).
+  to that hand's MagicNode in the 3rd-person 3D (`hand_launch`). Verified in game 13: the ball
+  starts at the right hand. In first person the aimed cast started at the eye (owner's casts: right -0.10 forward
+  +0.36 up 1.6-1.7); there the origin is now the hand node the caster's lookup finds in the 1st-person 3D (not yet
+  run in game). First-person hand animations are still to come.
 
 Next to build, in order: the S2SCombat probe in game (answers the open checks above), then the magic nodes, then the
 first one-arm clip set with its layer in Player_Melee.

@@ -293,11 +293,14 @@ static void launch_side_in_body_frame() {
 }
 
 static void launch_moves_to_third_person_hand() {
-    CHECK(launches_from_third_person_hand(true, 1, false));
-    CHECK(launches_from_third_person_hand(true, 0, false));
-    CHECK(!launches_from_third_person_hand(true, 1, true));    // first person: left as the game aims it
-    CHECK(!launches_from_third_person_hand(false, 1, false));  // NPCs
-    CHECK(!launches_from_third_person_hand(true, 2, false));   // other / instant sources
+    CHECK(hand_launch(true, 1, false) == HandLaunch::ThirdPersonNode);
+    CHECK(hand_launch(true, 0, false) == HandLaunch::ThirdPersonNode);
+    CHECK(hand_launch(true, 1, true) == HandLaunch::ViewNode);    // first person: the 1st-person hand
+    CHECK(hand_launch(true, 0, true) == HandLaunch::ViewNode);
+    CHECK(hand_launch(false, 1, false) == HandLaunch::Leave);     // NPCs
+    CHECK(hand_launch(false, 1, true) == HandLaunch::Leave);
+    CHECK(hand_launch(true, 2, false) == HandLaunch::Leave);      // other / instant sources
+    CHECK(hand_launch(true, 2, true) == HandLaunch::Leave);
     CHECK(std::string(hand_magic_node(0)) == "NPC L MagicNode [LMag]");
     CHECK(std::string(hand_magic_node(1)) == "NPC R MagicNode [RMag]");
     CHECK(hand_magic_node(2) == nullptr);

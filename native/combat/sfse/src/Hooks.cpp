@@ -626,10 +626,11 @@ void InstallLaunchLog() {
     REX::INFO("casting: projectile launch points logged (up to 60, within 4 m of the player)");
 }
 
-// The projectile cast 0x14175db40 (caster, ..., float* origin, ...): s2s/hand_cast.h launches_from_third_person_hand.
+// The projectile cast 0x14175db40 (caster, ..., float* origin, ...): s2s/hand_cast.h hand_launch.
 // Both of its callers are wrapped: the hand cast 0x141758740 (call at +1759FEF) and the aimed cast 0x14175d170 (call
 // at +175DAF5), which aims from a node the caster's lookup never picks (game 12). For the player's hand casters in
-// third person the origin is set to that hand's MagicNode in the 3rd-person 3D before the projectile is built.
+// third person the origin is set to that hand's MagicNode in the 3rd-person 3D before the projectile is built; in
+// first person to the node the caster's lookup finds in the 1st-person 3D.
 // Arguments 5-9 are stack slots, passed through as 64-bit values whatever they hold.
 using ProjectileCast_t = std::uint8_t(void*, void*, void*, void*, float*, std::uint64_t, std::uint64_t, std::uint64_t,
                                       void*);
@@ -647,23 +648,36 @@ void LaunchFromHand(int site, void* caster, float* origin) {
     const bool first = game::PlayerInFirstPerson();
     const bool log = g_projectile_cast_logged.fetch_add(1) < 40;
     const std::string was = log ? game::PlayerFrame(origin) : std::string();
-    if (!combat::launches_from_third_person_hand(player, source, first)) {
+    const auto how = combat::hand_launch(player, source, first);
+    if (how == combat::HandLaunch::Leave) {
         if (log)
             REX::INFO("casting: projectile cast via {}, source {}, first person {}: origin left at {}",
                       kProjectileCastSite[site], source, first, was);
         return;
     }
     const char* name = combat::hand_magic_node(source);
-    auto* node = game::PlayerNodeNamed(name);
+    RE::NiAVObject* node = nullptr;
+    const char* view = "3rd-person";
+    if (how == combat::HandLaunch::ThirdPersonNode) {
+        node = game::PlayerNodeNamed(name);
+    } else {
+        // the caster's own lookup (vtable slot 15) in the view's 3D, its cache cleared first as its slot 16 does, so a
+        // node found in third person is not reused; a node in the 3rd-person 3D is not used in first person
+        view = "1st-person";
+        *reinterpret_cast<void**>(b + 0x1C8) = nullptr;
+        const auto* vt = *reinterpret_cast<const std::uintptr_t* const*>(b);
+        node = reinterpret_cast<RE::NiAVObject* (*)(void*)>(vt[15])(caster);
+        if (node && game::InPlayer3D(node)) node = nullptr;
+    }
     if (!node || !game::Readable(node, 0xC0)) {
-        if (log) REX::INFO("casting: projectile cast via {}: no '{}' in the 3rd-person 3D, origin left at {}",
-                           kProjectileCastSite[site], name, was);
+        if (log) REX::INFO("casting: projectile cast via {}: no '{}' in the {} 3D, origin left at {}",
+                           kProjectileCastSite[site], name, view, was);
         return;
     }
     std::memcpy(origin, reinterpret_cast<const std::byte*>(node) + 0xB0, 3 * sizeof(float));
     if (log)
-        REX::INFO("casting: projectile cast via {}, {} hand: origin moved from {} to the 3rd-person '{}' at {}",
-                  kProjectileCastSite[site], source ? "right" : "left", was, name, game::PlayerFrame(origin));
+        REX::INFO("casting: projectile cast via {}, {} hand: origin moved from {} to the {} '{}' at {}",
+                  kProjectileCastSite[site], source ? "right" : "left", was, view, name, game::PlayerFrame(origin));
 }
 
 template <int Site>
@@ -689,7 +703,7 @@ void InstallLaunchFromHand() {
     auto& t = REL::GetTrampoline();
     g_projectile_cast_original[0] = reinterpret_cast<ProjectileCast_t*>(t.write_call<5>(sites[0], &ProjectileCastFromHand<0>));
     g_projectile_cast_original[1] = reinterpret_cast<ProjectileCast_t*>(t.write_call<5>(sites[1], &ProjectileCastFromHand<1>));
-    REX::INFO("casting: the player's hand casts launch from the 3rd-person hand nodes in third person (both cast paths)");
+    REX::INFO("casting: the player's hand casts launch from the hand nodes of the view, 1st or 3rd person (both cast paths)");
 }
 
 }  // namespace

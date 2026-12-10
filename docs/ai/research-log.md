@@ -1247,3 +1247,12 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   right hand, and flies to the target; in games 4-9 it started beside the helmet on the left.
 - Still open: the aimed cast's left-hand fallback itself (which branch gives that point) is not traced; first
   person is not checked; the vtable +0x78 wrap from game 11 never acted and only logs now.
+
+## 2026-12-10 Spell weapon, first person (owner's casts, S2SCombat.dll 248F8A26)
+- Owner: in first person (no hand animations yet) the spell "comes from the middle, maybe slightly to the left".
+- **verified** (log 16:51:30-16:51:41): every first-person cast went through the aimed cast (source 1, first person
+  true), origin left as the game gave it: right -0.08..-0.14 forward +0.33..+0.37 up 1.49-1.73 m, in front of the
+  eye, slightly left of centre. It agrees with what the owner saw.
+- Fix: in first person the origin becomes the hand's node as the caster's own lookup (vtable slot 15, cache +0x1C8
+  cleared first as slot 16 does) finds it in the view's 3D, used only when it is outside the 3rd-person 3D
+  (hand_cast.h hand_launch, unit test launch_moves_to_third_person_hand). Third person unchanged. Not yet run in game.
