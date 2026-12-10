@@ -1067,3 +1067,26 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   its right hand is on screen left, where the burst starts in all three release shots; the release clip sent
   SpellFireRightHand and the right caster fired. **unresolved** until a view from behind: the game fired it itself,
   so S2SCombat did not log the launch node this time.
+
+## 2026-12-10 Spell weapon: the casting glow on the left hand (owner's shot from behind; Ghidra, Starfield.esm)
+- Owner's in-game shot from behind (game 3): the glow sits on the character's LEFT hand while the right hand casts.
+  (Correction of the entry above: the front-view reading 'most likely the right hand' was about the projectile's
+  burst; the glow itself is on the left.)
+- **verified** (S2S Magic Nodes magic_nodes.json): LMag is under L_Wrist, RMag under R_Wrist, both sexes and
+  perspectives. The nodes are not swapped.
+- **verified** (headless Ghidra, Starfiled 44 / Starfield.exe.1, md5 0a73ecdc): the caster's node lookup
+  0x1417455d0 (vtable 0x144ca2c98 +0x78) picks LMag / RMag / the head node by the caster's source byte (+0x254).
+  The other readers of the three BSFixedStrings (0x145e89db0/db8/dc0) are a node-tree walk that skips them
+  (0x1403f1c20) and a head-node user (0x14175d170): no code picks the left magic node by itself.
+- **verified** (Ghidra): Start Charge 0x141757260 = Cast Action (+0x28, 0x141744ff0), sounds (+0xE0 0x1417485a0,
+  0x14175f7b0); 0x141745720 is the weapon-enchantment art; 0x141741010 is ActiveEffect save-game loading. The
+  code that attaches the spell's casting art is **not found yet**.
+- **verified** (MeleeActions.agx): the vanilla CastTarget state our cast states copy has only the enter event
+  BeginCastLeft (removed in ours) and the exit event CastEnd: nothing in the graph puts effects on the left hand.
+- **verified** (Starfield.esm): the test spell ArtifactPowerSolarFlare_Spell 002C5A59 has ETYP 00013F43 =
+  LeftHand (EQUP 00013F42 RightHand, 00013F44 EitherHand, 00013F45 BothHands); effect 002C5A81, casting art
+  ARTO 000C17B5 ArtifactPowerSolarFlareCastingFX_AO (FXAttachNode.nif, particles\powers\solarflarecasting.psfx
+  on its AttachPoint), projectile 002C778A.
+- **supported hypothesis**: the glow is this LeftHand power's casting art, placed on the left hand by the spell's
+  slot (or by an art path that does not ask the casting caster). Test: a copy with ETYP RightHand
+  (stance_plugin MAGIC_TEST_SPELL, S2S_TestSpellRight, not built into the installed plugin yet).
