@@ -245,7 +245,9 @@ void Plugin::NoteHiddenKey() {
     if (ClashActive()) return;                    // a clash holds back attack / block / movement: logged by S2SClash
     if (logged_hidden_ < settings_.log_commands) {
         ++logged_hidden_;
-        REX::INFO("power attack key kept from the game's controls (combo power attack sent by the plugin)");
+        REX::INFO("{}", SpellWeaponDrawn() ? "spell weapon's attack button kept from the game's controls (it casts)"
+                                           : "power attack key kept from the game's controls (combo power attack sent "
+                                             "by the plugin)");
     }
 }
 

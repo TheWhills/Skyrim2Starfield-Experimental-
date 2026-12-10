@@ -1042,3 +1042,14 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   **supported hypothesis**: the first test punched not because the attack in the Relaxed mood was refused.
 - Fix (built, not yet in game): ControlsInput hides PrimaryAttack / left mouse (press, repeats, release) from the
   game's controls while the spell weapon is drawn (Plugin::IsSpellAttackButton / SpellWeaponDrawn).
+
+## 2026-12-10 Spell weapon: attack button kept from the controls, game test (qasmoke, 15:07-15:10)
+- **verified**: three left-mouse casts from the drawn spell weapon: each Charge / Ready / Release taken by the graph,
+  SpellFireRightHand, CastEnd; no AttackStart, weaponSwing or HitFrame, the player stays in place. The first cast
+  started from Skyrim's wide magic stance (shots).
+- **verified (open)**: after the first cast the idle is another pose (legs together, right hand at the chest) and
+  stays so for 18 s and through the next two casts; the mood fell to Relaxed 2 s after CastEnd and the keeper's
+  ReadyStart was taken. Sheathe gives the plain idle; a new draw brings the wide stance back. **unresolved**: which
+  state or clip plays that pose (the cast states' exit, or ReadyStart taken in the post-cast state).
+- The hidden attack button was logged with the power attack's message (once per held frame, up to iLogCommands);
+  it now says so for the spell weapon.
