@@ -312,6 +312,8 @@ spell is a weapon of its own:
   iSyncRelaxReadySneak reads Relaxed (0) or Alert (3), S2SCombat sends ReadyStart (`combat::SpellReadyKeeper`, at most
   every 0.5 s), so the character stays in the magic stance and every cast starts from it (the cast states are an
   upper-body layer over that idle; from the relaxed arms-down idle the cast started from a plain standing pose).
+  The attack button is kept from the game's controls too (Hooks.cpp ControlsInput), not only from the UI: in the
+  second game test the kept Ready stance let the press start Starfield's unarmed punch combo.
 
 Needs the Creation Kit's GenerateAnimInfo run over S2SStances.esm (a new folder; as for the stances) before the clips
 are found. Unresolved until the game test: whether a weapon without a model draws and sheathes cleanly, whether the

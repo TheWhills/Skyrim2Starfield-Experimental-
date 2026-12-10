@@ -93,6 +93,13 @@ public:
     // true: a press of `key` now must not reach the game's own controls (Controller::hides_power_press), in gameplay only
     bool HidesPowerPress(std::uint32_t key);
     std::uint32_t PowerKey() const { return controller_.config().power_key; }
+    // The spell weapon's attack button (PrimaryAttack): while the spell weapon is drawn the game's controls must not
+    // see it (Hooks.cpp ControlsInput; game test 2026-12-10: with only the UI-side answer the press punched).
+    bool IsSpellAttackButton(std::uint32_t key, std::string_view user_event) const {
+        return settings_.enabled && settings_.cast_probe && settings_.spell_attack && !settings_.spell_keyword.empty() &&
+               (user_event == "PrimaryAttack" || key == combat::key_from_mouse(0));
+    }
+    bool SpellWeaponDrawn() const { return spell_weapon_.load() == 1 && weapon_drawn_.load() == 1; }
     void NoteHiddenKey();                   // logged (first iLogCommands): an event kept from the game's controls
     void OnStick(float x, float y);
     void OnAnimEvent(std::string_view tag, std::string_view payload);

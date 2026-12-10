@@ -135,6 +135,7 @@ void PerformInputProcessing(RE::BSInputEventReceiver* a_this, const RE::InputEve
 // Supported, not verified: Fallout 4's PlayerControls is a BSInputEventReceiver that reads attacks this way.
 PerformInputProcessing_t* g_controls_original = nullptr;
 bool g_hiding_power_key = false;                  // a press was hidden: hide its repeats and release too
+bool g_hiding_spell_key = false;                  // the spell weapon's attack press was hidden: its repeats / release too
 
 bool HideFromControls(Plugin& plugin, const RE::InputEvent* e) {
     // While locked on, mouse look and the right stick are kept from the controls so they do not pull the camera off
@@ -154,6 +155,14 @@ bool HideFromControls(Plugin& plugin, const RE::InputEvent* e) {
     const auto key = KeyCode(b);
     // presses and repeats only: a release always goes through, so nothing is left "down" after the clash
     if (b->value != 0.0f && plugin.ClashHidesKey(key, std::string_view(b->strUserEvent))) return true;
+    // The spell weapon drawn: the attack button casts (Plugin::OnButton) and never reaches the game's attack
+    if (plugin.IsSpellAttackButton(key, std::string_view(b->strUserEvent))) {
+        const bool pressed = b->value != 0.0f && b->heldDownSecs == 0.0f;
+        if (pressed) g_hiding_spell_key = plugin.SpellWeaponDrawn();
+        const bool hide = g_hiding_spell_key;
+        if (b->value == 0.0f) g_hiding_spell_key = false;      // released
+        if (hide) return true;
+    }
     if (key == 0 || key != plugin.PowerKey()) return false;
     const bool down = b->value != 0.0f && b->heldDownSecs == 0.0f;
     if (down) g_hiding_power_key = plugin.HidesPowerPress(key);

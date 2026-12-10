@@ -1029,3 +1029,16 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   reads Relaxed or Alert. Owner (2026-12-10): the cast should start from the magic stance, not from standing; with
   the drawn idle kept Ready it does (the cast states layer over the idle). **unresolved** until the next game test.
   Our log shows only events the graph sends out (ReadyStart on the draw), not RelaxedStart coming in.
+
+## 2026-12-10 Spell weapon: the Ready mood kept, game test (qasmoke, 14:42-14:46)
+- **verified**: drawn, the graph's iSyncRelaxReadySneak fell to Relaxed (0) about every 11 s (14:42:47, 14:42:58,
+  14:43:38, ...); each time S2SCombat's ReadyStart was taken, and 8 front shots over 30 s all show Skyrim's magic
+  stance (the arms-down idle of the first test is gone). Sheathed: Vanilla Relaxed idle, arms down (4 shots).
+- **verified (regression)**: from the kept Ready stance the attack button also started the game's unarmed attack
+  (AttackStart, weaponSwing, HitFrame, a two-punch combo that walked the player forward); the cast's Charge move was
+  taken but Ready and Release were refused by the graph, the spell still fired. The = cast key (not an attack) cast
+  cleanly (Charge / Ready / Release taken, SpellFireRightHand). Cause: Plugin::OnButton's answer is only seen by the
+  UI receiver; Hooks.cpp ControlsInput, which feeds the game's controls, hid only the power key and clash keys.
+  **supported hypothesis**: the first test punched not because the attack in the Relaxed mood was refused.
+- Fix (built, not yet in game): ControlsInput hides PrimaryAttack / left mouse (press, repeats, release) from the
+  game's controls while the spell weapon is drawn (Plugin::IsSpellAttackButton / SpellWeaponDrawn).
