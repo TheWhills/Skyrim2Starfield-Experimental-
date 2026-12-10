@@ -1268,3 +1268,14 @@ list melee\s2s_magic\right\*.af first) copied into "S2S AnimInfo". Launched thro
   is drawn low on the right of the screen.
 - **supported hypothesis**: the 1st-person arms are drawn with their own field of view, so the hand node's world
   position does not project where the fist is drawn. Not checked: the FOV settings, or the arms' render camera.
+
+## 2026-12-10 Spell weapon, first person: owner's 16 casts (S2SCombat.dll A35D240B)
+- Owner: in first person the ball "is not coming from the same point each time".
+- **verified** (log 17:07:04-17:07:20, 16 casts, body heading 0 throughout): in the player's frame the start point
+  was the same within 2 cm on 15 casts (1st-person RMag right +0.06..+0.08 forward +0.36..+0.40 up 1.58-1.60),
+  once 21 cm lower (17:07:17, up 1.38). The game's own aimed-cast origin was equally steady (right -0.09..-0.11
+  forward +0.33..+0.36 up 1.59).
+- **supported hypothesis**: the aimed-cast origin is the camera; the 1st-person RMag then sits ~0.17 m right of it
+  and only ~0.04 m in front, beside the head and outside the view (the huge glow at 3221 ms in game 14). The ball
+  first shows where its flight enters the view, which depends on the aim, so it looks like a different start
+  each time. Not checked: the camera position at the fire, or the aim of each cast.
