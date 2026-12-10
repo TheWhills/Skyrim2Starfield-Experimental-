@@ -829,3 +829,29 @@ her trade line but nothing else.
 - **Unresolved:** face_fit cannot fit the Argonians' FaceGen heads (1,219 vertices against the base head's 898 / 996):
   Gulum-Ei, Madesi, Jaree-Ra, Talen-Jei, Wujeeta, Keerava, Teeba-Ei (the beast-race work). Nothing in game yet: tick
   the 18 new plugins in MO2.
+
+## 2026-12-10 Stairs: Starfield's stair helpers, why Skyrim flights got no ramp (Claude)
+Owner: "some stairs are different heights or might not be getting flagged". Read-only probes over the game archives
+(sfbodies + hknpLodShape variant 0 / hknpCompoundShape instances; skyrimnif.collision_bodies; stairramp).
+- Starfield, 1086 meshes named stair / step / ramp: 371 carry a layer-31 helper, 41 have step runs and no helper:
+  **verified**. Helpers lie parallel to the steps (dominant helper face vs atan(rise / run) of the steps under it:
+  median +0.4 degrees, 322 models) at 7.5 - 45 degrees, none steeper (178 at 45): **verified**. New Atlantis lobby
+  helpers pass through the nosings (0.000 - 0.002 m), industrial catwalk helpers 0.06 - 0.07 m above them: **verified**.
+  The helperless flights have 0.2 m rises (305 of 380 risers; up to 0.28 only in test kit meshes): **verified**.
+  Starfield's character controller climbs ~0.2 m steps on its own and not Skyrim's 0.23 - 0.35 m: **supported
+  hypothesis** (with the owner's "runs into each step" before ramps); its step height is not measured.
+- Skyrim, 234 stair / step models with collision, old stairramp: 141 got ramps over 1970 steps: **verified**.
+  - The uphill sign was taken per step from its rectangle angle (modulo pi): parallel steps at 1 and 179 degrees had
+    opposite normals, the chain broke after two steps and the steps after it never started a chain of their own.
+    Detection changed with the model's rotation in 40 models; WHIntCastleHallStair01 and RiftenRWHallStairs01 got no
+    ramp (16 steps once rotated), WRDunIntStairsDown01 4 of 17 steps: **verified** (same mesh at 0 / 30 / 45 / 90 deg).
+  - One plane from the first to the last nosing: on uneven flights tread vertices stood up to 0.26 m above it
+    (RTDockBldTallStairs01; WRIntCastleStairs01 rises 0.27 - 0.41): **verified**. 27 models got ramps over 40 degrees,
+    up to 49.4 (RifRmSmSecondFloorStair01): **verified**.
+  - Treads deeper than 0.70 m were not steps: Dawnguard tower 0.76, Imperial tower outside stairs 0.75 - 0.87:
+    **verified**. Dawnguard's spiral (15 degrees per step) is beyond PARALLEL: **verified**, not handled.
+- New stairramp (same 234 models): 157 models, 2523 steps; 3 still detect a different count when rotated
+  (ImpHallStairs01/02 16 vs 19, MrkArnleifTradingSteps01 22 vs 24); no ramp steeper than 44 degrees; no tread vertex of
+  a ramped step more than 0.035 m above its ramp (before: 26 models over 0.05 m); 206 of 262 ramps within 0.05 m of
+  every nosing, the steepest flights lifted up to 0.63 m at their foot by the slope cap: **verified** (offline
+  measure; walking them in game is not done).

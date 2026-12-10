@@ -45,6 +45,38 @@ def stairs(n=6, rise=0.2, run=0.3, width=1.2, floor=True, landing=True):
     return m
 
 
+def flight(rises, runs, width=1.2, turns=None, floor=True):
+    """Floor (y < 0) and steps going up +y with the given rises and runs (metres); turns: per-step rotation (degrees)
+    of each step about its own centre (masonry laid a little off, or a curving flight)."""
+    m = Mesh()
+    if floor:
+        m.quad((-1.0, -2.0, 0.0), (width + 1.0, -2.0, 0.0), (width + 1.0, 0.0, 0.0), (-1.0, 0.0, 0.0))
+    y = z = 0.0
+    for k, (rise, run) in enumerate(zip(rises, runs)):
+        z += rise
+        s = Mesh()
+        s.box(0.0, y, z - rise, width, y + run, z)
+        deg = turns[k] if turns else 0.0
+        cx, cy = width / 2, y + run / 2
+        c, sn = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        base = len(m.P)
+        m.P += [((x - cx) * c - (yy - cy) * sn + cx, (x - cx) * sn + (yy - cy) * c + cy, zz) for x, yy, zz in s.P]
+        m.T += [(a + base, b + base, d + base) for a, b, d in s.T]
+        y += run
+    return m
+
+
+def tread_above_ramp(m, pts, tris):
+    """Highest tread vertex above the ramp (metres; negative: the ramp is above every tread it covers)."""
+    worst = -1.0
+    for t in S.treads(m.P, m.T):
+        for x, y in t["pts"]:
+            h = z_at(pts, tris, x, y) if tris else None
+            if h is not None and t["z"] > 0.01:
+                worst = max(worst, t["z"] - h)
+    return worst
+
+
 def z_at(pts, tris, x, y):
     """Height of the ramp under (x, y), or None."""
     for t in tris:
@@ -106,6 +138,79 @@ class RampTests(unittest.TestCase):
         _p, tris, rep = S.stair_ramps(m.P, m.T)
         self.assertEqual(sorted(r["steps"] for r in rep), [4, 5])
         self.assertEqual(len(tris), 4)
+
+    def test_steps_laid_alternately_off_axis_stay_one_flight(self):
+        # rectangle angles of 1 and 179 degrees: the same line, opposite normals (a per-step sign broke the chain after
+        # two steps, and the steps after never started their own: Windhelm's / the Ratway's hall stairs got no ramp)
+        m = flight([0.2] * 7, [0.3] * 7, turns=[1, -1, 1, -1, 1, -1, 1])
+        for deg in (0, 30, 90, 180, 271):
+            _p, _t, rep = S.stair_ramps(*vars(m.rotated(deg)).values())
+            self.assertEqual([r["steps"] for r in rep], [7], deg)
+
+    def test_uneven_rises_no_tread_above_the_ramp(self):
+        m = flight([0.2, 0.28, 0.12, 0.27, 0.2, 0.25], [0.3] * 6)     # each step under MAX_SLOPE
+        pts, tris, rep = S.stair_ramps(m.P, m.T)
+        self.assertEqual([r["steps"] for r in rep], [6])
+        self.assertLessEqual(tread_above_ramp(m, pts, tris), 0.011)   # one plane would let 6 cm of steps through
+        self.assertGreater(rep[0]["segments"], 1)                    # it bends with the flight instead of floating
+        self.assertLessEqual(rep[0]["max_lift_m"], 0.01)
+
+    def test_steep_flight_laid_back_to_max_slope(self):
+        m = flight([0.35] * 8, [0.30] * 8)                           # 49 degrees (Riften's second-floor stairs)
+        pts, tris, rep = S.stair_ramps(m.P, m.T)
+        r = rep[0]
+        self.assertAlmostEqual(r["slope_deg"], S.MAX_SLOPE, places=1)
+        self.assertLessEqual(tread_above_ramp(m, pts, tris), 0.001)
+        self.assertEqual((r["from_z_m"], r["to_z_m"]), (0.0, 2.8))    # floor to the top step: the top stays
+        ys = [p[1] for p in pts]
+        self.assertLess(min(ys), -0.30 - 0.1)                       # it starts further out over the floor
+        self.assertGreater(r["max_lift_m"], 0.1)
+
+    def test_deep_treads(self):
+        for run in (0.78, 0.87):                                     # Dawnguard tower 0.76, Imperial tower 0.75-0.87
+            m = flight([0.23] * 6, [run] * 6, width=2.3)
+            self.assertEqual([r["steps"] for r in S.stair_ramps(m.P, m.T)[2]], [6], run)
+
+    def test_strip_at_the_foot_of_a_riser_is_not_a_step(self):
+        m = flight([0.33] * 5, [0.6] * 5, width=3.5, floor=False)
+        m.quad((-1.0, -2.0, -0.33), (4.5, -2.0, -0.33), (4.5, -0.0, -0.33), (-1.0, -0.0, -0.33))
+        m.box(0.5, 0.0, -0.33, 2.5, 0.23, 0.0)                       # front edge in line with the first step's
+        pts, tris, rep = S.stair_ramps(m.P, m.T)
+        self.assertEqual([r["steps"] for r in rep], [5])
+        hs = [z_at(pts, tris, 1.75, y / 10) for y in range(-5, 30)]
+        hs = [h for h in hs if h is not None]
+        self.assertEqual(hs, sorted(hs))                             # never dips
+
+    def test_a_partial_tread_keeps_the_flight(self):
+        # step 3 only on the left, step 5 only on the right (treads in pieces, one piece linked): nothing is shared by
+        # every step, the median step's width is kept (Imperial exterior stairs lost a 7-step flight to the intersection)
+        m = flight([0.2] * 6, [0.3] * 6, width=3.0)
+        for z, keep in ((0.6, (0.0, 1.0)), (1.0, (2.0, 3.0))):
+            tops = {k for k, t in enumerate(m.T) if all(abs(m.P[i][2] - z) < 1e-6 for i in t)}
+            m.T = [t for k, t in enumerate(m.T) if k not in tops]
+            m.quad((keep[0], (z / 0.2 - 1) * 0.3, z), (keep[1], (z / 0.2 - 1) * 0.3, z),
+                   (keep[1], z / 0.2 * 0.3, z), (keep[0], z / 0.2 * 0.3, z))
+        _p, _t, rep = S.stair_ramps(m.P, m.T)
+        self.assertEqual([r["steps"] for r in rep], [6])
+        self.assertAlmostEqual(rep[0]["width_m"], 3.0)
+
+    def test_gently_curving_flight(self):
+        m = flight([0.2] * 8, [0.35] * 8, width=2.0, turns=[3 * k for k in range(8)])
+        pts, tris, rep = S.stair_ramps(m.P, m.T)
+        self.assertTrue(rep)
+        self.assertLessEqual(tread_above_ramp(m, pts, tris), 0.011)
+
+    def test_ramp_profile(self):
+        prof = S.ramp_profile([(0.0, 0.0), (1.0, 0.5), (1.5, 2.0), (2.5, 2.4), (3.5, 2.3)], max_slope=45.0, tol=0.0)
+        f = lambda d: S._height(prof, d)                             # noqa: E731
+        for d, z in [(1.0, 0.5), (1.5, 2.0), (2.5, 2.4), (3.5, 2.3)]:
+            self.assertGreaterEqual(f(d), z - 1e-9)                  # nowhere under a nosing
+        for a, b in zip(prof, prof[1:]):
+            self.assertLessEqual(b[1] - a[1], (b[0] - a[0]) + 1e-9)  # nowhere steeper than 45
+            self.assertGreaterEqual(b[1], a[1])                      # never down
+        self.assertEqual(prof[0][1], 0.0)
+        self.assertLess(prof[0][0], 0.0)                             # laid back: starts before the first point
+        self.assertEqual(S.ramp_profile([(0, 0), (1, 0.5), (2, 1.0), (3, 1.5)]), [(0, 0), (3, 1.5)])   # one plane
 
     def test_min_rect(self):
         ang, length, depth, centre = S.min_rect([(0, 0), (2, 0), (2, 0.5), (0, 0.5), (1, 0.25)])
