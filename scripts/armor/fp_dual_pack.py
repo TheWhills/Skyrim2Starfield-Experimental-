@@ -57,8 +57,11 @@ HAND_SMOOTH = 2.0
 # The wrist steady, the arm swinging (retarget.steady_wrist; owner, game 28: "it just needs to follow through on that
 # swing without tilting the wrist weird"): each wrist's joint within 20 deg of the clip's first frame, turning at most
 # 6 deg a frame (the left swing turned it 39 deg in one frame on screen, the power attack 33)
-WRIST_HOLD = 20.0
-WRIST_RATE = 6.0
+# Owner after game 30 (20 / 6): "the sword isn't really swing it's mostly the arm now": 45 / 10 lets the wrist take
+# part in the swing (left swing blade turn on screen 354 -> 412 deg, game 27 499) without game 27's snap (43 deg in a
+# frame -> 11) or bend-back (85 deg -> 50)
+WRIST_HOLD = 45.0
+WRIST_RATE = 10.0
 VIEW_BACK = 0.33
 VIEW_UP = 0.0
 VIEW_FOV = None

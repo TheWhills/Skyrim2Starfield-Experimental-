@@ -1854,3 +1854,8 @@ rescue axe, the combo filmed ~55 ms apart (fp_dual14; g30_left_swing_vs_g27.png,
   by the arm; game 27's bend-back of the wrist with the axe dropping behind the hand (3210-3266 ms) is gone. Right
   swing (1714-2316 ms): one grip, the cutlass carried from the right up and out at the top left.
 - Log: only the startup "Failed to dispatch message to all listeners"; left axe moved to L_Wrist ok.
+- Owner after game 30: "the sword isn't really swing it's mostly the arm now". The 20 deg hold took the wrist out of
+  the swing. Offline (scratchpad swing_opts.py; blade turn summed over the frames on screen, wrist step = largest
+  joint turn in one frame, bend = most wrist bend): left swing game 27 499 / 43 / 85, 20-6 354 / 7 / 37, 45-10
+  412 / 11 / 50; power attack left 580 / 29 / 79, 386 / 5 / 44, 459 / 11 / 62. fp_dual_pack WRIST_HOLD 45,
+  WRIST_RATE 10 (clips15). Not yet seen in game.
