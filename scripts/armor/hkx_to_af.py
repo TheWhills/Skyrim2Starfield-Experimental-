@@ -346,6 +346,8 @@ def main(argv=None):
                     help="1st-person clips: both games' 1st-person skeletons by default (skeleton_sources) and the "
                          "wrists placed against the camera bone as Skyrim has them (retarget.camera_anchor); no foot "
                          "planting")
+    ap.add_argument("--fist-from", metavar="CLIP",
+                    help="hold every clip's finger bones at this Skyrim clip's first frame (retarget.hold_pose)")
     ap.add_argument("--follow-forearm", action="store_true",
                     help="first person: camera_anchor puts the elbow so the forearm points as Skyrim's does")
     ap.add_argument("--wrist-roll-max", type=float, default=None, metavar="DEG",
@@ -464,6 +466,10 @@ def main(argv=None):
         for d, _ds, fns in os.walk(a.clip_dir):
             clips += [(os.path.join(d, f), None, None) for f in sorted(fns) if f.lower().endswith(".hkx")]
     props = parse_props(a.prop)
+    fist = None
+    if a.fist_from:                              # the fingers held as this clip's first frame has them
+        fist = retarget.finger_pose(skyrimhkx.decode_clip(read_any(a.fist_from, sky), sk.names))
+        print(f"fingers held at {a.fist_from} frame 0: {len(fist)} bones")
     omit = tuple(b for b in skeletonmap.NOT_ANIMATED if b not in props.values())
     if a.weapon_in_hand:                       # melee clips: these follow the weapon, as in vanilla combat clips
         omit = tuple(b for b in omit if b not in skeletonmap.WEAPON_FOLLOWERS)
@@ -504,6 +510,9 @@ def main(argv=None):
                     report.append(row)
                     continue
                 raise
+            if fist is not None:
+                clip = retarget.hold_pose(clip, fist)
+                row["fingers_held"] = len(fist)
             if a.upright_body:
                 clip = retarget.upright_body(clip, sk)
                 row["upright_body"] = len(clip["upright_bones"])

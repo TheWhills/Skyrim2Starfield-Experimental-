@@ -1001,9 +1001,34 @@ def skyrim_locals(clip: dict, sk: Rig):
         if i is None:
             continue
         tr = clip["tracks"][k]
-        lt[:, i, :] = [f[0] for f in tr]
+        lt[:, i, :] = [sk.t[i] if f[0] is None else f[0] for f in tr]
         lq[:, i, :] = [f[1] for f in tr]
     return lt, lq
+
+
+def hold_pose(clip: dict, pose: Dict[str, tuple]) -> dict:
+    """The clip with the bones of `pose` ({Skyrim bone: local rotation}) held at that rotation on every frame (their
+    translations kept); bones the clip does not key are added. Why (owner, game 24: "Look at the grip"): Skyrim's
+    1hm_attackright keeps its empty left hand open (fingertips 4.8 cm off the dual idle's fist the whole clip), and
+    dw1hm1hm_attackright starts from it, so the left fist held the axe half open; in the dual pack both hands always
+    hold a weapon, so their fingers keep the dual idle's fists."""
+    bones = list(clip["bones"])
+    tracks = [list(t) for t in clip["tracks"]]
+    F = clip["frames"]
+    for name, q in pose.items():
+        q = tuple(float(x) for x in q)
+        if name in bones:
+            k = bones.index(name)
+            tracks[k] = [(f[0], q, f[2]) for f in tracks[k]]
+        else:                                   # not keyed: added, at the rig's rest translation (skyrim_locals)
+            bones.append(name)
+            tracks.append([(None, q, (1.0, 1.0, 1.0))] * F)
+    return dict(clip, bones=bones, tracks=tracks)
+
+
+def finger_pose(clip: dict, frame: int = 0, word: str = "Finger") -> Dict[str, tuple]:
+    """{bone: local rotation} of the clip's finger bones (names holding `word`) at `frame`."""
+    return {n: tuple(clip["tracks"][k][frame][1]) for k, n in enumerate(clip["bones"]) if word in n}
 
 
 UPRIGHT_BODY = ("COM", "Pelvis", "Spine", "Thigh", "Calf", "Foot", "Toe")

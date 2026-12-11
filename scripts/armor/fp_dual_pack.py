@@ -31,6 +31,9 @@ sys.path.insert(0, HERE)
 import stance_plugin  # noqa: E402
 
 SKY_FP = "meshes\\actors\\character\\_1stperson\\animations"
+# Both hands always hold a weapon: every clip's fingers are held at this clip's first frame (two fists). Owner, game
+# 24 ("Look at the grip"): 1hm_attackright's empty Skyrim left hand left the left fist half open round the axe.
+FIST_FROM = "dw1hm1hmidle"
 # The most roll a wrist keeps about its forearm (degrees); the rest turns the forearm (retarget.forearm_takes_roll).
 # Owner, game 22: the left wrist looked twisted (-70 deg roll in the idle, -97 in the left swing; vanilla left -15..+18).
 WRIST_ROLL_MAX = 30.0
@@ -131,7 +134,8 @@ def main(argv=None):
         rc = hkx_to_af.main(rest + ["--calumi", a.calumi, "--skyrim-data", a.skyrim_data, "--starfield-data",
                                     a.starfield_data, "--out", tmp, "--first-person", "--weapon-in-hand",
                                     "--left-weapon", "--no-root-motion", "--view-back", str(VIEW_BACK),
-                                    "--wrist-roll-max", str(WRIST_ROLL_MAX), "--follow-forearm"] + [x for s in specs for x in ("--replace", s)])
+                                    "--wrist-roll-max", str(WRIST_ROLL_MAX), "--follow-forearm",
+                                    "--fist-from", f"{SKY_FP}\\{FIST_FROM}.hkx"] + [x for s in specs for x in ("--replace", s)])
         for fn in ("report.json",):
             if os.path.exists(os.path.join(tmp, fn)):
                 shutil.copy(os.path.join(tmp, fn), os.path.join(out, "fp_dual_report.json"))

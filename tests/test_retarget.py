@@ -752,6 +752,30 @@ class RetargetTests(unittest.TestCase):
             np.testing.assert_allclose(got, [want4[0], want4[2], -want4[1]], atol=1e-6)
             self.assertAlmostEqual(abs(float(np.dot(wq4[f, w], wq0[f, w]))), 1.0, places=9)   # hand rotation kept
 
+    def test_hold_pose_keeps_the_fingers_closed_every_frame(self):
+        """Owner, game 24 ("Look at the grip"): Skyrim's 1hm_attackright keeps its empty left hand open, so the left
+        fist held the axe half open. hold_pose holds the finger bones at the fist on every frame, keeps their
+        translations and the other bones, and adds a finger the clip does not key (at the rest translation)."""
+        fist = qaxis((0, 1, 0), 80)
+        sk = R.Rig(["NPC Root [Root]", "NPC L Finger11 [LF11]", "NPC L Finger21 [LF21]"], [-1, 0, 0],
+                   [(0, 0, 0), (1, 0, 0), (1, 1, 0)], [I, I, I])
+        ref = {"frames": 1, "bones": sk.names[:2], "tracks": [[((0, 0, 0), I, (1, 1, 1))], [((1, 0, 0), fist, (1, 1, 1))]]}
+        pose = R.finger_pose(ref)
+        self.assertEqual(list(pose), ["NPC L Finger11 [LF11]"])
+        pose["NPC L Finger21 [LF21]"] = fist
+        open_q = qaxis((0, 1, 0), 5)
+        clip = {"frames": 2, "fps": 30.0, "bones": sk.names[:2],
+                "tracks": [[((0, 0, 0), qaxis((0, 0, 1), f * 10), (1, 1, 1)) for f in range(2)],
+                           [((1.2, 0, 0), open_q, (1, 1, 1))] * 2]}
+        held = R.hold_pose(clip, pose)
+        lt, lq = R.skyrim_locals(held, sk)
+        for b in ("NPC L Finger11 [LF11]", "NPC L Finger21 [LF21]"):
+            i = sk.index[b]
+            np.testing.assert_allclose(lq[:, i], np.broadcast_to(fist, (2, 4)), atol=1e-12)
+        np.testing.assert_allclose(lt[:, sk.index["NPC L Finger11 [LF11]"]], [[1.2, 0, 0]] * 2)       # kept
+        np.testing.assert_allclose(lt[:, sk.index["NPC L Finger21 [LF21]"]], [[1, 1, 0]] * 2)         # rest
+        np.testing.assert_allclose(lq[1, 0], qaxis((0, 0, 1), 10), atol=1e-12)                       # untouched
+
     def test_limit_wrist_bend_cuts_only_the_excess(self):
         """With the forearm following Skyrim's (game 23), the wrist keeps Skyrim's aim and only bends past
         FP_WRIST_BEND_MAX_DEG are cut: to the limit, in the same direction, the roll kept; smaller bends untouched."""
