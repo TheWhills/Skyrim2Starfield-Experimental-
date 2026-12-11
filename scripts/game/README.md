@@ -1,4 +1,4 @@
-﻿# In-game test tools (Windows)
+# In-game test tools (Windows)
 
 Drive a running Starfield from scripts to test converted content, without keyboard macros or mods.
 
