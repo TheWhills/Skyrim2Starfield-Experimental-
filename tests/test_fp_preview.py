@@ -71,5 +71,48 @@ class PoseAndView(unittest.TestCase):
         self.assertGreater(cols.mean(), 80)                                        # the right half
 
 
+class Mirror(unittest.TestCase):
+    def rig(self):
+        # a symmetric body: Root > C_Chest > R_/L_Clavicle > R_/L_Wrist, weapons on the chest; the left side's rest is
+        # the right side's reflected and turned 180 deg about its z (as in Starfield's 1st-person skeleton)
+        flip = [0.0, 0.0, 1.0, 0.0]
+        rq = zq(30)
+        lq = R.qmul(np.array(rq) * [1, -1, -1, 1], flip)
+        names = ["Root", "C_Chest", "R_Clavicle", "R_Wrist", "L_Clavicle", "L_Wrist", "WEAPON", "WeaponLeft"]
+        parents = [-1, 0, 1, 2, 1, 4, 1, 1]
+        t = [[0, 0, 0], [0, 0, 1.4], [0.2, 0, 0], [0.3, 0, 0], [-0.2, 0, 0], [-0.3, 0, 0], [0.4, 0.3, 0], [-0.4, 0.3, 0]]
+        q = [I, I, rq, I, list(lq), I, I, list(R.qmul(np.array(I) * [1, -1, -1, 1], flip))]
+        return R.Rig(names, parents, t, q)
+
+    def test_the_left_wrist_does_what_the_right_did_reflected_and_round_trips(self):
+        sf = self.rig()
+        lt = np.repeat(sf.t[None], 2, axis=0)
+        lq = np.repeat(sf.q[None], 2, axis=0)
+        lq[1, sf.index["R_Clavicle"]] = R.qmul(sf.q[sf.index["R_Clavicle"]], zq(40))      # the right arm swings
+        mt, mq = P.mirror_pose(sf, lt, lq)
+        w0 = sf.fk(lt, lq)[0]
+        w1 = sf.fk(mt, mq)[0]
+        r, l = sf.index["R_Wrist"], sf.index["L_Wrist"]
+        np.testing.assert_allclose(w1[1, l], w0[1, r] * [-1, 1, 1], atol=1e-9)
+        np.testing.assert_allclose(w1[1, r], w0[1, l] * [-1, 1, 1], atol=1e-9)        # the still arm stays still
+        bt, bq = P.mirror_pose(sf, mt, mq)
+        np.testing.assert_allclose(sf.fk(bt, bq)[0], w0, atol=1e-9)
+
+    def test_hold_side_keeps_the_right_arm_and_weapon_at_the_held_first_frame(self):
+        sf = self.rig()
+        lt = np.repeat(sf.t[None], 3, axis=0)
+        lq = np.repeat(sf.q[None], 3, axis=0)
+        lq[:, sf.index["R_Clavicle"]] = [zq(10 * f) for f in range(3)]
+        ht, hq = lt.copy(), lq.copy()
+        hq[:, sf.index["R_Clavicle"]] = zq(77)
+        out_t, out_q = P.hold_side(sf, lt, lq, ht, hq, "R")
+        np.testing.assert_allclose(out_q[:, sf.index["R_Clavicle"]], [zq(77)] * 3)
+        np.testing.assert_allclose(out_q[:, sf.index["L_Clavicle"]], lq[:, sf.index["L_Clavicle"]])
+
+    def test_mirror_names(self):
+        self.assertEqual([P.mirror_name(n) for n in ("R_Wrist", "L_Index1", "WEAPON", "WeaponLeft", "C_Chest")],
+                         ["L_Wrist", "R_Index1", "WeaponLeft", "WEAPON", "C_Chest"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -63,9 +63,11 @@ def dense_track(keys, frames, rest, rotation):
     return out
 
 
-def pose_from_readback(rb, sf):
+def pose_from_readback(rb, sf, rig=None):
     """(lt, lq) per frame on the rig `sf` from af_writer.read_back(absolute=True) output; bones matched by name
-    ignoring case."""
+    ignoring case. rig (af_writer.load_rig): the .rig the clip was read against; a bone whose rest there differs from
+    the skeleton's keeps its motion relative to rest (Starfield's 1st-person .rig rests Camera 90 deg off the
+    skeleton.nif's; vanilla clips key Camera, ours do not, so without this their view turns 90 deg)."""
     F = int(rb["frames"])
     lt = np.repeat(sf.t[None], F, axis=0).astype(float)
     lq = np.repeat(sf.q[None], F, axis=0).astype(float)
@@ -74,9 +76,63 @@ def pose_from_readback(rb, sf):
         i = by_lower.get(name.lower())
         if i is None:
             continue
-        lq[:, i] = dense_track(rb["rotations"].get(name, []), F, sf.q[i], True)
-        lt[:, i] = dense_track(rb["translations"].get(name, []), F, sf.t[i], False)
+        rq, rt = sf.q[i], sf.t[i]
+        if rig is not None:
+            k = {n.lower(): j for j, n in enumerate(rig["names"])}.get(name.lower())
+            if k is not None:
+                rq, rt = np.asarray(rig["q"][k], float), np.asarray(rig["t"][k], float)
+        q = dense_track(rb["rotations"].get(name, []), F, rq, True)
+        lq[:, i] = R.qmul(np.broadcast_to(R.qmul(sf.q[i], R.qinv(rq)), (F, 4)), q)    # onto the skeleton's rest
+        lt[:, i] = dense_track(rb["translations"].get(name, []), F, rt, False) - rt + sf.t[i]
     return lt, lq
+
+
+def mirror_name(n):
+    """The other side's bone: R_x <-> L_x, WEAPON <-> WeaponLeft; centre bones are their own mirror."""
+    if n.startswith("R_"):
+        return "L_" + n[2:]
+    if n.startswith("L_"):
+        return "R_" + n[2:]
+    return {"WEAPON": "WeaponLeft", "WeaponLeft": "WEAPON"}.get(n, n)
+
+
+def mirror_pose(sf, lt, lq):
+    """The clip mirrored left for right across the body's x = 0 plane (owner 2026-12-11: "look at Starfield's normal
+    melee swing and build one for the left hand"). Each bone takes its mirror bone's world motion away from rest,
+    reflected (a rotation's reflection across x = 0 is (x, -y, -z, w)), on its own rest; positions are reflected.
+    Needs a skeleton whose sides mirror at rest (Starfield's 1st-person one does: positions to 1 mm, rest rotations
+    one fixed turn apart). Returns local (lt, lq)."""
+    F, B = lq.shape[:2]
+    wt, wq = sf.fk(lt, lq)
+    rt, rq = sf.rest_world()
+    flip = np.array([1.0, -1.0, -1.0, 1.0])
+    nwt, nwq = np.empty_like(wt), np.empty_like(wq)
+    for i, n in enumerate(sf.names):
+        j = sf.index.get(mirror_name(n), i)
+        delta = R.qmul(wq[:, j], np.broadcast_to(R.qinv(rq[j]), (F, 4))) * flip
+        nwq[:, i] = R.qmul(delta, np.broadcast_to(rq[i], (F, 4)))
+        nwt[:, i] = wt[:, j] * np.array([-1.0, 1.0, 1.0])
+    out_t, out_q = lt.copy(), lq.copy()
+    for i, pi in enumerate(sf.parents):
+        if pi < 0:
+            out_t[:, i], out_q[:, i] = nwt[:, i], nwq[:, i]
+            continue
+        inv = R.qinv(nwq[:, pi])
+        out_q[:, i] = R.qmul(inv, nwq[:, i])
+        out_t[:, i] = R.qrot(inv, nwt[:, i] - nwt[:, pi])
+    return out_t, out_q
+
+
+def hold_side(sf, lt, lq, ht, hq, side="R"):
+    """lt/lq with one arm (side's chain from the clavicle down, and its weapon node) replaced by the pose (ht, hq) at
+    its first frame: the other hand keeps a steady grip while this one swings."""
+    keep = [i for i, n in enumerate(sf.names) if n.startswith(side + "_") and not n.startswith(side + "_Thigh")
+            and not any(k in n for k in ("Thigh", "Calf", "Foot", "Toe", "Knee", "Butt", "Eye"))]
+    keep.append(sf.index["WEAPON" if side == "R" else "WeaponLeft"])
+    out_t, out_q = lt.copy(), lq.copy()
+    out_t[:, keep] = ht[0, keep]
+    out_q[:, keep] = hq[0, keep]
+    return out_t, out_q
 
 
 def camera_space(sf, wt, wq, cam="Camera"):
@@ -169,36 +225,54 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--calumi", required=True)
     ap.add_argument("--starfield-data", required=True)
-    ap.add_argument("--build", action="append", required=True, help="label=folder holding the built .af files")
+    ap.add_argument("--build", action="append", required=True,
+                    help="label=folder holding the built .af files; label=folder|mirror mirrors them left for "
+                         "right; a trailing #Clip plays that clip in this column")
     ap.add_argument("--clip", action="append", required=True, help="clip name, e.g. MeleeAttack_B")
     ap.add_argument("--out", required=True, help="the GIF; a contact sheet PNG goes beside it")
     ap.add_argument("--size", default="480x270")
     ap.add_argument("--slow", type=float, default=2.0, help="playback slowed this many times")
+    ap.add_argument("--hold-right", help="a clip (.af) whose first frame the right arm holds in mirrored builds")
+    ap.add_argument("--no-left-weapon", action="store_true", help="hide WeaponLeft (vanilla one-handed clips move it too)")
     a = ap.parse_args(argv)
     from PIL import Image
     import hkx_to_af
     from fo4sf import af_writer
     w, h = (int(x) for x in a.size.lower().split("x"))
+    global WEAPONS
+    if a.no_left_weapon:
+        WEAPONS = tuple(x for x in WEAPONS if x[0] != "WeaponLeft")
     _sky, sf_rx, rig_rx = hkx_to_af.skeleton_sources(True)
     _n, nif_data = hkx_to_af.starfield_find(a.starfield_data, sf_rx)
     sf = R.rig_from_nif(nif_data)
     _n, rig_data = hkx_to_af.starfield_find(a.starfield_data, rig_rx, ("starfield - animations",))
     builds = [b.split("=", 1) for b in a.build]
+    hold = None
     rows = []
     with tempfile.TemporaryDirectory() as tmp:
         rig_path = os.path.join(tmp, "skeleton.rig")
         with open(rig_path, "wb") as fh:
             fh.write(rig_data)
+        rig = af_writer.load_rig(a.calumi, rig_path)
         for clip in a.clip:
             cols = []
             for label, folder in builds:
-                path = find_clip(folder, clip)
+                folder, _, own_clip = folder.partition("#")         # label=folder#Clip: this column plays Clip
+                mirror = folder.endswith("|mirror")
+                folder = folder[:-len("|mirror")] if mirror else folder
+                path = find_clip(folder, own_clip or clip)
                 if path is None:
                     print(f"{label}: no {clip}.af in {folder}")
                     cols.append(None)
                     continue
-                lt, lq = pose_from_readback(af_writer.read_back(a.calumi, path, rig_path), sf)
-                cols.append(clip_frames(sf, lt, lq, w, h, f"{label} - {clip}"))
+                lt, lq = pose_from_readback(af_writer.read_back(a.calumi, path, rig_path), sf, rig)
+                if mirror:
+                    lt, lq = mirror_pose(sf, lt, lq)
+                    if a.hold_right:
+                        if hold is None:
+                            hold = pose_from_readback(af_writer.read_back(a.calumi, a.hold_right, rig_path), sf, rig)
+                        lt, lq = hold_side(sf, lt, lq, *hold, side="R")
+                cols.append(clip_frames(sf, lt, lq, w, h, f"{label} - {own_clip or clip}"))
             n = max(len(c) for c in cols if c)
             for f in range(n):
                 row = Image.new("RGB", (w * len(cols), h), (0, 0, 0))

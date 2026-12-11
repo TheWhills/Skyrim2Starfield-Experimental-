@@ -1882,3 +1882,17 @@ the two weapon nodes (a line along each node's +Z) from the Camera bone at 85 de
 - Found on the way: the .af names the right weapon node "Weapon", the skeleton "WEAPON"; the preview matches names
   ignoring case.
 - Limits: no skin or weapon models, no blending between clips, the clip's own frame timing only.
+
+## 2026-12-11 Starfield's own 1st-person melee swings, mirrored to the left hand (preview only)
+Owner: "we may just have to look at starfields normal melee swing and build one for the left hand".
+- **verified** (CALUMI load_rig vs skeleton.nif): Starfield's 1st-person skeleton.rig rests Camera at
+  (0.707, 0, 0, 0.707), the 1st-person skeleton.nif at (0.5, 0.5, 0.5, 0.5); every other bone checked agrees. Vanilla
+  clips key Camera, ours do not, so the preview now moves every key onto the nif's rest (else vanilla views turn 90 deg).
+- **verified** (nif rest pose): the 1st-person skeleton mirrors across world x = 0: L_/R_ positions match to 1 mm, rest
+  rotations one fixed 180 deg turn about local z apart; WEAPON / WeaponLeft the same. fp_preview.mirror_pose mirrors a
+  clip exactly (mirrored twice: 1e-5 m off).
+- **verified** (preview): vanilla onehanded/ and onehanded/sword/ MeleeAttack_A/B/C play with the blade in the right
+  fist (sword A and C diagonal chops, B a flat sweep); the vanilla left hand stays open and reaches to the middle in A.
+  Mirrored with the right arm held at our dual idle, the left fist does the same swings opposite
+  (left_swing_options.gif). Vanilla clips also key the unused WeaponLeft.
+- **unresolved**: how they look in game; nothing built or installed from them.
