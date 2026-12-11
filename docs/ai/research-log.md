@@ -1845,3 +1845,12 @@ rescue axe, the combo filmed ~57 ms apart (fp_dual13; g29_swings_before_after.pn
   (clips14; all 21 report view_back 0.33, view_fov None). Offline with that view, largest wrist turn in one frame on
   screen, before -> after: left swing 43 -> 7, right swing 21 -> 7, power attack 38 -> 7, power forward 19 -> 7,
   stab 10 -> 5; idle unchanged. The measured fit stays in retarget (view_up / view_fov) but is unused.
+
+## 2026-12-11 Game 30: game 27's view with the steady wrist (owner: "Yes")
+clips14 (f0bb062c) installed (backup C:\Modding\work\s2s\backup_fp_dual_clips13_1829); qasmoke, bare arms, cutlass +
+rescue axe, the combo filmed ~55 ms apart (fp_dual14; g30_left_swing_vs_g27.png, g30_right_swing_all_frames.png).
+- **verified** (in game): the idle is game 27's again (both fists at the bottom edge, both weapons upright). Left
+  swing (2953-3286 ms): one grip from the top left to the right edge, the axe carried up-left -> upright -> up-right
+  by the arm; game 27's bend-back of the wrist with the axe dropping behind the hand (3210-3266 ms) is gone. Right
+  swing (1714-2316 ms): one grip, the cutlass carried from the right up and out at the top left.
+- Log: only the startup "Failed to dispatch message to all listeners"; left axe moved to L_Wrist ok.
