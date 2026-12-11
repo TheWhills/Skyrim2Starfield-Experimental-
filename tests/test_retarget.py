@@ -681,6 +681,23 @@ class RetargetTests(unittest.TestCase):
         bare = R.Rig(["Root", "R_Biceps"], [-1, 0], [(0, 0, 0), (0, 0, 1)], [I, I])
         t3, q3, none = R.camera_anchor(sk, bare, bare.t[None], bare.q[None], wt_sk[:1], wq_sk[:1], unit)
         self.assertIsNone(none)
+        # view_back (owner's Skyrim shot, 2026-12-11): the wrist on the line of sight from a point 0.1 m behind the
+        # camera through Skyrim's hand, at the hand's own distance from the camera
+        long = R.Rig(sf.names, sf.parents, [tuple(x) for x in sf.t[:3]] + [(0.36, 0, 0), (0.33, 0, 0), (0.08, 0, 0)],
+                     [tuple(x) for x in sf.q])                           # an arm that reaches the moved wrist
+        lt, lq = np.repeat(long.t[None], F, 0), np.repeat(long.q[None], F, 0)
+        _wt0, wq0 = long.fk(lt, lq)
+        lt4, lq4, rep4 = R.camera_anchor(sk, long, lt, lq, wt_sk, wq_sk, unit, view_back=0.1,
+                                         arms=(("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),))
+        self.assertEqual((rep4["view_back_m"], rep4["wrists"]["R_Wrist"]["after_m"]), (0.1, 0.0))
+        wt4, wq4 = long.fk(lt4, lq4)
+        for f in range(F):
+            want = (wt_sk[f, 3] - wt_sk[f, 1]) * unit * scale
+            ray = want + np.array([0.0, 0.1, 0.0])
+            want4 = ray / np.linalg.norm(ray) * np.linalg.norm(want)
+            got = R.qrot(R.qinv(wq4[f, c]), wt4[f, w] - wt4[f, c])
+            np.testing.assert_allclose(got, [want4[0], want4[2], -want4[1]], atol=1e-6)
+            self.assertAlmostEqual(abs(float(np.dot(wq4[f, w], wq0[f, w]))), 1.0, places=9)   # hand rotation kept
 
     def test_ease_out_settles_on_last_pose(self):
         F = 12

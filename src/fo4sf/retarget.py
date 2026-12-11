@@ -240,13 +240,21 @@ FIRST_PERSON_ARMS = (("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),
 
 
 def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYRIM_M_PER_UNIT,
-                  cameras=FIRST_PERSON_CAMERAS, arms=FIRST_PERSON_ARMS):
+                  cameras=FIRST_PERSON_CAMERAS, arms=FIRST_PERSON_ARMS, view_back: float = 0.0):
     """First-person locals with each wrist put where Skyrim's hand sits relative to Skyrim's 1st-person camera bone,
     scaled by the two cameras' rest heights, by two-bone IK on the arm (the hand keeps its world rotation). The plain
     retarget keeps Starfield's arm and spine lengths, which moved Skyrim's ready hand ~5 cm down, 6 cm in and 4 cm
     nearer the camera (measured 2026-12-10 on mrh_readyloop), and the wrist below a 16:9 screen's edge.
     The two cameras' rest frames are matched (both skeletons face +Y with +Z up), so a hand ahead of Skyrim's camera is
-    ahead of Starfield's. Returns (lt, lq, {wrist: {"before_m", "after_m"}} or None without the camera bones)."""
+    ahead of Starfield's. Returns (lt, lq, {wrist: {"before_m", "after_m"}} or None without the camera bones).
+
+    view_back (metres, Starfield scale): Skyrim's view point sits that far behind its camera bone; each wrist is put on
+    the line of sight from that point, at its own distance from the camera bone, so it shows where Skyrim shows it.
+    Why (2026-12-11, owner's Skyrim dual-wield shot): Skyrim's dw1hm1hmidle has the hands 0.29 m ahead of and 0.29 m
+    below Camera1st (45 deg down), yet its fists show at the bottom edge of the screen; both fists' screen places fit
+    a view point 0.31-0.35 m behind Camera1st (an arms FOV would need ~125 deg). At the full 0.7 m Starfield's
+    first-person arm (0.51 m reach) cannot get there, so the hand keeps its distance and moves along the ray: same screen
+    place and look (the hand keeps its world rotation, seen along the same direction), drawn larger."""
     ck, cf = cameras
     if ck not in sk.index or cf not in sf.index:
         return lt, lq, None
@@ -264,12 +272,16 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
         wt, wq = sf.fk(lt, lq)
         rel = qrot(qinv(wq_sk[:, ik]), wt_sk[:, sk.index[hand]] - wt_sk[:, ik]) * (unit * scale)  # Skyrim camera
         rel_rest = qrot(np.broadcast_to(rq_sk[ik], (F, 4)), rel)                                 # the rest frame
+        if view_back:
+            dist = np.linalg.norm(rel_rest, axis=-1, keepdims=True)
+            ray = rel_rest + np.array([0.0, view_back, 0.0])     # from the point behind (+Y ahead in the rest frame)
+            rel_rest = ray / np.maximum(np.linalg.norm(ray, axis=-1, keepdims=True), 1e-9) * dist
         to_cam = qmul(wq[:, jc], np.broadcast_to(qinv(rq_sf[jc]), (F, 4)))
         target = wt[:, jc] + qrot(to_cam, rel_rest)
         before = float(np.max(np.linalg.norm(wt[:, sf.index[end]] - target, axis=-1)))
         lt, lq, left = two_bone_ik(sf, lt, lq, upper, lower, end, target)
         report[end] = {"before_m": round(before, 4), "after_m": round(float(np.max(left)), 4)}
-    return lt, lq, {"scale": round(scale, 4), "wrists": report}
+    return lt, lq, {"scale": round(scale, 4), "view_back_m": view_back, "wrists": report}
 
 
 def _smooth(x):
@@ -924,7 +936,7 @@ def upright_body(clip: dict, sk: Rig, bones=None, still=("Neck", "Head"), chest=
 def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weapon_in_hand: bool = False,
              left_weapon: bool = False, two_hand_grip: bool = False, body_profiles: Optional[Dict] = None,
              shoulder_offsets: Optional[Dict] = None, props: Optional[Dict[str, str]] = None,
-             look_ahead_deg: float = 0.0, first_person: bool = False) -> Dict:
+             look_ahead_deg: float = 0.0, first_person: bool = False, view_back: float = 0.0) -> Dict:
     """{"bones", "parents", "fps", "frames", "t" (F, B, 3) metres, "q" (F, B, 4), "world_t" (F, B, 3)} on sf.
 
     The weapon always sits in the fist at the vanilla grip (skeletonmap.GRIP). weapon_in_hand: also turn the gripping
@@ -941,7 +953,8 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     shoulder_offsets ({side: body-frame quaternion}, shoulder_calibration): clavicles turned so the shoulders sit as
     Starfield's own clips have them (apply_shoulder_offsets); before the contacts, which then see the moved arms.
     first_person (1st-person skeletons on both sides): the wrists placed against the camera bone as Skyrim has them
-    (camera_anchor), last; what hangs against a hand (weapon, hand IK targets) follows."""
+    (camera_anchor; view_back: Skyrim's view point that far behind it), last; what hangs against a hand (weapon, hand
+    IK targets) follows."""
     lt, lq = skyrim_locals(clip, sk)
     wt_sk, wq_sk = sk.fk(lt, lq)
     rt_sk, rq_sk = sk.rest_world()
@@ -1141,7 +1154,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     camera_report = None
     if first_person:
         before = sf.fk(out_t, out_q)
-        out_t, out_q, camera_report = camera_anchor(sk, sf, out_t, out_q, wt_sk, wq_sk, unit)
+        out_t, out_q, camera_report = camera_anchor(sk, sf, out_t, out_q, wt_sk, wq_sk, unit, view_back=view_back)
         held = {i: h for i, h in after.items() if first(h, i)}
         out_t, out_q, _m = reattach(sf, out_t, out_q, before, held)
         wt = sf.fk(out_t, out_q)[0]

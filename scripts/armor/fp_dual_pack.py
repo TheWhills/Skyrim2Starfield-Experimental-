@@ -31,6 +31,10 @@ sys.path.insert(0, HERE)
 import stance_plugin  # noqa: E402
 
 SKY_FP = "meshes\\actors\\character\\_1stperson\\animations"
+# Skyrim's view point behind its 1st-person camera bone (retarget.camera_anchor view_back): fitted to the owner's
+# Skyrim dual-wield shot (2026-12-11: fists at the bottom edge; 0.31 m from the right fist's width, 0.35 m from the
+# height); without it the hands sat 45 deg below the view centre, off a 16:9 screen.
+VIEW_BACK = 0.33
 VANILLA_FP = "meshes\\actors\\human\\_1stperson\\animations\\melee\\onehanded"
 
 # (vanilla 1st-person one-handed file, Skyrim 1st-person clip). Equip / unequip, walking and the block reactions stay
@@ -117,7 +121,7 @@ def main(argv=None):
     with tempfile.TemporaryDirectory() as tmp:
         rc = hkx_to_af.main(rest + ["--calumi", a.calumi, "--skyrim-data", a.skyrim_data, "--starfield-data",
                                     a.starfield_data, "--out", tmp, "--first-person", "--weapon-in-hand",
-                                    "--left-weapon", "--no-root-motion"] + [x for s in specs for x in ("--replace", s)])
+                                    "--left-weapon", "--no-root-motion", "--view-back", str(VIEW_BACK)] + [x for s in specs for x in ("--replace", s)])
         for fn in ("report.json",):
             if os.path.exists(os.path.join(tmp, fn)):
                 shutil.copy(os.path.join(tmp, fn), os.path.join(out, "fp_dual_report.json"))

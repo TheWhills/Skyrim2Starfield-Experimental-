@@ -1492,3 +1492,13 @@ C:\Modding\work\s2s\fp_dual_game_shots.
     (L_Wrist -0.239, -0.297, 0.276): ~45 deg below the view centre, against a half vertical FOV of 27.3 deg (85 deg
     horizontal at 16:9). The casting ready hand sat ~25 deg down and showed. Whether Skyrim's own dual idle shows the
     fists (another arms FOV or camera point) is **unresolved**.
+- **supported hypothesis** (owner's Skyrim dual-wield shot, 2026-12-11; Skyrim's own clip measured): Skyrim's
+  dw1hm1hmidle has the hands 0.24 m right, 0.29 m ahead, 0.29 m below Camera1st (the conversion kept that within
+  1 cm), yet in Skyrim the fists show at the bottom edge, 0.44-0.50 of the half-width out and 0.88 of the half-height
+  down. Both fists (and their out/down ratio) fit a view point 0.31-0.35 m behind Camera1st at Starfield's 85 deg;
+  an arms FOV alone would need ~125 deg. Starfield's 1st-person arm reaches 0.51 m from the shoulder, the full 0.7 m
+  would need 0.62: retarget.camera_anchor(view_back) keeps each hand's distance and puts it on that line of sight
+  (same screen place and look, drawn larger). fp_dual_pack VIEW_BACK = 0.33. Projected offline (16:9, 85 deg): the
+  Dual idle wrists at x +0.42 / -0.43, y -0.89 / -0.95 (before: +-0.9, -1.9 to -2.1, off screen). Wide swings now
+  meet the arm's reach on some frames (largest gap 0.15 m, dw1hm1hm_powerattack; before 0.08). Not in game yet;
+  the casting clips keep view_back 0.
