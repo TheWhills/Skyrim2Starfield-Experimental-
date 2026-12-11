@@ -1859,3 +1859,13 @@ rescue axe, the combo filmed ~55 ms apart (fp_dual14; g30_left_swing_vs_g27.png,
   joint turn in one frame, bend = most wrist bend): left swing game 27 499 / 43 / 85, 20-6 354 / 7 / 37, 45-10
   412 / 11 / 50; power attack left 580 / 29 / 79, 386 / 5 / 44, 459 / 11 / 62. fp_dual_pack WRIST_HOLD 45,
   WRIST_RATE 10 (clips15). Not yet seen in game.
+
+## 2026-12-11 Game 31: game 27's view, wrist 45 / 10 (owner: "Yes")
+clips15 (ff65d9da) installed (backup C:\Modding\work\s2s\backup_fp_dual_clips14_1837); qasmoke, bare arms, cutlass +
+rescue axe, the combo filmed ~57 ms apart (fp_dual15; g31_left_swing_compare.png against games 27 and 30,
+g31_right_swing_compare.png against game 30).
+- **verified** (in game): left swing (2928-3324 ms): the axe sweeps across flat as in game 27 (3045-3151) instead of
+  riding upright with the arm (game 30), then rises up-left and upright as it leaves; game 27's bend-back with the axe
+  dropping behind the hand (3210-3266) does not happen. Right swing (1757-2280 ms): the cutlass turns from upright to
+  level across the screen and up to the top left, one grip.
+- Log: only the startup "Failed to dispatch message to all listeners"; left axe moved to L_Wrist ok.
