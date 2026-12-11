@@ -1869,3 +1869,16 @@ g31_right_swing_compare.png against game 30).
   dropping behind the hand (3210-3266) does not happen. Right swing (1757-2280 ms): the cutlass turns from upright to
   level across the screen and up to the top left, one grip.
 - Log: only the startup "Failed to dispatch message to all listeners"; left axe moved to L_Wrist ok.
+
+## 2026-12-11 Out-of-game first-person preview (scripts/armor/fp_preview.py)
+Owner: "Do we have a way to render what it will look like out of game, like an animation tool?" - then "Yes" to a
+side-by-side preview of game 18 / game 27 / now. The script reads each built .af back through CALUMI against the
+game's 1st-person skeleton.rig, poses Starfield's 1st-person skeleton.nif and draws the arms, palm, finger stubs and
+the two weapon nodes (a line along each node's +Z) from the Camera bone at 85 deg, builds side by side, as a GIF.
+- **verified** (check_idle.png, against game 31's drawn shot): the idle's two weapons and fists land where the game
+  draws them (within ~10 px on 640 px); weapon line lengths fitted to that shot (cutlass 0.70 m, axe 0.38 m).
+- **verified** (MeleeAttack_B, now): the same course as game 31's footage - the axe flat across mid-swing, then upright
+  and tipped right as the hand leaves the screen.
+- Found on the way: the .af names the right weapon node "Weapon", the skeleton "WEAPON"; the preview matches names
+  ignoring case.
+- Limits: no skin or weapon models, no blending between clips, the clip's own frame timing only.

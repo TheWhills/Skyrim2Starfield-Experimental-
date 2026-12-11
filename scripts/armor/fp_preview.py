@@ -1,0 +1,221 @@
+"""First-person preview of converted clips without the game: each clip read back from the .af files we wrote (CALUMI),
+posed on Starfield's 1st-person skeleton and drawn from its Camera bone at the game's FOV - arms, hands and weapons
+as simple shapes, several builds side by side, as an animated GIF (and a contact sheet PNG).
+
+Why (owner, 2026-12-11, after game 31): "Do we have a way to render what it will look like out of game, like an
+animation tool?" Each in-game test costs a close, an install and a relaunch; this compares builds before installing.
+Not the game: no skin, no weapon models (a weapon is a line along its node's +Z, the blade axis of WEAPON and
+WeaponLeft), no blending between clips; check it once against an in-game shot.
+
+    python -I scripts\\armor\\fp_preview.py --calumi "<CALUMI.Animation.dll>" --starfield-data "<Starfield>\\Data" ^
+        --build "game 18=C:\\Modding\\work\\s2s\\fp_dual_stage\\clips" --build "now=...\\clips15" ^
+        --clip MeleeAttack_B --clip MeleeAttack_A --out preview.gif
+"""
+import argparse
+import glob
+import os
+import sys
+import tempfile
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "src"))
+sys.path.insert(0, HERE)
+from fo4sf import retarget as R  # noqa: E402
+
+HFOV_DEG = 85.0            # fFPWorldFOV
+FPS = 30.0
+# (bone, child, radius m) drawn as a tube; hands as a palm (wrist, index, pinky knuckles) and finger stubs
+ARM = (("Biceps", "Forearm", 0.048), ("Forearm", "Wrist", 0.038))
+FINGERS = (("Index1", "Index2"), ("Middle1", "Middle2"), ("Ring1", "Ring2"), ("Pinky1", "Pinky2"),
+           ("Thumb", "Thumb1"), ("Thumb1", "Thumb2"))
+WEAPONS = (("WEAPON", 0.70, (150, 205, 235)), ("WeaponLeft", 0.38, (215, 40, 40)))   # node, length (m), colour (fitted to game 31's idle shot: cutlass, rescue axe)
+SKIN = (235, 190, 160)
+
+
+def dense_track(keys, frames, rest, rotation):
+    """(frames, 4|3) from sparse [(frame, value)] keys: held before the first and after the last key, slerped
+    (rotations) or lerped between them; the rest value when there are no keys."""
+    out = np.repeat(np.asarray(rest, float)[None], frames, axis=0)
+    if not keys:
+        return out
+    keys = sorted(keys)
+    fr = np.array([k[0] for k in keys], float)
+    val = np.array([k[1] for k in keys], float)
+    if rotation:                                   # one hemisphere, so slerp takes the short way
+        for i in range(1, len(val)):
+            if np.dot(val[i - 1], val[i]) < 0:
+                val[i] = -val[i]
+    for f in range(frames):
+        j = int(np.searchsorted(fr, f, side="right"))
+        if j == 0:
+            out[f] = val[0]
+        elif j >= len(fr):
+            out[f] = val[-1]
+        else:
+            a, b = fr[j - 1], fr[j]
+            t = 0.0 if b == a else (f - a) / (b - a)
+            if rotation:
+                out[f] = R.qslerp(val[j - 1][None], val[j][None], np.array([[t]]))[0]
+            else:
+                out[f] = val[j - 1] * (1 - t) + val[j] * t
+    return out
+
+
+def pose_from_readback(rb, sf):
+    """(lt, lq) per frame on the rig `sf` from af_writer.read_back(absolute=True) output; bones matched by name
+    ignoring case."""
+    F = int(rb["frames"])
+    lt = np.repeat(sf.t[None], F, axis=0).astype(float)
+    lq = np.repeat(sf.q[None], F, axis=0).astype(float)
+    by_lower = {n.lower(): i for i, n in enumerate(sf.names)}     # the .af says "Weapon", the skeleton "WEAPON"
+    for name in rb["bones"]:
+        i = by_lower.get(name.lower())
+        if i is None:
+            continue
+        lq[:, i] = dense_track(rb["rotations"].get(name, []), F, sf.q[i], True)
+        lt[:, i] = dense_track(rb["translations"].get(name, []), F, sf.t[i], False)
+    return lt, lq
+
+
+def camera_space(sf, wt, wq, cam="Camera"):
+    """(F, B, 3) every bone in the camera's view: x right, y ahead, z up (the camera's rest axes in the world)."""
+    jc = sf.index[cam]
+    _rt, rq = sf.rest_world()
+    F, B = wt.shape[:2]
+    to_cam = R.qmul(wq[:, jc], np.broadcast_to(R.qinv(rq[jc]), (F, 4)))
+    rel = wt - wt[:, jc][:, None]
+    return R.qrot(np.repeat(R.qinv(to_cam)[:, None], B, axis=1), rel), to_cam
+
+
+def project(p, w, h, hfov_deg=HFOV_DEG):
+    """Pixels (x, y) and depth of camera-space points (x right, y ahead, z up); the same focal length both ways."""
+    p = np.asarray(p, float)
+    f = (w / 2) / np.tan(np.radians(hfov_deg) / 2)
+    d = p[..., 1]
+    safe = np.where(d > 1e-6, d, 1e-6)
+    return np.stack([w / 2 + f * p[..., 0] / safe, h / 2 - f * p[..., 2] / safe], -1), d, f
+
+
+def shapes(sf, pc, to_cam, wq, f):
+    """The frame's drawable shapes in camera space: [(depth, kind, points (n,3), radius m, colour)]."""
+    out = []
+    ix = sf.index
+    for s in "LR":
+        for a, b, r in ARM:
+            if f"{s}_{a}" in ix and f"{s}_{b}" in ix:                    # a bone the skeleton lacks is not drawn
+                pa, pb = pc[ix[f"{s}_{a}"]], pc[ix[f"{s}_{b}"]]
+                out.append(((pa[1] + pb[1]) / 2, "tube", np.stack([pa, pb]), r, SKIN))
+        if all(f"{s}_{k}" in ix for k in ("Wrist", "Index1", "Pinky1")):
+            palm = np.stack([pc[ix[f"{s}_Wrist"]], pc[ix[f"{s}_Index1"]], pc[ix[f"{s}_Pinky1"]]])
+            out.append((palm[:, 1].mean(), "poly", palm, 0.0, tuple(int(c * 0.92) for c in SKIN)))
+        for a, b in FINGERS:
+            if f"{s}_{a}" in ix and f"{s}_{b}" in ix:
+                pa, pb = pc[ix[f"{s}_{a}"]], pc[ix[f"{s}_{b}"]]
+                out.append(((pa[1] + pb[1]) / 2, "tube", np.stack([pa, pb]), 0.011, tuple(int(c * 0.85) for c in SKIN)))
+    for node, length, col in WEAPONS:
+        if node not in ix:
+            continue
+        i = ix[node]
+        axis = R.qrot(R.qinv(to_cam[f]), R.qrot(wq[f, i], np.array([0.0, 0.0, 1.0])))
+        base = pc[i] - axis * 0.10
+        tip = pc[i] + axis * length
+        out.append(((base[1] + tip[1]) / 2, "tube", np.stack([base, tip]), 0.012, col))
+        out.append((tip[1], "dot", tip[None], 0.022, col))
+    return out
+
+
+def render(shp, w, h, label=""):
+    """One panel (PIL image) from shapes(): far first, tubes as thick lines scaled by depth."""
+    from PIL import Image, ImageDraw
+    ss = 2
+    im = Image.new("RGB", (w * ss, h * ss), (205, 205, 210))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, h * ss // 2, w * ss, h * ss], fill=(225, 225, 228))       # floor below the horizon
+    for depth, kind, pts, r, col in sorted(shp, key=lambda s: -s[0]):
+        if np.any(pts[:, 1] < 0.05):
+            continue
+        px, dep, fpx = project(pts, w * ss, h * ss)
+        if kind == "tube":
+            width = max(1, int(fpx * r * 2 / max(float(dep.mean()), 0.05)))
+            d.line([tuple(px[0]), tuple(px[1])], fill=col, width=width)
+            for q, dq in zip(px, dep):
+                rr = fpx * r / max(float(dq), 0.05)
+                d.ellipse([q[0] - rr, q[1] - rr, q[0] + rr, q[1] + rr], fill=col)
+        elif kind == "poly":
+            d.polygon([tuple(q) for q in px], fill=col, outline=tuple(int(c * 0.8) for c in col))
+        elif kind == "dot":
+            rr = fpx * r / max(float(dep[0]), 0.05)
+            d.ellipse([px[0][0] - rr, px[0][1] - rr, px[0][0] + rr, px[0][1] + rr], fill=col)
+    im = im.resize((w, h), Image.LANCZOS)
+    if label:
+        ImageDraw.Draw(im).text((6, 4), label, fill=(170, 0, 0))
+    return im
+
+
+def clip_frames(sf, lt, lq, w, h, label):
+    wt, wq = sf.fk(lt, lq)
+    pc, to_cam = camera_space(sf, wt, wq)
+    return [render(shapes(sf, pc[f], to_cam, wq, f), w, h, f"{label}  f{f}") for f in range(wt.shape[0])]
+
+
+def find_clip(build_dir, clip):
+    hits = [p for p in glob.glob(os.path.join(build_dir, "**", clip + ".af"), recursive=True)]
+    return hits[0] if hits else None
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--calumi", required=True)
+    ap.add_argument("--starfield-data", required=True)
+    ap.add_argument("--build", action="append", required=True, help="label=folder holding the built .af files")
+    ap.add_argument("--clip", action="append", required=True, help="clip name, e.g. MeleeAttack_B")
+    ap.add_argument("--out", required=True, help="the GIF; a contact sheet PNG goes beside it")
+    ap.add_argument("--size", default="480x270")
+    ap.add_argument("--slow", type=float, default=2.0, help="playback slowed this many times")
+    a = ap.parse_args(argv)
+    from PIL import Image
+    import hkx_to_af
+    from fo4sf import af_writer
+    w, h = (int(x) for x in a.size.lower().split("x"))
+    _sky, sf_rx, rig_rx = hkx_to_af.skeleton_sources(True)
+    _n, nif_data = hkx_to_af.starfield_find(a.starfield_data, sf_rx)
+    sf = R.rig_from_nif(nif_data)
+    _n, rig_data = hkx_to_af.starfield_find(a.starfield_data, rig_rx, ("starfield - animations",))
+    builds = [b.split("=", 1) for b in a.build]
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        rig_path = os.path.join(tmp, "skeleton.rig")
+        with open(rig_path, "wb") as fh:
+            fh.write(rig_data)
+        for clip in a.clip:
+            cols = []
+            for label, folder in builds:
+                path = find_clip(folder, clip)
+                if path is None:
+                    print(f"{label}: no {clip}.af in {folder}")
+                    cols.append(None)
+                    continue
+                lt, lq = pose_from_readback(af_writer.read_back(a.calumi, path, rig_path), sf)
+                cols.append(clip_frames(sf, lt, lq, w, h, f"{label} - {clip}"))
+            n = max(len(c) for c in cols if c)
+            for f in range(n):
+                row = Image.new("RGB", (w * len(cols), h), (0, 0, 0))
+                for k, c in enumerate(cols):
+                    if c:
+                        row.paste(c[min(f, len(c) - 1)], (k * w, 0))
+                rows.append(row)
+    rows[0].save(a.out, save_all=True, append_images=rows[1:], duration=int(1000 / FPS * a.slow), loop=0)
+    step = max(1, len(rows) // 24)
+    pick = rows[::step][:24]
+    sheet = Image.new("RGB", (pick[0].width, pick[0].height * len(pick)))
+    for k, r in enumerate(pick):
+        sheet.paste(r, (0, k * r.height))
+    sheet.save(os.path.splitext(a.out)[0] + "_sheet.png")
+    print(f"{len(rows)} frames -> {a.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
