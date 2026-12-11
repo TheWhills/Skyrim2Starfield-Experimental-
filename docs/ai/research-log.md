@@ -1733,3 +1733,9 @@ RescueAxe left; combo and power attack filmed.
   about its length up to 89 deg (was 48) in the right swing. Left swing: its wrist still reaches 85 (Skyrim's own: 80-95).
   Tried and dropped: holding the hand on the forearm at the idle's offset (blades 30-40 deg off Skyrim's in whole swings
   and in the block). clips11: grips <= 4.4 deg / 1.6 cm; MeleeAttack_C right hand 67 deg in one frame (was 51).
+- Game 27 (clips11 = d0b82714 installed; backup of clips10 in C:\Modding\work\s2s\backup_fp_dual_clips10_1610; same
+  setup and filming as game 26). **verified** in game: the right forearm now comes across from the lower right through
+  the end of the right swing and the wrist stays far straighter there (2105-2320 ms against game 26's 2110-2324); the
+  idle unchanged to the eye. **unresolved**: the end of the left swing still flicks the axe up and back (3210 ms) and
+  then lays it across a twisted wrist (3266 ms), as in game 26. Offline Skyrim's own left wrist bends 80-95 deg and
+  rolls up to -83 there; ours bends to the 85 cap.
