@@ -1748,3 +1748,24 @@ RescueAxe left; combo and power attack filmed.
   dw1hm1hmidle and dw1hm1hm_powerattack, 180 in dw1hm1hm_attackright and dw_sprintforwardsword, 159 in
   1hm_attackright, dw1hm1hmblockidle and 1hm_equip (the right Weapon node: 0 or 21). Our left weapon stays pinned at the
   idle's grip and takes the roll nearer Skyrim's hand, so it never spins in the fist between clips.
+
+## 2026-12-11 First-person dual wield: Skyrim's own left swing, filmed (owner: "Load into Skyrim and see")
+Skyrim SE vanilla (SkyrimSE.exe through Steam's launcher, no mods, no FOV set in Skyrim.ini / SkyrimPrefs.ini), coc
+qasmoke from the main menu, iron sword right, iron war axe left (player.equipitem 00013790 0 left), first person,
+right then left attack, full-screen burst (sky_fp K_*; C:\Modding\work\s2s\fp_dual_game_shots\
+skyrim_vs_ours_left_swing.png against game 27).
+- **verified** (Skyrim `_1stperson\behaviors\1hm_behavior.hkx`, hkbClipGenerator flags @115): no 1st-person
+  attack clip is mirrored (flags 0 or 16 everywhere; DW_AttackRight plays DW1HM1HM_AttackRight unmirrored).
+- **verified** (footage): Skyrim's left swing winds up out of view at the lower left, the fist rises to the top-left
+  of the screen, sweeps across the upper half with the axe lying flat across the top of the fist (head trailing to the
+  left, knuckles up), and leaves at the right edge at mid height, the axe still lying across. The view itself tilts
+  and turns with the swing (no mouse input was sent). Ours (game 27) shows the axe already raised at the top-left at
+  the start, sweeps at mid height, then stands the axe up behind a hand turned palm-to-camera at the upper right.
+- **Correction:** the earlier entries' "ours stays within 3-22 deg of Skyrim's hand on screen" compared both against
+  the offline view model (view point 0.33 m behind Camera1st, 85 deg, fitted on the owner's Skyrim shot). In game
+  Skyrim's hand is ~20 deg higher through the sweep than that model puts it, and the view moves with the attack, so
+  the model does not describe what Skyrim shows. **unresolved:** whether Skyrim's view follows Camera1st's keys (ours
+  has none) or another camera; what view point and arm FOV Skyrim renders the arms with.
+- **verified** (offline, same as above): the left weapon sits in Skyrim's hand at a fixed turn per clip about its
+  handle (0 in the idle, 180 in DW1HM1HM_AttackRight); our plugin pins the axe at the idle's grip, so in the swing
+  our axe head points the other way from Skyrim's.
