@@ -1814,3 +1814,14 @@ three-click combo filmed ~60 ms apart (fp_dual12 T_*; game shots g28_*).
 - Open: the axe head is on the other side from Skyrim's in the left swing (Skyrim turns Shield 180 deg about the
   handle in that clip; the plugin holds the idle's grip); the third click started no third attack (as in game 26).
   Log: only the startup "Failed to dispatch message to all listeners".
+- Correction (owner after game 28: "The wrist issue, the one I flagged this whole time has never been fixed"): the
+  view fix did not touch it; my "should take care of most of the wrist curl" was wrong. Measured offline
+  (scratchpad anat_bend.py / hand_vs_arm.py; bend from bone positions: forearm, hand, index / middle / pinky
+  knuckles, so it means the same on both skeletons): Skyrim's 1st-person fist is always bent toward the palm (right
+  swing ~42 deg throughout; left swing 15 -> 31 -> 55 deg), ours is held nearly straight (right 0-25, left -19 -> 3)
+  and bends late and fast (left 3 -> 23 -> 52 deg in two frames on screen). Against Skyrim in the camera's frame our
+  forearm is 1-15 deg off and our blade 1-14 deg off, but our hand 38-52 deg off, in every clip including the idle.
+  **verified** (offline): the weapon sits 28 deg differently in the fist: Skyrim's blade in its hand's frame
+  (fingers, thumb side, palm normal) is (0.43, 0.85, 0.30), ours (0.01, 0.99, 0.10). Aiming the blade at Skyrim's
+  turns our hand ~40 deg off Skyrim's, so our wrist angle never matches Skyrim's. Keeping the copied wrist joint
+  instead (no aim) gives flex 10-23 against Skyrim's 42: also not it.
