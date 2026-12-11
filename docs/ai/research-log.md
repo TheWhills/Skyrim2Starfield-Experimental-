@@ -1578,3 +1578,12 @@ qasmoke, Cutlass right, RescueAxe left; shots g20_*.png in C:\Modding\work\s2s\f
   Sprint attack 71/61 (126/68), B 39/134 (74/167), power B 57/81 (60/117); the idle unchanged (43/43, same screen
   place), the grips within 1.7 cm. Still high and not from view_back: the left wrist in B (134) and the right in C
   (102) were as high before it (game 18: 127 / 106); not compared with Skyrim's own yet. Not in game yet.
+
+## 2026-12-11 First-person dual wield, game 21: the right wrist after the swing
+Owner: "Yes, install and test". The 21 clips of d51567e7 installed (same names, AnimInfo unchanged; the game-20 clips
+in C:\Modding\work\s2s\backup_fp_dual_clips3_1257). qasmoke, Cutlass right, RescueAxe left; bursts ~18 shots/s.
+- **verified** (g21_right_wrist_before_after.png): through the follow-through of the right swing the hand stays in
+  line with the forearm; the fold-back of game 20 (1.58-1.74 s) is gone.
+- **verified** (g21_left_swing_wrist.png): the LEFT swing (MeleeAttack_B, after A in a combo) folds the left wrist back
+  at its end (2.70-2.76 s) as the axe swings up past the right: the left wrist's 134 deg peak measured offline, there
+  before view_back too (127). Not compared with Skyrim's dw1hm1hm_attackright yet.
