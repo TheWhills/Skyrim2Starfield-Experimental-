@@ -22,6 +22,10 @@ Skyrim's own stance, so its own casting clips fit it, as in Skyrim; the tag look
 The Creation Kit's index
 does not list our S2S_ tags (verified 2026-12-10: none of cast_pack's clips are in it), so the pack rewrites cast_pack's
 SAM fragment (S2SMagic) with these copies added to its clip list: install it after cast_pack's, into the same mod.
+Each spell weapon's folder holds the casting clips of every hand built (folder_cast_hands), not only its own: the drawn
+set follows the right-hand weapon only, so with the right spell weapon drawn a left cast looked its S2S_MLh_* tags up
+in s2s_magic\\right, missed them and fell back to cast_pack's upright set (game 16, owner: "the left cast isnt from
+the magic scombag stance and is just standing").
 
 First person (--first-person, 2026-12-10): the 1st-person arms take their clips from the 1st-person rows'
 folders (stance_plugin.magic_folder(hand, first_person=True) first, then _1stperson\\animations\\melee\\unarmed,
@@ -122,6 +126,11 @@ def cast_descriptors(src: str, dst: str, report_rows, hand: str) -> list:
     return done
 
 
+def folder_cast_hands(hand: str, hands) -> tuple:
+    """The hands whose casting clips go into `hand`'s folder: every hand built, its own first."""
+    return (hand,) + tuple(h for h in hands if h != hand)
+
+
 def replace_args(pairs, vanilla_names, folder: str, first_person: bool = False):
     """(hkx_to_af --replace values, [Starfield stems with no vanilla descriptor]): each stem's descriptor from the first
     of VANILLA_FOLDERS (VANILLA_FOLDERS_FP in first person) that holds it (vanilla_names: lower-case archive paths
@@ -154,9 +163,9 @@ def run_hkx_to_af(a, work: str, folder: str, replaces, first_person: bool):
         return json.load(fh)
 
 
-def hand_pass(a, out: str, names, hand: str, first_person: bool = False) -> dict:
+def hand_pass(a, out: str, names, hand: str, first_person: bool = False, cast_hands=None) -> dict:
     """One hand in one view: the draw / stance / locomotion clips, then the casting moves (no --upright-body: see the
-    module doc), into the hand's folder of that view."""
+    module doc) of cast_hands (default: this hand), into the hand's folder of that view."""
     folder = "meshes\\" + stance_plugin.magic_folder(hand, first_person)
     pairs = clip_map(hand, first_person)
     reps, missing = replace_args(pairs, names, folder, first_person)
@@ -172,11 +181,15 @@ def hand_pass(a, out: str, names, hand: str, first_person: bool = False) -> dict
         if fn.lower().endswith((".af", ".afx")):
             shutil.copyfile(os.path.join(src, fn), os.path.join(dst, fn))
             copied += 1
-    cwork = out + f"_{hand.lower()}{view}_cast_work"
-    crows = run_hkx_to_af(a, cwork, folder, cast_args(hand, first_person), first_person)
-    cast_tags = cast_descriptors(os.path.join(cwork, *folder.split("\\")), dst, crows, hand)
+    cast_tags, cast_failed = [], []
+    for ch in cast_hands or (hand,):
+        own = "" if ch == hand else "_" + ch.lower()
+        cwork = out + f"_{hand.lower()}{view}_cast{own}_work"
+        crows = run_hkx_to_af(a, cwork, folder, cast_args(ch, first_person), first_person)
+        cast_tags += cast_descriptors(os.path.join(cwork, *folder.split("\\")), dst, crows, ch)
+        cast_failed += [r["clip"] for r in crows if r.get("error")]
     return {"folder": folder, "clips": dict(pairs), "no_vanilla_descriptor": missing,
-            "failed": failed + [r["clip"] for r in crows if r.get("error")],
+            "failed": failed + cast_failed,
             "files": copied + 2 * len(cast_tags), "cast_clips": cast_tags, "work": work}
 
 
@@ -196,9 +209,11 @@ def main(argv=None) -> int:
     report = {"hands": {}}
     hands = tuple(a.hand or ["Right"])
     for hand in hands:
-        report["hands"][hand] = hand_pass(a, out, names, hand)
+        both = folder_cast_hands(hand, hands)
+        report["hands"][hand] = hand_pass(a, out, names, hand, cast_hands=both)
         if a.first_person:
-            report["hands"][hand + " (first person)"] = hand_pass(a, out, names, hand, first_person=True)
+            report["hands"][hand + " (first person)"] = hand_pass(a, out, names, hand, first_person=True,
+                                                                  cast_hands=both)
     folders = [stance_plugin.magic_folder(h) for h in hands]
     folders += [stance_plugin.magic_folder(h, first_person=True) for h in hands] if a.first_person else []
     for rel, blob in cast_pack.fragment_files(hands, folders, first_person=a.first_person).items():

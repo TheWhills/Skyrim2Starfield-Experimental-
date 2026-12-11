@@ -76,6 +76,46 @@ class SpellWeaponPackTests(unittest.TestCase):
             self.assertNotIn(b"SpellFireRightHand", idle)
             self.assertNotIn(b"bRightHandCasting", idle)
 
+    def test_each_folder_gets_every_hands_casting_clips(self):
+        """Game 16 (2026-12-10): the drawn set follows the right weapon, so its folder needs the left hand's casting
+        clips too (else the left cast fell back to the upright set over straight legs)."""
+        import tempfile
+        from types import SimpleNamespace
+        self.assertEqual(P.folder_cast_hands("Right", ("Right", "Left")), ("Right", "Left"))
+        self.assertEqual(P.folder_cast_hands("Left", ("Right", "Left")), ("Left", "Right"))
+        self.assertEqual(P.folder_cast_hands("Right", ("Right",)), ("Right",))
+        afx = b"<root><tag>CastTarget</tag></root>"
+
+        def fake(a, work, folder, replaces, first_person):
+            d = os.path.join(work, *folder.split(B))
+            os.makedirs(d, exist_ok=True)
+            rows = []
+            for r in replaces:
+                t = r.split("::")[-1] if r.count("::") == 2 else os.path.basename(r.split("::")[1])[:-4]
+                for ext, blob in ((".af", b"af"), (".afx", afx)):
+                    with open(os.path.join(d, t + ext), "wb") as fh:
+                        fh.write(blob)
+                rows.append({"af": d + B + t + ".af", "frames": 12})
+            return rows
+        real = P.run_hkx_to_af
+        P.run_hkx_to_af = fake
+        try:
+            with tempfile.TemporaryDirectory() as out:
+                r = P.hand_pass(SimpleNamespace(), os.path.join(out, "mod"), set(), "Right",
+                                cast_hands=("Right", "Left"))
+                folder = os.path.join(out, "mod", *("meshes" + B + P.stance_plugin.magic_folder("Right")).split(B))
+                files = set(os.listdir(folder))
+                fires = {h: open(os.path.join(folder, P.cast_pack.tag(h, "Release") + ".afx"), "rb").read()
+                         for h in ("Right", "Left")}
+        finally:
+            P.run_hkx_to_af = real
+        self.assertEqual(len(r["cast_clips"]), 10)
+        for hand, fire in (("Right", b"SpellFireRightHand"), ("Left", b"SpellFireLeftHand")):
+            for st in P.cast_pack.STATES:
+                self.assertIn(P.cast_pack.tag(hand, st) + ".afx", files)
+            self.assertIn(fire, fires[hand])                                   # each hand's own fire event
+        self.assertIn("S2S_MLh_Release.af", files)
+
     def test_fragment_lists_the_spell_weapon_copies(self):
         files = P.cast_pack.fragment_files(("Right",), [P.stance_plugin.magic_folder("Right")])
         clips = files["meshes/animtextdata/fragments/S2SMagic/animations.txt"].decode().split("\r\n")
