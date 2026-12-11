@@ -246,8 +246,28 @@ FIRST_PERSON_ARMS = (("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),
                      ("NPC L Hand [LHnd]", "L_Biceps", "L_Forearm", "L_Wrist"))
 
 
+# camera_anchor: the most the arm's re-aim may add to the wrist's bend (degrees); past it the hand rides with the
+# forearm. Why (owner, game 20, 2026-12-11: the right wrist folded back at the end of attack A): with view_back the
+# re-aimed arm kept the hand's world turn and bent the wrist to 124 deg (Skyrim's own clip: 61; without view_back: 71).
+WRIST_BEND_MARGIN_DEG = 15.0
+
+
+def wrist_bend_deg(local_q, rest_q, rest_t):
+    """(F,) bend of a hand against its rest seat in the forearm, the roll about the forearm's long axis (the hand's rest
+    offset rest_t) left out: the swing part of rest^-1 * local in forearm axes."""
+    q = np.asarray(local_q, float)
+    d = qmul(np.broadcast_to(qinv(rest_q), q.shape), q)
+    d = qmul(qmul(np.broadcast_to(rest_q, q.shape), d), np.broadcast_to(qinv(rest_q), q.shape))   # forearm axes
+    ax = np.asarray(rest_t, float) / max(np.linalg.norm(rest_t), 1e-9)
+    tw = np.concatenate([np.sum(d[:, :3] * ax, axis=-1, keepdims=True) * ax, d[:, 3:]], axis=-1)
+    tw = tw / np.maximum(np.linalg.norm(tw, axis=-1, keepdims=True), 1e-12)
+    sw = qmul(d, qinv(tw))
+    return np.degrees(2 * np.arccos(np.clip(np.abs(sw[:, 3]), 0.0, 1.0)))
+
+
 def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYRIM_M_PER_UNIT,
-                  cameras=FIRST_PERSON_CAMERAS, arms=FIRST_PERSON_ARMS, view_back: float = 0.0):
+                  cameras=FIRST_PERSON_CAMERAS, arms=FIRST_PERSON_ARMS, view_back: float = 0.0,
+                  bend_margin_deg: Optional[float] = WRIST_BEND_MARGIN_DEG):
     """First-person locals with each wrist put where Skyrim's hand sits relative to Skyrim's 1st-person camera bone,
     scaled by the two cameras' rest heights, by two-bone IK on the arm (the hand keeps its world rotation). The plain
     retarget keeps Starfield's arm and spine lengths, which moved Skyrim's ready hand ~5 cm down, 6 cm in and 4 cm
@@ -286,8 +306,22 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
         to_cam = qmul(wq[:, jc], np.broadcast_to(qinv(rq_sf[jc]), (F, 4)))
         target = wt[:, jc] + qrot(to_cam, rel_rest)
         before = float(np.max(np.linalg.norm(wt[:, sf.index[end]] - target, axis=-1)))
+        ie = sf.index[end]
+        seat_before = lq[:, ie].copy()
         lt, lq, left = two_bone_ik(sf, lt, lq, upper, lower, end, target)
+        extra = None
+        if bend_margin_deg is not None and sf.parents[ie] == sf.index[lower]:   # the wrist's bend, not the re-aim
+            rest = np.asarray(sf.q[ie], float)
+            b0, b1 = (wrist_bend_deg(q, rest, sf.t[ie]) for q in (seat_before, lq[:, ie]))
+            allowed = b0 + bend_margin_deg
+            over = b1 > allowed
+            if np.any(over):
+                t = np.where(over, (b1 - allowed) / np.maximum(b1 - b0, 1e-6), 0.0)
+                lq[:, ie] = qslerp(lq[:, ie], seat_before, np.clip(t, 0.0, 1.0)[:, None])
+            extra = round(float(np.max(np.minimum(b1, allowed) - b0)), 1)
         report[end] = {"before_m": round(before, 4), "after_m": round(float(np.max(left)), 4)}
+        if extra is not None:
+            report[end]["wrist_bend_added_deg"] = extra
     return lt, lq, {"scale": round(scale, 4), "view_back_m": view_back, "wrists": report}
 
 

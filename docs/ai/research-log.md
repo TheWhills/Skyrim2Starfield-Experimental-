@@ -1567,3 +1567,14 @@ qasmoke, Cutlass right, RescueAxe left; shots g20_*.png in C:\Modding\work\s2s\f
   hand follows Skyrim's within 25 deg there, so the roll is Skyrim's empty hand, made visible with a weapon in it
   (and on screen with view_back). The other attacks start and end within 3 deg of the idle; mid-swing the left hand
   rolls 120-140 deg about the handle in B, C and the power attacks (Skyrim's motion too).
+- Owner pointed at the swing's follow-through (1.52-1.74 s of the burst, g20_attack_a_right_wrist_fold.png): the
+  RIGHT hand folds back at the wrist against the sleeve. **verified** (offline, the wrist's bend against its rest seat
+  in the forearm, roll about the forearm left out): MeleeAttack_A's right wrist peaks at 124 deg (Skyrim's own
+  1hm_attackright: 61; our clip before view_back, game 18: 71; Starfield's vanilla 1st-person meleeattack_a: 79).
+  Cause: camera_anchor's re-aimed arm (view_back moves the wrist) kept the hand's world turn. Neither vanilla nor our
+  clips key the forearm twist bones (R_Wrist_Twist*).
+- Fix (retarget.camera_anchor bend_margin_deg, WRIST_BEND_MARGIN_DEG = 15): past 15 deg of extra bend the hand rides
+  with the forearm. Offline (clips4), max wrist bend R/L: MeleeAttack_A 71/26 (was 124/26), C 102/87 (133/87),
+  Sprint attack 71/61 (126/68), B 39/134 (74/167), power B 57/81 (60/117); the idle unchanged (43/43, same screen
+  place), the grips within 1.7 cm. Still high and not from view_back: the left wrist in B (134) and the right in C
+  (102) were as high before it (game 18: 127 / 106); not compared with Skyrim's own yet. Not in game yet.

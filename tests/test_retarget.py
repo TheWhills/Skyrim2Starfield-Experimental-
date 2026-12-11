@@ -693,7 +693,7 @@ class RetargetTests(unittest.TestCase):
         lt = np.repeat(sf.t[None], F, 0)
         lq = np.repeat(sf.q[None], F, 0)
         _wt0, wq0 = sf.fk(lt, lq)
-        lt2, lq2, rep = R.camera_anchor(sk, sf, lt, lq, wt_sk, wq_sk, unit,
+        lt2, lq2, rep = R.camera_anchor(sk, sf, lt, lq, wt_sk, wq_sk, unit, bend_margin_deg=None,
                                         arms=(("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),))
         scale = 1.6 / (120 * unit)
         self.assertAlmostEqual(rep["scale"], round(scale, 4))
@@ -714,7 +714,7 @@ class RetargetTests(unittest.TestCase):
                      [tuple(x) for x in sf.q])                           # an arm that reaches the moved wrist
         lt, lq = np.repeat(long.t[None], F, 0), np.repeat(long.q[None], F, 0)
         _wt0, wq0 = long.fk(lt, lq)
-        lt4, lq4, rep4 = R.camera_anchor(sk, long, lt, lq, wt_sk, wq_sk, unit, view_back=0.1,
+        lt4, lq4, rep4 = R.camera_anchor(sk, long, lt, lq, wt_sk, wq_sk, unit, view_back=0.1, bend_margin_deg=None,
                                          arms=(("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),))
         self.assertEqual((rep4["view_back_m"], rep4["wrists"]["R_Wrist"]["after_m"]), (0.1, 0.0))
         wt4, wq4 = long.fk(lt4, lq4)
@@ -725,6 +725,29 @@ class RetargetTests(unittest.TestCase):
             got = R.qrot(R.qinv(wq4[f, c]), wt4[f, w] - wt4[f, c])
             np.testing.assert_allclose(got, [want4[0], want4[2], -want4[1]], atol=1e-6)
             self.assertAlmostEqual(abs(float(np.dot(wq4[f, w], wq0[f, w]))), 1.0, places=9)   # hand rotation kept
+
+    def test_camera_anchor_limits_the_wrist_bend_the_reaim_adds(self):
+        """Owner, game 20 (2026-12-11): the right wrist folded back at the end of attack A; the re-aimed arm kept the
+        hand's world turn and bent the wrist ~50 deg further. Past bend_margin_deg the hand rides with the forearm;
+        the wrist still reaches its target (only the hand turns)."""
+        unit = R.SKYRIM_M_PER_UNIT
+        sk = R.Rig(["NPC Root [Root]", "Camera1st [Cam1]", "NPC R Clavicle [RClv]", "NPC R Hand [RHnd]"],
+                   [-1, 0, 0, 2], [(0, 0, 0), (0, 0, 120), (10, 0, 100), (20, 30, -10)], [I] * 4)
+        sf = R.Rig(["Root", "Camera", "R_Biceps", "R_Forearm", "R_Wrist"], [-1, 0, 0, 2, 3],
+                   [(0, 0, 0), (0, 0, 1.6), (0.18, 0.0, 1.45), (0.36, 0, 0), (0.33, 0, 0)],
+                   [I, qaxis((1, 0, 0), 90), qaxis((0, 1, 0), 60), qaxis((0, 0, 1), 40), I])
+        wt_sk, wq_sk = sk.fk(sk.t[None], sk.q[None])
+        lt, lq = sf.t[None].copy(), sf.q[None].copy()
+        arms = (("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),)
+        w = sf.index["R_Wrist"]
+        free = R.camera_anchor(sk, sf, lt, lq, wt_sk, wq_sk, unit, view_back=0.3, bend_margin_deg=None, arms=arms)
+        lim = R.camera_anchor(sk, sf, lt, lq, wt_sk, wq_sk, unit, view_back=0.3, bend_margin_deg=10.0, arms=arms)
+        bend = lambda q: float(R.wrist_bend_deg(q[:, w], sf.q[w], sf.t[w])[0])
+        b0 = bend(lq)
+        self.assertGreater(bend(free[1]) - b0, 10.0)                       # the case: the re-aim bends the wrist
+        self.assertAlmostEqual(bend(lim[1]) - b0, 10.0, places=2)
+        self.assertEqual(lim[2]["wrists"]["R_Wrist"]["wrist_bend_added_deg"], 10.0)
+        np.testing.assert_allclose(sf.fk(*lim[:2])[0][:, w], sf.fk(*free[:2])[0][:, w], atol=1e-9)
 
     def test_ease_out_settles_on_last_pose(self):
         F = 12
