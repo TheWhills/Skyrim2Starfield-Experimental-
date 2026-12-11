@@ -1460,3 +1460,28 @@ Owner: "first person dual wield to work like skyrim". Read offline, nothing inst
   S2S_StanceDual, folder `_1stperson\animations\melee\s2s_stances\dual` first); its report differs from the installed
   one only there. scripts/armor/fp_dual_pack.py converts the Skyrim clips into that folder under the vanilla
   one-handed names (table DUAL_FP; decisions.md 2026-12-11).
+
+## 2026-12-11 First-person dual wield, game 18: the Dual clips play with two different weapons (S2SCombat.dll 986D1DC7, S2SStances.esm 52C9FBC2)
+Owner: "Can we install and test". Installed (backup C:\Modding\work\s2s\backup_fp_dual_20261211_1148): the esm rebuilt
+from this branch merged with claude/left-hand-casting (record for record the installed one + 8 first-person Dual rows),
+the DLL from the same code, the 12 clips into SkyrimMelee_LoreRim_dual_stance_v3 (new `_1stperson` folder), Creation
+Kit AnimInfo (817 entries; the Dual folder listed under 1stPerson_Melee.agx). qasmoke, first person, shots in
+C:\Modding\work\s2s\fp_dual_game_shots.
+- **verified** (log): with a different weapon in each hand (Cutlass 0026D8A5 right, RescueAxe 0004F760 left, native
+  LeftHand equip) the game hangs the LeftHand model under the 1st-person skeleton's WeaponLeft too: "1st-person 3D:
+  under WeaponLeft: WeaponLeft >Weapon >>RescueAxe_Fixed". So the native left weapon needs no plugin work to show in
+  first person. With the same weapon in both hands (RescueAxe x2) the game builds no left model and the plugin's clone
+  goes on the 3rd-person body only: 1st-person WeaponLeft empty.
+- **verified** (shots, cutlass_rescueaxe_*.png): with the Cutlass + RescueAxe both blades show in first person, the
+  idle is not the vanilla one (arms low, blades at the screen edges) and in the attacks the left fist swings the axe
+  across to the right: Skyrim's left-hand attack (slot B). The 1st-person Dual rows keyed on the player's
+  S2S_StanceDual keyword do work.
+- **unresolved**: with RescueAxe in both hands the arms kept the vanilla idle and attacks, also after a sheathe / draw
+  and a coc reload. That run's stance re-equip logged "unequip 0004F760: refused" (the weapon was never re-equipped
+  with the keyword on); the Cutlass was equipped with the keyword already on. **Supported hypothesis:** the
+  1st-person set is picked at a real equip.
+- **unresolved**: during the Cutlass attacks the view pitched up to the ceiling and down to the floor and the player
+  turned / moved (cutlass_rescueaxe_attacks.png). Not from the 1st-person clips: their Camera bone has no keys and
+  C_Head / C_Neck / COM / C_Spine2 turn < 0.1 deg. Candidates: the 3rd-person Dual attacks (LoreRim, body turns and
+  lunges) moving the body the 1st-person camera rides on, or input from outside the test (the owner had a gamepad on
+  this game earlier).
