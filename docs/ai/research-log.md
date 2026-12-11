@@ -1597,3 +1597,12 @@ in C:\Modding\work\s2s\backup_fp_dual_clips3_1257). qasmoke, Cutlass right, Resc
   power B 48/59 (57/81); idle, screen place, grips (<= 1.7 cm) unchanged. Cost: in the capped frames the blade no
   longer points as Skyrim's: against the game-21 clips the blade direction moves at most 15-49 deg (right) and
   37-67 deg (left) in the fastest frames of the attacks. Not in game yet.
+
+## 2026-12-11 First-person dual wield, game 22: the left wrist cap in game
+Owner: "Yes" (install and test 689a54a1). The 21 clips installed (same names; the game-21 clips in
+C:\Modding\work\s2s\backup_fp_dual_clips4_1312). qasmoke, Cutlass right, RescueAxe left; combo and power attack filmed.
+- **verified** (g22_left_swing_end_zoom.png, g22_left_swing_before_after.png): at the end of the left swing the fist
+  still turns its knuckles to the camera (Skyrim's own wrist bends 95 deg there), but the axe handle now stands up over
+  the fist instead of tipping back past it; the fold is smaller, not gone.
+- **verified**: the combo plays right swing, left swing, back to the Dual idle; the right swing's follow-through stays
+  straight (as game 21). The swing arcs show no visible jump from the capped frames.
