@@ -101,6 +101,11 @@ void LeftEquipReport(std::uint32_t form_id, std::function<void(const std::string
 // Main thread. log: "" unless something changed; holding: a moved model is still on the wrist (call again).
 struct LeftFollowResult { std::string log; bool holding = false; };
 LeftFollowResult LeftWeaponFollow(bool active, int turn, const float degrees[3]);
+// The same for the player's 1st-person 3D (bLeftEquipGripFirstPerson). Owner, game 24 ("Look at the grip"): its
+// WeaponLeft hangs off C_Chest, so while the game cross-fades two dual clips the axe left the fist (2-9.5 cm off the
+// grip halfway, each clip alone <= 1.7 cm); on L_Wrist it stays in the hand. The 1st-person dual clips hold WeaponLeft
+// at this same grip (within 1.7 deg, 1.2 cm), so inside a clip nothing moves.
+LeftFollowResult LeftWeaponFollowFirstPerson(bool active, int turn, const float degrees[3]);
 // Dual wield's left blade (s2s/left_blade.h). ArmorsBesideKeyword: the ARMO forms of the plugin file that defines the
 // keyword (S2SWeapons.esm: its ARMOs are the left blades). IsEquipped / ItemCount: Papyrus Actor.IsEquipped /
 // ObjectReference.GetItemCount on the player, result on the VM thread. EquipForm: the native equip / unequip of a base

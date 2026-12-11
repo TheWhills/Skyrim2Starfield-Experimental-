@@ -133,6 +133,7 @@ void Plugin::LoadSettings(const std::string& ini_path) {
     settings_.left_equip_either_hand =
         to_int(plugin, "bleftequiphandslots", to_int(plugin, "bleftequipeitherhand", 1)) != 0;
     settings_.left_equip_grip = to_int(plugin, "bleftequipgrip", 1) != 0;
+    settings_.left_equip_grip_fp = to_int(plugin, "bleftequipgripfirstperson", 1) != 0;
     settings_.left_equip_same_copy = to_int(plugin, "bleftequipsamecopy", 1) != 0;
     settings_.log_weapon_attach = to_int(plugin, "blogweaponattach", 0) != 0;
     if (auto it = plugin.find("sleftcopyrotation"); it != plugin.end() && !it->second.empty() &&
@@ -760,6 +761,12 @@ void Plugin::Tick() {
         const auto r = game::LeftWeaponFollow(left_equipped_.load(), left_copy_turn_now_, settings_.left_copy_rotation);
         left_follow_holding_ = r.holding;
         if (!r.log.empty()) REX::INFO("left equip: {}", r.log);
+    }
+    if (settings_.left_equip_grip_fp && (left_equipped_.load() || left_follow_fp_holding_)) {
+        const auto r = game::LeftWeaponFollowFirstPerson(left_equipped_.load(), left_copy_turn_now_,
+                                                         settings_.left_copy_rotation);
+        left_follow_fp_holding_ = r.holding;
+        if (!r.log.empty()) REX::INFO("left equip (1st person): {}", r.log);
     }
     // after a load: a weapon in LeftHand (saved with it) gets the whole sequence again, so both models are built
     if (const double due = left_restore_at_.load(); due >= 0.0 && now >= due) {

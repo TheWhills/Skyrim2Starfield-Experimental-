@@ -1668,3 +1668,11 @@ RescueAxe left; combo and power attack filmed.
   (15 31 31 10 5 6 12 15 30 61 51 28 ...; ours 16 31 31 10 5 7 12 16 30 61 51 28 ...); likewise dw1hm1hm_powerattack
   (65 at f17 in both). Not a blade-roll flip of ours: the left hand follows Skyrim's whip of the hand at that moment.
   unresolved: whether it reads the same in Skyrim's own first person.
+- Fixes for "Look at the grip" (built, offline only): (1) every first-person dual clip holds both hands' fingers at
+  dw1hm1hmidle frame 0 (retarget.hold_pose, fp_dual_pack FIST_FROM): left fingertips now <= 0.1 cm off the idle fist
+  in every clip (A was 4.8 cm, B 3.8 cm at its start); wrists and weapons-in-hand unchanged against clips7 (0.00 cm,
+  <= 0.1 deg). (2) S2SCombat: bLeftEquipGripFirstPerson (default 1) moves the game's left model in the 1st-person 3D
+  from WeaponLeft onto L_Wrist at the left grip, as bLeftEquipGrip does in the 3rd-person 3D. **verified** offline: the
+  clips hold WeaponLeft at that grip in every frame (worst 1.7 deg / 1.2 cm; plugin left_grip() = skeletonmap.LEFT_GRIP
+  to 4 decimals), so inside a clip nothing moves; only the cross-fades change. Not done: the right weapon (20-30 cm off
+  halfway through the A->B blend, mostly off screen); the game finds its attach node "Weapon" by name.

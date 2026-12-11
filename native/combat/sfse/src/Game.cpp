@@ -969,6 +969,9 @@ struct HandNodes {
     RE::NiAVObject* right = nullptr;    // Weapon (the bone)
     RE::NiAVObject* wrist = nullptr;    // L_Wrist
 } g_hand_nodes;
+// the same nodes in the player's 1st-person 3D (Weapon unused there); FindFirstPersonHandNodes
+HandNodes g_fp_hand_nodes;
+std::atomic_bool g_fp_recheck{true}, g_fp_drop{false};
 
 std::string Subtree(RE::NiAVObject* node) {
     std::string out;
@@ -1055,7 +1058,7 @@ bool HasChild(RE::NiAVObject* parent, RE::NiAVObject* child) {
 struct LeftFollow {
     RE::NiAVObject* node = nullptr;
     long refs_at_move = 0;              // its reference count right after the move (the game's + L_Wrist's)
-} g_left_follow;
+} g_left_follow, g_fp_left_follow;      // 3rd-person 3D, 1st-person 3D
 }  // namespace
 
 namespace {
@@ -1103,10 +1106,15 @@ std::string UndoHandSlots() {
     return out.empty() ? "no records were changed" : out;
 }
 
-void RecheckHandNodes() { g_hand_recheck = true; }
+void RecheckHandNodes() {
+    g_hand_recheck = true;
+    g_fp_recheck = true;
+}
 void DropHandNodes() {
     g_hand_drop = true;
     g_hand_recheck = true;
+    g_fp_drop = true;
+    g_fp_recheck = true;
 }
 std::string TakeHandNodeTimes() {
     const auto us = g_player3d_us.exchange(0), n = g_player3d_calls.exchange(0);
@@ -1274,23 +1282,23 @@ void LeftEquipReport(std::uint32_t form_id, std::function<void(const std::string
     log(FirstPersonHandNodes());
 }
 
-LeftFollowResult LeftWeaponFollow(bool active, int turn, const float degrees[3]) {
-    struct Timer {
-        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-        ~Timer() {
-            g_follow_us += static_cast<std::uint64_t>(
-                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
-            ++g_follow_calls;
-        }
-    } timer;
+namespace {
+struct FollowTimer {
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    ~FollowTimer() {
+        g_follow_us += static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
+        ++g_follow_calls;
+    }
+};
+
+// The game's left model of one 3D (h: its WeaponLeft and L_Wrist) onto L_Wrist at the grip, and let go of again.
+LeftFollowResult FollowOnto(const HandNodes& h, LeftFollow& f, bool active, int turn, const float degrees[3]) {
     LeftFollowResult r;
-    auto& f = g_left_follow;
-    if (auto err = FindHandNodes(); !err.empty()) {
+    if (!h.left || !h.wrist) {
         r.holding = f.node != nullptr;
         return r;
     }
-    const auto& h = g_hand_nodes;
-    if (!h.left || !h.wrist) return r;
     const auto attach = REL::ID(kIdAttachChild).address(), detach = REL::ID(kIdDetachChild).address();
     if (VSlot(h.left, kSlotAttachChild) != attach || VSlot(h.left, kSlotDetachChild) != detach ||
         VSlot(h.wrist, kSlotAttachChild) != attach || VSlot(h.wrist, kSlotDetachChild) != detach) {
@@ -1365,6 +1373,17 @@ LeftFollowResult LeftWeaponFollow(bool active, int turn, const float degrees[3])
                          renamed);
     r.holding = f.node != nullptr;
     return r;
+}
+}  // namespace
+
+LeftFollowResult LeftWeaponFollow(bool active, int turn, const float degrees[3]) {
+    FollowTimer timer;
+    if (auto err = FindHandNodes(); !err.empty()) {
+        LeftFollowResult r;
+        r.holding = g_left_follow.node != nullptr;
+        return r;
+    }
+    return FollowOnto(g_hand_nodes, g_left_follow, active, turn, degrees);
 }
 
 float ActorValue(std::string_view editor_id) {
@@ -1935,6 +1954,64 @@ static void WithPlayer3D(RE::Actor* player, bool flag, F&& f) {
             reinterpret_cast<void (*)(void*)>(hvt[1])(holder);
         }
     }
+}
+
+// WeaponLeft and L_Wrist of the player's 1st-person 3D (the one of the two 3Ds that is not loadedData's), looked up
+// at most every 2 s, after a menu / equip / draw and after a load, as FindHandNodes. "" = ok.
+static std::string FindFirstPersonHandNodes() {
+    auto& h = g_fp_hand_nodes;
+    if (g_fp_drop.exchange(false)) h = {};
+    auto same = [](RE::NiAVObject* o, std::string_view n) { return o && StillNamed(o, n); };
+    static double s_root_at = -1.0;
+    const double now = Now();
+    if (!g_fp_recheck.load() && now - s_root_at < 2.0) {
+        if (!h.root) return "no 1st-person 3D";
+        if (same(h.left, "WeaponLeft") && same(h.wrist, "L_Wrist")) return {};
+        if (h.left || h.wrist) h = {};      // renamed / gone: looked up again in at most 2 s
+        return "1st-person WeaponLeft / L_Wrist not found";
+    }
+    g_fp_recheck = false;
+    s_root_at = now;
+    auto* player = Player();
+    if (!player) {
+        h = {};
+        return "no player";
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    auto* third = Player3D();
+    RE::NiAVObject* root = nullptr;
+    for (const bool flag : {false, true}) WithPlayer3D(player, flag, [&](RE::NiAVObject* fp) {
+        if (!root && fp && fp != third) root = fp;
+    });
+    g_player3d_us += static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
+    ++g_player3d_calls;
+    if (!root) {
+        h = {};
+        return "no 1st-person 3D";
+    }
+    if (g_children.offset < 0) return "no child list found";
+    if (h.root != root || !same(h.left, "WeaponLeft") || !same(h.wrist, "L_Wrist")) {
+        h = {root, nullptr, nullptr, nullptr};
+        int budget = 6000;
+        Walk(root, 0, budget, [&](RE::NiAVObject* o, int) {
+            const char* n = o->name.c_str();
+            if (!n) return;
+            if (!h.left && std::string_view(n) == "WeaponLeft") h.left = o;
+            if (!h.wrist && std::string_view(n) == "L_Wrist") h.wrist = o;
+        });
+    }
+    return h.left && h.wrist ? std::string{} : "1st-person WeaponLeft / L_Wrist not found";
+}
+
+LeftFollowResult LeftWeaponFollowFirstPerson(bool active, int turn, const float degrees[3]) {
+    FollowTimer timer;
+    if (auto err = FindFirstPersonHandNodes(); !err.empty()) {
+        LeftFollowResult r;
+        r.holding = g_fp_left_follow.node != nullptr;
+        return r;
+    }
+    return FollowOnto(g_fp_hand_nodes, g_fp_left_follow, active, turn, degrees);
 }
 
 // The 1st-person 3D's WeaponLeft and Weapon subtrees, for first-person dual wield: does the game hang the LeftHand
