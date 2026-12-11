@@ -242,6 +242,27 @@ def _rate_limited_side(side, axis, max_rad):
 # camera_anchor with follow_forearm: the elbow's side from Skyrim's bend plane (its elbow hinge axis), not from where
 # its forearm points
 FOLLOW_PLANE = True
+# camera_anchor with follow_forearm: the collarbone turns at most this far to put the shoulder where Skyrim's sits
+# against the camera (None: left as the clip has it)
+SHOULDER_TURN_MAX_DEG = 45.0
+# camera_anchor with follow_forearm: from Skyrim's bend plane the elbow's side swings at most this far about the reach
+# line toward the side that points the forearm as Skyrim's (None: the plane alone)
+FOLLOW_DIR_MAX_DEG = 60.0
+
+
+def _side_angle(a, b, axis):
+    """(F,) signed angles (radians) about `axis` (F, 3, unit) from a's part across it to b's."""
+    a = a - np.sum(a * axis, axis=-1, keepdims=True) * axis
+    b = b - np.sum(b * axis, axis=-1, keepdims=True) * axis
+    return np.arctan2(np.sum(np.cross(a, b) * axis, axis=-1), np.sum(a * b, axis=-1))
+
+
+def _axis_angle(axis, ang):
+    """(F, 4) rotations by ang (F,) radians about axis (F, 3, unit)."""
+    h = np.asarray(ang)[..., None] / 2
+    return np.concatenate([axis * np.sin(h), np.cos(h)], axis=-1)
+
+
 # camera_anchor with follow_forearm: the most the elbow's side may swing about the reach line per frame (two_bone_ik)
 POLE_TURN_MAX_DEG = 25.0
 
@@ -497,6 +518,31 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
         if hand not in sk.index or not all(b in sf.index for b in (upper, lower, end)):
             continue
         wt, wq = sf.fk(lt, lq)
+        iu_sf = sf.index[upper]
+        icl = sf.parents[iu_sf]
+        sk_sh = sk.parents[sk.parents[sk.index[hand]]] if sk.parents[sk.index[hand]] >= 0 else -1
+        while sk_sh >= 0 and "UpperArm [" not in sk.names[sk_sh]:
+            sk_sh = sk.parents[sk_sh]
+        if follow_forearm and SHOULDER_TURN_MAX_DEG and icl >= 0 and sk_sh >= 0:
+            # the collarbone turned so the shoulder sits where Skyrim's does against the camera: Starfield's sat
+            # ~10 cm lower and 7 cm further back, so the elbow came from below, the forearm stood up steeply and the
+            # wrist bent ~85 deg to lay the blade across at the end of a swing (owner, game 26: "at the end of the
+            # swing, for both left and right, the position at the wrist changes and looks weird"; Skyrim's forearm
+            # comes across from the side)
+            to_cam0 = qmul(wq[:, jc], np.broadcast_to(qinv(rq_sf[jc]), (F, 4)))
+            want = wt[:, jc] + qrot(to_cam0, qrot(np.broadcast_to(rq_sk[ik], (F, 4)),
+                                                  qrot(qinv(wq_sk[:, ik]), wt_sk[:, sk_sh] - wt_sk[:, ik]) * (unit * scale)))
+            c = wt[:, icl]
+            r = _rotation_between(wt[:, iu_sf] - c, want - c)
+            ang = 2 * np.arccos(np.clip(np.abs(r[:, 3]), 0.0, 1.0))
+            keep = np.minimum(ang, np.radians(SHOULDER_TURN_MAX_DEG)) / np.maximum(ang, 1e-9)
+            r = qslerp(np.tile([0.0, 0.0, 0.0, 1.0], (F, 1)), r, keep[:, None])
+            pc = sf.parents[icl]
+            pwq = wq[:, pc] if pc >= 0 else np.tile([0.0, 0.0, 0.0, 1.0], (F, 1))
+            lq[:, icl] = qmul(qinv(pwq), qmul(r, wq[:, icl]))
+            # the upper arm keeps its world rotation (the IK below re-aims it anyway)
+            lq[:, iu_sf] = qmul(qinv(qmul(r, wq[:, icl])), wq[:, iu_sf])
+            wt, wq = sf.fk(lt, lq)
         rel = qrot(qinv(wq_sk[:, ik]), wt_sk[:, sk.index[hand]] - wt_sk[:, ik]) * (unit * scale)  # Skyrim camera
         rel_rest = qrot(np.broadcast_to(rq_sk[ik], (F, 4)), rel)                                 # the rest frame
         if view_back:
@@ -529,7 +575,17 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
                     hinge = to_sf(np.cross(wt_sk[:, fa] - wt_sk[:, ua], wt_sk[:, sk.index[hand]] - wt_sk[:, fa]))
                     sh = wt[:, sf.index[upper]]
                     u = (target - sh) / np.maximum(np.linalg.norm(target - sh, axis=-1, keepdims=True), 1e-9)
-                    pole = sh + np.cross(u, hinge) * 10.0
+                    side_plane = np.cross(u, hinge)
+                    if FOLLOW_DIR_MAX_DEG:
+                        # then swung about the reach line toward the side that points the forearm as Skyrim's, at
+                        # most FOLLOW_DIR_MAX_DEG: with the plane alone our forearm ended 35-56 deg off Skyrim's at
+                        # the end of a swing and the wrist bent to make up for it (owner, game 26: "at the end of the
+                        # swing, for both left and right, the position at the wrist changes and looks weird")
+                        side_dir = pole - sh
+                        a = _side_angle(side_plane, side_dir, u)
+                        a = np.clip(a, -np.radians(FOLLOW_DIR_MAX_DEG), np.radians(FOLLOW_DIR_MAX_DEG))
+                        side_plane = qrot(_axis_angle(u, a), side_plane)
+                    pole = sh + side_plane * 10.0
         lt, lq, left = two_bone_ik(sf, lt, lq, upper, lower, end, target, pole=pole,
                                     pole_turn_max_deg=POLE_TURN_MAX_DEG)
         extra = None

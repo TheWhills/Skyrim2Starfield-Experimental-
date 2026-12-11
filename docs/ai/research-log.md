@@ -1720,3 +1720,16 @@ RescueAxe left; combo and power attack filmed.
   matching Skyrim's axe needs a 93-164 deg bend (Skyrim's own wrist: 72-95). Without the cap the axe stays within 10 deg
   of Skyrim's all the way. Following Skyrim's forearm direction instead (FOLLOW_PLANE off) keeps the bend at 75-106 but
   brings back forearm twists of 114-206 deg in other clips (right swing, left swing's right arm), so it is not the fix.
+- Owner after game 26: "at the end of the swing, for both left and right, the position at the wrist changes and looks
+  weird and wrong compared to the rest of the swing". **verified** offline (both arms seen from the two cameras, drawn
+  per frame): at the end of the right swing our right forearm stood straight up from below the screen while Skyrim's
+  comes across from the lower right, so the wrist bent 26 -> 85 deg to lay the blade across (Skyrim's wrist holds).
+  Cause: relative to the camera Starfield's 1st-person shoulder sits ~10 cm lower and 7 cm further back than Skyrim's
+  (arm lengths match within 2 cm), so no elbow position can point the forearm as Skyrim's (best case 31 deg off in the
+  idle). Changes: with follow_forearm the collarbone turns (at most 45 deg, SHOULDER_TURN_MAX_DEG; not reached) so the
+  shoulder sits toward Skyrim's place, and the elbow's side swings up to 60 deg from Skyrim's bend plane toward the side
+  that points the forearm as Skyrim's (FOLLOW_DIR_MAX_DEG). Offline: forearm off Skyrim's idle 33 -> 9 deg, right swing
+  median 31 -> 11, its wrist bend at the end 85 -> 58 max; blades on screen within the same few degrees; forearm turn
+  about its length up to 89 deg (was 48) in the right swing. Left swing: its wrist still reaches 85 (Skyrim's own: 80-95).
+  Tried and dropped: holding the hand on the forearm at the idle's offset (blades 30-40 deg off Skyrim's in whole swings
+  and in the block). clips11: grips <= 4.4 deg / 1.6 cm; MeleeAttack_C right hand 67 deg in one frame (was 51).

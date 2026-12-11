@@ -933,6 +933,40 @@ class RetargetTests(unittest.TestCase):
         self.assertEqual(lim[2]["wrists"]["R_Wrist"]["wrist_bend_added_deg"], 10.0)
         np.testing.assert_allclose(sf.fk(*lim[:2])[0][:, w], sf.fk(*free[:2])[0][:, w], atol=1e-9)
 
+    def test_camera_anchor_puts_the_shoulder_where_skyrims_sits_against_the_camera(self):
+        """Owner, game 26 (2026-12-11): "at the end of the swing, for both left and right, the position at the wrist
+        changes and looks weird". Starfield's 1st-person shoulder sat ~10 cm lower and 7 cm further back against the
+        camera than Skyrim's, so the forearm stood up steeply and the wrist bent to lay the blade across. With
+        follow_forearm the collarbone turns (at most SHOULDER_TURN_MAX_DEG) toward where Skyrim's shoulder sits, and
+        the wrist still reaches its place."""
+        unit = R.SKYRIM_M_PER_UNIT
+        names = ["NPC Root [Root]", "Camera1st [Cam1]", "NPC R UpperArm [RUar]", "NPC R Forearm [RLar]",
+                 "NPC R Hand [RHnd]"]
+        sk = R.Rig(names, [-1, 0, 0, 2, 3], [(0, 0, 0), (0, 0, 120), (12, 0, 108), (14, 10, -6), (4, 14, 4)], [I] * 5)
+        sf = R.Rig(["Root", "Camera", "R_Clavicle", "R_Biceps", "R_Forearm", "R_Wrist"], [-1, 0, 0, 2, 3, 4],
+                   [(0, 0, 0), (0, 0, 1.6), (0.02, -0.05, 1.32), (0.15, 0, 0), (0.27, 0, 0), (0.24, 0, 0)],
+                   [I, qaxis((1, 0, 0), 90), I, qaxis((0, 1, 0), 60), qaxis((0, 0, 1), 60), I])
+        wt_sk, wq_sk = sk.fk(sk.t[None], sk.q[None])
+        lt, lq = sf.t[None].copy(), sf.q[None].copy()
+        arms = (("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),)
+        scale = 1.6 / (120 * unit)
+        want = np.array([0, 0, 1.6]) + (wt_sk[0, 2] - wt_sk[0, 1]) * unit * scale      # Skyrim's shoulder, our scale
+        from unittest import mock
+        runs = {}
+        for lab, limit in (("off", None), ("on", R.SHOULDER_TURN_MAX_DEG)):
+            with mock.patch.object(R, "SHOULDER_TURN_MAX_DEG", limit):
+                nt, nq, rep = R.camera_anchor(sk, sf, lt, lq, wt_sk, wq_sk, unit, view_back=0.3, arms=arms,
+                                              follow_forearm=True)
+            runs[lab] = (sf.fk(nt, nq)[0][0], rep)
+        off = np.linalg.norm(runs["off"][0][sf.index["R_Biceps"]] - want)
+        on = np.linalg.norm(runs["on"][0][sf.index["R_Biceps"]] - want)
+        self.assertGreater(off, 0.08)                                                    # the case
+        self.assertLess(on, off / 2)
+        c = runs["on"][0][sf.index["R_Clavicle"]]                       # the shoulder turned toward Skyrim's place
+        a, b = runs["on"][0][sf.index["R_Biceps"]] - c, want - c
+        self.assertLess(np.degrees(np.arccos(np.dot(a, b) / np.linalg.norm(a) / np.linalg.norm(b))), 1.0)
+        self.assertLess(runs["on"][1]["wrists"]["R_Wrist"]["after_m"], 1e-4)              # the wrist still placed
+
     def test_ease_out_settles_on_last_pose(self):
         F = 12
         lt = np.zeros((F, 1, 3))
