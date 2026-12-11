@@ -93,7 +93,7 @@ def mirror_name(n):
         return "L_" + n[2:]
     if n.startswith("L_"):
         return "R_" + n[2:]
-    return {"WEAPON": "WeaponLeft", "WeaponLeft": "WEAPON"}.get(n, n)
+    return {"weapon": "WeaponLeft", "weaponleft": "WEAPON"}.get(n.lower(), n)
 
 
 def mirror_pose(sf, lt, lq):
@@ -107,8 +107,9 @@ def mirror_pose(sf, lt, lq):
     rt, rq = sf.rest_world()
     flip = np.array([1.0, -1.0, -1.0, 1.0])
     nwt, nwq = np.empty_like(wt), np.empty_like(wq)
+    low = {x.lower(): k for k, x in enumerate(sf.names)}          # the .rig says "Weapon", the skeleton.nif "WEAPON"
     for i, n in enumerate(sf.names):
-        j = sf.index.get(mirror_name(n), i)
+        j = low.get(mirror_name(n).lower(), i)
         delta = R.qmul(wq[:, j], np.broadcast_to(R.qinv(rq[j]), (F, 4))) * flip
         nwq[:, i] = R.qmul(delta, np.broadcast_to(rq[i], (F, 4)))
         nwt[:, i] = wt[:, j] * np.array([-1.0, 1.0, 1.0])
@@ -128,7 +129,7 @@ def hold_side(sf, lt, lq, ht, hq, side="R"):
     its first frame: the other hand keeps a steady grip while this one swings."""
     keep = [i for i, n in enumerate(sf.names) if n.startswith(side + "_") and not n.startswith(side + "_Thigh")
             and not any(k in n for k in ("Thigh", "Calf", "Foot", "Toe", "Knee", "Butt", "Eye"))]
-    keep.append(sf.index["WEAPON" if side == "R" else "WeaponLeft"])
+    keep.append({x.lower(): k for k, x in enumerate(sf.names)}["weapon" if side == "R" else "weaponleft"])
     out_t, out_q = lt.copy(), lq.copy()
     out_t[:, keep] = ht[0, keep]
     out_q[:, keep] = hq[0, keep]

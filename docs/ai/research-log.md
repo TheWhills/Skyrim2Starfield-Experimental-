@@ -1896,3 +1896,14 @@ Owner: "we may just have to look at starfields normal melee swing and build one 
   Mirrored with the right arm held at our dual idle, the left fist does the same swings opposite
   (left_swing_options.gif). Vanilla clips also key the unused WeaponLeft.
 - **unresolved**: how they look in game; nothing built or installed from them.
+
+## 2026-12-11 Left-hand attack from Starfield's sword MeleeAttack_A, mirrored (scripts/armor/fp_mirror_attack.py)
+Owner: "Which probably translates the best to the left hand" -> sword A recommended (preview, right arm held at the
+dual idle: A's axe kept 12 cm from the cutlass / right hand, C 5 cm, B 2 cm; the left fist on screen 18 / 21 / 10
+frames) -> "Yes".
+- Built against the game's 1st-person skeleton.rig (87 bones, the sides mirror at rest within 0.1 mm; 68-bone animated
+  prefix as our other clips), Camera and the other never-animated bones left out as hkx_to_af does. 39 frames, read
+  back within 0.1 mm. Descriptor: vanilla sword A's (WeaponSwing/PreHitFrame 10, HitFrame 15, AttackStateNextAttack
+  22, its foley and windows), tag/filename MeleeAttack_B, HitReactionTransferVariable 2 (our B's).
+- Staged as clips16 = clips15 with MeleeAttack_B replaced (C:\Modding\work\s2s\fp_dual_stage\clips16); preview
+  new_left_swing.gif. **unresolved**: in game.

@@ -74,13 +74,14 @@ class PoseAndView(unittest.TestCase):
 class Mirror(unittest.TestCase):
     def rig(self):
         # a symmetric body: Root > C_Chest > R_/L_Clavicle > R_/L_Wrist, weapons on the chest; the left side's rest is
-        # the right side's reflected and turned 180 deg about its z (as in Starfield's 1st-person skeleton)
+        # the right side's reflected and turned 180 deg about its z (as in Starfield's 1st-person skeleton), so the
+        # left wrist's +x offset in its turned clavicle lands at the right wrist's place reflected
         flip = [0.0, 0.0, 1.0, 0.0]
         rq = zq(30)
         lq = R.qmul(np.array(rq) * [1, -1, -1, 1], flip)
         names = ["Root", "C_Chest", "R_Clavicle", "R_Wrist", "L_Clavicle", "L_Wrist", "WEAPON", "WeaponLeft"]
         parents = [-1, 0, 1, 2, 1, 4, 1, 1]
-        t = [[0, 0, 0], [0, 0, 1.4], [0.2, 0, 0], [0.3, 0, 0], [-0.2, 0, 0], [-0.3, 0, 0], [0.4, 0.3, 0], [-0.4, 0.3, 0]]
+        t = [[0, 0, 0], [0, 0, 1.4], [0.2, 0, 0], [0.3, 0, 0], [-0.2, 0, 0], [0.3, 0, 0], [0.4, 0.3, 0], [-0.4, 0.3, 0]]
         q = [I, I, rq, I, list(lq), I, I, list(R.qmul(np.array(I) * [1, -1, -1, 1], flip))]
         return R.Rig(names, parents, t, q)
 
@@ -112,6 +113,32 @@ class Mirror(unittest.TestCase):
     def test_mirror_names(self):
         self.assertEqual([P.mirror_name(n) for n in ("R_Wrist", "L_Index1", "WEAPON", "WeaponLeft", "C_Chest")],
                          ["L_Wrist", "R_Index1", "WeaponLeft", "WEAPON", "C_Chest"])
+
+
+class MirrorAttack(unittest.TestCase):
+    def test_asymmetry_is_zero_for_a_mirrored_rig_and_catches_a_lopsided_one(self):
+        import fp_mirror_attack as M
+        rig = Mirror().rig()
+        self.assertLess(M.asymmetry(rig), 1e-9)
+        t = rig.t.copy()
+        t[rig.index["L_Clavicle"]] = [-0.25, 0, 0]
+        self.assertAlmostEqual(M.asymmetry(R.Rig(rig.names, rig.parents, t, rig.q)), 0.05, places=6)
+
+    def test_hit_reaction_is_set_in_the_descriptor(self):
+        import fp_mirror_attack as M
+        afx = b"<payload>HitReactionTransferVariable=1</payload>"
+        self.assertEqual(M.hit_reaction(afx, 2), b"<payload>HitReactionTransferVariable=2</payload>")
+
+    def test_the_rig_spelling_of_the_right_weapon_mirrors_too(self):
+        rig = Mirror().rig()
+        names = ["Weapon" if n == "WEAPON" else n for n in rig.names]
+        rig2 = R.Rig(names, rig.parents, rig.t, rig.q)
+        lt = np.repeat(rig2.t[None], 1, axis=0)
+        lq = np.repeat(rig2.q[None], 1, axis=0)
+        mt, mq = P.mirror_pose(rig2, lt, lq)
+        w = rig2.fk(mt, mq)[0]
+        np.testing.assert_allclose(w[0, rig2.index["Weapon"]], rig2.fk(lt, lq)[0][0, rig2.index["WeaponLeft"]] * [-1, 1, 1],
+                                   atol=1e-9)
 
 
 if __name__ == "__main__":
