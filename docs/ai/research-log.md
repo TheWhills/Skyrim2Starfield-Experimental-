@@ -1831,3 +1831,12 @@ three-click combo filmed ~60 ms apart (fp_dual12 T_*; game shots g28_*).
   the weapon through. Offline (largest wrist turn in one frame while on screen, before -> after): left swing 39 -> 7,
   power attack 33 -> 7, right swing 15 -> 7, stab 14 -> 4; the wrist's whole movement in any attack <= 21 deg; idle
   unchanged. The blades no longer point exactly as Skyrim's at the end of a swing (by design). Not yet seen in game.
+
+## 2026-12-11 Game 29: the steady wrist in game (owner: "Yes")
+clips13 (698f1933) installed (backup C:\Modding\work\s2s\backup_fp_dual_clips12_1812); qasmoke, bare arms, cutlass +
+rescue axe, the combo filmed ~57 ms apart (fp_dual13; g29_swings_before_after.png against game 28).
+- **verified** (in game, left swing 3006-3285 ms): the hand keeps one grip from entering at the top left to leaving at
+  the right edge, the axe trailing up and back the whole way; game 28's cock-back of the wrist in the last frame on
+  screen (3226 ms) is gone. Right swing (1963-2134 ms): the hand holds one grip across and out at the left edge.
+- Idle unchanged. Log: only the startup "Failed to dispatch message to all listeners"; left axe moved to L_Wrist ok.
+- Open: the third click starts no third attack; the axe head side against Skyrim's (not needed: owner).
