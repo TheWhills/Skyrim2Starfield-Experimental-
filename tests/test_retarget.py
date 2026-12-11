@@ -232,6 +232,36 @@ class RetargetTests(unittest.TestCase):
         self.assertTrue(np.allclose(rel, gq, atol=1e-6) or np.allclose(rel, -np.array(gq), atol=1e-6))
         self.assertTrue(np.allclose(wt[0, ik], wt[0, wr], atol=1e-9))           # IK target on the hand
 
+    def test_weapon_listed_before_its_hand_is_still_held(self):
+        # Starfield's 1st-person skeleton lists Weapon (14) and R_HandIk (15) before R_Wrist (36): same result as
+        # with the hand first (2026-12-11; before, the weapon and the IK target stayed off the hand)
+        names = ["NPC Root [Root]", "NPC R Forearm [RLar]", "NPC R Hand [RHnd]", "WEAPON"]
+        sk = R.Rig(names, [-1, 0, 1, 2], [(0, 0, 0), (0, 0, 60), (20, 0, 0), (5, 0, 0)], [I, I, I, I])
+        sf = R.Rig(["Root", "Weapon", "R_HandIk", "R_Forearm", "R_Wrist"], [-1, 0, 1, 0, 3],
+                   [(0, 0, 0), (0, 0.5, 1.2), (0, 0, 0), (0, 0, 0.9), (0.3, 0, 0)], [I, I, I, I, I])
+        self.assertLess(sf.index["Weapon"], sf.index["R_Wrist"])
+        q_arm = qaxis((0, 0, 1), 50)
+        c = {"frames": 1, "fps": 30.0, "bones": names,
+             "tracks": [[(tuple(sk.t[i]), q_arm if i == 1 else tuple(sk.q[i]), (1, 1, 1))] for i in range(4)]}
+        res = R.retarget(c, sk, sf)
+        wt, wq = sf.fk(res["t"], res["q"])
+        wr, wp, ik = sf.index["R_Wrist"], sf.index["Weapon"], sf.index["R_HandIk"]
+        _h, gt, gq = R.M.GRIP["weapon"]
+        gq = np.array(gq) / np.linalg.norm(gq)
+        inv = R.qinv(wq[0, wr])
+        self.assertTrue(np.allclose(R.qrot(inv, wt[0, wp] - wt[0, wr]), gt, atol=1e-9))
+        rel = R.qmul(inv, wq[0, wp])
+        self.assertTrue(np.allclose(rel, gq, atol=1e-6) or np.allclose(rel, -np.array(gq), atol=1e-6))
+        self.assertTrue(np.allclose(wt[0, ik], wt[0, wr], atol=1e-9))           # IK target on the hand
+
+    def test_held_order_puts_held_bones_after_their_hands(self):
+        # 0 root, 1 chest, 2 weapon (held by 4), 3 arm, 4 hand, 5 under the weapon
+        order, pos = R.held_order([-1, 0, 1, 1, 3, 2], {2: 4})
+        self.assertEqual(order, [0, 1, 3, 4, 2, 5])
+        self.assertEqual(pos[2], 4)
+        self.assertEqual(R.held_order([-1, 0, 1, 1, 3, 2], {})[0], list(range(6)))   # rig order otherwise
+        self.assertEqual(R.held_order([-1, 0, 1], {1: 2})[0], [0, 1, 2])           # hand below the bone: dropped
+
     def test_reattach_keeps_the_weapon_in_the_moved_hand(self):
         # chest -> clavicle -> wrist, and the weapon hanging off the chest (Starfield's layout)
         sf = R.Rig(["C_Chest", "R_Clavicle", "R_Wrist", "Weapon"], [-1, 0, 1, 0],

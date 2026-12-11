@@ -3453,3 +3453,20 @@ texture (drops Skyrim's albedo factor).
   (no player row picks a graph by spell, docs/magic/README.md); runtime graph injection from SFSE (unexplored).
 - Open: Skyrim's clips are whole body (99 tracks); the upper-body mask trims legs, but the second arm and spine move
   too: a one-arm cut (casting arm's clavicle to fingers, magic node) is the next question once the first clip plays.
+
+## 2026-12-11: first-person dual wield by the replace route (Claude)
+- **Decision:** Skyrim's 1st-person dual clips go under the vanilla 1st-person one-handed file names and tags into the
+  Dual stance's own 1st-person folder (`_1stperson\animations\melee\s2s_stances\dual`); S2SStances.esm lists that
+  folder first in new 1st-person entries keyed on S2S_StanceDual. No 1st-person graph edit. Slots
+  (scripts/armor/fp_dual_pack.py DUAL_FP): idle dw1hm1hmidle, turns dw_1stp_turn*, combo A 1hm_attackright (right
+  hand), B dw1hm1hm_attackright (Skyrim's left-hand attack), C dw1hm1hm_powerattack (both), power / power_A
+  dw_attackpowerforward, power_B dw_attackpowerstab, sprint attack dw1hm1hm_specialattackpower, block idle
+  dw1hm1hmblockidle, sprint dw_sprintforwardsword; equip, walking, block intro / out / reactions stay vanilla.
+- **Why:** the 1st-person graph already takes the plugin's attack and power events and has a 3-step combo plus two
+  power attacks; the third-person Dual stance works the same way (stance keyword + own folder), so the left blade
+  switch drives both views with nothing new in the plugin's attack path.
+- **Alternatives:** own 1st-person states and tags (cast_pack's route) for left / right / both chosen per button, like
+  Skyrim's separate left-hand attack: needs plugin events per hand; later, if the fixed A/B/C order feels wrong.
+  The slot table is a choice the owner may change.
+- **Open:** the left blade must also show in the 1st-person 3D (plugin: WeaponLeft of the 1st-person skeleton, via
+  WithPlayer3D), not yet built; the first game run reads FirstPersonHandNodes first.

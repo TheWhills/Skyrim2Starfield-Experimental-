@@ -232,6 +232,7 @@ class StanceTableTests(unittest.TestCase):
             with open(out, "wb") as fh:
                 fh.write(data)
             kw = {sfplugin.edid(s): fid for _t, _h, s, fid in sfplugin.records(out, [b"KYWD"])}
+            race = next(s for _t, _h, s, _f in sfplugin.records(out, [b"RACE"]))
             _d, rep3 = SP.build(esm, table_text=table, weapon_types=())
         self.assertEqual(kw["S2S_AnimGreatsword"], sfplugin.new_form_id(SP.TYPE_INDEX + 3))
         self.assertEqual(kw["S2S_StanceHigh"], sfplugin.new_form_id(0))
@@ -240,6 +241,33 @@ class StanceTableTests(unittest.TestCase):
         # 2 player rows x 6 types x (4 stances + neutral)
         self.assertEqual(rep["type_entries"], 2 * 6 * 5)
         self.assertEqual((rep3["type_keywords"], rep3["type_entries"]), ({}, 0))
+        # the table's 1st-person AnimOneHanded row gets a Dual entry; without Dual none
+        self.assertEqual(rep["first_person_stances"]["Dual"]["entries"], 1)
+        self.assertEqual(rep2["first_person_stances"], {})
+        fp = [e for e in subgraph.parse(race) if e["paths"][:1] == [SP.stance_folder("Dual", first_person=True)]]
+        self.assertEqual(len(fp), 1)
+        self.assertEqual(fp[0]["actor_keywords"], [PLAYER, sfplugin.new_form_id(3)])
+
+    def test_first_person_dual_entries(self):
+        table = TABLE + (
+            "Weapon\t1st\t\tAnimOneHanded, AnimSword\t1stPerson_Melee.agx\tfp/sword, fp/onehanded\n"
+            "Weapon\t1st\tAnimZeroG\tAnimOneHanded\t1stPerson_Melee_ZeroG_Wrapping.agx\tfp/onehanded\n"   # unknown kw
+            "Weapon\t1st\t\tAnimUnarmed\t1stPerson_Melee.agx\tfp/unarmed\n")                         # not one-handed
+        rows = SP.parse_table(table)
+        ids = {"animonehanded": MELEE1H, "animsword": 0x000A0020, "animarchetypeplayer": PLAYER}
+        kws = {"High": 0x01000800, "Dual": 0x01000803}
+        ents, unres = SP.first_person_stance_entries(rows, ids, kws)
+        # only Dual, only the 1st-person one-handed rows with known keywords (also the AnimArchetypePlayer one)
+        self.assertEqual(unres, {"AnimZeroG"})
+        self.assertEqual([e["paths"] for e in ents],
+                         [[SP.stance_folder("Dual", first_person=True), "x"],
+                          [SP.stance_folder("Dual", first_person=True), "fp/sword", "fp/onehanded"]])
+        self.assertEqual(SP.stance_folder("Dual", first_person=True),
+                         "actors\\human\\_1stperson\\animations\\melee\\s2s_stances\\dual")
+        self.assertEqual(ents[1]["actor_keywords"], [0x01000803])
+        self.assertEqual(ents[1]["target_keywords"], [MELEE1H, 0x000A0020])
+        self.assertEqual({e["flags"] for e in ents}, {SP.WEAPON_FIRST_PERSON})
+        self.assertEqual(SP.first_person_stance_entries(rows, ids, {"High": 1})[0], [])
 
     def test_build_with_a_table_whose_keywords_are_missing_stops(self):
         with tempfile.TemporaryDirectory() as d:

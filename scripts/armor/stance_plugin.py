@@ -44,6 +44,10 @@ STANCES = ("High", "Mid", "Low")
 DUAL = "Dual"
 STANCES_DUAL = STANCES + (DUAL,)
 STANCE_ROOT = "actors\\human\\animations\\melee\\s2s_stances"
+# First-person stance clips (2026-12-11, owner: first-person dual wield like Skyrim): only the Dual stance has its own
+# 1st-person moveset; High / Mid / Low keep the vanilla first-person clips.
+STANCE_ROOT_FP = "actors\\human\\_1stperson\\animations\\melee\\s2s_stances"
+FIRST_PERSON_STANCES = (DUAL,)
 PLUGIN = "S2SStances.esm"
 # Skyrim weapon types as Starfield movesets (owner 2026-11-09: "can we get greatsword to use our greatsword anim,
 # axes, and so on"). Starfield has one-handed melee only and picks the clip folders by keywords: the generated table's
@@ -250,8 +254,33 @@ def keyword_edid(stance: str) -> str:
     return f"S2S_Stance{stance}"
 
 
-def stance_folder(stance: str) -> str:
-    return f"{STANCE_ROOT}\\{stance.lower()}"
+def stance_folder(stance: str, first_person: bool = False) -> str:
+    return f"{STANCE_ROOT_FP if first_person else STANCE_ROOT}\\{stance.lower()}"
+
+
+def first_person_stance_entries(rows, keyword_ids, keywords: dict, target="AnimOneHanded"):
+    """(entries, unresolved keywords): per first-person Weapon row naming `target` (zero-g included) and per stance of
+    `keywords` that has a first-person moveset (FIRST_PERSON_STANCES), one entry with the stance keyword added to the
+    row's actor keywords and the stance's 1st-person folder first, flagged first person. The stance keyword is on the
+    player (the plugin's AddKeyword), and first-person rows do match actor keywords (vanilla: AnimZeroG); a clip the
+    folder lacks comes from the row's own folders, as in the third-person stance entries."""
+    out, unresolved = [], set()
+    low = lambda xs: [x.lower() for x in xs]                                  # noqa: E731
+    for r in rows:
+        if r["role"].lower() != "weapon" or r["perspective"].lower() != "1st" or target.lower() not in low(r["target"]):
+            continue
+        missing = [n for n in r["actor"] + r["target"] if n.lower() not in keyword_ids]
+        if missing:
+            unresolved.update(missing)
+            continue
+        for stance, kw in keywords.items():
+            if stance not in FIRST_PERSON_STANCES:
+                continue
+            out.append({"actor_keywords": [keyword_ids[n.lower()] for n in r["actor"]] + [kw],
+                        "target_keywords": [keyword_ids[n.lower()] for n in r["target"]], "graph": r["graph"],
+                        "paths": [stance_folder(stance, first_person=True)] + r["paths"],
+                        "flags": WEAPON_FIRST_PERSON})
+    return out, unresolved
 
 
 def type_keyword_edid(weapon_type: str) -> str:
@@ -419,6 +448,19 @@ def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text
         out.append((b"KYWD", kywd[1], subs, fid))
     race_subs, rep = race_with_stances(race[2], keywords, first_person, table_rows=rows, keyword_ids=keyword_ids,
                                        common=common, types=types)
+    fp_ents, fp_unres = first_person_stance_entries(parse_table(table_text), keyword_ids, keywords) \
+        if table_text else ([], set())
+    if fp_ents:
+        fp = []
+        for e in fp_ents:
+            fp += subgraph.build(e)
+        at = next(i for i, (s_, _d) in enumerate(race_subs) if s_ in subgraph.FIELDS)
+        race_subs = list(race_subs[:at]) + fp + list(race_subs[at:])           # one keyword more than vanilla: first
+    rep["first_person_stances"] = {
+        s: {"folder": stance_folder(s, first_person=True),
+            "entries": sum(1 for e in fp_ents if e["paths"][0] == stance_folder(s, first_person=True))}
+        for s in keywords if s in FIRST_PERSON_STANCES and table_text}
+    rep["first_person_unresolved_keywords"] = sorted(fp_unres)
     rep["furniture"] = {}
     if furniture_sets:
         all_rows = parse_table(table_text) if table_text else []

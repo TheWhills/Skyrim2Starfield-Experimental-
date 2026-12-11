@@ -1235,6 +1235,8 @@ bool RightWeaponId(std::function<void(std::uint32_t)> result) {
         });
 }
 
+std::string FirstPersonHandNodes();   // below, beside the other 1st-person 3D readers
+
 void LeftEquipReport(std::uint32_t form_id, std::function<void(const std::string&)> log) {
     if (!log) return;
     // Papyrus Actor.GetEquippedWeapon(i) (owner's run 2026-11-24: 1 = the LeftHand weapon, 0 = the right one)
@@ -1263,6 +1265,7 @@ void LeftEquipReport(std::uint32_t form_id, std::function<void(const std::string
                                          : std::format("copies of {:08X} carried: (no answer)", form_id));
             });
     log("3D " + HandNodesReport());
+    log(FirstPersonHandNodes());
 }
 
 LeftFollowResult LeftWeaponFollow(bool active, int turn, const float degrees[3]) {
@@ -1926,6 +1929,35 @@ static void WithPlayer3D(RE::Actor* player, bool flag, F&& f) {
             reinterpret_cast<void (*)(void*)>(hvt[1])(holder);
         }
     }
+}
+
+// The 1st-person 3D's WeaponLeft and Weapon subtrees, for first-person dual wield: does the game hang the LeftHand
+// model (and the right one) under the 1st-person skeleton too? Its skeleton has both nodes under C_Chest, as the
+// 3rd-person one (research log 2026-12-11). Read only.
+std::string FirstPersonHandNodes() {
+    auto* player = Player();
+    if (!player) return "1st-person 3D: no player";
+    std::string out = "1st-person 3D: none apart from the 3rd-person one";
+    for (const bool flag : {false, true}) WithPlayer3D(player, flag, [&](RE::NiAVObject* fp) {
+        if (!fp || fp == Player3D()) return;
+        RE::NiAVObject* left = nullptr;
+        RE::NiAVObject* right = nullptr;
+        int budget = 6000;
+        Walk(fp, 0, budget, [&](RE::NiAVObject* o, int) {
+            const char* n = o->name.c_str();
+            if (!n) return;
+            if (!left && std::string_view(n) == "WeaponLeft") left = o;
+            if (!right && std::string_view(n) == "Weapon") {
+                // the bone, not a weapon model's root (also "Weapon") hanging under WeaponLeft
+                auto* p = ParentOf(o);
+                const char* pn = p && Readable(p, 0x40) ? p->name.c_str() : nullptr;
+                if (!pn || std::string_view(pn) != "WeaponLeft") right = o;
+            }
+        });
+        out = std::format("1st-person 3D: under WeaponLeft:{}; under Weapon:{}", left ? Subtree(left) : " (not found)",
+                          right ? Subtree(right) : " (not found)");
+    });
+    return out;
 }
 
 // Where the caster launches from: its own magic node lookup (vtable +0x78, 0x1417455d0: the node named NPC L/R

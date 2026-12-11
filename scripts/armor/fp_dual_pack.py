@@ -1,0 +1,130 @@
+"""First-person dual wield (2026-12-11, owner: "first person dual wield to work like skyrim"): Skyrim's own
+1st-person dual-wield clips (_1stperson\\dw*, 1hm_attackright) under the vanilla 1st-person one-handed file names and
+tags, in the Dual stance's 1st-person folder (stance_plugin.stance_folder("Dual", first_person=True)). S2SStances.esm's
+1st-person Dual entries list that folder first, so while S2S_StanceDual is on the player (the left blade worn) the
+1st-person graph plays these; anything the folder lacks comes from the vanilla folders (the replace route: no graph
+edit, the 1st-person combo A -> B -> C and the power attacks take the plugin's MeleeAttackStart / MeleeAttackPowerStart
+as they are).
+
+Converted with hkx_to_af --first-person (both games' 1st-person skeletons, the wrists placed against the camera bone as
+Skyrim has them) --weapon-in-hand --left-weapon (WeaponLeft held in the left fist, aimed as Skyrim's SHIELD node).
+
+Which Skyrim clip plays in which slot (DUAL_FP) is a choice, from Skyrim's 1st-person behaviour (1hm_behavior.hkx,
+research log 2026-12-11): attack A the right hand (AttackRight_State), B the left (LeftHandAttack_State plays
+DW1HM1HM_AttackRight), C both (attackStartDualWield: DW1HM1HM_PowerAttack), the power attacks the player's dual power
+attacks (forward, then stab).
+
+    python -I scripts\\armor\\fp_dual_pack.py --calumi <CALUMI.Animation.dll> --skyrim-data <Skyrim SE Data>
+        --starfield-data <Starfield Data> --out <mod folder> [--list] [hkx_to_af options ...]
+"""
+import argparse
+import os
+import shutil
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(REPO, "src"))
+sys.path.insert(0, HERE)
+
+import stance_plugin  # noqa: E402
+
+SKY_FP = "meshes\\actors\\character\\_1stperson\\animations"
+VANILLA_FP = "meshes\\actors\\human\\_1stperson\\animations\\melee\\onehanded"
+
+# (vanilla 1st-person one-handed file, Skyrim 1st-person clip). Equip / unequip, walking and the block reactions stay
+# vanilla (Skyrim has no 1st-person dual equip or block-intro clip; its walk cycles are the one-handed ones).
+DUAL_FP = (
+    ("idle", "dw1hm1hmidle"),
+    ("turnleft", "dw_1stp_turnleft"),
+    ("turnright", "dw_1stp_turnright"),
+    ("meleeattack_a", "1hm_attackright"),
+    ("meleeattack_b", "dw1hm1hm_attackright"),
+    ("meleeattack_c", "dw1hm1hm_powerattack"),
+    ("meleeattackpower", "dw_attackpowerforward"),
+    ("meleeattackpower_a", "dw_attackpowerforward"),
+    ("meleeattackpower_b", "dw_attackpowerstab"),
+    ("meleeattacksprint", "dw1hm1hm_specialattackpower"),
+    ("meleeblock_idle", "dw1hm1hmblockidle"),
+    ("sprint", "dw_sprintforwardsword"),
+)
+
+
+def dest_folder() -> str:
+    return "meshes\\" + stance_plugin.stance_folder(stance_plugin.DUAL, first_person=True)
+
+
+def replace_specs(sky_names=None):
+    """(hkx_to_af --replace specs, missing Skyrim clips). sky_names: the Skyrim clip paths present (lower case,
+    backslashes); None = take every clip as present."""
+    have = None if sky_names is None else {n.lower().replace("/", "\\") for n in sky_names}
+    specs, missing = [], []
+    for vanilla, clip in DUAL_FP:
+        src = f"{SKY_FP}\\{clip}.hkx"
+        if have is not None and src.lower() not in have:
+            missing.append(clip)
+            continue
+        specs.append(f"{src}::{VANILLA_FP}\\{vanilla}.afx")
+    return specs, missing
+
+
+def move_into_stance(tmp: str, out: str) -> list:
+    """Moves the clips hkx_to_af wrote under the vanilla folder into the Dual stance's 1st-person folder (flat: the
+    Creation Kit lists only files directly in a listed folder); returns the file names."""
+    src = os.path.join(tmp, *VANILLA_FP.split("\\"))
+    dst = os.path.join(out, *dest_folder().split("\\"))
+    os.makedirs(dst, exist_ok=True)
+    moved = []
+    for fn in sorted(os.listdir(src)) if os.path.isdir(src) else []:
+        if fn.lower().endswith((".af", ".afx")):
+            shutil.move(os.path.join(src, fn), os.path.join(dst, fn))
+            moved.append(fn)
+    return moved
+
+
+def skyrim_names(skyrim_data: str):
+    """Clip paths in Skyrim's animation archives (+ loose files), lower case."""
+    from fo4sf import bsa
+    names = set()
+    for fn in os.listdir(skyrim_data):
+        if fn.lower().endswith(".bsa") and "animation" in fn.lower():
+            names.update(n.lower().replace("/", "\\") for n in bsa.Bsa(os.path.join(skyrim_data, fn)).names)
+    loose = os.path.join(skyrim_data, *SKY_FP.split("\\"))
+    if os.path.isdir(loose):
+        names.update(f"{SKY_FP}\\{f}".lower() for f in os.listdir(loose))
+    return names
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--calumi", required=True)
+    ap.add_argument("--skyrim-data", required=True)
+    ap.add_argument("--starfield-data", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--list", action="store_true", help="print the slots and the clips found, convert nothing")
+    a, rest = ap.parse_known_args(argv)
+    out = os.path.abspath(a.out)
+    if out.lower().startswith(os.path.abspath(REPO).lower()):
+        sys.exit("--out must be outside the repository")
+    os.makedirs(out, exist_ok=True)
+    specs, missing = replace_specs(skyrim_names(a.skyrim_data))
+    for vanilla, clip in DUAL_FP:
+        print(f"  {vanilla:20s} <- {clip}" + ("   (NOT FOUND: vanilla kept)" if clip in missing else ""))
+    if a.list or not specs:
+        return 0 if specs else 1
+    import hkx_to_af
+    with tempfile.TemporaryDirectory() as tmp:
+        rc = hkx_to_af.main(rest + ["--calumi", a.calumi, "--skyrim-data", a.skyrim_data, "--starfield-data",
+                                    a.starfield_data, "--out", tmp, "--first-person", "--weapon-in-hand",
+                                    "--left-weapon", "--no-root-motion"] + [x for s in specs for x in ("--replace", s)])
+        for fn in ("report.json",):
+            if os.path.exists(os.path.join(tmp, fn)):
+                shutil.copy(os.path.join(tmp, fn), os.path.join(out, "fp_dual_report.json"))
+        moved = move_into_stance(tmp, out)
+    print(f"{len(moved)} files in {dest_folder()}")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

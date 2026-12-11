@@ -1349,3 +1349,40 @@ person, spell weapon 1200083A drawn; four held casts (2.5 s) each after a short 
 - Seen, not this task's: a short tap (0.12 s) also casts (Charge, then Release before Ready; the game fires); the
   left hand shows only its fingers low on the left in the stance (left hand not built yet); no hand glow while
   charging (the spell has no hand effect).
+
+## 2026-12-11 First-person dual wield: what Skyrim and Starfield have, and the first build (offline, not run in game)
+Owner: "first person dual wield to work like skyrim". Read offline, nothing installed or run.
+- **verified** (Skyrim SE `Skyrim - Animations.bsa`, `meshes\actors\character\_1stperson\animations`, 751 clips): the
+  1st-person dual clips are dw1hm1hmidle, dw1hm1hm_attackright, dw1hm1hm_powerattack, dw1hm1hm_specialattackpower,
+  dw1hm1hmblockidle, dw1hm1hmblockbash / bashintro / bashpower, dw_1stp_turnleft / right, dw_attackpower{forward, stab,
+  left, right, back, knifeslashcombo}, dw_sprintforwardsword, dw{walk,run}{forward,back,left,right}_attackright,
+  dw_recoil*; plus 1hm_attackleft* / 1hmlefthand_*. No 1st-person dual equip or block-intro clip.
+- **verified** (Skyrim `_1stperson\behaviors\1hm_behavior.hkx`, scripts/armor/behavior_dump.py): dual idle
+  DW1HM1HMIdle; the right hand's attack AttackRight_State (1HM_AttackRight); the left hand's LeftHandAttack_State plays
+  DW1HM1HM_AttackRight (walking / running variants DWWalk* / DWRun*_AttackRight) at leftWeaponSpeedMult;
+  attackStartDualWield plays DW1HM1HM_PowerAttack; the player's dual power attacks are DW_AttackPowerForward /
+  Stab / Right / Left (NPCs: DW1HM1HM_SpecialAttackPower).
+- **verified** (Starfield `1stPerson_MeleeActions.agx`, `Starfield - Animations.ba2`): the 1st-person melee graph has
+  its own combo (MeleeAttackCombo: MeleeAttack_A / B / C, InAir_A), MeleeAttackPower_A / B, MeleeAttackSprint, the
+  Blocking blend tree; it takes MeleeAttackStart, MeleeAttackPowerStart, MeleeAttackSprintStart, BlockStart /
+  BlockStop: the same events S2SCombat sends (sAttackEvent / sPowerAttackEvent). 1stPerson_Melee.agx has no
+  MeleeAttacks subgraph (the 3rd-person ring/BFCO graph has no 1st-person counterpart).
+- **verified** (generated humanrace.txt): 1st-person Weapon rows name no player archetype; the one-handed ones are
+  [] / [AnimZeroG] x AnimOneHanded (+ AnimKnife / AnimSword / AnimSword+AnimTwoHandBlock), folders
+  `_1stperson\animations\melee\onehanded[\sword...]`, then melee\common, common. 1st-person rows do match actor
+  keywords (the AnimZeroG rows), so the player's S2S_StanceDual keyword can pick a 1st-person entry (**supported
+  hypothesis** until seen in game).
+- **verified** (Starfield `_1stperson` skeleton rig): it has Weapon and WeaponLeft under C_Chest, like the 3rd-person
+  one; but it lists Weapon (14), R_HandIk (15), L_HandIk (16), WeaponLeft (17) BEFORE L_Wrist (28) and R_Wrist (36).
+  retarget placed held bones only when their hand came first in the rig, so in any 1st-person clip the weapon bones
+  stayed off the hands (no effect on the casting clips: those hold no weapon). Fixed: retarget.held_order runs the pass
+  with held bones after their hands (test: test_weapon_listed_before_its_hand_is_still_held; 3rd-person output
+  unchanged, its order is the rig's own).
+- **unresolved**: whether the left blade shows in first person. All the plugin's left-weapon code (native LeftHand
+  equip, left copy, LeftWeaponFollow, hand records) finds WeaponLeft in Player3D(), the 3rd-person 3D. New read-only
+  log line in the left-equip report: "1st-person 3D: under WeaponLeft: ...; under Weapon: ..." (FirstPersonHandNodes)
+  says whether the game hangs the LeftHand model under the 1st-person skeleton too.
+- Built (offline): S2SStances.esm gets 8 first-person Dual entries (the 4 one-handed 1st-person rows, zero-g too, with
+  S2S_StanceDual, folder `_1stperson\animations\melee\s2s_stances\dual` first); its report differs from the installed
+  one only there. scripts/armor/fp_dual_pack.py converts the Skyrim clips into that folder under the vanilla
+  one-handed names (table DUAL_FP; decisions.md 2026-12-11).

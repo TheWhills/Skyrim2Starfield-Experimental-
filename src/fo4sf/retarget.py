@@ -533,6 +533,55 @@ def _slerp_q(a, b, t: float):
     return (math.sin((1 - t) * th) * a + math.sin(t * th) * b) / math.sin(th)
 
 
+def held_order(parents, after: Dict[int, int]):
+    """The retarget's one pass over the bones: parents before children, and each bone of `after` ({bone: hand}) after
+    its hand, so a bone held in a hand but hanging off the chest (Weapon, WeaponLeft, the hand IK targets) is placed
+    from a hand already computed. Otherwise in rig order (the smallest index first). Returns (order, position).
+
+    Why (2026-12-11, first-person dual wield): Starfield's 1st-person skeleton lists Weapon (14), R_HandIk (15),
+    L_HandIk (16) and WeaponLeft (17) before L_Wrist (28) and R_Wrist (36); the 3rd-person one lists the wrists first
+    (19, 26 against 30-36), so there the order is the rig's own. In rig order no weapon got into a 1st-person hand.
+    A constraint whose hand hangs below the bone itself is dropped (it cannot come first)."""
+    import heapq
+    n = len(parents)
+
+    def below(a, b):
+        for _ in range(n + 1):
+            if a < 0:
+                return False
+            if a == b:
+                return True
+            a = parents[a]
+        return False
+
+    wait = {i: h for i, h in after.items() if 0 <= h < n and h != i and not below(h, i)}
+    nxt = [[] for _ in range(n)]
+    need = [0] * n
+    for i, p in enumerate(parents):
+        if p >= 0:
+            nxt[p].append(i)
+            need[i] += 1
+    for i, h in wait.items():
+        nxt[h].append(i)
+        need[i] += 1
+    ready = [i for i in range(n) if need[i] == 0]
+    heapq.heapify(ready)
+    order = []
+    while ready:
+        i = heapq.heappop(ready)
+        order.append(i)
+        for c in nxt[i]:
+            need[c] -= 1
+            if need[c] == 0:
+                heapq.heappush(ready, c)
+    if len(order) < n:                                   # a loop through the constraints: rig order for the rest
+        order += [i for i in range(n) if i not in set(order)]
+    pos = [0] * n
+    for k, i in enumerate(order):
+        pos[i] = k
+    return order, pos
+
+
 def reattach(rig: "Rig", lt, lq, before, pairs: Dict[int, int]):
     """Locals with each bone of `pairs` ({bone: hand}) put back where it was RELATIVE TO ITS HAND in `before` (world
     (t, q) of the same frames before a change that moved the hands), wherever it hangs in the skeleton. Returns (lt,
@@ -925,10 +974,21 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     targets = {low[k]: sf.index[h] for k, h in M.HAND_TARGETS.items() if k in low and h in sf.index}
     weapon_axes = {low[k]: (sk.index[src], np.array(q, float) / np.linalg.norm(q))
                    for k, (src, q) in axes_table.items() if k in low and src in sk.index}
+    # held bones come after their hands in the pass (held_order); `first(a, b)`: a is placed before b
+    after = {i: g[0] for i, g in grips.items()}
+    after.update({i: h for i, h in targets.items() if i not in after})
+    for i in world_src:
+        hand = sf.index.get("R_Wrist" if not sf.names[i].startswith(("L_", "WeaponLeft")) else "L_Wrist")
+        if hand is not None and i not in after:
+            after[i] = hand
+    order, pos = held_order(sf.parents, after)
+
+    def first(a, b):
+        return pos[a] < pos[b]
     hand_follow = {}                                                   # gripping hand -> (Skyrim weapon, axes, grip q)
     if weapon_in_hand:
         for i, (h, _gt, gq) in grips.items():
-            if i in weapon_axes and h < i:
+            if i in weapon_axes and first(h, i):
                 hand_follow[h] = (weapon_axes[i][0], weapon_axes[i][1], gq)
     # Hand-overs: some Skyrim clips move the weapon node out of its hand (Nordic's battleaxe power attacks swing the
     # axe with the left hand alone: the Weapon node leaves the right hand by 1.4 m). There the weapon follows Skyrim's
@@ -972,7 +1032,8 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     # world, splayed open (owner's run 2026-10-26: "the hand is still open").
     turn = np.zeros((F, B, 4))
     turn[..., 3] = 1.0
-    for i, p in enumerate(sf.parents):
+    for i in order:
+        p = sf.parents[i]
         pw_t = wt[:, p, :] if p >= 0 else np.zeros((F, 3))
         pw_q = wq[:, p, :] if p >= 0 else np.tile([0.0, 0.0, 0.0, 1.0], (F, 1))
         pd = dsf[:, p, :] if p >= 0 else np.tile([0.0, 0.0, 0.0, 1.0], (F, 1))
@@ -980,7 +1041,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
             turn[:, i, :] = turn[:, p, :]
         rule = drive.get(i)
         target_q, target_t = None, None
-        if i in grips and grips[i][0] < i:                             # weapon held as in vanilla clips
+        if i in grips and first(grips[i][0], i):                       # weapon held as in vanilla clips
             h, gt, gq = grips[i]
             target_q = qmul(wq[:, h, :], np.broadcast_to(gq, (F, 4)))
             target_t = wt[:, h, :] + qrot(wq[:, h, :], np.broadcast_to(gt, (F, 3)))
@@ -988,7 +1049,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
                 w, src = handover[i]
                 dist = np.stack([np.linalg.norm(wt_sk[:, src] - wt_sk[:, k], axis=-1) for k in sk_hands], axis=1)
                 near = np.array(sk_hands)[np.argmin(dist, axis=1)]
-                anchor_sf = np.array([a if a < i else h for a in (sf_hand_of.get(k, h) for k in near)])
+                anchor_sf = np.array([a if first(a, i) else h for a in (sf_hand_of.get(k, h) for k in near)])
                 near = np.where(anchor_sf == h, hk_of_weapon[i], near)     # (hands placed after the weapon: own)
                 free_t = wt[np.arange(F), anchor_sf] + (wt_sk[:, src] - wt_sk[np.arange(F), near]) * unit
                 aq = weapon_axes[i][1]
@@ -996,7 +1057,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
                 target_t = target_t + (free_t - target_t) * w[:, None]
                 target_q = np.stack([qslerp(target_q[f], free_q[f], float(w[f])) for f in range(F)])
             dsf[:, i, :] = qmul(target_q, qinv(rq_sf[i])[None])
-        elif i in targets and targets[i] < i:                          # IK targets on their hands
+        elif i in targets and first(targets[i], i):                    # IK targets on their hands
             h = targets[i]
             target_q, target_t = wq[:, h, :], wt[:, h, :]
             dsf[:, i, :] = qmul(target_q, qinv(rq_sf[i])[None])
@@ -1020,7 +1081,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
             hand = "R_Wrist" if not sf.names[i].startswith(("L_", "WeaponLeft")) else "L_Wrist"
             hi = sf.index.get(hand)
             target_q = qmul(d, rq_sf[i][None])
-            if hi is not None and hi < i:
+            if hi is not None and first(hi, i):
                 off = rt_sf[i] - rt_sf[hi]
                 target_t = wt[:, hi, :] + qrot(d, np.broadcast_to(off, (F, 3)))
             dsf[:, i, :] = d
@@ -1052,12 +1113,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
         before = sf.fk(out_t, out_q)
         out_t, out_q, shoulder_report = apply_shoulder_offsets(sf, out_t, out_q, shoulder_offsets)
         # bones held against a hand but hanging off the chest follow the moved hands (the weapon stays in the fist)
-        held = {i: g[0] for i, g in grips.items() if g[0] < i}
-        held.update({i: h for i, h in targets.items() if h < i})
-        for i in world_src:
-            hand = sf.index.get("R_Wrist" if not sf.names[i].startswith(("L_", "WeaponLeft")) else "L_Wrist")
-            if hand is not None and hand < i and i not in held:
-                held[i] = hand
+        held = {i: h for i, h in after.items() if first(h, i)}
         out_t, out_q, moved = reattach(sf, out_t, out_q, before, held)
         if shoulder_report is not None:
             shoulder_report = {**shoulder_report, "held_bones_moved_m": round(moved, 4)}
@@ -1075,7 +1131,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     if look_ahead_deg:
         before = sf.fk(out_t, out_q)
         out_t, out_q, look_report = look_ahead(sf, out_t, out_q, look_ahead_deg)
-        held = {i: g[0] for i, g in grips.items() if g[0] < i}      # nothing hand-held hangs off the head, but keep it
+        held = {i: g[0] for i, g in grips.items() if first(g[0], i)}  # nothing hand-held hangs off the head, but keep it
         out_t, out_q, _m = reattach(sf, out_t, out_q, before, held)
         wt = sf.fk(out_t, out_q)[0]
     prop_report = None
@@ -1086,12 +1142,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     if first_person:
         before = sf.fk(out_t, out_q)
         out_t, out_q, camera_report = camera_anchor(sk, sf, out_t, out_q, wt_sk, wq_sk, unit)
-        held = {i: g[0] for i, g in grips.items() if g[0] < i}
-        held.update({i: h for i, h in targets.items() if h < i})
-        for i in world_src:
-            hand = sf.index.get("R_Wrist" if not sf.names[i].startswith(("L_", "WeaponLeft")) else "L_Wrist")
-            if hand is not None and hand < i and i not in held:
-                held[i] = hand
+        held = {i: h for i, h in after.items() if first(h, i)}
         out_t, out_q, _m = reattach(sf, out_t, out_q, before, held)
         wt = sf.fk(out_t, out_q)[0]
     return {"bones": sf.names, "parents": sf.parents, "fps": clip.get("fps"), "frames": F, "t": out_t, "q": out_q,
