@@ -86,7 +86,7 @@ class SpellWeaponPackTests(unittest.TestCase):
         self.assertEqual(P.folder_cast_hands("Right", ("Right",)), ("Right",))
         afx = b"<root><tag>CastTarget</tag></root>"
 
-        def fake(a, work, folder, replaces, first_person):
+        def fake(a, work, folder, replaces, first_person, motion=False):
             d = os.path.join(work, *folder.split(B))
             os.makedirs(d, exist_ok=True)
             rows = []
@@ -115,6 +115,47 @@ class SpellWeaponPackTests(unittest.TestCase):
                 self.assertIn(P.cast_pack.tag(hand, st) + ".afx", files)
             self.assertIn(fire, fires[hand])                                   # each hand's own fire event
         self.assertIn("S2S_MLh_Release.af", files)
+
+    def test_moving_clips_get_skyrims_root_motion(self):
+        """Game 17 (2026-12-11): Starfield's third-person walk / jog / run loops move the player through their Root
+        track; ours had none (legs wrong, the player did not keep going). Moving clips run with the motion data, the
+        draw / stance / casting clips and every 1st-person clip without."""
+        import tempfile
+        from types import SimpleNamespace
+        self.assertTrue(all(P.is_moving(s) for s in ("ready_walkforward", "Ready_JogBackwardLeft", "ready_runright",
+                                                      "sprint", "walkforward", "runleft")))
+        self.assertFalse(any(P.is_moving(s) for s in ("equip", "ready_unequip", "ready_idle", "ready_idle_taunt01",
+                                                       "idle_flavor01", "S2S_MRh_Release")))
+        m = P.motion_args("X")
+        self.assertEqual(m[m.index("--motion-project") + 1], "DefaultMale")
+        self.assertTrue(m[m.index("--motion-data") + 1].endswith(os.path.join("meshes", "animationdatasinglefile.txt")))
+        calls = []
+
+        def fake(a, work, folder, replaces, first_person, motion=False):
+            calls.append((first_person, motion, [r.split("::")[0].split(B)[-1] for r in replaces]))
+            os.makedirs(os.path.join(work, *folder.split(B)), exist_ok=True)
+            return []
+        everything = {f"{d}{B}{stem}.afx".lower() for d in P.VANILLA_FOLDERS + P.VANILLA_FOLDERS_FP
+                      for stem, _sky in P.clip_map("Right") + P.clip_map("Right", True)}
+        real, real_cd = P.run_hkx_to_af, P.cast_descriptors
+        P.run_hkx_to_af, P.cast_descriptors = fake, lambda *_a: []
+        try:
+            with tempfile.TemporaryDirectory() as out:
+                for fp in (False, True):
+                    P.hand_pass(SimpleNamespace(), os.path.join(out, "mod"), everything, "Right", first_person=fp)
+        finally:
+            P.run_hkx_to_af, P.cast_descriptors = real, real_cd
+        third = [c for c in calls if not c[0]]
+        moving = [clip for _fp, motion, clips in third if motion for clip in clips]
+        still = [clip for _fp, motion, clips in third if not motion for clip in clips]
+        self.assertIn("mag_walkforward.hkx", moving)
+        self.assertIn("magic_sprintforward.hkx", moving)
+        self.assertEqual(len(moving), len(P.GAITS) * len(P.DIRECTIONS) + 1)
+        self.assertIn("mrh_idle.hkx", still)
+        self.assertIn("mrh_equip.hkx", still)
+        self.assertNotIn("mag_walkforward.hkx", still)
+        self.assertTrue(any(c[2] and "mrh_release.hkx" in c[2] for c in third if not c[1]))   # casts in place
+        self.assertFalse(any(motion for fp, motion, _c in calls if fp))                     # 1st person in place
 
     def test_fragment_lists_the_spell_weapon_copies(self):
         files = P.cast_pack.fragment_files(("Right",), [P.stance_plugin.magic_folder("Right")])

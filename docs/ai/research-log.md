@@ -1405,3 +1405,21 @@ spell weapons on (sLeftEquipWeapon = 0x1200083B for the run, 0x0004F760 again af
   s2s_magic\right and fell back to cast_pack's upright set.
 - The owner took over with a gamepad during the run (log: device 2 PrimaryAttack / SecondaryAttack / Jump); the
   first-person recheck was not done by Claude (first person's clips did not change except for the added copies).
+
+## 2026-12-11 Spell weapon locomotion: Starfield's walk / run loops carry root motion, ours had none
+Owner after game 17: "when moving around in third person with the spells drawn in the combat stance, the characters
+legs start moving wierd and will not continue moving in the direction".
+- **verified** (CALUMI read-back of Starfield - Animations.ba2, melee\unarmed\player): the third-person loops move the
+  player through a Root track: Ready_WalkForward Root (0, 0, 0) -> (0, 2.91, 0) m in 81 frames, Ready_JogForward
+  -> (0, 6.01, 0) in 49, Ready_WalkLeft -> (-2.59, 0, 0) in 74, Ready_WalkForward_Start -> (0, 2.25, 0); COM stays put.
+  The game log of the owner's run shows StartMotionDriven 37 times while moving.
+- **verified**: our copies (spell_weapon_pack, hkx_to_af --no-root-motion) have no Root track at all (62 tracks
+  against vanilla's 66). The module doc's "the vanilla loops are in place" was wrong (corrected there).
+- **verified**: the 1st-person loops (_1stperson\...\unarmed\walkforward.af, runforward.af) have no Root track; first
+  person stays in place.
+- Fix: the third-person walk / jog / run / sprint clips are converted with Skyrim's motion data
+  (skyrim_anim_extract.py -> animationdatasinglefile.txt and behaviours; hkx_to_af --motion-data, found automatically):
+  mag_walkforward 1.21 m per 48-frame loop (0.75 m/s; vanilla 1.08), mag_runforward 2.93 m per 20 frames (4.4 m/s;
+  vanilla jog 3.7), mag_walkleft -1.04 m, mag_walkbackwardright (0.75, -0.75). Draw, stance and casting clips stay in
+  place. **unresolved** until in game: whether the speed follows the clips (Skyrim's slower walk, faster run) or
+  Starfield scales them, and whether the vanilla start / stop / turn clips (still from melee\unarmed) blend cleanly.
