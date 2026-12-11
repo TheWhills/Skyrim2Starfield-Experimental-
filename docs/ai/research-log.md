@@ -1800,3 +1800,17 @@ Skyrim SE vanilla, qasmoke, iron sword + iron war axe, `sgtm 0.1`, a left and a 
   up to 18 mm, WEAPON and R_Wrist up to 10 deg; HandIk / WeaponLeft 3-6 deg in all ten). They now run only with
   retarget(fp_dual=True) / hkx_to_af --fp-dual (fp_dual_pack); a plain --first-person conversion is again the one
   verified in game (**verified** offline: all 10 mrh_/mlh_ clips equal to that branch's retarget, array for array).
+
+## 2026-12-11 Game 28: first-person dual with Skyrim's measured view (owner: "Yes")
+clips12 (8452ed3d) installed in SkyrimMelee_LoreRim_dual_stance_v3 (backup C:\Modding\work\s2s\backup_fp_dual_clips11_1750),
+qasmoke, bare arms, cutlass right, rescue axe left (plugin: "moved from WeaponLeft to L_Wrist at the grip: ok"); the
+three-click combo filmed ~60 ms apart (fp_dual12 T_*; game shots g28_*).
+- **verified** (in game): the left swing enters at the top left with the axe flat across the fist, sweeps across the
+  upper middle and leaves at the right edge with the axe still flat on top of the fist (2984-3281 ms); no wrist curl
+  at the end (games 25-27 curled it up between two frames). The right swing does the same from the right, the blade
+  level across the fist, leaving at the left edge (1959-2194 ms).
+- **verified** (side by side with the Skyrim footage's idle): both fists below the bottom edge, only the weapons in
+  view, at about the same places (left axe ~150 against ~180, right blade ~760 against ~790 px of 960).
+- Open: the axe head is on the other side from Skyrim's in the left swing (Skyrim turns Shield 180 deg about the
+  handle in that clip; the plugin holds the idle's grip); the third click started no third attack (as in game 26).
+  Log: only the startup "Failed to dispatch message to all listeners".
