@@ -1704,3 +1704,9 @@ RescueAxe left; combo and power attack filmed.
   grips <= 4.3 deg / 1.7 cm; worse: both-hands attack left hand 83 deg in one frame (was 65; Skyrim's forearm jumps
   63 there). Starfield's twist bones are procedural (hkx_to_af: the rig's non-Default bones), so Skyrim's
   ForearmTwist keys cannot carry over. Not seen in game yet.
+- Game 26 (clips10 = d2fffff4 installed; qasmoke, bare arms, cutlass right, rescue axe left; combo filmed every ~55 ms;
+  backup of the clips8 files in C:\Modding\work\s2s\backup_fp_dual_clips8_1531). **verified** in game: the idle and the
+  right swing are unchanged to the eye, both weapons stay in closed fists, no arm flips. **unresolved**: the left
+  swing still ends with the left wrist curling the axe up and back between two frames (3160 -> 3215 ms; game 25 the
+  same at 3172 -> 3227), the owner's "it like changes". Offline that frame is Skyrim's own strike (its hand turns 61 deg
+  there); supported hypothesis to check next: in Skyrim the hand has left the screen by then, ours is still in view.
