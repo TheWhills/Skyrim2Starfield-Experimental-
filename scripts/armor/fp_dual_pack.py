@@ -131,7 +131,7 @@ def main(argv=None):
         rc = hkx_to_af.main(rest + ["--calumi", a.calumi, "--skyrim-data", a.skyrim_data, "--starfield-data",
                                     a.starfield_data, "--out", tmp, "--first-person", "--weapon-in-hand",
                                     "--left-weapon", "--no-root-motion", "--view-back", str(VIEW_BACK),
-                                    "--wrist-roll-max", str(WRIST_ROLL_MAX)] + [x for s in specs for x in ("--replace", s)])
+                                    "--wrist-roll-max", str(WRIST_ROLL_MAX), "--follow-forearm"] + [x for s in specs for x in ("--replace", s)])
         for fn in ("report.json",):
             if os.path.exists(os.path.join(tmp, fn)):
                 shutil.copy(os.path.join(tmp, fn), os.path.join(out, "fp_dual_report.json"))

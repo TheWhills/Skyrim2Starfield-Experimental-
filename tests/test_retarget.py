@@ -752,6 +752,47 @@ class RetargetTests(unittest.TestCase):
             np.testing.assert_allclose(got, [want4[0], want4[2], -want4[1]], atol=1e-6)
             self.assertAlmostEqual(abs(float(np.dot(wq4[f, w], wq0[f, w]))), 1.0, places=9)   # hand rotation kept
 
+    def test_limit_wrist_bend_cuts_only_the_excess(self):
+        """With the forearm following Skyrim's (game 23), the wrist keeps Skyrim's aim and only bends past
+        FP_WRIST_BEND_MAX_DEG are cut: to the limit, in the same direction, the roll kept; smaller bends untouched."""
+        sf = R.Rig(["Root", "L_Biceps", "L_Forearm", "L_Wrist"], [-1, 0, 1, 2],
+                   [(0, 0, 0), (0, 0, 1.4), (0.27, 0, 0), (0.24, 0, 0)], [I, I, I, qaxis((0, 1, 0), 15)])
+        F = 2
+        lq = np.broadcast_to(np.asarray(sf.q, float), (F, 4, 4)).copy()
+        rest = np.asarray(sf.q[3], float)
+        for f, deg in enumerate((120.0, 40.0)):                              # bend about +z, roll 25 about the axis
+            lq[f, 3] = R.qmul(rest, R.qmul(np.asarray(qaxis((0, 0, 1), deg)), np.asarray(qaxis((1, 0, 0), 25))))
+        w = 3
+        b0 = R.wrist_bend_deg(lq[:, w], rest, sf.t[w]); r0 = R.wrist_roll_deg(lq[:, w], rest, sf.t[w])
+        self.assertGreater(float(b0[0]), 100)                               # the case
+        lq2, rep = R.limit_wrist_bend(sf, lq, 85.0)
+        b1 = R.wrist_bend_deg(lq2[:, w], rest, sf.t[w]); r1 = R.wrist_roll_deg(lq2[:, w], rest, sf.t[w])
+        self.assertAlmostEqual(float(b1[0]), 85.0, places=4)
+        np.testing.assert_allclose(lq2[1], lq[1], atol=1e-12)               # under the limit: untouched
+        self.assertAlmostEqual(float(r1[0]), float(r0[0]), places=4)
+        self.assertGreater(rep["L_Wrist"]["cut_max_deg"], 20)
+
+    def test_two_bone_ik_pole_puts_the_elbow_on_its_side(self):
+        """Owner, game 23 (bare arms, 2026-12-11): "it stops following through and starts bending and twisting": the
+        IK kept Starfield's elbow plane, so the forearm pointed up to 107 deg off Skyrim's in the follow-through. With
+        a pole the wrist still reaches the target, the elbow swings to the pole's side, the hand keeps its rotation."""
+        rig = R.Rig(["Root", "U", "L", "E"], [-1, 0, 1, 2], [(0, 0, 0), (0, 0, 1.4), (0.27, 0, 0), (0.24, 0, 0)],
+                    [I, I, qaxis((0, 0, 1), 40), I])
+        lt = np.asarray(rig.t, float)[None].copy(); lq = np.asarray(rig.q, float)[None].copy()
+        target = np.array([[0.3, 0.15, 1.3]])
+        pole = np.array([[0.2, 0.0, 0.9]])                                 # the elbow below the reach line
+        wq0 = rig.fk(lt, lq)[1][:, 3]
+        lt1, lq1, left = R.two_bone_ik(rig, lt, lq, "U", "L", "E", target, pole=pole)
+        wt1, wq1 = rig.fk(lt1, lq1)
+        self.assertLess(float(left[0]), 1e-6)
+        np.testing.assert_allclose(wt1[0, 3], target[0], atol=1e-6)
+        u = target[0] - wt1[0, 1]; u /= np.linalg.norm(u)
+        side = lambda p: (p - wt1[0, 1]) - np.dot(p - wt1[0, 1], u) * u
+        self.assertGreater(float(np.dot(side(wt1[0, 2]), side(pole[0]))), 0)      # same side as the pole
+        lt2, lq2, _ = R.two_bone_ik(rig, lt, lq, "U", "L", "E", target)
+        self.assertLess(float(np.dot(side(rig.fk(lt2, lq2)[0][0, 2]), side(pole[0]))), 0)   # the case: other side
+        self.assertAlmostEqual(abs(float(np.dot(wq1[0, 3], wq0[0]))), 1.0, places=6)
+
     def test_forearm_takes_the_wrist_roll_past_the_limit(self):
         """Owner, game 22 (2026-12-11): the left wrist looked twisted; the hand rolled -70..-97 deg about the forearm
         and no clip keys Starfield's forearm twist bones. forearm_takes_roll leaves the wrist at most max_deg of roll,

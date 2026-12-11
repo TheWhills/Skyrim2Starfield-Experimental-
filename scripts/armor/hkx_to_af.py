@@ -346,6 +346,8 @@ def main(argv=None):
                     help="1st-person clips: both games' 1st-person skeletons by default (skeleton_sources) and the "
                          "wrists placed against the camera bone as Skyrim has them (retarget.camera_anchor); no foot "
                          "planting")
+    ap.add_argument("--follow-forearm", action="store_true",
+                    help="first person: camera_anchor puts the elbow so the forearm points as Skyrim's does")
     ap.add_argument("--wrist-roll-max", type=float, default=None, metavar="DEG",
                     help="first person: a wrist's roll about the forearm past DEG goes into the forearm (retarget."
                          "forearm_takes_roll; no clip keys Starfield's forearm twist bones)")
@@ -532,7 +534,7 @@ def main(argv=None):
                                     two_hand_grip=a.two_hand_grip, body_profiles=profiles,
                                     shoulder_offsets=shoulders, props=props or None, look_ahead_deg=a.look_ahead,
                                     first_person=a.first_person, view_back=a.view_back,
-                                    wrist_roll_max_deg=a.wrist_roll_max)
+                                    wrist_roll_max_deg=a.wrist_roll_max, follow_forearm=a.follow_forearm)
             if res.get("first_person"):
                 row["first_person"] = res["first_person"]
             if res.get("props"):

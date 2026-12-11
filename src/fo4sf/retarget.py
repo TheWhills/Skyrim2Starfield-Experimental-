@@ -190,10 +190,11 @@ def _rotation_between(a, b):
     return q / np.linalg.norm(q, axis=-1, keepdims=True)
 
 
-def two_bone_ik(rig: "Rig", lt, lq, upper: str, lower: str, end: str, target):
+def two_bone_ik(rig: "Rig", lt, lq, upper: str, lower: str, end: str, target, pole=None):
     """Locals in which `end` (the wrist) reaches the world positions `target` (F, 3) by turning `upper` (upper arm)
     and `lower` (forearm), elbow kept in its current bend plane, the end bone's world rotation unchanged (the hand
     keeps its orientation) and every other bone untouched. Targets out of reach are approached as far as the arm goes.
+    pole (F, 3) world points: the elbow goes on their side of the reach line instead (the swivel about it).
     Returns (lt, lq, per-frame distance left in metres)."""
     lt, lq = np.asarray(lt, float).copy(), np.asarray(lq, float).copy()
     iu, il, ie = rig.index[upper], rig.index[lower], rig.index[end]
@@ -208,6 +209,11 @@ def two_bone_ik(rig: "Rig", lt, lq, upper: str, lower: str, end: str, target):
     u = at / np.maximum(d_raw, 1e-9)[:, None]
     ab = b - a
     perp = ab - np.sum(ab * u, axis=-1, keepdims=True) * u          # keep the elbow on its side of the reach line
+    if pole is not None:                                             # or put it on the pole's side
+        pv = np.asarray(pole, float) - a
+        pp = pv - np.sum(pv * u, axis=-1, keepdims=True) * u
+        ok = np.linalg.norm(pp, axis=-1) > 1e-6
+        perp = np.where(ok[:, None], pp, perp)
     pn = np.linalg.norm(perp, axis=-1)
     weak = pn < 1e-6
     if np.any(weak):
@@ -255,6 +261,12 @@ WRIST_BEND_MARGIN_DEG = 15.0
 # folded back at the end of the left swing): dw1hm1hm_attackright's left wrist peaked at 134 deg (following Skyrim's
 # hand: 99; Skyrim's own: 95), +20 from aiming the blade, +15 from the re-aimed arm.
 FP_WRIST_OVER_SKYRIM_DEG = 10.0
+# First person with follow_forearm (camera_anchor puts the elbow so the forearm points as Skyrim's): the most a wrist
+# bends (degrees), in place of WRIST_BEND_MARGIN_DEG / FP_WRIST_OVER_SKYRIM_DEG in camera_anchor. Why (owner, game 23,
+# bare arms: "it stops following through and starts bending and twisting"): those limits held the hand back 95-106 deg
+# off Skyrim's aim in the swings; with the forearm following, only the left swing (96) and the right wrist in
+# dw1hm1hm_powerattack (124) bend past 85.
+FP_WRIST_BEND_MAX_DEG = 85.0
 
 
 def wrist_bend_deg(local_q, rest_q, rest_t):
@@ -279,6 +291,41 @@ def wrist_roll_deg(local_q, rest_q, rest_t):
     ax = np.asarray(rest_t, float) / max(np.linalg.norm(rest_t), 1e-9)
     sgn = np.where(d[:, 3] < 0, -1.0, 1.0)
     return np.degrees(2 * np.arctan2(np.sum(d[:, :3] * ax, axis=-1) * sgn, np.abs(d[:, 3])))
+
+
+def limit_wrist_bend(sf: "Rig", lq, max_deg: float, arms=FIRST_PERSON_ARMS):
+    """Locals with each wrist bent at most max_deg against its rest seat in the forearm: past it the bend (swing about
+    an axis across the forearm) is scaled back to max_deg, its direction and the roll kept; the hand turns by the
+    excess only. Returns (lq, {wrist: {"bend_max_deg", "cut_max_deg"}})."""
+    lq = np.array(lq, float)
+    report = {}
+    for _src, _upper, lower, end in arms:
+        if end not in sf.index or lower not in sf.index or sf.parents[sf.index[end]] != sf.index[lower]:
+            continue
+        ie = sf.index[end]
+        rest_q = np.asarray(sf.q[ie], float)
+        ax = np.asarray(sf.t[ie], float) / max(np.linalg.norm(sf.t[ie]), 1e-9)
+        F = lq.shape[0]
+        d = qmul(np.broadcast_to(qinv(rest_q), (F, 4)), lq[:, ie])
+        d = qmul(qmul(np.broadcast_to(rest_q, (F, 4)), d), np.broadcast_to(qinv(rest_q), (F, 4)))   # forearm axes
+        tw = np.concatenate([np.sum(d[:, :3] * ax, axis=-1, keepdims=True) * ax, d[:, 3:]], axis=-1)
+        tw = tw / np.maximum(np.linalg.norm(tw, axis=-1, keepdims=True), 1e-12)
+        sw = qmul(d, qinv(tw))
+        sw = sw * np.where(sw[:, 3:] < 0, -1.0, 1.0)
+        ang = 2 * np.arccos(np.clip(sw[:, 3], -1.0, 1.0))
+        cap = np.radians(max_deg)
+        over = ang > cap
+        report[end] = {"bend_max_deg": round(float(np.degrees(ang.max())), 1),
+                       "cut_max_deg": round(float(np.degrees(np.max(np.where(over, ang - cap, 0.0)))), 1)}
+        if not np.any(over):
+            continue
+        axis = sw[:, :3] / np.maximum(np.linalg.norm(sw[:, :3], axis=-1, keepdims=True), 1e-12)
+        new_sw = np.concatenate([axis * np.sin(cap / 2), np.full((F, 1), np.cos(cap / 2))], axis=-1)
+        sw2 = np.where(over[:, None], new_sw, sw)
+        d2 = qmul(sw2, tw)
+        local = qmul(qmul(np.broadcast_to(qinv(rest_q), (F, 4)), d2), np.broadcast_to(rest_q, (F, 4)))
+        lq[:, ie] = qmul(np.broadcast_to(rest_q, (F, 4)), local)
+    return lq, report
 
 
 def forearm_takes_roll(sf: "Rig", lq, max_deg: float, arms=FIRST_PERSON_ARMS):
@@ -312,7 +359,8 @@ def forearm_takes_roll(sf: "Rig", lq, max_deg: float, arms=FIRST_PERSON_ARMS):
 
 def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYRIM_M_PER_UNIT,
                   cameras=FIRST_PERSON_CAMERAS, arms=FIRST_PERSON_ARMS, view_back: float = 0.0,
-                  bend_margin_deg: Optional[float] = WRIST_BEND_MARGIN_DEG, bend_caps: Optional[Dict] = None):
+                  bend_margin_deg: Optional[float] = WRIST_BEND_MARGIN_DEG, bend_caps: Optional[Dict] = None,
+                  follow_forearm: bool = False):
     """First-person locals with each wrist put where Skyrim's hand sits relative to Skyrim's 1st-person camera bone,
     scaled by the two cameras' rest heights, by two-bone IK on the arm (the hand keeps its world rotation). The plain
     retarget keeps Starfield's arm and spine lengths, which moved Skyrim's ready hand ~5 cm down, 6 cm in and 4 cm
@@ -353,9 +401,19 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
         before = float(np.max(np.linalg.norm(wt[:, sf.index[end]] - target, axis=-1)))
         ie = sf.index[end]
         seat_before = lq[:, ie].copy()
-        lt, lq, left = two_bone_ik(sf, lt, lq, upper, lower, end, target)
+        pole = None
+        if follow_forearm:                         # the elbow where the forearm points as Skyrim's (camera frame)
+            fa = sk.parents[sk.index[hand]]
+            while fa >= 0 and "Forearm [" not in sk.names[fa]:
+                fa = sk.parents[fa]
+            if fa >= 0:
+                d = qrot(qinv(wq_sk[:, ik]), wt_sk[:, sk.index[hand]] - wt_sk[:, fa])
+                d = qrot(to_cam, qrot(np.broadcast_to(rq_sk[ik], (F, 4)), d))
+                d = d / np.maximum(np.linalg.norm(d, axis=-1, keepdims=True), 1e-9)
+                pole = target - d * float(np.linalg.norm(sf.t[ie]))
+        lt, lq, left = two_bone_ik(sf, lt, lq, upper, lower, end, target, pole=pole)
         extra = None
-        if bend_margin_deg is not None and sf.parents[ie] == sf.index[lower]:   # the wrist's bend, not the re-aim
+        if bend_margin_deg is not None and pole is None and sf.parents[ie] == sf.index[lower]:   # the wrist's bend, not the re-aim
             rest = np.asarray(sf.q[ie], float)
             b0, b1 = (wrist_bend_deg(q, rest, sf.t[ie]) for q in (seat_before, lq[:, ie]))
             allowed = b0 + bend_margin_deg
@@ -1026,7 +1084,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
              left_weapon: bool = False, two_hand_grip: bool = False, body_profiles: Optional[Dict] = None,
              shoulder_offsets: Optional[Dict] = None, props: Optional[Dict[str, str]] = None,
              look_ahead_deg: float = 0.0, first_person: bool = False, view_back: float = 0.0,
-             wrist_roll_max_deg: Optional[float] = None) -> Dict:
+             wrist_roll_max_deg: Optional[float] = None, follow_forearm: bool = False) -> Dict:
     """{"bones", "parents", "fps", "frames", "t" (F, B, 3) metres, "q" (F, B, 4), "world_t" (F, B, 3)} on sf.
 
     The weapon always sits in the fist at the vanilla grip (skeletonmap.GRIP). weapon_in_hand: also turn the gripping
@@ -1207,7 +1265,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
             w = next((hw for wi, (hw, _s) in handover.items() if grips[wi][0] == i), None)
             if w is not None and target_q is not None:                 # the hand let go: back to Skyrim's hand
                 follow = np.stack([qslerp(follow[f], target_q[f], float(w[f])) for f in range(F)])
-            if first_person and target_q is not None and p >= 0:      # the wrist no further than Skyrim's + margin
+            if first_person and not follow_forearm and target_q is not None and p >= 0:   # no further than Skyrim's + margin
                 rest_i = np.asarray(sf.q[i], float)
                 b_free = wrist_bend_deg(qmul(qinv(pw_q), target_q), rest_i, sf.t[i])
                 b_aim = wrist_bend_deg(qmul(qinv(pw_q), follow), rest_i, sf.t[i])
@@ -1266,7 +1324,10 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     if first_person:
         before = sf.fk(out_t, out_q)
         out_t, out_q, camera_report = camera_anchor(sk, sf, out_t, out_q, wt_sk, wq_sk, unit, view_back=view_back,
-                                                    bend_caps=bend_caps)
+                                                    bend_caps=bend_caps, follow_forearm=follow_forearm)
+        if follow_forearm:                       # the forearm follows Skyrim's: only a plain most-bend on the wrist
+            out_q, bend_report = limit_wrist_bend(sf, out_q, FP_WRIST_BEND_MAX_DEG)
+            camera_report = dict(camera_report, wrist_bend=bend_report)
         held = {i: h for i, h in after.items() if first(h, i)}
         out_t, out_q, _m = reattach(sf, out_t, out_q, before, held)
         if wrist_roll_max_deg is not None:

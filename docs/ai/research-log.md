@@ -1631,3 +1631,15 @@ C:\Modding\work\s2s\backup_fp_dual_clips5_1328). qasmoke, Cutlass right, RescueA
   end of the left swing (3.25-3.31 s). In the left swing's wind-up (2.98-3.04 s) the left fingers are open, not round
   the handle. One shot before filming caught a non-Dual pose with both weapons floating away from the hands
   (g23b_bare_floating_weapons.png; what played there unresolved).
+- Owner (on g23b_bare_left_swing.png): "its almost like it stops following through and starts bending and twisting".
+  **verified** (offline, forearm direction in the camera's frame vs Skyrim's): camera_anchor's IK kept Starfield's
+  elbow plane, so the forearm pointed up to 107 deg off Skyrim's in 1hm_attackright's follow-through (f22-30) and 40-50
+  deg off at the end of the left swing; and the wrist limits (WRIST_BEND_MARGIN_DEG against the old seat,
+  FP_WRIST_OVER_SKYRIM_DEG) then held the hands 95-106 deg off Skyrim's aim (1hm_attackright R 95, dw1hm1hm_powerattack
+  L 106, 1hm_equip R 98): the hand stopped following the swing.
+- Fix (fp_dual_pack: --follow-forearm): two_bone_ik takes a pole; camera_anchor puts the elbow on the side where the
+  forearm points as Skyrim's (forearm within 2-12 deg of Skyrim's through the right follow-through); the old wrist
+  limits are off in this mode and retarget.limit_wrist_bend cuts only bends past FP_WRIST_BEND_MAX_DEG = 85, before
+  the weapons are re-seated. Offline (clips7): every hand within 3 deg of Skyrim's aim except the two the 85 deg limit
+  cuts (left swing L 21, dw1hm1hm_powerattack R 48); wrist bend max 85 (was 109); roll within +-30; grips <= 1.7 cm;
+  the idle's screen place unchanged; elbows below the camera (none higher than before). Not in game yet.
