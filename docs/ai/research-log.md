@@ -1682,3 +1682,8 @@ RescueAxe left; combo and power attack filmed.
   comes with the weapon's model (supported hypothesis), which the pin moves. Now skipped while left_spell_ is set
   (combat::follow_call, test_left_copy follow_calls); a model held from before is let go of. The 3rd-person pin is
   unchanged (it already ran in the casting session's game tests).
+- Game 25 (clips8 + S2SCombat da02fa03; qasmoke, bare arms, cutlass right, rescue axe left), **verified**: the log
+  shows "left equip (1st person): left model 'S2SL_Weapon' (RescueAxe_Fixed) moved from WeaponLeft to L_Wrist at the
+  grip: ok"; the drawn idle holds both weapons in closed fists; through the combo's left swing the axe stays in the
+  left fist with the fingers wrapped round the handle, including the A->B cross-fade (2.92-2.98 s), where game 24 had
+  the fist empty and the axe beside the forearm (g25_left_grip_before_after.png). Left spell weapon not tested here.
