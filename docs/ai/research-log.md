@@ -1360,3 +1360,31 @@ Branch claude/left-hand-casting (from claude/fp-cast-anims-7f830e 4ed27d21). doc
 - **supported hypothesis**: the drawn set follows the right-hand weapon's keywords only, so the left rows may go
   unused; the casting states (S2S_MLh_*) are found through the fragment whatever the stance.
 - Unresolved: everything in game (equip, button, cast moves, launch from LMag, first person).
+
+## 2026-12-10 Left hand, game 16: both views cast from the left hand (S2SCombat.dll DE85205D)
+Installed (owner: "Yes"; the earlier game closed first): S2SStances.esm with the left records into "S2S Stances",
+the 132 left clips, both graphs with the S2S_MLh_* states and the fragment into "S2S Magic Nodes" (the graphs checked
+first: a right-only rebuild equals the installed ones, GUIDs aside), the DLL, and GenerateAnimInfo over S2SStances.esm
+(205 s; 809 AnimationFileData files against 799, the 10 new ones all naming s2s_magic\left) into "S2S AnimInfo".
+sLeftEquipWeapon = 0x1200083B for the run, 0x0004F760 again after. Backups:
+C:\Modding\work\s2s\backup_left_cast_20261210_2005. Launched through MO2, qasmoke, right spell weapon 1200083A
+drawn, `/` (iLeftEquipKey).
+- **verified** (log 20:17:34): the left equip put 1200083B into LeftHand (the right one re-equipped into RightHand, its
+  slot set to RightHand in memory), no dual stance asked; GetEquippedWeapon(0) = 1200083A, (1) = 1200083B; the plugin's
+  poll: "right hand holds one ..., left hand holds one".
+- **verified** (log): right mouse (SecondaryAttack) while drawn is the left hand's cast key: S2S_CastLeftCharge /
+  Ready / Release taken by the graph in both views, the release clip's SpellFireLeftHand arrives (~0.2 s after the
+  release), the game fires the left caster's spell (002C5A59, the spell it holds for the left hand). The first press
+  only drew the weapon (sheathed after ~10 s idle; the right hand does the same): a tap first, then the held cast.
+- **verified** (first person, 5 casts, log + bursts L2-L4): the drawn left hand charges, holds and pushes forward;
+  the ball leaves the left palm. Launch points at the 1st-person LMag in the camera's frame -0.134..-0.144 right,
+  +0.733..+0.739 ahead, -0.041..-0.054 up (within ~1.3 cm); the right hand's (game 15) +0.15, +0.72, -0.13.
+- **verified** (third person, 2 casts, log): the launch moves to the 3rd-person LMag (0.50-0.64 m left of the body,
+  0.43-0.62 ahead, 1.22-1.44 up).
+- **verified** (burst L5, from behind): in third person the left arm swings out to the side on the release (the hand
+  ~0.6 m left at shoulder height) instead of thrusting forward; the ball starts there and curves in toward the aim.
+- **supported hypothesis**: the drawn set follows the right weapon only, so with the right spell weapon drawn the
+  S2S_MLh_* tags are not found in s2s_magic\right and fall back to melee\unarmed\player, cast_pack's --upright-body
+  set (made for Starfield's straight-legged idle), whose arm correction against the chest's side-on twist swings the
+  left arm outward. Not checked offline yet.
+- **verified** (log): the right hand still casts with the left spell weapon on (charge, ready, release from RMag).

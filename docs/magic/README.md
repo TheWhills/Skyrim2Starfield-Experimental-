@@ -378,7 +378,7 @@ holds and pushes, and the ball leaves the drawn palm at the same spot on every c
 ahead, 0.13 down, within 2 mm over 7 casts). Open: a short tap also casts; the left hand (mlh_) is next.
 
 
-## Left hand (2026-12-10, built, not run in game yet)
+## Left hand (2026-12-10, game 16: casts in both views)
 
 Owner: "Can we try the left hand now, we're probably have to take how we added left handed weapons to achieve it".
 The native left-hand blade (branch claude/left-hand-copy-test, merged; verified in game 2026-11-24) goes into
@@ -408,3 +408,10 @@ Unresolved until the game test: whether the stance rows follow a left-hand weapo
 picked from the right weapon's: with fists right, the left hand's mlh_ stance may not show), whether the left hand's
 casting states play over the right weapon's stance, whether both hands' casting can overlap (one upper-body state at a
 time: a left cast ends a right one's moves).
+
+Game 16 (research log, **verified**): the left equip and the plugin's poll find both spell weapons, right mouse casts
+the left hand in both views, and the ball leaves the left hand node: in first person from the drawn left palm, the
+same spot each cast (camera frame 0.14 left, 0.74 ahead, 0.05 down), in third person from the 3rd-person LMag. Open:
+in third person the left arm swings out to the side on the release instead of thrusting forward (supported
+hypothesis: the left casting clips come from cast_pack's upright-body set, since the drawn set follows the right
+weapon); a left-only draw (fists right) not tried.
