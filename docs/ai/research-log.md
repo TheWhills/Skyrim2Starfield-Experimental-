@@ -1840,3 +1840,8 @@ rescue axe, the combo filmed ~57 ms apart (fp_dual13; g29_swings_before_after.pn
   screen (3226 ms) is gone. Right swing (1963-2134 ms): the hand holds one grip across and out at the left edge.
 - Idle unchanged. Log: only the startup "Failed to dispatch message to all listeners"; left axe moved to L_Wrist ok.
 - Open: the third click starts no third attack; the axe head side against Skyrim's (not needed: owner).
+- Owner after game 29: "I think I did like it better before we changed the fov and position, but I like this wrist
+  better". fp_dual_pack back to game 27's view (VIEW_BACK 0.33, no view_up / FOV remap) with the steady wrist kept
+  (clips14; all 21 report view_back 0.33, view_fov None). Offline with that view, largest wrist turn in one frame on
+  screen, before -> after: left swing 43 -> 7, right swing 21 -> 7, power attack 38 -> 7, power forward 19 -> 7,
+  stab 10 -> 5; idle unchanged. The measured fit stays in retarget (view_up / view_fov) but is unused.

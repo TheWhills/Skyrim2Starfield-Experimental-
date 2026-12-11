@@ -51,14 +51,17 @@ HAND_SMOOTH = 2.0
 # 1hm_attackrightdiagonal fit a view point at Camera1st (+-0.08 m), 0.08 m lower, at ~71 deg (the room's shift gave
 # 71.4 deg for the world); Starfield 85 deg (fFPWorldFOV). The earlier 0.33 m back at 85 deg (fitted to the owner's
 # modded Skyrim shot) put the left fist ~20 deg low through the sweep (136 px rms on a 960-wide screen, now ~40).
+# The owner after game 29 (2026-12-11): "I think I did like it better before we changed the fov and position, but I
+# like this wrist better": the 0.33 m view at 85 deg again (VIEW_UP 0, no FOV remap); the measured fit stays
+# available (view_up -0.08, view_fov 71.4 / 85) but is not used.
 # The wrist steady, the arm swinging (retarget.steady_wrist; owner, game 28: "it just needs to follow through on that
 # swing without tilting the wrist weird"): each wrist's joint within 20 deg of the clip's first frame, turning at most
 # 6 deg a frame (the left swing turned it 39 deg in one frame on screen, the power attack 33)
 WRIST_HOLD = 20.0
 WRIST_RATE = 6.0
-VIEW_BACK = 0.0
-VIEW_UP = -0.08
-VIEW_FOV = (71.4, 85.0)
+VIEW_BACK = 0.33
+VIEW_UP = 0.0
+VIEW_FOV = None
 VANILLA_FP = "meshes\\actors\\human\\_1stperson\\animations\\melee\\onehanded"
 
 # (vanilla 1st-person one-handed file, Skyrim 1st-person clip). Unequip, walking and the block reactions stay vanilla
@@ -152,7 +155,8 @@ def main(argv=None):
         rc = hkx_to_af.main(rest + ["--calumi", a.calumi, "--skyrim-data", a.skyrim_data, "--starfield-data",
                                     a.starfield_data, "--out", tmp, "--first-person", "--fp-dual", "--weapon-in-hand",
                                     "--left-weapon", "--no-root-motion", "--view-back", str(VIEW_BACK),
-                                    "--view-up", str(VIEW_UP), "--view-fov", str(VIEW_FOV[0]), str(VIEW_FOV[1]),
+                                    "--view-up", str(VIEW_UP)] + (["--view-fov", str(VIEW_FOV[0]), str(VIEW_FOV[1])]
+                                                                  if VIEW_FOV else []) + [
                                     "--wrist-roll-max", str(WRIST_ROLL_MAX), "--follow-forearm",
                                     "--hand-smooth", str(HAND_SMOOTH),
                                     "--wrist-hold", str(WRIST_HOLD), "--wrist-rate", str(WRIST_RATE),
