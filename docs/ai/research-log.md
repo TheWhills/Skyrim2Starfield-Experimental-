@@ -1480,8 +1480,15 @@ C:\Modding\work\s2s\fp_dual_game_shots.
   and a coc reload. That run's stance re-equip logged "unequip 0004F760: refused" (the weapon was never re-equipped
   with the keyword on); the Cutlass was equipped with the keyword already on. **Supported hypothesis:** the
   1st-person set is picked at a real equip.
-- **unresolved**: during the Cutlass attacks the view pitched up to the ceiling and down to the floor and the player
-  turned / moved (cutlass_rescueaxe_attacks.png). Not from the 1st-person clips: their Camera bone has no keys and
-  C_Head / C_Neck / COM / C_Spine2 turn < 0.1 deg. Candidates: the 3rd-person Dual attacks (LoreRim, body turns and
-  lunges) moving the body the 1st-person camera rides on, or input from outside the test (the owner had a gamepad on
-  this game earlier).
+- **Correction / verified** (owner): the view pitching and turning during those attacks was the owner's own input,
+  not the clips (their Camera bone has no keys; C_Head / C_Neck / COM / C_Spine2 turn < 0.1 deg).
+- Owner asked for the hands before and after attacking (before_attack.png, after_attack.png, attack_burst_2.png):
+  - **verified** (shots): before the attack the arms were in Starfield's own one-handed pose and the left axe lay
+    sideways under the open left hand (WeaponLeft where the vanilla clip leaves it; the plugin's grip follower works
+    on the 3rd-person 3D only). **Supported hypothesis:** that was the lowered "relaxed" idle (relaxed_idle.afx, not
+    replaced) after standing a while; after the attacks the Dual idle plays.
+  - **verified** (shots + clip): in the Dual idle and most of the attacks the hands are below the screen; only the
+    blades show. The converted Idle puts R_Wrist 0.235 m right, 0.282 m down, 0.283 m ahead of the Camera bone
+    (L_Wrist -0.239, -0.297, 0.276): ~45 deg below the view centre, against a half vertical FOV of 27.3 deg (85 deg
+    horizontal at 16:9). The casting ready hand sat ~25 deg down and showed. Whether Skyrim's own dual idle shows the
+    fists (another arms FOV or camera point) is **unresolved**.
