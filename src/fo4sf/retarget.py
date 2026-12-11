@@ -270,6 +270,46 @@ def wrist_bend_deg(local_q, rest_q, rest_t):
     return np.degrees(2 * np.arccos(np.clip(np.abs(sw[:, 3]), 0.0, 1.0)))
 
 
+def wrist_roll_deg(local_q, rest_q, rest_t):
+    """(F,) signed roll of a hand about the forearm's long axis (the hand's rest offset rest_t) against its rest seat:
+    the twist part of rest^-1 * local in forearm axes (wrist_bend_deg is the rest)."""
+    q = np.asarray(local_q, float)
+    d = qmul(np.broadcast_to(qinv(rest_q), q.shape), q)
+    d = qmul(qmul(np.broadcast_to(rest_q, q.shape), d), np.broadcast_to(qinv(rest_q), q.shape))   # forearm axes
+    ax = np.asarray(rest_t, float) / max(np.linalg.norm(rest_t), 1e-9)
+    sgn = np.where(d[:, 3] < 0, -1.0, 1.0)
+    return np.degrees(2 * np.arctan2(np.sum(d[:, :3] * ax, axis=-1) * sgn, np.abs(d[:, 3])))
+
+
+def forearm_takes_roll(sf: "Rig", lq, max_deg: float, arms=FIRST_PERSON_ARMS):
+    """Locals with each wrist's roll about the forearm past max_deg moved into the forearm: the forearm turns about its
+    own long axis by the excess and the hand turns back by it, so the wrist's place and the hand's world rotation do
+    not change. Why (owner, game 22, 2026-12-11: the left wrist "twisted"): no clip keys Starfield's forearm twist
+    bones, so all of the hand's roll shows at the wrist skin; ours rolled -70 deg in the Dual idle and -97 in the left
+    swing (vanilla first person: left -15..+18, right 13..65)."""
+    lq = np.array(lq, float)
+    report = {}
+    for _src, _upper, lower, end in arms:
+        if end not in sf.index or lower not in sf.index:
+            continue
+        ie, il = sf.index[end], sf.index[lower]
+        if sf.parents[ie] != il:
+            continue
+        rest_t = np.asarray(sf.t[ie], float)
+        ax = rest_t / max(np.linalg.norm(rest_t), 1e-9)
+        roll = wrist_roll_deg(lq[:, ie], np.asarray(sf.q[ie], float), rest_t)
+        excess = roll - np.clip(roll, -max_deg, max_deg)
+        report[end] = {"roll_max_deg": round(float(np.max(np.abs(roll))), 1),
+                       "moved_max_deg": round(float(np.max(np.abs(excess))), 1)}
+        if not np.any(np.abs(excess) > 1e-6):
+            continue
+        h = np.radians(excess) / 2
+        turn = np.concatenate([np.sin(h)[:, None] * ax, np.cos(h)[:, None]], axis=-1)      # (F, 4) about the axis
+        lq[:, il] = qmul(lq[:, il], turn)
+        lq[:, ie] = qmul(qinv(turn), lq[:, ie])
+    return lq, report
+
+
 def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYRIM_M_PER_UNIT,
                   cameras=FIRST_PERSON_CAMERAS, arms=FIRST_PERSON_ARMS, view_back: float = 0.0,
                   bend_margin_deg: Optional[float] = WRIST_BEND_MARGIN_DEG, bend_caps: Optional[Dict] = None):
@@ -985,7 +1025,8 @@ def upright_body(clip: dict, sk: Rig, bones=None, still=("Neck", "Head"), chest=
 def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weapon_in_hand: bool = False,
              left_weapon: bool = False, two_hand_grip: bool = False, body_profiles: Optional[Dict] = None,
              shoulder_offsets: Optional[Dict] = None, props: Optional[Dict[str, str]] = None,
-             look_ahead_deg: float = 0.0, first_person: bool = False, view_back: float = 0.0) -> Dict:
+             look_ahead_deg: float = 0.0, first_person: bool = False, view_back: float = 0.0,
+             wrist_roll_max_deg: Optional[float] = None) -> Dict:
     """{"bones", "parents", "fps", "frames", "t" (F, B, 3) metres, "q" (F, B, 4), "world_t" (F, B, 3)} on sf.
 
     The weapon always sits in the fist at the vanilla grip (skeletonmap.GRIP). weapon_in_hand: also turn the gripping
@@ -1228,6 +1269,9 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
                                                     bend_caps=bend_caps)
         held = {i: h for i, h in after.items() if first(h, i)}
         out_t, out_q, _m = reattach(sf, out_t, out_q, before, held)
+        if wrist_roll_max_deg is not None:
+            out_q, roll_report = forearm_takes_roll(sf, out_q, wrist_roll_max_deg)
+            camera_report = dict(camera_report, forearm_roll=roll_report)
         wt = sf.fk(out_t, out_q)[0]
     return {"bones": sf.names, "parents": sf.parents, "fps": clip.get("fps"), "frames": F, "t": out_t, "q": out_q,
             "world_t": wt, "height_scale": scale, "two_hand_grip": grip_report, "contacts": contact_report,

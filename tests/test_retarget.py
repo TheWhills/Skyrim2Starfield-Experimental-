@@ -752,6 +752,30 @@ class RetargetTests(unittest.TestCase):
             np.testing.assert_allclose(got, [want4[0], want4[2], -want4[1]], atol=1e-6)
             self.assertAlmostEqual(abs(float(np.dot(wq4[f, w], wq0[f, w]))), 1.0, places=9)   # hand rotation kept
 
+    def test_forearm_takes_the_wrist_roll_past_the_limit(self):
+        """Owner, game 22 (2026-12-11): the left wrist looked twisted; the hand rolled -70..-97 deg about the forearm
+        and no clip keys Starfield's forearm twist bones. forearm_takes_roll leaves the wrist at most max_deg of roll,
+        turns the forearm about its own axis by the rest, and keeps the wrist's place and the hand's world rotation."""
+        sf = R.Rig(["Root", "L_Biceps", "L_Forearm", "L_Wrist"], [-1, 0, 1, 2],
+                   [(0, 0, 0), (0, 0, 1.4), (0.27, 0, 0), (0.24, 0, 0)], [I, qaxis((0, 0, 1), 10), qaxis((0, 1, 0), 30), I])
+        F = 3
+        lt = np.broadcast_to(np.asarray(sf.t, float), (F, 4, 3)).copy()
+        lq = np.broadcast_to(np.asarray(sf.q, float), (F, 4, 4)).copy()
+        for f, deg in enumerate((-97.0, 20.0, 70.0)):                    # roll about the forearm axis (+x), plus a bend
+            lq[f, 3] = R.qmul(np.asarray(qaxis((1, 0, 0), deg)), np.asarray(qaxis((0, 0, 1), 25)))
+        w = sf.index["L_Wrist"]
+        roll0 = R.wrist_roll_deg(lq[:, w], sf.q[w], sf.t[w])
+        self.assertGreater(float(np.max(np.abs(roll0))), 90)               # the case
+        wt0, wq0 = sf.fk(lt, lq)
+        lq2, rep = R.forearm_takes_roll(sf, lq, 30.0)
+        wt1, wq1 = sf.fk(lt, lq2)
+        roll1 = R.wrist_roll_deg(lq2[:, w], sf.q[w], sf.t[w])
+        self.assertLessEqual(float(np.max(np.abs(roll1))), 30.0 + 1e-6)
+        self.assertAlmostEqual(float(roll1[1]), float(roll0[1]), places=6)  # under the limit: untouched
+        np.testing.assert_allclose(wt1[:, w], wt0[:, w], atol=1e-9)
+        np.testing.assert_allclose(np.abs(np.sum(wq1[:, w] * wq0[:, w], axis=-1)), 1.0, atol=1e-9)
+        self.assertGreater(rep["L_Wrist"]["moved_max_deg"], 60)
+
     def test_camera_anchor_limits_the_wrist_bend_the_reaim_adds(self):
         """Owner, game 20 (2026-12-11): the right wrist folded back at the end of attack A; the re-aimed arm kept the
         hand's world turn and bent the wrist ~50 deg further. Past bend_margin_deg the hand rides with the forearm;

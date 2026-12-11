@@ -1606,3 +1606,13 @@ C:\Modding\work\s2s\backup_fp_dual_clips4_1312). qasmoke, Cutlass right, RescueA
   the fist instead of tipping back past it; the fold is smaller, not gone.
 - **verified**: the combo plays right swing, left swing, back to the Dual idle; the right swing's follow-through stays
   straight (as game 21). The swing arcs show no visible jump from the capped frames.
+- Correction (owner, on g22_left_swing_end_zoom.png: "none of that really is fixing what I'm talking about"): what
+  looked wrong at the left wrist is its **roll** about the forearm (a twist), not its bend; the bend limits above
+  measure bend only. **verified** (clips5, roll of L_Wrist against its rest seat about the forearm axis): Dual idle
+  left -70 deg, right +70; left swing (B) down to -97; sprint attack right up to 131. Vanilla first person: idle left
+  +18, right +45; meleeattack_a left -15..+9, right 13..65. No clip (vanilla or ours) keys L/R_Wrist_Twist(1,2), so
+  the whole roll shows at the wrist skin.
+- Fix: retarget.forearm_takes_roll (fp_dual_pack: --wrist-roll-max 30): past 30 deg the forearm turns about its own
+  axis by the excess and the hand turns back, so the wrist's place and the hand's world rotation do not change.
+  Offline (clips6): every wrist's roll within +-30 in all 21 clips; blades, grips (<= 1.8 cm), bend and the idle's
+  screen place unchanged from clips5 (blade direction 0 deg). Not in game yet; the cost is a turned forearm/elbow.

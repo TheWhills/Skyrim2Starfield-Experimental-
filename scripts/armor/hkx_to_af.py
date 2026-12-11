@@ -346,6 +346,9 @@ def main(argv=None):
                     help="1st-person clips: both games' 1st-person skeletons by default (skeleton_sources) and the "
                          "wrists placed against the camera bone as Skyrim has them (retarget.camera_anchor); no foot "
                          "planting")
+    ap.add_argument("--wrist-roll-max", type=float, default=None, metavar="DEG",
+                    help="first person: a wrist's roll about the forearm past DEG goes into the forearm (retarget."
+                         "forearm_takes_roll; no clip keys Starfield's forearm twist bones)")
     ap.add_argument("--view-back", type=float, default=0.0, metavar="METRES",
                     help="--first-person: Skyrim's view point this far behind its camera bone; each wrist moves along "
                          "that line of sight at its own distance (retarget.camera_anchor; fp_dual_pack uses 0.33)")
@@ -528,7 +531,8 @@ def main(argv=None):
             res = retarget.retarget(clip, sk, sf, weapon_in_hand=a.weapon_in_hand, left_weapon=a.left_weapon,
                                     two_hand_grip=a.two_hand_grip, body_profiles=profiles,
                                     shoulder_offsets=shoulders, props=props or None, look_ahead_deg=a.look_ahead,
-                                    first_person=a.first_person, view_back=a.view_back)
+                                    first_person=a.first_person, view_back=a.view_back,
+                                    wrist_roll_max_deg=a.wrist_roll_max)
             if res.get("first_person"):
                 row["first_person"] = res["first_person"]
             if res.get("props"):
