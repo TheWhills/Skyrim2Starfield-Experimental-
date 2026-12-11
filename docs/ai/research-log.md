@@ -1710,3 +1710,13 @@ RescueAxe left; combo and power attack filmed.
   swing still ends with the left wrist curling the axe up and back between two frames (3160 -> 3215 ms; game 25 the
   same at 3172 -> 3227), the owner's "it like changes". Offline that frame is Skyrim's own strike (its hand turns 61 deg
   there); supported hypothesis to check next: in Skyrim the hand has left the screen by then, ours is still in view.
+- Owner after game 26: is Skyrim's left hand already off screen when ours curls? **verified** offline
+  (dw1hm1hm_attackright, both hands seen from Skyrim's view point 0.33 m behind Camera1st and from Starfield's Camera,
+  half FOV 42.5 x 27.3 deg): the left hand sits at the same screen angle as Skyrim's in every frame (within 1 deg); it
+  reaches the bottom edge at f14 (pitch -29) and goes on down (-56 at f19). The axe is what differs: within 10 deg of
+  Skyrim's up to f11, then 19, 28 (f12-13, hand on screen), 42-85 (f14-22, hand off screen). Skyrim's axe follows the
+  hand down and out of view; ours stays pointing up, so it is still in view at the bottom edge (game 26, 3269 ms). The
+  cause is the 85 deg wrist bend cap (FP_WRIST_BEND_MAX_DEG): our forearm points up to 35-52 deg off Skyrim's there, and
+  matching Skyrim's axe needs a 93-164 deg bend (Skyrim's own wrist: 72-95). Without the cap the axe stays within 10 deg
+  of Skyrim's all the way. Following Skyrim's forearm direction instead (FOLLOW_PLANE off) keeps the bend at 75-106 but
+  brings back forearm twists of 114-206 deg in other clips (right swing, left swing's right arm), so it is not the fix.
