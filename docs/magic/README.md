@@ -415,3 +415,8 @@ same spot each cast (camera frame 0.14 left, 0.74 ahead, 0.05 down), in third pe
 in third person the left arm swings out to the side on the release instead of thrusting forward (supported
 hypothesis: the left casting clips come from cast_pack's upright-body set, since the drawn set follows the right
 weapon); a left-only draw (fists right) not tried.
+
+Game 17 (2026-12-11, **verified**): each spell weapon folder now holds both hands' casting clips
+(`spell_weapon_pack.folder_cast_hands`), so with the right spell weapon drawn the left cast plays Skyrim's own mlh_
+clips: the body stays in the bent-knee casting stance and the left arm thrusts forward; the ball starts in front of
+the body. Still open: a left-only draw (fists right), both hands at once.

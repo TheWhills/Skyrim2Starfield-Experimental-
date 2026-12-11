@@ -1388,3 +1388,20 @@ drawn, `/` (iLeftEquipKey).
   set (made for Starfield's straight-legged idle), whose arm correction against the chest's side-on twist swings the
   left arm outward. Not checked offline yet.
 - **verified** (log): the right hand still casts with the left spell weapon on (charge, ready, release from RMag).
+
+## 2026-12-11 Left hand, game 17: the left cast in the magic stance (each spell weapon folder holds both hands' casts)
+Owner on game 16's third-person burst: "the left cast isnt from the magic scombag stance and is just standing".
+spell_weapon_pack.py now writes every built hand's five casting clips into each spell weapon folder (5338f1a2);
+rebuilt, the 227 installed files came out byte-identical (fragment included: it already listed every hand's tags in
+every folder) and 40 new files (the other hand's clips in the four folders) were added to "S2S Magic Nodes"; no
+Creation Kit run (our S2S_ tags are found through the fragment). Owner: "yes". Launched through MO2, qasmoke, both
+spell weapons on (sLeftEquipWeapon = 0x1200083B for the run, 0x0004F760 again after), third person.
+- **verified** (burst M1, from behind): through charge, hold and release the body stays low on bent knees and turned,
+  Skyrim's casting stance (game 16: straight legs); on the release the left arm thrusts forward and the ball appears in
+  front of the body.
+- **verified** (log, 6 third-person releases): the launch moves to the 3rd-person LMag in front of the body (right
+  -0.24..+0.19, forward +0.82..+0.92, up 1.08..1.27; game 16: 0.50-0.64 m out to the left), SpellFireLeftHand each time.
+  This confirms game 16's hypothesis: with the right spell weapon drawn the S2S_MLh_* tags were looked up in
+  s2s_magic\right and fell back to cast_pack's upright set.
+- The owner took over with a gamepad during the run (log: device 2 PrimaryAttack / SecondaryAttack / Jump); the
+  first-person recheck was not done by Claude (first person's clips did not change except for the added copies).
