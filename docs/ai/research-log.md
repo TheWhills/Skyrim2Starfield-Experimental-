@@ -1587,3 +1587,13 @@ in C:\Modding\work\s2s\backup_fp_dual_clips3_1257). qasmoke, Cutlass right, Resc
 - **verified** (g21_left_swing_wrist.png): the LEFT swing (MeleeAttack_B, after A in a combo) folds the left wrist back
   at its end (2.70-2.76 s) as the axe swings up past the right: the left wrist's 134 deg peak measured offline, there
   before view_back too (127). Not compared with Skyrim's dw1hm1hm_attackright yet.
+- Owner: "Yes, fix it" (the left wrist at the end of the left swing). **verified** (offline, dw1hm1hm_attackright, the
+  left wrist's bend): Skyrim's own peaks at 95 deg; our retarget following Skyrim's hand 99; turning the hand to aim
+  the blade 119; with camera_anchor's re-aim 134. The 15 deg camera_anchor limit measured against the aimed bend, so
+  the aiming's +20 passed.
+- Fix (retarget, first person only): FP_WRIST_OVER_SKYRIM_DEG = 10: the aimed hand bends the wrist at most 10 deg more
+  than following Skyrim's hand would, and camera_anchor keeps that cap (bend_caps). Offline (clips5), max wrist bend
+  R/L: B 39/109 (was 39/134), C 77/79 (102/87), A 62/26 (71/26), sprint attack 48/47 (71/61), power A 39/43 (39/67),
+  power B 48/59 (57/81); idle, screen place, grips (<= 1.7 cm) unchanged. Cost: in the capped frames the blade no
+  longer points as Skyrim's: against the game-21 clips the blade direction moves at most 15-49 deg (right) and
+  37-67 deg (left) in the fastest frames of the attacks. Not in game yet.

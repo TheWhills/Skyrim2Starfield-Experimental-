@@ -359,6 +359,32 @@ class RetargetTests(unittest.TestCase):
         """First person (owner, game 19: "the left hand almost looks backwards or twisted"): Skyrim's 1st-person clips
         turn Shield half a turn about the blade in some clips; the left hand is aimed by whichever roll keeps it
         nearer Skyrim's own hand, so both rolls give the same hand, and the blade still points as Skyrim's."""
+        from unittest import mock
+        with mock.patch.object(R, "FP_WRIST_OVER_SKYRIM_DEG", 1e9):      # the wrist cap off: the roll alone
+            self._blade_roll_case()
+
+    def test_first_person_wrist_bends_no_further_than_skyrims_plus_margin(self):
+        """Owner, game 21 (2026-12-11): the left wrist folded back at the end of the left swing (134 deg; following
+        Skyrim's hand: 99). In first person the hand turned to aim the blade bends the wrist at most
+        FP_WRIST_OVER_SKYRIM_DEG more than following Skyrim's hand; off it can bend further (the case)."""
+        names = ["NPC Root [Root]", "NPC L Hand [LHnd]", "Shield"]
+        sf = R.Rig(["Root", "L_Wrist", "WeaponLeft"], [-1, 0, 0], [(0, 0, 0), (-0.45, 0, 1.0), (-0.47, 0.07, 0.95)],
+                   [I, qaxis((0, 1, 0), 20), I])
+        sk = R.Rig(names, [-1, 0, 1], [(0, 0, 0), (-30, 0, 70), (0, -2, 7)], [I, I, qaxis((1, 0, 0), 35)])
+        clip = {"frames": 1, "fps": 30.0, "bones": names,
+                "tracks": [[(tuple(sk.t[i]), qaxis((0, 0, 1), 70) if i == 1 else tuple(sk.q[i]), (1, 1, 1))]
+                           for i in range(3)]}
+        w = sf.index["L_Wrist"]
+        bend = lambda r: float(R.wrist_bend_deg(r["q"][:, w], sf.q[w], sf.t[w])[0])
+        free = bend(R.retarget(clip, sk, sf, left_weapon=True, first_person=True))
+        from unittest import mock
+        with mock.patch.object(R, "FP_WRIST_OVER_SKYRIM_DEG", 1e9):
+            uncapped = bend(R.retarget(clip, sk, sf, weapon_in_hand=True, left_weapon=True, first_person=True))
+        capped = bend(R.retarget(clip, sk, sf, weapon_in_hand=True, left_weapon=True, first_person=True))
+        self.assertGreater(uncapped, free + R.FP_WRIST_OVER_SKYRIM_DEG + 1)              # the case
+        self.assertLessEqual(capped, free + R.FP_WRIST_OVER_SKYRIM_DEG + 0.5)                # an upper bound
+
+    def _blade_roll_case(self):
         names = ["NPC Root [Root]", "NPC L Hand [LHnd]", "Shield"]
         sf = R.Rig(["Root", "L_Wrist", "WeaponLeft"], [-1, 0, 0], [(0, 0, 0), (-0.45, 0, 1.0), (-0.47, 0.07, 0.95)],
                    [I, qaxis((0, 1, 0), 20), I])

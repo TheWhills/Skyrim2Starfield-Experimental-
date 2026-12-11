@@ -250,6 +250,11 @@ FIRST_PERSON_ARMS = (("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),
 # forearm. Why (owner, game 20, 2026-12-11: the right wrist folded back at the end of attack A): with view_back the
 # re-aimed arm kept the hand's world turn and bent the wrist to 124 deg (Skyrim's own clip: 61; without view_back: 71).
 WRIST_BEND_MARGIN_DEG = 15.0
+# First person (retarget): the wrist bends at most this much more than following Skyrim's hand would (degrees), both
+# when the hand is turned to aim the blade and when camera_anchor re-aims the arm. Why (owner, game 21: the left wrist
+# folded back at the end of the left swing): dw1hm1hm_attackright's left wrist peaked at 134 deg (following Skyrim's
+# hand: 99; Skyrim's own: 95), +20 from aiming the blade, +15 from the re-aimed arm.
+FP_WRIST_OVER_SKYRIM_DEG = 10.0
 
 
 def wrist_bend_deg(local_q, rest_q, rest_t):
@@ -267,7 +272,7 @@ def wrist_bend_deg(local_q, rest_q, rest_t):
 
 def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYRIM_M_PER_UNIT,
                   cameras=FIRST_PERSON_CAMERAS, arms=FIRST_PERSON_ARMS, view_back: float = 0.0,
-                  bend_margin_deg: Optional[float] = WRIST_BEND_MARGIN_DEG):
+                  bend_margin_deg: Optional[float] = WRIST_BEND_MARGIN_DEG, bend_caps: Optional[Dict] = None):
     """First-person locals with each wrist put where Skyrim's hand sits relative to Skyrim's 1st-person camera bone,
     scaled by the two cameras' rest heights, by two-bone IK on the arm (the hand keeps its world rotation). The plain
     retarget keeps Starfield's arm and spine lengths, which moved Skyrim's ready hand ~5 cm down, 6 cm in and 4 cm
@@ -314,11 +319,14 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
             rest = np.asarray(sf.q[ie], float)
             b0, b1 = (wrist_bend_deg(q, rest, sf.t[ie]) for q in (seat_before, lq[:, ie]))
             allowed = b0 + bend_margin_deg
+            if bend_caps and end in bend_caps:                         # retarget's cap (Skyrim's bend + margin)
+                allowed = np.minimum(allowed, np.maximum(bend_caps[end], b0))
             over = b1 > allowed
             if np.any(over):
                 t = np.where(over, (b1 - allowed) / np.maximum(b1 - b0, 1e-6), 0.0)
                 lq[:, ie] = qslerp(lq[:, ie], seat_before, np.clip(t, 0.0, 1.0)[:, None])
             extra = round(float(np.max(np.minimum(b1, allowed) - b0)), 1)
+            report.setdefault("bend_after_deg", {})[end] = round(float(np.max(np.minimum(b1, allowed))), 1)
         report[end] = {"before_m": round(before, 4), "after_m": round(float(np.max(left)), 4)}
         if extra is not None:
             report[end]["wrist_bend_added_deg"] = extra
@@ -1087,6 +1095,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     turn = np.zeros((F, B, 4))
     turn[..., 3] = 1.0
     rolled = {}                                                        # hand -> (F,) frames aimed by the half-rolled blade
+    bend_caps = {}                                                     # first person: wrist name -> (F,) most bend
     for i in order:
         p = sf.parents[i]
         pw_t = wt[:, p, :] if p >= 0 else np.zeros((F, 3))
@@ -1157,6 +1166,16 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
             w = next((hw for wi, (hw, _s) in handover.items() if grips[wi][0] == i), None)
             if w is not None and target_q is not None:                 # the hand let go: back to Skyrim's hand
                 follow = np.stack([qslerp(follow[f], target_q[f], float(w[f])) for f in range(F)])
+            if first_person and target_q is not None and p >= 0:      # the wrist no further than Skyrim's + margin
+                rest_i = np.asarray(sf.q[i], float)
+                b_free = wrist_bend_deg(qmul(qinv(pw_q), target_q), rest_i, sf.t[i])
+                b_aim = wrist_bend_deg(qmul(qinv(pw_q), follow), rest_i, sf.t[i])
+                cap = b_free + FP_WRIST_OVER_SKYRIM_DEG
+                over = b_aim > cap
+                if np.any(over):
+                    t = np.where(over, (b_aim - cap) / np.maximum(b_aim - b_free, 1e-6), 0.0)
+                    follow = qslerp(follow, target_q, np.clip(t, 0.0, 1.0)[:, None])
+                bend_caps[sf.names[i]] = cap
             if target_q is not None:
                 turn[:, i, :] = qmul(follow, qinv(target_q))
             target_q = follow
@@ -1205,7 +1224,8 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     camera_report = None
     if first_person:
         before = sf.fk(out_t, out_q)
-        out_t, out_q, camera_report = camera_anchor(sk, sf, out_t, out_q, wt_sk, wq_sk, unit, view_back=view_back)
+        out_t, out_q, camera_report = camera_anchor(sk, sf, out_t, out_q, wt_sk, wq_sk, unit, view_back=view_back,
+                                                    bend_caps=bend_caps)
         held = {i: h for i, h in after.items() if first(h, i)}
         out_t, out_q, _m = reattach(sf, out_t, out_q, before, held)
         wt = sf.fk(out_t, out_q)[0]
