@@ -776,6 +776,75 @@ class RetargetTests(unittest.TestCase):
         np.testing.assert_allclose(lt[:, sk.index["NPC L Finger21 [LF21]"]], [[1, 1, 0]] * 2)         # rest
         np.testing.assert_allclose(lq[1, 0], qaxis((0, 0, 1), 10), atol=1e-12)                       # untouched
 
+    def test_smooth_quats_keeps_a_constant_and_spreads_a_step(self):
+        """smooth_quats: a constant rotation stays (signs flipped on purpose), a 60 deg step is spread over frames."""
+        c = np.array([qaxis((1, 0, 0), 30)] * 9)
+        c[1::2] *= -1
+        np.testing.assert_allclose(np.abs(R.smooth_quats(c, 2.0)), np.abs(np.array([qaxis((1, 0, 0), 30)] * 9)),
+                                   atol=1e-12)
+        q = np.array([qaxis((0, 0, 1), 0)] * 6 + [qaxis((0, 0, 1), 60)] * 6)
+        s = R.smooth_quats(q, 2.0)
+        steps = [np.degrees(2 * np.arccos(min(1, abs(float(np.dot(s[f], s[f + 1])))))) for f in range(11)]
+        self.assertLess(max(steps), 25)
+        self.assertAlmostEqual(sum(steps), 60, delta=1)                  # the whole turn still happens
+
+    def test_smooth_hand_turn_keeps_a_steady_aim_and_softens_a_snap(self):
+        """Owner, game 25 ("that swing should keep that grip and follow it through"): the hand's turn away from
+        Skyrim's pose in the forearm is smoothed: a constant offset (the idle) is kept exactly, a one-frame snap of the
+        aim is spread so the grip changes no faster than it must."""
+        sk_rig = R.Rig(["L_Forearm", "L_Wrist"], [-1, 0], [(0, 0, 0), (0.24, 0, 0)], [I, I])
+        F = 30
+        pose = np.repeat(np.array([I, I])[None], F, 0)
+        aim = pose.copy()
+        aim[:, 1] = qaxis((0, 1, 0), 40)                                   # steady 40 deg off the pose
+        arms = (("x", "y", "L_Forearm", "L_Wrist"),)
+        out, rep = R.smooth_hand_turn(sk_rig, aim, pose, 3.0, arms=arms)
+        np.testing.assert_allclose(np.abs(out[:, 1]), np.abs(aim[:, 1]), atol=1e-9)
+        aim[15:, 1] = qaxis((0, 1, 0), 100)                                 # snaps by 60 deg in one frame
+        out, rep = R.smooth_hand_turn(sk_rig, aim, pose, 3.0, arms=arms)
+        self.assertLess(rep["L_Wrist"]["bend_step_max_deg"], 25)
+        np.testing.assert_allclose(np.abs(out[0, 1]), np.abs(qaxis((0, 1, 0), 40)), atol=0.01)   # far from it: aim
+        np.testing.assert_allclose(np.abs(out[-1, 1]), np.abs(qaxis((0, 1, 0), 100)), atol=0.01)
+
+    def test_two_bone_ik_pole_side_swings_at_most_the_limit_per_frame(self):
+        """Owner, game 25 ("the right arm is like bending when it swings"): a pole that crosses the reach line flips
+        the elbow's side half a turn between frames; with pole_turn_max_deg the side swings at most that much per
+        frame (the forearm spun up to 155 deg in one frame), and the wrist still reaches its target."""
+        rig = R.Rig(["sh", "up", "fo", "wr"], [-1, 0, 1, 2], [(0, 0, 0), (0, 0, 0), (0.3, 0, 0), (0.25, 0, 0)],
+                    [I, I, I, I])
+        F = 6
+        lt = np.repeat(np.array(rig.t)[None], F, 0)
+        lq = np.repeat(np.array(rig.q)[None], F, 0)
+        target = np.repeat(np.array([[0.4, 0.0, 0.0]]), F, 0)
+        pole = np.array([[0.2, 0.0, 0.3]] * 3 + [[0.2, 0.0, -0.3]] * 3)          # flips side at frame 3
+        nt, nq, left = R.two_bone_ik(rig, lt, lq, "up", "fo", "wr", target, pole=pole, pole_turn_max_deg=30.0)
+        wt, wq = rig.fk(nt, nq)
+        self.assertLess(float(np.max(left)), 1e-6)
+        side = wt[:, rig.index["fo"]] - wt[:, 0]
+        side[:, 0] = 0.0
+        side /= np.linalg.norm(side, axis=1, keepdims=True)
+        steps = np.degrees(np.arccos(np.clip(np.sum(side[1:] * side[:-1], axis=1), -1, 1)))
+        self.assertLessEqual(float(steps.max()), 30.0 + 1e-6)
+        self.assertGreater(float(steps.max()), 29.0)                       # it does swing toward the new side
+        fore = [np.degrees(2 * np.arccos(min(1, abs(float(np.dot(wq[f, 2], wq[f + 1, 2])))))) for f in range(F - 1)]
+        self.assertLess(max(fore), 31.0)                                   # the forearm turns no faster
+
+    def test_forearm_takes_roll_does_not_jump_when_the_roll_passes_180(self):
+        """A wrist roll going -170 -> -178 -> +176 (through 180) is unwrapped: the forearm turns smoothly instead of
+        flipping ~240 deg in one frame (owner, game 25: the right arm in the left swing)."""
+        rig = R.Rig(["L_Biceps", "L_Forearm", "L_Wrist"], [-1, 0, 1], [(0, 0, 0), (0.3, 0, 0), (0.24, 0, 0)],
+                    [I, I, I])
+        rolls = [-170, -178, 176, 170]
+        lq = np.repeat(np.array(rig.q)[None], len(rolls), 0)
+        lq[:, 2] = [qaxis((1, 0, 0), r) for r in rolls]
+        arms = (("x", "L_Biceps", "L_Forearm", "L_Wrist"),)
+        out, rep = R.forearm_takes_roll(rig, lq, 60.0, arms=arms)
+        fore = [np.degrees(2 * np.arccos(min(1, abs(float(np.dot(out[f, 1], out[f + 1, 1])))))) for f in range(3)]
+        self.assertLess(max(fore), 10.0)
+        wq0, wq1 = rig.fk(np.repeat(np.array(rig.t)[None], 4, 0), lq)[1], rig.fk(np.repeat(np.array(rig.t)[None], 4, 0), out)[1]
+        for f in range(4):                                                  # the hand keeps its world rotation
+            self.assertGreater(abs(float(np.dot(wq0[f, 2], wq1[f, 2]))), 1 - 1e-9)
+
     def test_limit_wrist_bend_cuts_only_the_excess(self):
         """With the forearm following Skyrim's (game 23), the wrist keeps Skyrim's aim and only bends past
         FP_WRIST_BEND_MAX_DEG are cut: to the limit, in the same direction, the roll kept; smaller bends untouched."""

@@ -1687,3 +1687,20 @@ RescueAxe left; combo and power attack filmed.
   grip: ok"; the drawn idle holds both weapons in closed fists; through the combo's left swing the axe stays in the
   left fist with the fingers wrapped round the handle, including the A->B cross-fade (2.92-2.98 s), where game 24 had
   the fist empty and the axe beside the forearm (g25_left_grip_before_after.png). Left spell weapon not tested here.
+- Owner after game 25: the left grip "changes" mid swing (crop 3.17 -> 3.23 s) and "the right arm is like bending when
+  it swings now". **verified** offline (clips8 = installed):
+  (1) the follow_forearm pole put the elbow on the far side of the reach line where Skyrim's forearm direction asked
+  for it: the right arm in the left swing had its hand rolled ~150 deg on the forearm (Skyrim ~75), and the pole
+  crossed the reach line in several attacks, flipping the elbow's side half a turn between frames (forearm up to
+  79-155 deg in one frame). (2) forearm_takes_roll did not unwrap the roll: passing +-180 flipped the forearm ~120 deg
+  in one frame (right arm, left swing, f8). (3) the left hand in the left swing kept Skyrim's aim while its forearm
+  lagged: the grip changed 62-70 deg in one frame (Skyrim's own hand turns 61 deg there, its forearm 26).
+  Changes: the elbow's side now comes from Skyrim's bend plane (its hinge axis; FOLLOW_PLANE), swings at most 25 deg
+  per frame about the reach line (POLE_TURN_MAX_DEG), and the upper arm is turned by matching its direction and hinge
+  axis (_arm_turn) instead of one shortest turn; the roll is unwrapped; WRIST_ROLL_MAX 30 -> 60 (vanilla right wrist
+  up to 65); the hand's turn away from Skyrim's pose is smoothed over 2 frames (HAND_SMOOTH). Results (clips10 vs
+  clips8): forearm turn about its length mostly 0-22 deg (was 67-237, wrap included); left swing right arm: hand roll
+  24-47 deg, forearm <= 11 deg/frame; left grip's fastest change 70 -> 47 deg/frame (the rest is Skyrim's strike);
+  grips <= 4.3 deg / 1.7 cm; worse: both-hands attack left hand 83 deg in one frame (was 65; Skyrim's forearm jumps
+  63 there). Starfield's twist bones are procedural (hkx_to_af: the rig's non-Default bones), so Skyrim's
+  ForearmTwist keys cannot carry over. Not seen in game yet.

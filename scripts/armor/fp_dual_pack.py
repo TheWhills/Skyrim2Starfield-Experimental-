@@ -36,7 +36,15 @@ SKY_FP = "meshes\\actors\\character\\_1stperson\\animations"
 FIST_FROM = "dw1hm1hmidle"
 # The most roll a wrist keeps about its forearm (degrees); the rest turns the forearm (retarget.forearm_takes_roll).
 # Owner, game 22: the left wrist looked twisted (-70 deg roll in the idle, -97 in the left swing; vanilla left -15..+18).
-WRIST_ROLL_MAX = 30.0
+# 60 since game 25 ("the right arm is like bending when it swings"): at 30 the right forearm turned up to 96 deg about
+# its length in the right swing; vanilla first person rolls a right wrist up to 65. With the elbow following Skyrim's
+# bend plane (retarget.FOLLOW_PLANE) most clips now need a forearm turn of 0-22 deg.
+WRIST_ROLL_MAX = 60.0
+# The hand's turn away from Skyrim's pose in the forearm is smoothed over this many frames (retarget hand_smooth):
+# the aim is kept where it moves slowly, the grip follows Skyrim's where the aim would snap it. Owner, game 25: the
+# left grip "changes" mid swing (its fastest change 70 -> 47 deg per frame, the aim 6 deg off on the median; the rest
+# is Skyrim's own strike, the hand turning the axe 61 deg in one frame).
+HAND_SMOOTH = 2.0
 # Skyrim's view point behind its 1st-person camera bone (retarget.camera_anchor view_back): fitted to the owner's
 # Skyrim dual-wield shot (2026-12-11: fists at the bottom edge; 0.31 m from the right fist's width, 0.35 m from the
 # height); without it the hands sat 45 deg below the view centre, off a 16:9 screen.
@@ -135,6 +143,7 @@ def main(argv=None):
                                     a.starfield_data, "--out", tmp, "--first-person", "--weapon-in-hand",
                                     "--left-weapon", "--no-root-motion", "--view-back", str(VIEW_BACK),
                                     "--wrist-roll-max", str(WRIST_ROLL_MAX), "--follow-forearm",
+                                    "--hand-smooth", str(HAND_SMOOTH),
                                     "--fist-from", f"{SKY_FP}\\{FIST_FROM}.hkx"] + [x for s in specs for x in ("--replace", s)])
         for fn in ("report.json",):
             if os.path.exists(os.path.join(tmp, fn)):

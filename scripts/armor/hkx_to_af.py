@@ -346,6 +346,9 @@ def main(argv=None):
                     help="1st-person clips: both games' 1st-person skeletons by default (skeleton_sources) and the "
                          "wrists placed against the camera bone as Skyrim has them (retarget.camera_anchor); no foot "
                          "planting")
+    ap.add_argument("--hand-smooth", type=float, default=0.0, metavar="FRAMES",
+                    help="first person: the hand's turn away from Skyrim's pose smoothed over this many frames "
+                         "(retarget hand_smooth)")
     ap.add_argument("--fist-from", metavar="CLIP",
                     help="hold every clip's finger bones at this Skyrim clip's first frame (retarget.hold_pose)")
     ap.add_argument("--follow-forearm", action="store_true",
@@ -543,7 +546,8 @@ def main(argv=None):
                                     two_hand_grip=a.two_hand_grip, body_profiles=profiles,
                                     shoulder_offsets=shoulders, props=props or None, look_ahead_deg=a.look_ahead,
                                     first_person=a.first_person, view_back=a.view_back,
-                                    wrist_roll_max_deg=a.wrist_roll_max, follow_forearm=a.follow_forearm)
+                                    wrist_roll_max_deg=a.wrist_roll_max, follow_forearm=a.follow_forearm,
+                                    hand_smooth=a.hand_smooth)
             if res.get("first_person"):
                 row["first_person"] = res["first_person"]
             if res.get("props"):

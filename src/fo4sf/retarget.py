@@ -190,11 +190,69 @@ def _rotation_between(a, b):
     return q / np.linalg.norm(q, axis=-1, keepdims=True)
 
 
-def two_bone_ik(rig: "Rig", lt, lq, upper: str, lower: str, end: str, target, pole=None):
+def _arm_turn(q_upper, upper, fore, upper_new, hinge_new):
+    """(F, 4) world turns of an upper arm (world rotations q_upper, directions upper, its forearm's fore) taking its
+    direction onto upper_new and its elbow hinge axis onto hinge_new (both (F, 3)). The hinge axis is read in the upper
+    arm's own axes, averaged over the frames where the elbow bends more than 15 deg (all frames if none)."""
+    un = upper / np.maximum(np.linalg.norm(upper, axis=-1, keepdims=True), 1e-12)
+    fn = fore / np.maximum(np.linalg.norm(fore, axis=-1, keepdims=True), 1e-12)
+    n = np.cross(un, fn)
+    sin = np.linalg.norm(n, axis=-1)
+    bent = sin > np.sin(np.radians(15))
+    use = bent if np.any(bent) else np.ones_like(bent)
+    h_local = qrot(qinv(q_upper[use]), n[use] / np.maximum(sin[use], 1e-12)[:, None]).mean(axis=0)
+    hinge_old = qrot(q_upper, np.broadcast_to(h_local, upper.shape))
+
+    def frame(x, y):
+        x = x / np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), 1e-12)
+        y = y - np.sum(y * x, axis=-1, keepdims=True) * x
+        y = y / np.maximum(np.linalg.norm(y, axis=-1, keepdims=True), 1e-12)
+        return np.stack([x, y, np.cross(x, y)], axis=-1)                # columns
+    m = frame(upper_new, hinge_new) @ np.swapaxes(frame(upper, hinge_old), -1, -2)
+    q = np.array([mat_to_quat(k) for k in m])
+    return q / np.linalg.norm(q, axis=-1, keepdims=True)
+
+
+def _rate_limited_side(side, axis, max_rad):
+    """(F, 3) unit directions across the lines `axis` (F, 3, unit): frame by frame the previous one, put across the
+    new line, turned toward `side` about it by at most max_rad."""
+    out = np.empty_like(side)
+    prev = None
+    for f in range(len(side)):
+        a = axis[f]
+        want = side[f] - np.dot(side[f], a) * a
+        want = want / max(np.linalg.norm(want), 1e-12)
+        if prev is None:
+            cur = want
+        else:
+            p = prev - np.dot(prev, a) * a
+            pn = np.linalg.norm(p)
+            if pn < 1e-9:
+                cur = want
+            else:
+                p = p / pn
+                ang = np.arctan2(np.dot(np.cross(p, want), a), np.dot(p, want))
+                st = float(np.clip(ang, -max_rad, max_rad))
+                cur = p * np.cos(st) + np.cross(a, p) * np.sin(st)
+        out[f] = cur
+        prev = cur
+    return out
+
+
+# camera_anchor with follow_forearm: the elbow's side from Skyrim's bend plane (its elbow hinge axis), not from where
+# its forearm points
+FOLLOW_PLANE = True
+# camera_anchor with follow_forearm: the most the elbow's side may swing about the reach line per frame (two_bone_ik)
+POLE_TURN_MAX_DEG = 25.0
+
+
+def two_bone_ik(rig: "Rig", lt, lq, upper: str, lower: str, end: str, target, pole=None,
+                pole_turn_max_deg: Optional[float] = None):
     """Locals in which `end` (the wrist) reaches the world positions `target` (F, 3) by turning `upper` (upper arm)
     and `lower` (forearm), elbow kept in its current bend plane, the end bone's world rotation unchanged (the hand
     keeps its orientation) and every other bone untouched. Targets out of reach are approached as far as the arm goes.
-    pole (F, 3) world points: the elbow goes on their side of the reach line instead (the swivel about it).
+    pole (F, 3) world points: the elbow goes on their side of the reach line instead (the swivel about it);
+    pole_turn_max_deg: that side swings about the reach line at most this much per frame.
     Returns (lt, lq, per-frame distance left in metres)."""
     lt, lq = np.asarray(lt, float).copy(), np.asarray(lq, float).copy()
     iu, il, ie = rig.index[upper], rig.index[lower], rig.index[end]
@@ -214,6 +272,11 @@ def two_bone_ik(rig: "Rig", lt, lq, upper: str, lower: str, end: str, target, po
         pp = pv - np.sum(pv * u, axis=-1, keepdims=True) * u
         ok = np.linalg.norm(pp, axis=-1) > 1e-6
         perp = np.where(ok[:, None], pp, perp)
+        if pole_turn_max_deg is not None and len(perp) > 1:
+            # the elbow's side swings about the reach line at most pole_turn_max_deg per frame toward the pole's: the
+            # pole crossed the line and its side flipped half a turn between two frames (owner, game 25: "the right
+            # arm is like bending when it swings"; the forearm spun up to 155 deg in one frame)
+            perp = _rate_limited_side(perp, u, np.radians(pole_turn_max_deg))
     pn = np.linalg.norm(perp, axis=-1)
     weak = pn < 1e-6
     if np.any(weak):
@@ -224,7 +287,14 @@ def two_bone_ik(rig: "Rig", lt, lq, upper: str, lower: str, end: str, target, po
     x = (l1 ** 2 - l2 ** 2 + d ** 2) / (2 * d)
     h = np.sqrt(np.maximum(l1 ** 2 - x ** 2, 0.0))
     b_new = a + u * x[:, None] + perp * h[:, None]
-    r1 = _rotation_between(b - a, b_new - a)
+    if pole is not None:
+        # the upper arm turned so its direction and its elbow hinge axis land on the new ones (the hinge axis read
+        # in the upper arm's own axes, so it is defined for a straight arm too). The shortest turn of the elbow went
+        # undefined when the new side lay opposite the old one (owner, game 25, "the right arm is like bending when it
+        # swings": the right forearm spun 79 deg in one frame of the left swing, Skyrim's 4)
+        r1 = _arm_turn(wq[:, iu], b - a, c - b, b_new - a, np.cross(perp, u))
+    else:
+        r1 = _rotation_between(b - a, b_new - a)
     q_upper = qmul(r1, wq[:, iu])
     c1 = a + qrot(r1, c - a)
     reach = a + u * d[:, None]
@@ -345,6 +415,9 @@ def forearm_takes_roll(sf: "Rig", lq, max_deg: float, arms=FIRST_PERSON_ARMS):
         rest_t = np.asarray(sf.t[ie], float)
         ax = rest_t / max(np.linalg.norm(rest_t), 1e-9)
         roll = wrist_roll_deg(lq[:, ie], np.asarray(sf.q[ie], float), rest_t)
+        # unwrapped over time: a roll passing +-180 flipped the excess and spun the forearm ~120 deg in one frame
+        # (owner, game 25: the right arm in the left swing, "like bending when it swings")
+        roll = np.degrees(np.unwrap(np.radians(roll)))
         excess = roll - np.clip(roll, -max_deg, max_deg)
         report[end] = {"roll_max_deg": round(float(np.max(np.abs(roll))), 1),
                        "moved_max_deg": round(float(np.max(np.abs(excess))), 1)}
@@ -354,6 +427,40 @@ def forearm_takes_roll(sf: "Rig", lq, max_deg: float, arms=FIRST_PERSON_ARMS):
         turn = np.concatenate([np.sin(h)[:, None] * ax, np.cos(h)[:, None]], axis=-1)      # (F, 4) about the axis
         lq[:, il] = qmul(lq[:, il], turn)
         lq[:, ie] = qmul(qinv(turn), lq[:, ie])
+    return lq, report
+
+
+def smooth_quats(q, sigma: float):
+    """(F, 4) unit quaternions smoothed over time with a Gaussian of `sigma` frames (signs aligned first; the ends held
+    by edge repeat). sigma <= 0: unchanged."""
+    q = np.array(q, float)
+    if sigma <= 0 or len(q) < 2:
+        return q
+    for f in range(1, len(q)):
+        if np.dot(q[f], q[f - 1]) < 0:
+            q[f] = -q[f]
+    r = int(np.ceil(3 * sigma))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    pad = np.concatenate([np.repeat(q[:1], r, 0), q, np.repeat(q[-1:], r, 0)])
+    out = np.stack([np.tensordot(k, pad[f:f + 2 * r + 1], axes=(0, 0)) for f in range(len(q))])
+    return out / np.linalg.norm(out, axis=-1, keepdims=True)
+
+
+def smooth_hand_turn(sf: "Rig", lq, pose_q, sigma: float, arms=FIRST_PERSON_ARMS):
+    """Locals with each hand's turn away from `pose_q` (its local rotation in Skyrim's pose) smoothed over time: the
+    hand keeps the aim where the difference changes slowly and follows the pose's own change where it changes fast.
+    Returns (lq, {wrist: {"bend_step_max_deg"}}) with the largest frame-to-frame change of the hand in the forearm."""
+    lq = np.array(lq, float)
+    report = {}
+    for _src, _upper, _lower, end in arms:
+        if end not in sf.index:
+            continue
+        ie = sf.index[end]
+        e = qmul(qinv(pose_q[:, ie]), lq[:, ie])            # pose -> aim, in the hand's axes
+        lq[:, ie] = qmul(pose_q[:, ie], smooth_quats(e, sigma))
+        steps = [np.degrees(2 * np.arccos(min(1.0, abs(float(np.dot(lq[f, ie], lq[f + 1, ie]))))))
+                 for f in range(lq.shape[0] - 1)]
+        report[end] = {"bend_step_max_deg": round(max(steps, default=0.0), 1)}
     return lq, report
 
 
@@ -407,11 +514,24 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
             while fa >= 0 and "Forearm [" not in sk.names[fa]:
                 fa = sk.parents[fa]
             if fa >= 0:
-                d = qrot(qinv(wq_sk[:, ik]), wt_sk[:, sk.index[hand]] - wt_sk[:, fa])
-                d = qrot(to_cam, qrot(np.broadcast_to(rq_sk[ik], (F, 4)), d))
+                def to_sf(v):                      # a Skyrim world direction into Starfield's world (camera frame)
+                    v = qrot(qinv(wq_sk[:, ik]), v)
+                    return qrot(to_cam, qrot(np.broadcast_to(rq_sk[ik], (F, 4)), v))
+                d = to_sf(wt_sk[:, sk.index[hand]] - wt_sk[:, fa])
                 d = d / np.maximum(np.linalg.norm(d, axis=-1, keepdims=True), 1e-9)
                 pole = target - d * float(np.linalg.norm(sf.t[ie]))
-        lt, lq, left = two_bone_ik(sf, lt, lq, upper, lower, end, target, pole=pole)
+                ua = sk.parents[fa]
+                if FOLLOW_PLANE and ua >= 0:
+                    # the elbow on the side that bends the arm in Skyrim's plane (its hinge axis), so the forearm turns
+                    # about its length as Skyrim's and the hand keeps Skyrim's roll on it. Owner, game 25: following
+                    # the forearm's direction alone put the right elbow on the far side in the left swing (the hand
+                    # rolled ~150 deg on its forearm, Skyrim's ~75)
+                    hinge = to_sf(np.cross(wt_sk[:, fa] - wt_sk[:, ua], wt_sk[:, sk.index[hand]] - wt_sk[:, fa]))
+                    sh = wt[:, sf.index[upper]]
+                    u = (target - sh) / np.maximum(np.linalg.norm(target - sh, axis=-1, keepdims=True), 1e-9)
+                    pole = sh + np.cross(u, hinge) * 10.0
+        lt, lq, left = two_bone_ik(sf, lt, lq, upper, lower, end, target, pole=pole,
+                                    pole_turn_max_deg=POLE_TURN_MAX_DEG)
         extra = None
         if bend_margin_deg is not None and pole is None and sf.parents[ie] == sf.index[lower]:   # the wrist's bend, not the re-aim
             rest = np.asarray(sf.q[ie], float)
@@ -1109,7 +1229,8 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
              left_weapon: bool = False, two_hand_grip: bool = False, body_profiles: Optional[Dict] = None,
              shoulder_offsets: Optional[Dict] = None, props: Optional[Dict[str, str]] = None,
              look_ahead_deg: float = 0.0, first_person: bool = False, view_back: float = 0.0,
-             wrist_roll_max_deg: Optional[float] = None, follow_forearm: bool = False) -> Dict:
+             wrist_roll_max_deg: Optional[float] = None, follow_forearm: bool = False,
+             hand_smooth: float = 0.0) -> Dict:
     """{"bones", "parents", "fps", "frames", "t" (F, B, 3) metres, "q" (F, B, 4), "world_t" (F, B, 3)} on sf.
 
     The weapon always sits in the fist at the vanilla grip (skeletonmap.GRIP). weapon_in_hand: also turn the gripping
@@ -1348,8 +1469,16 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     camera_report = None
     if first_person:
         before = sf.fk(out_t, out_q)
+        pre_q = out_q.copy()
         out_t, out_q, camera_report = camera_anchor(sk, sf, out_t, out_q, wt_sk, wq_sk, unit, view_back=view_back,
                                                     bend_caps=bend_caps, follow_forearm=follow_forearm)
+        if hand_smooth > 0:
+            # the hand's turn away from Skyrim's pose in the forearm smoothed over hand_smooth frames: the aim is kept
+            # where it moves slowly (the idle unchanged), the grip follows Skyrim's where the aim would snap it.
+            # Owner, game 25 (2026-12-11): "that swing should keep that grip and follow it through"; the left wrist
+            # bent 16 -> 75 deg in one frame of the left swing (Skyrim's own: 39 -> 48)
+            out_q, smooth_report = smooth_hand_turn(sf, out_q, pre_q, hand_smooth)
+            camera_report = dict(camera_report, hand_smooth=smooth_report)
         if follow_forearm:                       # the forearm follows Skyrim's: only a plain most-bend on the wrist
             out_q, bend_report = limit_wrist_bend(sf, out_q, FP_WRIST_BEND_MAX_DEG)
             camera_report = dict(camera_report, wrist_bend=bend_report)
