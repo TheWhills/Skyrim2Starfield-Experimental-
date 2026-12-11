@@ -1502,3 +1502,17 @@ C:\Modding\work\s2s\fp_dual_game_shots.
   Dual idle wrists at x +0.42 / -0.43, y -0.89 / -0.95 (before: +-0.9, -1.9 to -2.1, off screen). Wide swings now
   meet the arm's reach on some frames (largest gap 0.15 m, dw1hm1hm_powerattack; before 0.08). Not in game yet;
   the casting clips keep view_back 0.
+
+## 2026-12-11 First-person dual wield, game 19: the fists show as in Skyrim (view_back 0.33)
+Owner: "Yes, install and test". Only the 12 clips swapped (same names; esm, AnimInfo and DLL as game 18; old clips in
+C:\Modding\work\s2s\backup_fp_dual_clips1_*). qasmoke, Cutlass right, RescueAxe left (native LeftHand equip), shots
+g19_*.png in C:\Modding\work\s2s\fp_dual_game_shots.
+- **verified** (g19_dual_idle.png): after the first attack the Dual idle shows both fists at the bottom of the screen
+  holding the blades upright, as the owner's Skyrim shot (offline projection said y -0.89 / -0.95).
+- **verified** (g19_attacks.png): the attacks play on screen: the right arm sweeps the cutlass across, then the left
+  fist brings the axe across (Skyrim's left-hand attack), back to the Dual idle.
+- **verified** (log): the 1st-person 3D's WeaponLeft holds the RescueAxe again; stance re-equip "unequip refused",
+  "equip done" as in game 18, and the Dual clips still played (so the refused unequip does not explain the
+  RescueAxe-twice case).
+- Still seen: before the first attack the arms are in Starfield's own one-handed pose with the left axe loose under
+  the open hand (g19_before_attack.png), as in game 18.
