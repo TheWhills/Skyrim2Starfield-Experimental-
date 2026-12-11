@@ -1625,3 +1625,9 @@ C:\Modding\work\s2s\backup_fp_dual_clips5_1328). qasmoke, Cutlass right, RescueA
   wrings between them. The fist and axe sit where they did.
 - **verified** (g23_idle_compare.png): the Dual idle looks as before; the gloves and grips unchanged.
 - unresolved: how the turned forearm looks at the elbow (off screen in these shots).
+- Same game, the owner took the spacesuit off ("so we can see the hands"); combo filmed again (g23b_*.png).
+  **verified**: with bare arms both wrists visibly bend too far: the right wrist folds down with skin creases through
+  the follow-through of the right swing (2.20-2.37 s), the left is cocked back with the knuckles to the camera at the
+  end of the left swing (3.25-3.31 s). In the left swing's wind-up (2.98-3.04 s) the left fingers are open, not round
+  the handle. One shot before filming caught a non-Dual pose with both weapons floating away from the hands
+  (g23b_bare_floating_weapons.png; what played there unresolved).
