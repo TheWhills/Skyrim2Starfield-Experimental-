@@ -1825,3 +1825,9 @@ three-click combo filmed ~60 ms apart (fp_dual12 T_*; game shots g28_*).
   (fingers, thumb side, palm normal) is (0.43, 0.85, 0.30), ours (0.01, 0.99, 0.10). Aiming the blade at Skyrim's
   turns our hand ~40 deg off Skyrim's, so our wrist angle never matches Skyrim's. Keeping the copied wrist joint
   instead (no aim) gives flex 10-23 against Skyrim's 42: also not it.
+- Steady wrist (owner: "it doesn't even need to match Skyrim, it just needs to follow through on that swing without
+  tilting the wrist weird"): retarget.steady_wrist keeps each wrist's joint (hand against forearm) within 20 deg of
+  the clip's first frame and turning at most 6 deg a frame (fp_dual_pack WRIST_HOLD / WRIST_RATE); the arm carries
+  the weapon through. Offline (largest wrist turn in one frame while on screen, before -> after): left swing 39 -> 7,
+  power attack 33 -> 7, right swing 15 -> 7, stab 14 -> 4; the wrist's whole movement in any attack <= 21 deg; idle
+  unchanged. The blades no longer point exactly as Skyrim's at the end of a swing (by design). Not yet seen in game.

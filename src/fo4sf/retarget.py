@@ -384,6 +384,43 @@ def wrist_roll_deg(local_q, rest_q, rest_t):
     return np.degrees(2 * np.arctan2(np.sum(d[:, :3] * ax, axis=-1) * sgn, np.abs(d[:, 3])))
 
 
+def steady_wrist(sf: "Rig", lq, hold_deg: Optional[float], rate_deg: Optional[float], arms=FIRST_PERSON_ARMS):
+    """Locals with each wrist's joint (the hand against its forearm) kept near the clip's first frame: at most
+    hold_deg away from it and turning at most rate_deg per frame; the arm carries the hand and its weapon through the
+    swing. Returns (lq, {wrist: {"held_max_deg", "slowed_max_deg", "step_max_deg"}}).
+
+    Why (owner, game 28, 2026-12-11): "it just needs to follow through on that swing without tilting the wrist weird".
+    Aiming each hand to Skyrim's blade left our wrist joint changing 20-33 deg in a frame near the end of a swing
+    (Skyrim's fist holds its weapon 28 deg differently from Starfield's, so our hand sat ~40 deg off Skyrim's)."""
+    lq = np.array(lq, float)
+    report = {}
+    for _src, _upper, lower, end in arms:
+        if end not in sf.index or lower not in sf.index or sf.parents[sf.index[end]] != sf.index[lower]:
+            continue
+        ie = sf.index[end]
+        q = lq[:, ie] * np.where(np.sum(lq[:, ie] * lq[:1, ie], -1) < 0, -1.0, 1.0)[:, None]
+        F = q.shape[0]
+        ref = np.broadcast_to(q[0], (F, 4))
+        dev = 2 * np.degrees(np.arccos(np.clip(np.abs(np.sum(q * ref, -1)), 0.0, 1.0)))
+        held = q
+        if hold_deg is not None:
+            t = np.where(dev > hold_deg, hold_deg / np.maximum(dev, 1e-9), 1.0)
+            held = qslerp(ref, q, t[:, None])
+        out = held.copy()
+        slowed = 0.0
+        if rate_deg is not None:
+            for f in range(1, F):
+                step = 2 * np.degrees(np.arccos(min(1.0, abs(float(np.dot(out[f - 1], held[f]))))))
+                if step > rate_deg:
+                    out[f] = qslerp(out[f - 1][None], held[f][None], np.array([[rate_deg / step]]))[0]
+                    slowed = max(slowed, 2 * np.degrees(np.arccos(min(1.0, abs(float(np.dot(out[f], held[f])))))))
+        steps = [2 * np.degrees(np.arccos(min(1.0, abs(float(np.dot(out[f - 1], out[f])))))) for f in range(1, F)]
+        report[end] = {"held_max_deg": round(float(max(0.0, dev.max() - (hold_deg or dev.max()))), 1),
+                       "slowed_max_deg": round(float(slowed), 1), "step_max_deg": round(float(max(steps or [0.0])), 1)}
+        lq[:, ie] = out
+    return lq, report
+
+
 def limit_wrist_bend(sf: "Rig", lq, max_deg: float, arms=FIRST_PERSON_ARMS):
     """Locals with each wrist bent at most max_deg against its rest seat in the forearm: past it the bend (swing about
     an axis across the forearm) is scaled back to max_deg, its direction and the roll kept; the hand turns by the
@@ -1332,7 +1369,8 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
              look_ahead_deg: float = 0.0, first_person: bool = False, view_back: float = 0.0,
              wrist_roll_max_deg: Optional[float] = None, follow_forearm: bool = False,
              hand_smooth: float = 0.0, view_up: float = 0.0, view_fov: Optional[Tuple[float, float]] = None,
-             fp_dual: bool = False) -> Dict:
+             fp_dual: bool = False, wrist_hold_deg: Optional[float] = None,
+             wrist_rate_deg: Optional[float] = None) -> Dict:
     """{"bones", "parents", "fps", "frames", "t" (F, B, 3) metres, "q" (F, B, 4), "world_t" (F, B, 3)} on sf.
 
     The weapon always sits in the fist at the vanilla grip (skeletonmap.GRIP). weapon_in_hand: also turn the gripping
@@ -1593,6 +1631,9 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
         if follow_forearm:                       # the forearm follows Skyrim's: only a plain most-bend on the wrist
             out_q, bend_report = limit_wrist_bend(sf, out_q, FP_WRIST_BEND_MAX_DEG)
             camera_report = dict(camera_report, wrist_bend=bend_report)
+        if wrist_hold_deg is not None or wrist_rate_deg is not None:   # the wrist steady, the arm swings (steady_wrist)
+            out_q, steady_report = steady_wrist(sf, out_q, wrist_hold_deg, wrist_rate_deg)
+            camera_report = dict(camera_report, steady_wrist=steady_report)
         held = {i: h for i, h in after.items() if first(h, i)}
         out_t, out_q, _m = reattach(sf, out_t, out_q, before, held)
         if wrist_roll_max_deg is not None:

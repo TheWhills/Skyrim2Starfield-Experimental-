@@ -51,6 +51,11 @@ HAND_SMOOTH = 2.0
 # 1hm_attackrightdiagonal fit a view point at Camera1st (+-0.08 m), 0.08 m lower, at ~71 deg (the room's shift gave
 # 71.4 deg for the world); Starfield 85 deg (fFPWorldFOV). The earlier 0.33 m back at 85 deg (fitted to the owner's
 # modded Skyrim shot) put the left fist ~20 deg low through the sweep (136 px rms on a 960-wide screen, now ~40).
+# The wrist steady, the arm swinging (retarget.steady_wrist; owner, game 28: "it just needs to follow through on that
+# swing without tilting the wrist weird"): each wrist's joint within 20 deg of the clip's first frame, turning at most
+# 6 deg a frame (the left swing turned it 39 deg in one frame on screen, the power attack 33)
+WRIST_HOLD = 20.0
+WRIST_RATE = 6.0
 VIEW_BACK = 0.0
 VIEW_UP = -0.08
 VIEW_FOV = (71.4, 85.0)
@@ -150,6 +155,7 @@ def main(argv=None):
                                     "--view-up", str(VIEW_UP), "--view-fov", str(VIEW_FOV[0]), str(VIEW_FOV[1]),
                                     "--wrist-roll-max", str(WRIST_ROLL_MAX), "--follow-forearm",
                                     "--hand-smooth", str(HAND_SMOOTH),
+                                    "--wrist-hold", str(WRIST_HOLD), "--wrist-rate", str(WRIST_RATE),
                                     "--fist-from", f"{SKY_FP}\\{FIST_FROM}.hkx"] + [x for s in specs for x in ("--replace", s)])
         for fn in ("report.json",):
             if os.path.exists(os.path.join(tmp, fn)):

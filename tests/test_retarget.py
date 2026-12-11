@@ -384,6 +384,26 @@ class RetargetTests(unittest.TestCase):
         self.assertGreater(uncapped, free + R.FP_WRIST_OVER_SKYRIM_DEG + 1)              # the case
         self.assertLessEqual(capped, free + R.FP_WRIST_OVER_SKYRIM_DEG + 0.5)                # an upper bound
 
+    def test_steady_wrist_keeps_the_wrist_joint_near_its_start_and_slow(self):
+        # owner, game 28: the swing should follow through "without tilting the wrist weird"
+        sf = R.Rig(["C_Chest", "R_Forearm", "R_Wrist"], [-1, 0, 1], [(0, 0, 1.4), (0.3, 0, 0), (0.27, 0, 0)], [I, I, I])
+        F = 12
+        lq = np.repeat(sf.q[None], F, axis=0)
+        angles = [0, 2, 4, 6, 8, 50, 52, 54, 56, 58, 60, 60]            # a 42 deg snap at frame 5, 60 deg in all
+        for f, a in enumerate(angles):
+            lq[f, 2] = qaxis((0, 0, 1), a)
+        lq[:, 1] = qaxis((0, 1, 0), 30)                                   # the forearm untouched
+        arms = (("NPC R Hand [RHnd]", "R_Forearm", "R_Forearm", "R_Wrist"),)
+        out, rep = R.steady_wrist(sf, lq, 20.0, 6.0, arms=arms)
+        ang = lambda a, b: 2 * np.degrees(np.arccos(np.clip(np.abs(np.sum(a * b, -1)), 0, 1)))
+        self.assertLessEqual(float(ang(out[:, 2], out[:1, 2]).max()), 20.0 + 1e-6)          # near the start
+        self.assertLessEqual(float(ang(out[1:, 2], out[:-1, 2]).max()), 6.0 + 1e-6)         # slow
+        np.testing.assert_allclose(out[:5, 2], lq[:5, 2], atol=1e-12)                       # small turns kept
+        np.testing.assert_allclose(out[:, 1], lq[:, 1])                                     # only the wrist
+        self.assertAlmostEqual(rep["R_Wrist"]["step_max_deg"], 6.0, places=1)
+        same, _ = R.steady_wrist(sf, lq, None, None, arms=arms)
+        np.testing.assert_allclose(same, lq)
+
     def test_first_person_without_fp_dual_keeps_the_casting_conversion(self):
         # The first-person casting clips (spell_weapon_pack / cast_pack, hkx_to_af --first-person) were verified in game
         # with the conversion before the dual-wield hand rules (casting session, 2026-12-11: 7 right-hand casts launched

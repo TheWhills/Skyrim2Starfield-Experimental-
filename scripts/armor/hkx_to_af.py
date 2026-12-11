@@ -359,6 +359,11 @@ def main(argv=None):
     ap.add_argument("--view-back", type=float, default=0.0, metavar="METRES",
                     help="--first-person: Skyrim's view point this far behind its camera bone; each wrist moves along "
                          "that line of sight at its own distance (retarget.camera_anchor; fp_dual_pack uses 0.33)")
+    ap.add_argument("--wrist-hold", type=float, default=None,
+                    help="--first-person: each wrist's joint stays within this many degrees of the clip's first frame "
+                         "(retarget steady_wrist)")
+    ap.add_argument("--wrist-rate", type=float, default=None,
+                    help="--first-person: each wrist's joint turns at most this many degrees per frame")
     ap.add_argument("--fp-dual", action="store_true",
                     help="--first-person: the dual-wield hand rules too (retarget fp_dual; fp_dual_pack passes it). "
                          "Without it a first-person conversion is the one the casting clips were verified with")
@@ -556,7 +561,8 @@ def main(argv=None):
                                     first_person=a.first_person, view_back=a.view_back, view_up=a.view_up,
                                     view_fov=tuple(a.view_fov) if a.view_fov else None,
                                     wrist_roll_max_deg=a.wrist_roll_max, follow_forearm=a.follow_forearm,
-                                    hand_smooth=a.hand_smooth, fp_dual=a.fp_dual)
+                                    hand_smooth=a.hand_smooth, fp_dual=a.fp_dual,
+                                    wrist_hold_deg=a.wrist_hold, wrist_rate_deg=a.wrist_rate)
             if res.get("first_person"):
                 row["first_person"] = res["first_person"]
             if res.get("props"):
