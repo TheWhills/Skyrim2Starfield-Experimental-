@@ -1557,3 +1557,13 @@ qasmoke, Cutlass right, RescueAxe left; shots g20_*.png in C:\Modding\work\s2s\f
   Skyrim's 1hm_equip (the right hand draws the cutlass across, the axe rises in the left fist below the screen), then
   the Dual idle.
 - Still vanilla: walk / run / sneak, unequip, block reactions, look up/down (pitch) clips.
+- Owner: "take more pictures during the attack, I think at the very end the wrist is twisting weird". Dense bursts
+  (~18 shots/s, g20_attack_a_all_frames.png, g20_attack_a_end_twist.png): **verified** at the end of MeleeAttack_A
+  the left axe comes back up head-inward and the wrist rolls it into the idle's place over ~0.25 s.
+- **verified** (offline, clips3): the clip has no jump (max 7 deg per frame on the left wrist) and ends within 12 deg
+  (about the handle) of the idle; but MeleeAttack_A is Skyrim's ONE-handed 1hm_attackright (what Skyrim's 1st-person
+  behaviour plays for a right-hand attack when dual wielding): its left hand is empty, turns up to 50 deg about our
+  handle from the idle mid-clip and rolls back over the last 12 frames (frames 27-39: 50, 45, 33, 18, 2 deg). Our left
+  hand follows Skyrim's within 25 deg there, so the roll is Skyrim's empty hand, made visible with a weapon in it
+  (and on screen with view_back). The other attacks start and end within 3 deg of the idle; mid-swing the left hand
+  rolls 120-140 deg about the handle in B, C and the power attacks (Skyrim's motion too).
