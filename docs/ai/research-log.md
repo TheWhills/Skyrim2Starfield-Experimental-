@@ -1643,3 +1643,13 @@ C:\Modding\work\s2s\backup_fp_dual_clips5_1328). qasmoke, Cutlass right, RescueA
   the weapons are re-seated. Offline (clips7): every hand within 3 deg of Skyrim's aim except the two the 85 deg limit
   cuts (left swing L 21, dw1hm1hm_powerattack R 48); wrist bend max 85 (was 109); roll within +-30; grips <= 1.7 cm;
   the idle's screen place unchanged; elbows below the camera (none higher than before). Not in game yet.
+
+## 2026-12-11 First-person dual wield, game 24: the arms follow through
+Owner: "Yes" (install and test 78b4a96e). The 21 clips installed (same names; the game-23 clips in
+C:\Modding\work\s2s\backup_fp_dual_clips6_1407). qasmoke, suit off by console (player.unequipall), Cutlass right,
+RescueAxe left; combo and power attack filmed.
+- **verified** (g24_right_swing_before_after.png): through the right swing's follow-through the whole forearm now
+  sweeps across to the left with the hand in line; in game 23 the forearm stayed up and the wrist folded down.
+- **verified** (g24_left_swing_before_after.png): at the end of the left swing the arm sweeps to the right with the
+  fist in line and the axe level; in game 23 the fist was cocked back with the knuckles to the camera.
+- unresolved: the left fingers still look open in the left swing's wind-up (2.92-2.97 s), as in game 23.
