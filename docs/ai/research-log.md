@@ -1653,3 +1653,12 @@ RescueAxe left; combo and power attack filmed.
 - **verified** (g24_left_swing_before_after.png): at the end of the left swing the arm sweeps to the right with the
   fist in line and the axe level; in game 23 the fist was cocked back with the knuckles to the camera.
 - unresolved: the left fingers still look open in the left swing's wind-up (2.92-2.97 s), as in game 23.
+- Owner (on g24_left_swing_before_after.png): "Look at the grip". g24_left_grip_zoom.png, **verified**:
+  (1) at the start of the left swing (2.92-2.97 s, the cross-fade from MeleeAttack_A into B) the axe is out of the
+  left hand, its handle inside the forearm, the fist empty. Offline: a 50/50 blend of A's locals with B's first frame
+  puts WeaponLeft 2-9.5 cm off the grip (Weapon 20-30 cm), each clip alone <= 1.7 cm: the weapon nodes hang off
+  C_Chest and blend apart from the hands. supported hypothesis: the game cross-fades in local space as measured.
+  The plugin's LeftWeaponFollow (left model moved onto L_Wrist) only acts on the third-person 3D.
+  (2) during the left swing the left fingers are half open. Offline: MeleeAttack_A (Skyrim's 1hm_attackright, whose
+  left hand is empty) keeps the left fingertips 4.8 cm off the idle fist for the whole clip; B starts 3.8 cm open
+  and closes by its end (Skyrim's own fingers).
