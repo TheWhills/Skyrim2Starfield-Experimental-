@@ -1516,3 +1516,28 @@ g19_*.png in C:\Modding\work\s2s\fp_dual_game_shots.
   RescueAxe-twice case).
 - Still seen: before the first attack the arms are in Starfield's own one-handed pose with the left axe loose under
   the open hand (g19_before_attack.png), as in game 18.
+
+## 2026-12-11 First-person dual wield: the twisted left fist, and the vanilla idles before the first attack
+Owner, after game 19: "look at the left hands fingers and grip ... the left hand almost looks backwards or twisted";
+and fix the pose before the first attack. Shot: g19_left_hand_twisted.png (the axe handle across the outside of the
+fingers, the padded back of the glove on the inner side).
+- **verified** (offline, game 19's Idle.af): inside each hand the clip was a perfect mirror (the weapon at the same
+  grip, the fingers at the same places, mm); but the whole left hand was rolled 159 deg about the handle against the
+  right hand mirrored across the view (blades 2 deg apart).
+- **verified** (Skyrim, skeletonfirst.hkx and the 1st-person clips): Skyrim's own fists mirror each other within 6 deg
+  in dw1hm1hmidle. Its 1st-person skeleton holds Shield in the left hand at another rest turn than the 3rd-person one
+  ((0.5, -0.5, 0.5, 0.5) against (0.579, -0.579, 0.406, 0.406)), and its 1st-person clips move Shield and Weapon
+  inside the hands. LEFT_WEAPON_AXES (calibrated on the 3rd-person Shield) is therefore wrong in first person; on
+  dw1hm1hmidle the left weapon mirrors the right exactly when Shield takes the right weapon's axes
+  (skeletonmap.LEFT_WEAPON_AXES_FP = WEAPON_AXES, 0 deg).
+- **verified** (offline, all 12 clips): with those axes Skyrim's 1st-person clips still turn Shield half a turn about
+  the blade in some clips (sprint, turns, most attacks: the aimed left hand 178 deg from Skyrim's own left hand; a
+  blade looks the same either way). retarget(first_person) now aims each hand by whichever blade roll keeps it nearer
+  Skyrim's hand (BLADE_HALF_ROLL): every clip's left hand is now 25-26 deg from Skyrim's (the right: 23-26 deg, as
+  before), the idle and sprint fists mirror within 0-6 deg; the weapons stay within 1.7 cm of their grip.
+- Before the first attack: 1st-person `melee\onehanded` has relaxed_idle, idle_flavor01-07, equip (and walk/run/sneak,
+  pitch, block reactions) besides the replaced slots; the game-19 shot was taken 4 s after the draw. fp_dual_pack now
+  also gives relaxed_idle and idle_flavor01-07 the Dual idle, and equip Skyrim's 1st-person 1hm_equip (no dual draw
+  in Skyrim; the left fist holds its weapon). **Supported hypothesis** that one of these was the pose seen; walk / run
+  / sneak stay vanilla (Skyrim's 1st-person walk cycles are one-handed). New file names in the Dual folder: AnimInfo
+  must be regenerated. Not in game yet.

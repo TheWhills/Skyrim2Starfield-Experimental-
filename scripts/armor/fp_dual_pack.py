@@ -37,8 +37,11 @@ SKY_FP = "meshes\\actors\\character\\_1stperson\\animations"
 VIEW_BACK = 0.33
 VANILLA_FP = "meshes\\actors\\human\\_1stperson\\animations\\melee\\onehanded"
 
-# (vanilla 1st-person one-handed file, Skyrim 1st-person clip). Equip / unequip, walking and the block reactions stay
-# vanilla (Skyrim has no 1st-person dual equip or block-intro clip; its walk cycles are the one-handed ones).
+# (vanilla 1st-person one-handed file, Skyrim 1st-person clip). Unequip, walking and the block reactions stay vanilla
+# (Skyrim has no 1st-person dual equip, unequip or block-intro clip; its walk cycles are the one-handed ones). The
+# relaxed idle and the idle fidgets play the Dual idle (owner, game 19: before the first attack the arms were
+# Starfield's own one-handed pose with the left weapon loose under the open hand); the draw is Skyrim's one-handed
+# 1st-person draw, the left fist holding its weapon.
 DUAL_FP = (
     ("idle", "dw1hm1hmidle"),
     ("turnleft", "dw_1stp_turnleft"),
@@ -52,6 +55,9 @@ DUAL_FP = (
     ("meleeattacksprint", "dw1hm1hm_specialattackpower"),
     ("meleeblock_idle", "dw1hm1hmblockidle"),
     ("sprint", "dw_sprintforwardsword"),
+    ("relaxed_idle", "dw1hm1hmidle"),
+) + tuple((f"idle_flavor{n:02d}", "dw1hm1hmidle") for n in range(1, 8)) + (
+    ("equip", "1hm_equip"),
 )
 
 

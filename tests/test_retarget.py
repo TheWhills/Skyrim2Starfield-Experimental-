@@ -355,6 +355,33 @@ class RetargetTests(unittest.TestCase):
         wq_off = sf.fk(off["t"], off["q"])[1]
         self.assertLess(abs(float(np.dot(want, wq_off[0, 2]))), 0.9999)
 
+    def test_first_person_left_hand_takes_the_blade_roll_nearer_skyrims_hand(self):
+        """First person (owner, game 19: "the left hand almost looks backwards or twisted"): Skyrim's 1st-person clips
+        turn Shield half a turn about the blade in some clips; the left hand is aimed by whichever roll keeps it
+        nearer Skyrim's own hand, so both rolls give the same hand, and the blade still points as Skyrim's."""
+        names = ["NPC Root [Root]", "NPC L Hand [LHnd]", "Shield"]
+        sf = R.Rig(["Root", "L_Wrist", "WeaponLeft"], [-1, 0, 0], [(0, 0, 0), (-0.45, 0, 1.0), (-0.47, 0.07, 0.95)],
+                   [I, qaxis((0, 1, 0), 20), I])
+        q_hand = qaxis((0, 0, 1), 70)
+        hands, blades = [], []
+        for roll in (0, 180):
+            q_sh = R.qmul(np.array(qaxis((1, 0, 0), 35)), np.array(qaxis((0, 1, 0), roll)))
+            sk = R.Rig(names, [-1, 0, 1], [(0, 0, 0), (-30, 0, 70), (0, -2, 7)], [I, I, tuple(q_sh)])
+            clip = {"frames": 1, "fps": 30.0, "bones": names,
+                    "tracks": [[(tuple(sk.t[i]), q_hand if i == 1 else tuple(sk.q[i]), (1, 1, 1))] for i in range(3)]}
+            _wt_sk, wq_sk = sk.fk(*R.skyrim_locals(clip, sk))
+            wq = sf.fk(*(lambda r: (r["t"], r["q"]))(R.retarget(clip, sk, sf, weapon_in_hand=True, left_weapon=True,
+                                                                  first_person=True)))[1]
+            free = sf.fk(*(lambda r: (r["t"], r["q"]))(R.retarget(clip, sk, sf, left_weapon=True,
+                                                                    first_person=True)))[1]
+            hands.append(wq[0, 1])
+            blades.append(R.qrot(wq[0, 2], np.array([0.0, 0, 1])))                             # Starfield blade +Z
+            other = R.qmul(np.array([*blades[-1], 0.0]), wq[0, 1])                             # half-rolled hand
+            self.assertGreater(abs(float(np.dot(wq[0, 1], free[0, 1]))), abs(float(np.dot(other, free[0, 1]))))
+            sky_blade = R.qrot(wq_sk[0, 2], np.array([0.0, 1, 0]))                              # Skyrim blade +Y
+            np.testing.assert_allclose(blades[-1], sky_blade, atol=1e-6)
+        self.assertAlmostEqual(abs(float(np.dot(hands[0], hands[1]))), 1.0, places=6)
+
     def test_fingers_stay_curled_in_a_turned_left_hand(self):
         names = ["NPC Root [Root]", "NPC L Hand [LHnd]", "NPC L Finger10 [LF10]", "Shield"]
         sk = R.Rig(names, [-1, 0, 1, 1], [(0, 0, 0), (-30, 0, 70), (-3, 0, 0), (0, -2, 7)],

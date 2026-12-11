@@ -131,6 +131,15 @@ LEFT_GRIP: Dict[str, Tuple[str, Tuple[float, float, float], Tuple[float, float, 
 LEFT_WEAPON_AXES: Dict[str, Tuple[str, Tuple[float, float, float, float]]] = {
     "weaponleft": ("Shield", (0.5792, 0.4057, 0.4055, -0.5793)),
 }
+# First person (retarget(first_person=True)): Skyrim's 1st-person skeleton holds Shield in the left hand at another
+# rest turn than the 3rd-person one ((0.5, -0.5, 0.5, 0.5) against (0.579, -0.579, 0.406, 0.406)) and its 1st-person
+# clips move Shield and Weapon inside the hands. Measured on dw1hm1hmidle (Skyrim's own fists mirror each other within
+# 6 deg there): the left weapon is the mirror of the right exactly when Shield takes the right weapon's axes
+# (WEAPON_AXES; 0 deg apart). LEFT_WEAPON_AXES rolled the 1st-person left fist ~160 deg about the handle (owner, in game
+# 2026-12-11: "the left hand almost looks backwards or twisted").
+LEFT_WEAPON_AXES_FP: Dict[str, Tuple[str, Tuple[float, float, float, float]]] = {
+    "weaponleft": ("Shield", WEAPON_AXES["weapon"][1]),
+}
 # Hand-over (retarget): a Skyrim weapon node more than the first value (game units) away from where it sits in its hand
 # starts to follow Skyrim's weapon node instead of the grip, fully past the second (Nordic battleaxe power attacks).
 HANDOVER_UNITS = (3.0, 8.0)

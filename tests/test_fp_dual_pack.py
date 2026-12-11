@@ -25,7 +25,10 @@ class FpDualPackTests(unittest.TestCase):
     def test_missing_skyrim_clips_keep_vanilla(self):
         have = [f"{P.SKY_FP}\\DW1HM1HMIdle.hkx".lower(), f"{P.SKY_FP}/1hm_attackright.hkx"]
         specs, missing = P.replace_specs(have)
-        self.assertEqual([s.split("::")[1].rsplit("\\", 1)[1] for s in specs], ["idle.afx", "meleeattack_a.afx"])
+        self.assertEqual([s.split("::")[1].rsplit("\\", 1)[1] for s in specs],
+                         ["idle.afx", "meleeattack_a.afx", "relaxed_idle.afx"] +
+                         [f"idle_flavor{n:02d}.afx" for n in range(1, 8)])
+        self.assertIn("1hm_equip", missing)
         self.assertIn("dw1hm1hm_powerattack", missing)
 
     def test_clips_move_flat_into_the_dual_first_person_folder(self):

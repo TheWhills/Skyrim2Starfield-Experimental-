@@ -156,6 +156,13 @@ def qmirror_x(q):
     return np.asarray(q, float) * np.array([1.0, -1.0, -1.0, 1.0])
 
 
+# Half a turn about a Skyrim weapon node's +Y (the blade). First person (retarget): Skyrim's 1st-person clips turn the
+# left weapon node half a turn about the blade in some clips and not others (a blade looks the same either way):
+# dw1hm1hmidle holds Shield so the left fist mirrors the right, dw_sprintforwardsword / the turns / most attacks so a
+# hand aiming it turns 178 deg from Skyrim's own left hand (the right hand stays within 25 deg in every clip).
+BLADE_HALF_ROLL = np.array([0.0, 1.0, 0.0, 0.0])
+
+
 def mirror_grip(t, q, right_rest_q, left_rest_q):
     """A grip (offset t, rotation q in the right hand's frame) mirrored onto the left hand: the left hand holds its
     object as the mirror image of the right hand's. The two hands' rest frames need not be mirror images of each other
@@ -981,7 +988,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     axes_table = dict(M.WEAPON_AXES)
     if left_weapon:
         grip_table.update(M.LEFT_GRIP)
-        axes_table.update(M.LEFT_WEAPON_AXES)
+        axes_table.update(M.LEFT_WEAPON_AXES_FP if first_person else M.LEFT_WEAPON_AXES)
     grips = {low[k]: (sf.index[h], np.array(t, float), np.array(q, float) / np.linalg.norm(q))
              for k, (h, t, q) in grip_table.items() if k in low and h in sf.index}
     targets = {low[k]: sf.index[h] for k, h in M.HAND_TARGETS.items() if k in low and h in sf.index}
@@ -1045,6 +1052,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     # world, splayed open (owner's run 2026-10-26: "the hand is still open").
     turn = np.zeros((F, B, 4))
     turn[..., 3] = 1.0
+    rolled = {}                                                        # hand -> (F,) frames aimed by the half-rolled blade
     for i in order:
         p = sf.parents[i]
         pw_t = wt[:, p, :] if p >= 0 else np.zeros((F, 3))
@@ -1065,8 +1073,10 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
                 anchor_sf = np.array([a if first(a, i) else h for a in (sf_hand_of.get(k, h) for k in near)])
                 near = np.where(anchor_sf == h, hk_of_weapon[i], near)     # (hands placed after the weapon: own)
                 free_t = wt[np.arange(F), anchor_sf] + (wt_sk[:, src] - wt_sk[np.arange(F), near]) * unit
-                aq = weapon_axes[i][1]
-                free_q = qmul(wq_sk[:, src, :], np.broadcast_to(aq, (F, 4)))
+                aq = np.broadcast_to(weapon_axes[i][1], (F, 4))
+                if h in rolled:                                        # the same blade roll its hand was aimed with
+                    aq = np.where(rolled[h][:, None], qmul(np.broadcast_to(BLADE_HALF_ROLL, (F, 4)), aq), aq)
+                free_q = qmul(wq_sk[:, src, :], aq)
                 target_t = target_t + (free_t - target_t) * w[:, None]
                 target_q = np.stack([qslerp(target_q[f], free_q[f], float(w[f])) for f in range(F)])
             dsf[:, i, :] = qmul(target_q, qinv(rq_sf[i])[None])
@@ -1103,6 +1113,13 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
         if i in hand_follow:                                           # hand turned so the grip aims the blade
             src, aq, gq = hand_follow[i]
             follow = qmul(qmul(wq_sk[:, src, :], np.broadcast_to(aq, (F, 4))), np.broadcast_to(qinv(gq), (F, 4)))
+            if first_person and target_q is not None:                  # blade roll: whichever keeps Skyrim's hand
+                alt = qmul(qmul(wq_sk[:, src, :], np.broadcast_to(qmul(BLADE_HALF_ROLL, aq), (F, 4))),
+                           np.broadcast_to(qinv(gq), (F, 4)))
+                use = np.abs(np.sum(alt * target_q, axis=-1)) > np.abs(np.sum(follow * target_q, axis=-1))
+                if np.any(use):
+                    follow = np.where(use[:, None], alt, follow)
+                    rolled[i] = use
             w = next((hw for wi, (hw, _s) in handover.items() if grips[wi][0] == i), None)
             if w is not None and target_q is not None:                 # the hand let go: back to Skyrim's hand
                 follow = np.stack([qslerp(follow[f], target_q[f], float(w[f])) for f in range(F)])
