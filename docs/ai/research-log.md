@@ -1616,3 +1616,12 @@ C:\Modding\work\s2s\backup_fp_dual_clips4_1312). qasmoke, Cutlass right, RescueA
   axis by the excess and the hand turns back, so the wrist's place and the hand's world rotation do not change.
   Offline (clips6): every wrist's roll within +-30 in all 21 clips; blades, grips (<= 1.8 cm), bend and the idle's
   screen place unchanged from clips5 (blade direction 0 deg). Not in game yet; the cost is a turned forearm/elbow.
+
+## 2026-12-11 First-person dual wield, game 23: the wrist roll moved into the forearm
+Owner: "Yes" (install and test 3edb0fc2). The 21 clips installed (same names; the game-22 clips in
+C:\Modding\work\s2s\backup_fp_dual_clips5_1328). qasmoke, Cutlass right, RescueAxe left; combo filmed.
+- **verified** (g23_left_swing_twist_zoom.png, same moments as the owner's crop of game 22): at the end of the left
+  swing the sleeve now turns with the glove (its pad faces the camera like the back of the glove); the cuff no longer
+  wrings between them. The fist and axe sit where they did.
+- **verified** (g23_idle_compare.png): the Dual idle looks as before; the gloves and grips unchanged.
+- unresolved: how the turned forearm looks at the elbow (off screen in these shots).
