@@ -1769,3 +1769,34 @@ skyrim_vs_ours_left_swing.png against game 27).
 - **verified** (offline, same as above): the left weapon sits in Skyrim's hand at a fixed turn per clip about its
   handle (0 in the idle, 180 in DW1HM1HM_AttackRight); our plugin pins the axe at the idle's grip, so in the swing
   our axe head points the other way from Skyrim's.
+
+## 2026-12-11 First-person dual wield: Skyrim's first-person view measured (owner: "Yes", match the footage)
+Skyrim SE vanilla, qasmoke, iron sword + iron war axe, `sgtm 0.1`, a left and a right attack filmed full-screen
+(sky_fp L_*, RR_*; Skyrim's client area 1920x1080 at the screen's origin, borderless).
+- **verified** (footage, phase correlation of the ceiling band against the clip): the room turns with Camera1st's
+  keys. dw1hm1hm_attackright's camera yaw (-9 then +10 deg) matches the left swing's shift to 0.9 px rms over 157
+  shots at 374 ms per clip frame (0.1x of 30 fps would be 333: the left hand plays slower, leftWeaponSpeedMult
+  supported hypothesis), 668 px per tan(yaw) on a 960-wide view: Skyrim's world FOV 71.4 deg horizontal (16:9).
+  The right attack played 1hm_attackrightdiagonal (8.2 px rms; 1hm_attackright 26.9, other clips 48-67), not
+  1hm_attackright: Skyrim's 1st-person right attack has that variant too.
+- **verified** (behaviour flags, above): no 1st-person clip is mirrored.
+- Fit (fists marked on a grid, ~20-30 px each): left fist dw1hm1hm_attackright f7-f11, right fist
+  1hm_attackrightdiagonal f14-f16 (its timing left free: ~0.75x the yaw-fitted rate, the yaw too small to lock).
+  View point at Camera1st (+-0.08 m ahead/behind), 0.06-0.08 m lower, arms hFOV 60-75 (flat minimum; 71.4 taken, the
+  world's): 40-43 px rms; the old model (0.33 m behind at 85 deg) 136 px on the left swing alone. Eye at the camera
+  bone's rest place fits better than at its moved place (1hm_attackrightdiagonal moves Camera1st 8.7 cm down): right
+  18 against 52 px. **supported hypothesis**: Skyrim draws the arms from Camera1st's rest place, 8 cm lower, at its
+  world FOV, turning with Camera1st.
+- Converter (retarget.camera_anchor view_up / view_fov, fp_dual_pack VIEW_BACK 0, VIEW_UP -0.08, VIEW_FOV 71.4 / 85):
+  each wrist goes where Skyrim's hand shows, on Starfield's screen at 85 deg, at its distance from Skyrim's view
+  point; past the arm's reach it comes nearer along the same line of sight (_within_reach). Offline (wrist on
+  Starfield's screen against Skyrim's hand node on Skyrim's, 960-wide px, median / max): idle 0/0, B left 5/21, A
+  right 2/6, power forward 11/21 and 1/2, stab 2/11 and 7/23, sprint power 3/11 and 4/21; C (dw1hm1hm_powerattack)
+  24/36 left, 37/41 right (unresolved). Every target reached (<= 0.1 mm).
+- Not done: Skyrim's left weapon sits in the hand at a per-clip turn about its handle (180 deg in the left swing);
+  our plugin holds the axe at the idle's grip, so the axe head still points the other way in the swing.
+- Correction (casting session's question, 2026-12-11): the dual-wield hand rules in shared retarget code had been
+  changing the first-person casting clips since claude/left-hand-casting (mrh_precharge / mrh_release: right fingers
+  up to 18 mm, WEAPON and R_Wrist up to 10 deg; HandIk / WeaponLeft 3-6 deg in all ten). They now run only with
+  retarget(fp_dual=True) / hkx_to_af --fp-dual (fp_dual_pack); a plain --first-person conversion is again the one
+  verified in game (**verified** offline: all 10 mrh_/mlh_ clips equal to that branch's retarget, array for array).

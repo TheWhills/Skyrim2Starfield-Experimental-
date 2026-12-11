@@ -359,6 +359,14 @@ def main(argv=None):
     ap.add_argument("--view-back", type=float, default=0.0, metavar="METRES",
                     help="--first-person: Skyrim's view point this far behind its camera bone; each wrist moves along "
                          "that line of sight at its own distance (retarget.camera_anchor; fp_dual_pack uses 0.33)")
+    ap.add_argument("--fp-dual", action="store_true",
+                    help="--first-person: the dual-wield hand rules too (retarget fp_dual; fp_dual_pack passes it). "
+                         "Without it a first-person conversion is the one the casting clips were verified with")
+    ap.add_argument("--view-up", type=float, default=0.0, metavar="METRES",
+                    help="--first-person: Skyrim's view point this far above its camera bone (negative: below)")
+    ap.add_argument("--view-fov", type=float, nargs=2, default=None, metavar=("SKYRIM_DEG", "STARFIELD_DEG"),
+                    help="--first-person: horizontal FOVs (16:9); each wrist goes where Skyrim's shows on Starfield's "
+                         "screen, seen from --view-back / --view-up (retarget.camera_anchor view_fov)")
     ap.add_argument("--align-com", action="store_true",
                     help="with --replace: shift the clip so its mean COM sits where the vanilla clip's does, "
                          "horizontally (seat / furniture position; reads the vanilla .af beside the .afx)")
@@ -545,9 +553,10 @@ def main(argv=None):
             res = retarget.retarget(clip, sk, sf, weapon_in_hand=a.weapon_in_hand, left_weapon=a.left_weapon,
                                     two_hand_grip=a.two_hand_grip, body_profiles=profiles,
                                     shoulder_offsets=shoulders, props=props or None, look_ahead_deg=a.look_ahead,
-                                    first_person=a.first_person, view_back=a.view_back,
+                                    first_person=a.first_person, view_back=a.view_back, view_up=a.view_up,
+                                    view_fov=tuple(a.view_fov) if a.view_fov else None,
                                     wrist_roll_max_deg=a.wrist_roll_max, follow_forearm=a.follow_forearm,
-                                    hand_smooth=a.hand_smooth)
+                                    hand_smooth=a.hand_smooth, fp_dual=a.fp_dual)
             if res.get("first_person"):
                 row["first_person"] = res["first_person"]
             if res.get("props"):

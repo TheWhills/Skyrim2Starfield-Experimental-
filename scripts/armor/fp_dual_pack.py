@@ -45,10 +45,15 @@ WRIST_ROLL_MAX = 60.0
 # left grip "changes" mid swing (its fastest change 70 -> 47 deg per frame, the aim 6 deg off on the median; the rest
 # is Skyrim's own strike, the hand turning the axe 61 deg in one frame).
 HAND_SMOOTH = 2.0
-# Skyrim's view point behind its 1st-person camera bone (retarget.camera_anchor view_back): fitted to the owner's
-# Skyrim dual-wield shot (2026-12-11: fists at the bottom edge; 0.31 m from the right fist's width, 0.35 m from the
-# height); without it the hands sat 45 deg below the view centre, off a 16:9 screen.
-VIEW_BACK = 0.33
+# Skyrim's view against its 1st-person camera bone and the two games' FOVs (retarget.camera_anchor view_back / view_up
+# / view_fov). Fitted 2026-12-11 on Skyrim SE filmed in slow motion (sgtm 0.1; owner: "Load into Skyrim and see"):
+# the room turns with Camera1st's keys (1 px), the left fist over dw1hm1hm_attackright f7-f11 and the right over
+# 1hm_attackrightdiagonal fit a view point at Camera1st (+-0.08 m), 0.08 m lower, at ~71 deg (the room's shift gave
+# 71.4 deg for the world); Starfield 85 deg (fFPWorldFOV). The earlier 0.33 m back at 85 deg (fitted to the owner's
+# modded Skyrim shot) put the left fist ~20 deg low through the sweep (136 px rms on a 960-wide screen, now ~40).
+VIEW_BACK = 0.0
+VIEW_UP = -0.08
+VIEW_FOV = (71.4, 85.0)
 VANILLA_FP = "meshes\\actors\\human\\_1stperson\\animations\\melee\\onehanded"
 
 # (vanilla 1st-person one-handed file, Skyrim 1st-person clip). Unequip, walking and the block reactions stay vanilla
@@ -140,8 +145,9 @@ def main(argv=None):
     import hkx_to_af
     with tempfile.TemporaryDirectory() as tmp:
         rc = hkx_to_af.main(rest + ["--calumi", a.calumi, "--skyrim-data", a.skyrim_data, "--starfield-data",
-                                    a.starfield_data, "--out", tmp, "--first-person", "--weapon-in-hand",
+                                    a.starfield_data, "--out", tmp, "--first-person", "--fp-dual", "--weapon-in-hand",
                                     "--left-weapon", "--no-root-motion", "--view-back", str(VIEW_BACK),
+                                    "--view-up", str(VIEW_UP), "--view-fov", str(VIEW_FOV[0]), str(VIEW_FOV[1]),
                                     "--wrist-roll-max", str(WRIST_ROLL_MAX), "--follow-forearm",
                                     "--hand-smooth", str(HAND_SMOOTH),
                                     "--fist-from", f"{SKY_FP}\\{FIST_FROM}.hkx"] + [x for s in specs for x in ("--replace", s)])

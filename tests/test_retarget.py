@@ -376,13 +376,36 @@ class RetargetTests(unittest.TestCase):
                            for i in range(3)]}
         w = sf.index["L_Wrist"]
         bend = lambda r: float(R.wrist_bend_deg(r["q"][:, w], sf.q[w], sf.t[w])[0])
-        free = bend(R.retarget(clip, sk, sf, left_weapon=True, first_person=True))
+        free = bend(R.retarget(clip, sk, sf, left_weapon=True, first_person=True, fp_dual=True))
         from unittest import mock
         with mock.patch.object(R, "FP_WRIST_OVER_SKYRIM_DEG", 1e9):
-            uncapped = bend(R.retarget(clip, sk, sf, weapon_in_hand=True, left_weapon=True, first_person=True))
-        capped = bend(R.retarget(clip, sk, sf, weapon_in_hand=True, left_weapon=True, first_person=True))
+            uncapped = bend(R.retarget(clip, sk, sf, weapon_in_hand=True, left_weapon=True, first_person=True, fp_dual=True))
+        capped = bend(R.retarget(clip, sk, sf, weapon_in_hand=True, left_weapon=True, first_person=True, fp_dual=True))
         self.assertGreater(uncapped, free + R.FP_WRIST_OVER_SKYRIM_DEG + 1)              # the case
         self.assertLessEqual(capped, free + R.FP_WRIST_OVER_SKYRIM_DEG + 0.5)                # an upper bound
+
+    def test_first_person_without_fp_dual_keeps_the_casting_conversion(self):
+        # The first-person casting clips (spell_weapon_pack / cast_pack, hkx_to_af --first-person) were verified in game
+        # with the conversion before the dual-wield hand rules (casting session, 2026-12-11: 7 right-hand casts launched
+        # from one spot within 2 mm). Those rules (held_order, LEFT_WEAPON_AXES_FP, the blade roll, the wrist-bend caps
+        # and margin) only run with fp_dual; first_person alone leaves the held bones in rig order and the 3rd-person
+        # left-weapon axes.
+        names = ["NPC Root [Root]", "NPC L Hand [LHnd]", "Shield"]
+        sf = R.Rig(["Root", "L_Wrist", "WeaponLeft"], [-1, 0, 0], [(0, 0, 0), (-0.45, 0, 1.0), (-0.47, 0.07, 0.95)],
+                   [I, qaxis((0, 1, 0), 20), I])
+        sk = R.Rig(names, [-1, 0, 1], [(0, 0, 0), (-30, 0, 70), (0, -2, 7)], [I, I, qaxis((1, 0, 0), 35)])
+        clip = {"frames": 1, "fps": 30.0, "bones": names,
+                "tracks": [[(tuple(sk.t[i]), qaxis((0, 0, 1), 70) if i == 1 else tuple(sk.q[i]), (1, 1, 1))]
+                           for i in range(3)]}
+        from unittest import mock
+        kw = dict(weapon_in_hand=True, left_weapon=True)
+        with mock.patch.object(R, "held_order", side_effect=AssertionError("dual rule ran")):
+            cast = R.retarget(clip, sk, sf, first_person=True, **kw)
+        third = R.retarget(clip, sk, sf, **kw)
+        dual = R.retarget(clip, sk, sf, first_person=True, fp_dual=True, **kw)
+        wl = sf.index["WeaponLeft"]
+        self.assertAlmostEqual(abs(float(np.dot(cast["q"][0, wl], third["q"][0, wl]))), 1.0, places=9)
+        self.assertLess(abs(float(np.dot(cast["q"][0, wl], dual["q"][0, wl]))), 0.99)
 
     def _blade_roll_case(self):
         names = ["NPC Root [Root]", "NPC L Hand [LHnd]", "Shield"]
@@ -397,9 +420,9 @@ class RetargetTests(unittest.TestCase):
                     "tracks": [[(tuple(sk.t[i]), q_hand if i == 1 else tuple(sk.q[i]), (1, 1, 1))] for i in range(3)]}
             _wt_sk, wq_sk = sk.fk(*R.skyrim_locals(clip, sk))
             wq = sf.fk(*(lambda r: (r["t"], r["q"]))(R.retarget(clip, sk, sf, weapon_in_hand=True, left_weapon=True,
-                                                                  first_person=True)))[1]
+                                                                  first_person=True, fp_dual=True)))[1]
             free = sf.fk(*(lambda r: (r["t"], r["q"]))(R.retarget(clip, sk, sf, left_weapon=True,
-                                                                    first_person=True)))[1]
+                                                                    first_person=True, fp_dual=True)))[1]
             hands.append(wq[0, 1])
             blades.append(R.qrot(wq[0, 2], np.array([0.0, 0, 1])))                             # Starfield blade +Z
             other = R.qmul(np.array([*blades[-1], 0.0]), wq[0, 1])                             # half-rolled hand
@@ -751,6 +774,53 @@ class RetargetTests(unittest.TestCase):
             got = R.qrot(R.qinv(wq4[f, c]), wt4[f, w] - wt4[f, c])
             np.testing.assert_allclose(got, [want4[0], want4[2], -want4[1]], atol=1e-6)
             self.assertAlmostEqual(abs(float(np.dot(wq4[f, w], wq0[f, w]))), 1.0, places=9)   # hand rotation kept
+        # view_up / view_fov (Skyrim filmed in slow motion, 2026-12-11): seen from Skyrim's view point (0.08 m below
+        # its camera bone) at Skyrim's FOV, the hand shows where the wrist shows from Starfield's camera at Starfield's
+        # FOV, at the hand's distance from that view point
+        fov = (71.4, 85.0)
+        k = np.tan(np.radians(fov[1]) / 2) / np.tan(np.radians(fov[0]) / 2)
+        lt5, lq5, rep5 = R.camera_anchor(sk, long, lt, lq, wt_sk, wq_sk, unit, view_up=-0.08, view_fov=fov,
+                                         bend_margin_deg=None,
+                                         arms=(("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),))
+        self.assertEqual((rep5["view_up_m"], rep5["view_fov_deg"], rep5["pulled_in_frames"]["R_Wrist"]),
+                         (-0.08, list(fov), 0))
+        wt5, _wq5 = long.fk(lt5, lq5)
+        for f in range(F):
+            sky = (wt_sk[f, 3] - wt_sk[f, 1]) * unit * scale - np.array([0.0, 0.0, -0.08])   # from the view point
+            got = R.qrot(R.qinv(_wq5[f, c]), wt5[f, w] - wt5[f, c])
+            got = np.array([got[0], -got[2], got[1]])                    # right / ahead / up
+            np.testing.assert_allclose(got[[0, 2]] / got[1], k * sky[[0, 2]] / sky[1], atol=1e-6)   # screen place
+            self.assertAlmostEqual(float(np.linalg.norm(got)), float(np.linalg.norm(sky)), places=6)
+        # a clip that moves the camera bone (1hm_attackrightdiagonal: 8.7 cm down) does not move the view point
+        lt_cam = lt_sk.copy()
+        lt_cam[:, 1] += (0.0, 0.0, -6.0)
+        wt_cam, wq_cam = sk.fk(lt_cam, lq_sk)
+        lt7, lq7, _rep7 = R.camera_anchor(sk, long, lt, lq, wt_cam, wq_cam, unit, view_up=-0.08, view_fov=fov,
+                                          bend_margin_deg=None,
+                                          arms=(("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),))
+        np.testing.assert_allclose(long.fk(lt7, lq7)[0], wt5, atol=1e-9)
+        # past the arm's reach (0.4 m; the target sits 0.46 m from the shoulder) the wrist comes nearer along the same
+        # line of sight
+        short = R.Rig(sf.names, sf.parents, [tuple(x) for x in sf.t[:3]] + [(0.2, 0, 0), (0.2, 0, 0), (0.08, 0, 0)],
+                      [tuple(x) for x in sf.q])
+        lt6, lq6, rep6 = R.camera_anchor(sk, short, np.repeat(short.t[None], F, 0), np.repeat(short.q[None], F, 0),
+                                         wt_sk, wq_sk, unit, view_up=-0.08, view_fov=fov, bend_margin_deg=None,
+                                         arms=(("NPC R Hand [RHnd]", "R_Biceps", "R_Forearm", "R_Wrist"),))
+        self.assertEqual(rep6["pulled_in_frames"]["R_Wrist"], F)
+        self.assertLess(rep6["wrists"]["R_Wrist"]["after_m"], 1e-3)
+        wt6, wq6 = short.fk(lt6, lq6)
+        for f in range(F):
+            sky = (wt_sk[f, 3] - wt_sk[f, 1]) * unit * scale - np.array([0.0, 0.0, -0.08])
+            got = R.qrot(R.qinv(wq6[f, c]), wt6[f, w] - wt6[f, c])
+            got = np.array([got[0], -got[2], got[1]])
+            np.testing.assert_allclose(got[[0, 2]] / got[1], k * sky[[0, 2]] / sky[1], atol=1e-4)
+            self.assertLess(float(np.linalg.norm(got)), float(np.linalg.norm(sky)))
+        # _within_reach leaves a reachable target and one its line never brings within reach
+        eye, sh = np.zeros((2, 3)), np.array([[1.0, 0, 0], [5.0, 0, 0]])
+        tgt = np.array([[1.0, 0.2, 0], [0.0, 1.0, 0]])
+        out, n = R._within_reach(eye, tgt, sh, 0.5)
+        np.testing.assert_allclose(out, tgt)
+        self.assertEqual(n, 0)
 
     def test_hold_pose_keeps_the_fingers_closed_every_frame(self):
         """Owner, game 24 ("Look at the grip"): Skyrim's 1hm_attackright keeps its empty left hand open, so the left

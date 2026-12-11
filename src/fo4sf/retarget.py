@@ -20,7 +20,7 @@ the Skyrim source bone's delta. DERIVED / REST / unmapped: Starfield rest local 
 """
 import math
 import struct
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -485,10 +485,24 @@ def smooth_hand_turn(sf: "Rig", lq, pose_q, sigma: float, arms=FIRST_PERSON_ARMS
     return lq, report
 
 
+def _within_reach(eye, target, shoulder, reach: float):
+    """(targets, how many moved): each target beyond `reach` of `shoulder` moved toward `eye` along the eye's line to
+    it until it is just within reach (the farthest such point; one the line never brings within reach is left)."""
+    d = target - eye
+    dist = np.linalg.norm(d, axis=-1)
+    u = d / np.maximum(dist, 1e-9)[:, None]
+    w = eye - shoulder
+    b = np.sum(u * w, axis=-1)
+    disc = b * b - (np.sum(w * w, axis=-1) - reach * reach)
+    far = (np.linalg.norm(target - shoulder, axis=-1) > reach) & (disc >= 0)
+    s = np.where(far, np.minimum(dist, -b + np.sqrt(np.maximum(disc, 0.0))), dist)
+    return eye + u * s[:, None], int(np.count_nonzero(far & (s < dist)))
+
+
 def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYRIM_M_PER_UNIT,
                   cameras=FIRST_PERSON_CAMERAS, arms=FIRST_PERSON_ARMS, view_back: float = 0.0,
                   bend_margin_deg: Optional[float] = WRIST_BEND_MARGIN_DEG, bend_caps: Optional[Dict] = None,
-                  follow_forearm: bool = False):
+                  follow_forearm: bool = False, view_up: float = 0.0, view_fov: Optional[Tuple[float, float]] = None):
     """First-person locals with each wrist put where Skyrim's hand sits relative to Skyrim's 1st-person camera bone,
     scaled by the two cameras' rest heights, by two-bone IK on the arm (the hand keeps its world rotation). The plain
     retarget keeps Starfield's arm and spine lengths, which moved Skyrim's ready hand ~5 cm down, 6 cm in and 4 cm
@@ -502,7 +516,15 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
     below Camera1st (45 deg down), yet its fists show at the bottom edge of the screen; both fists' screen places fit
     a view point 0.31-0.35 m behind Camera1st (an arms FOV would need ~125 deg). At the full 0.7 m Starfield's
     first-person arm (0.51 m reach) cannot get there, so the hand keeps its distance and moves along the ray: same screen
-    place and look (the hand keeps its world rotation, seen along the same direction), drawn larger."""
+    place and look (the hand keeps its world rotation, seen along the same direction), drawn larger.
+
+    view_up (metres, Starfield scale): Skyrim's view point that far above its camera bone (negative: below).
+    view_fov (Skyrim's arms horizontal FOV, Starfield's, degrees at 16:9): the line of sight is widened by the ratio of
+    the two half-angle tangents, so each hand lands at the same place of Starfield's screen as of Skyrim's; its
+    distance from the view point is kept. Why (2026-12-11, Skyrim filmed in slow motion, owner: "Load into Skyrim and
+    see"): Skyrim's view turns with Camera1st's keys (the room's shift matched them to 1 px) and both fists' screen
+    places over the left and right swings fit a view point at Camera1st's rest place, 0.08 m lower, at ~71 deg; the
+    earlier 0.33 m back at 85 deg put the left fist ~20 deg low through the sweep."""
     ck, cf = cameras
     if ck not in sk.index or cf not in sf.index:
         return lt, lq, None
@@ -513,7 +535,7 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
     scale = h_sf / h_sk if h_sk > 1e-6 and h_sf > 1e-6 else 1.0
     lt, lq = np.asarray(lt, float), np.asarray(lq, float)
     F = lt.shape[0]
-    report = {}
+    report, pulled_in = {}, {}
     for hand, upper, lower, end in arms:
         if hand not in sk.index or not all(b in sf.index for b in (upper, lower, end)):
             continue
@@ -545,12 +567,33 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
             wt, wq = sf.fk(lt, lq)
         rel = qrot(qinv(wq_sk[:, ik]), wt_sk[:, sk.index[hand]] - wt_sk[:, ik]) * (unit * scale)  # Skyrim camera
         rel_rest = qrot(np.broadcast_to(rq_sk[ik], (F, 4)), rel)                                 # the rest frame
-        if view_back:
+        if view_fov:                               # Skyrim's view point and FOV onto Starfield's camera bone at its FOV
+            # from the camera bone's rest place on its parent: a clip that moves Camera1st (1hm_attackrightdiagonal
+            # 8.7 cm down, 1hm_attackright 3.5) turns the view but did not move it (the filmed right fist: 18 px rms
+            # against 52 with the moved place; supported hypothesis)
+            pk = sk.parents[ik]
+            base = (wt_sk[:, pk] + qrot(wq_sk[:, pk], np.broadcast_to(sk.t[ik], (F, 3)))) if pk >= 0 else rt_sk[ik]
+            rel_rest = qrot(np.broadcast_to(rq_sk[ik], (F, 4)),
+                            qrot(qinv(wq_sk[:, ik]), wt_sk[:, sk.index[hand]] - base) * (unit * scale))
+            ray = rel_rest - np.array([0.0, -view_back, view_up])          # from Skyrim's view point (+Y ahead)
+            dist = np.linalg.norm(ray, axis=-1, keepdims=True)
+            k = np.tan(np.radians(view_fov[1]) / 2) / np.tan(np.radians(view_fov[0]) / 2)
+            ray = ray * np.array([k, 1.0, k])
+            rel_rest = ray / np.maximum(np.linalg.norm(ray, axis=-1, keepdims=True), 1e-9) * dist
+        elif view_back:
             dist = np.linalg.norm(rel_rest, axis=-1, keepdims=True)
             ray = rel_rest + np.array([0.0, view_back, 0.0])     # from the point behind (+Y ahead in the rest frame)
             rel_rest = ray / np.maximum(np.linalg.norm(ray, axis=-1, keepdims=True), 1e-9) * dist
         to_cam = qmul(wq[:, jc], np.broadcast_to(qinv(rq_sf[jc]), (F, 4)))
         target = wt[:, jc] + qrot(to_cam, rel_rest)
+        if view_fov:
+            # past the arm's reach the wrist comes nearer along its line of sight (same screen place, drawn larger):
+            # Starfield's wider view puts the hands further out, which the right arm could not reach in the right
+            # swings (2.6 cm short in 1hm_attackright, the hand 64 px off Skyrim's on a 960-wide screen)
+            target, pulled = _within_reach(wt[:, jc], target, wt[:, sf.index[upper]],
+                                           0.995 * float(np.linalg.norm(sf.t[sf.index[lower]]) +
+                                                         np.linalg.norm(sf.t[sf.index[end]])))
+            pulled_in[end] = int(pulled)
         before = float(np.max(np.linalg.norm(wt[:, sf.index[end]] - target, axis=-1)))
         ie = sf.index[end]
         seat_before = lq[:, ie].copy()
@@ -604,7 +647,9 @@ def camera_anchor(sk: "Rig", sf: "Rig", lt, lq, wt_sk, wq_sk, unit: float = SKYR
         report[end] = {"before_m": round(before, 4), "after_m": round(float(np.max(left)), 4)}
         if extra is not None:
             report[end]["wrist_bend_added_deg"] = extra
-    return lt, lq, {"scale": round(scale, 4), "view_back_m": view_back, "wrists": report}
+    return lt, lq, {"scale": round(scale, 4), "view_back_m": view_back, "view_up_m": view_up,
+                    "view_fov_deg": list(view_fov) if view_fov else None, "pulled_in_frames": pulled_in,
+                    "wrists": report}
 
 
 def _smooth(x):
@@ -1286,7 +1331,8 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
              shoulder_offsets: Optional[Dict] = None, props: Optional[Dict[str, str]] = None,
              look_ahead_deg: float = 0.0, first_person: bool = False, view_back: float = 0.0,
              wrist_roll_max_deg: Optional[float] = None, follow_forearm: bool = False,
-             hand_smooth: float = 0.0) -> Dict:
+             hand_smooth: float = 0.0, view_up: float = 0.0, view_fov: Optional[Tuple[float, float]] = None,
+             fp_dual: bool = False) -> Dict:
     """{"bones", "parents", "fps", "frames", "t" (F, B, 3) metres, "q" (F, B, 4), "world_t" (F, B, 3)} on sf.
 
     The weapon always sits in the fist at the vanilla grip (skeletonmap.GRIP). weapon_in_hand: also turn the gripping
@@ -1303,7 +1349,11 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     shoulder_offsets ({side: body-frame quaternion}, shoulder_calibration): clavicles turned so the shoulders sit as
     Starfield's own clips have them (apply_shoulder_offsets); before the contacts, which then see the moved arms.
     first_person (1st-person skeletons on both sides): the wrists placed against the camera bone as Skyrim has them
-    (camera_anchor; view_back: Skyrim's view point that far behind it), last; what hangs against a hand (weapon, hand
+    (camera_anchor; view_back / view_up / view_fov: Skyrim's view point and FOV against it), last;
+    fp_dual (fp_dual_pack): the first-person dual-wield hand rules too: held bones placed after their hands
+    (held_order) and camera_anchor's wrist-bend margin. Off, a first-person conversion is the one the first-person
+    casting clips were verified with in game (casting session, 2026-12-11: 7 right-hand casts launched from one spot
+    within 2 mm; WEAPON turned up to 4 deg and the right wrist up to 10 deg in mrh_precharge with the rules on); what hangs against a hand (weapon, hand
     IK targets) follows."""
     lt, lq = skyrim_locals(clip, sk)
     wt_sk, wq_sk = sk.fk(lt, lq)
@@ -1331,7 +1381,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
     axes_table = dict(M.WEAPON_AXES)
     if left_weapon:
         grip_table.update(M.LEFT_GRIP)
-        axes_table.update(M.LEFT_WEAPON_AXES_FP if first_person else M.LEFT_WEAPON_AXES)
+        axes_table.update(M.LEFT_WEAPON_AXES_FP if first_person and fp_dual else M.LEFT_WEAPON_AXES)
     grips = {low[k]: (sf.index[h], np.array(t, float), np.array(q, float) / np.linalg.norm(q))
              for k, (h, t, q) in grip_table.items() if k in low and h in sf.index}
     targets = {low[k]: sf.index[h] for k, h in M.HAND_TARGETS.items() if k in low and h in sf.index}
@@ -1344,7 +1394,10 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
         hand = sf.index.get("R_Wrist" if not sf.names[i].startswith(("L_", "WeaponLeft")) else "L_Wrist")
         if hand is not None and i not in after:
             after[i] = hand
-    order, pos = held_order(sf.parents, after)
+    if first_person and not fp_dual:          # rig order: the first-person casting clips as verified in game
+        order, pos = list(range(len(sf.parents))), list(range(len(sf.parents)))
+    else:
+        order, pos = held_order(sf.parents, after)
 
     def first(a, b):
         return pos[a] < pos[b]
@@ -1457,7 +1510,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
         if i in hand_follow:                                           # hand turned so the grip aims the blade
             src, aq, gq = hand_follow[i]
             follow = qmul(qmul(wq_sk[:, src, :], np.broadcast_to(aq, (F, 4))), np.broadcast_to(qinv(gq), (F, 4)))
-            if first_person and target_q is not None:                  # blade roll: whichever keeps Skyrim's hand
+            if first_person and fp_dual and target_q is not None:      # blade roll: whichever keeps Skyrim's hand
                 alt = qmul(qmul(wq_sk[:, src, :], np.broadcast_to(qmul(BLADE_HALF_ROLL, aq), (F, 4))),
                            np.broadcast_to(qinv(gq), (F, 4)))
                 use = np.abs(np.sum(alt * target_q, axis=-1)) > np.abs(np.sum(follow * target_q, axis=-1))
@@ -1467,7 +1520,7 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
             w = next((hw for wi, (hw, _s) in handover.items() if grips[wi][0] == i), None)
             if w is not None and target_q is not None:                 # the hand let go: back to Skyrim's hand
                 follow = np.stack([qslerp(follow[f], target_q[f], float(w[f])) for f in range(F)])
-            if first_person and not follow_forearm and target_q is not None and p >= 0:   # no further than Skyrim's + margin
+            if first_person and fp_dual and not follow_forearm and target_q is not None and p >= 0:   # Skyrim's + margin
                 rest_i = np.asarray(sf.q[i], float)
                 b_free = wrist_bend_deg(qmul(qinv(pw_q), target_q), rest_i, sf.t[i])
                 b_aim = wrist_bend_deg(qmul(qinv(pw_q), follow), rest_i, sf.t[i])
@@ -1527,7 +1580,9 @@ def retarget(clip: dict, sk: Rig, sf: Rig, unit: float = SKYRIM_M_PER_UNIT, weap
         before = sf.fk(out_t, out_q)
         pre_q = out_q.copy()
         out_t, out_q, camera_report = camera_anchor(sk, sf, out_t, out_q, wt_sk, wq_sk, unit, view_back=view_back,
-                                                    bend_caps=bend_caps, follow_forearm=follow_forearm)
+                                                    bend_caps=bend_caps, follow_forearm=follow_forearm,
+                                                    view_up=view_up, view_fov=view_fov,
+                                                    bend_margin_deg=WRIST_BEND_MARGIN_DEG if fp_dual else None)
         if hand_smooth > 0:
             # the hand's turn away from Skyrim's pose in the forearm smoothed over hand_smooth frames: the aim is kept
             # where it moves slowly (the idle unchanged), the grip follows Skyrim's where the aim would snap it.
