@@ -1676,3 +1676,9 @@ RescueAxe left; combo and power attack filmed.
   clips hold WeaponLeft at that grip in every frame (worst 1.7 deg / 1.2 cm; plugin left_grip() = skeletonmap.LEFT_GRIP
   to 4 decimals), so inside a clip nothing moves; only the cross-fades change. Not done: the right weapon (20-30 cm off
   halfway through the A->B blend, mostly off screen); the game finds its attach node "Weapon" by name.
+- Casting session (2026-12-11) asked whether the 1st-person left-grip pin acts on the left spell weapon
+  (S2S_SpellWeaponLeft 0x1200083B, Cutlass template): it would have (the follower ran on any native left weapon). The
+  1st-person rig (fp_skeleton.rig) has no MagicNode bone, so 'NPC L MagicNode [LMag]' that the cast reads most likely
+  comes with the weapon's model (supported hypothesis), which the pin moves. Now skipped while left_spell_ is set
+  (combat::follow_call, test_left_copy follow_calls); a model held from before is let go of. The 3rd-person pin is
+  unchanged (it already ran in the casting session's game tests).

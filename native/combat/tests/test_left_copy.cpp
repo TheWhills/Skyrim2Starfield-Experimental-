@@ -163,6 +163,26 @@ static void follow_steps() {
     CHECK(follow_step(false, false, 0, 2, false) == F::Forget);    // never touched again once it left the wrist
 }
 
+static void follow_calls() {
+    // 3rd person (skip_spell false): unchanged, the spell weapon is followed as before
+    auto c = follow_call(true, true, true, false, false);
+    CHECK(c.call && c.active);
+    // 1st person: the left spell weapon is left alone ...
+    c = follow_call(true, true, true, true, false);
+    CHECK(!c.call && !c.active);
+    // ... and a model still held from before the spell weapon came is let go of (called, not active)
+    c = follow_call(true, true, true, true, true);
+    CHECK(c.call && !c.active);
+    // a melee left weapon is followed in both
+    c = follow_call(true, true, false, true, false);
+    CHECK(c.call && c.active);
+    // off: never called, even while holding; nothing equipped and nothing held: not called
+    CHECK(!follow_call(false, true, false, true, true).call);
+    CHECK(!follow_call(true, false, false, true, false).call);
+    c = follow_call(true, false, false, true, true);              // unequipped while holding: let go
+    CHECK(c.call && !c.active);
+}
+
 static void slots_per_hand() {
     const auto two = hand_slots(0x4F760, 0x26D8A5);              // axe left, cutlass right
     CHECK(two.right_weapon == kSlotRightHand && two.left_weapon == kSlotLeftHand);
@@ -209,6 +229,7 @@ int main() {
     copy_names();
     form_ids();
     follow_steps();
+    follow_calls();
     slots_per_hand();
     pair_file_and_after_load();
     disabled();

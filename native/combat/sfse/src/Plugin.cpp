@@ -762,9 +762,11 @@ void Plugin::Tick() {
         left_follow_holding_ = r.holding;
         if (!r.log.empty()) REX::INFO("left equip: {}", r.log);
     }
-    if (settings_.left_equip_grip_fp && (left_equipped_.load() || left_follow_fp_holding_)) {
-        const auto r = game::LeftWeaponFollowFirstPerson(left_equipped_.load(), left_copy_turn_now_,
-                                                         settings_.left_copy_rotation);
+    // ... and in the 1st-person 3D, except the left spell weapon (its model brings the MagicNode the cast reads)
+    if (const auto fc = combat::follow_call(settings_.left_equip_grip_fp, left_equipped_.load(), left_spell_.load(),
+                                            true, left_follow_fp_holding_);
+        fc.call) {
+        const auto r = game::LeftWeaponFollowFirstPerson(fc.active, left_copy_turn_now_, settings_.left_copy_rotation);
         left_follow_fp_holding_ = r.holding;
         if (!r.log.empty()) REX::INFO("left equip (1st person): {}", r.log);
     }

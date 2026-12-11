@@ -110,6 +110,17 @@ std::optional<std::uint32_t> parse_form_id(std::string_view text);
 enum class FollowStep { Keep, Forget, LetGo };
 FollowStep follow_step(bool on_wrist, bool active, long refs_now, long refs_at_move, bool new_model_under_weaponleft);
 
+// Whether the plugin runs a left-model follower this tick (call) and whether the left weapon counts as on for it
+// (active). enabled: its INI switch; holding: it still holds a moved model (it is called with active false so it lets
+// go). skip_spell: the left weapon is the left spell weapon and this follower leaves it alone. The 1st-person one
+// does (casting session, 2026-12-11: the cast launches from the 1st-person 'NPC L MagicNode [LMag]', which the spell
+// weapon's model brings; moving that model onto L_Wrist would move the launch point).
+struct FollowCall {
+    bool call = false;
+    bool active = false;
+};
+FollowCall follow_call(bool enabled, bool left_equipped, bool left_spell, bool skip_spell, bool holding);
+
 // When the copy is made and dropped. The game side reports back whether it worked (on_result); until then nothing
 // else is asked for.
 class LeftCopy {

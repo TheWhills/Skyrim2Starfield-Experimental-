@@ -186,6 +186,13 @@ FollowStep follow_step(bool on_wrist, bool active, long refs_now, long refs_at_m
     return FollowStep::Keep;
 }
 
+FollowCall follow_call(bool enabled, bool left_equipped, bool left_spell, bool skip_spell, bool holding) {
+    FollowCall c;
+    c.active = left_equipped && !(skip_spell && left_spell);
+    c.call = enabled && (c.active || holding);
+    return c;
+}
+
 Xform left_grip() {
     Xform g;
     g.r = {{{-0.179094f, 0.980503f, 0.080866f}, {-0.231144f, 0.037960f, -0.972179f}, {-0.956294f, -0.192803f, 0.219839f}}};
