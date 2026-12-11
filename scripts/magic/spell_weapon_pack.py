@@ -11,8 +11,14 @@ jumps, attacks, hit reactions). Skyrim's own flow (magicbehavior.hkx): MRh_Equip
 Only the Ready_ tags: the Relaxed_ ones are also the sheathed weapon's (S2SCombat keeps the drawn spell weapon
 Ready, Skyrim's way). Every clip goes through scripts/armor/hkx_to_af.py --replace "<Skyrim clip>::<vanilla .afx>" --into <the folder>: the
 vanilla descriptor (player folder first, else melee\\unarmed) fitted to the Skyrim clip under the vanilla file name and
-tag. No root motion: Starfield moves the player itself (the vanilla loops are in place). Needs the Creation Kit's
-GenerateAnimInfo run over S2SStances.esm afterwards (a new folder; OWNER-SETUP, as for the stances).
+tag. Root motion: Starfield's third-person walk / jog / run / sprint loops move the player through their Root track
+(verified 2026-12-11 with CALUMI: Ready_WalkForward 2.91 m in 81 frames, Ready_JogForward 6.01 m, Ready_WalkLeft
+-2.59 m sideways); our copies had none, and moving with the spell weapon drawn the legs went wrong and the player did not
+keep going (owner, game 17). Skyrim keeps the mag_* clips' motion in animationdatasinglefile.txt, so the moving clips
+(is_moving) are converted with --sky-motion's motion data (scripts/armor/skyrim_anim_extract.py's output: hkx_to_af
+--motion-data / --motion-behaviors); the draw, stance and casting clips stay in place, and so do the 1st-person ones
+(the vanilla 1st-person loops have no Root track). Needs the Creation Kit's GenerateAnimInfo run over S2SStances.esm
+afterwards (a new folder; OWNER-SETUP, as for the stances).
 
 The casting moves (scripts/magic/cast_pack.py's S2S_MRh_* states in MeleeActions.agx) get their own copies here too,
 from Skyrim's clips as they are: cast_pack converts them with --upright-body (hips, spine and legs at rest) for
@@ -22,6 +28,10 @@ Skyrim's own stance, so its own casting clips fit it, as in Skyrim; the tag look
 The Creation Kit's index
 does not list our S2S_ tags (verified 2026-12-10: none of cast_pack's clips are in it), so the pack rewrites cast_pack's
 SAM fragment (S2SMagic) with these copies added to its clip list: install it after cast_pack's, into the same mod.
+Each spell weapon's folder holds the casting clips of every hand built (folder_cast_hands), not only its own: the drawn
+set follows the right-hand weapon only, so with the right spell weapon drawn a left cast looked its S2S_MLh_* tags up
+in s2s_magic\\right, missed them and fell back to cast_pack's upright set (game 16, owner: "the left cast isnt from
+the magic scombag stance and is just standing").
 
 First person (--first-person, 2026-12-10): the 1st-person arms take their clips from the 1st-person rows'
 folders (stance_plugin.magic_folder(hand, first_person=True) first, then _1stperson\\animations\\melee\\unarmed,
@@ -122,6 +132,11 @@ def cast_descriptors(src: str, dst: str, report_rows, hand: str) -> list:
     return done
 
 
+def folder_cast_hands(hand: str, hands) -> tuple:
+    """The hands whose casting clips go into `hand`'s folder: every hand built, its own first."""
+    return (hand,) + tuple(h for h in hands if h != hand)
+
+
 def replace_args(pairs, vanilla_names, folder: str, first_person: bool = False):
     """(hkx_to_af --replace values, [Starfield stems with no vanilla descriptor]): each stem's descriptor from the first
     of VANILLA_FOLDERS (VANILLA_FOLDERS_FP in first person) that holds it (vanilla_names: lower-case archive paths
@@ -143,10 +158,27 @@ def archive_names(starfield_data: str) -> set:
     return {n.lower().replace("/", "\\") for n in Ba2(os.path.join(starfield_data, "Starfield - Animations.ba2")).names}
 
 
-def run_hkx_to_af(a, work: str, folder: str, replaces, first_person: bool):
+MOVING = ("walk", "jog", "run", "sprint")
+
+
+def is_moving(stem: str) -> bool:
+    """A locomotion clip (walk / jog / run / sprint): Starfield's third-person ones carry root motion."""
+    s = stem.lower()
+    return any(g in s for g in MOVING)
+
+
+def motion_args(sky_motion: str) -> list:
+    """hkx_to_af options that take Skyrim's root motion from skyrim_anim_extract's output folder (third person)."""
+    m = os.path.join(sky_motion, "meshes")
+    return ["--motion-data", os.path.join(m, "animationdatasinglefile.txt"), "--motion-project", "DefaultMale",
+            "--motion-behaviors", os.path.join(m, "actors", "character", "behaviors")]
+
+
+def run_hkx_to_af(a, work: str, folder: str, replaces, first_person: bool, motion: bool = False):
     cmd = [sys.executable, "-I", os.path.join(REPO, "scripts", "armor", "hkx_to_af.py"), "--calumi", a.calumi,
            "--skyrim-data", a.skyrim_data, "--starfield-data", a.starfield_data, "--out", work,
-           "--no-root-motion", "--into", folder] + (["--first-person"] if first_person else [])
+           "--into", folder] + (motion_args(a.sky_motion) if motion else ["--no-root-motion"])
+    cmd += ["--first-person"] if first_person else []
     for r in replaces:
         cmd += ["--replace", r]
     subprocess.run(cmd, check=True)
@@ -154,29 +186,43 @@ def run_hkx_to_af(a, work: str, folder: str, replaces, first_person: bool):
         return json.load(fh)
 
 
-def hand_pass(a, out: str, names, hand: str, first_person: bool = False) -> dict:
+def hand_pass(a, out: str, names, hand: str, first_person: bool = False, cast_hands=None) -> dict:
     """One hand in one view: the draw / stance / locomotion clips, then the casting moves (no --upright-body: see the
-    module doc), into the hand's folder of that view."""
+    module doc) of cast_hands (default: this hand), into the hand's folder of that view."""
     folder = "meshes\\" + stance_plugin.magic_folder(hand, first_person)
     pairs = clip_map(hand, first_person)
-    reps, missing = replace_args(pairs, names, folder, first_person)
     view = "_fp" if first_person else ""
     work = out + f"_{hand.lower()}{view}_work"
-    rows = run_hkx_to_af(a, work, folder, reps, first_person)
-    src = os.path.join(work, *folder.split("\\"))
     dst = os.path.join(out, *folder.split("\\"))
     os.makedirs(dst, exist_ok=True)
-    failed = [r["clip"] for r in rows if r.get("error")]
-    copied = 0
-    for fn in os.listdir(src):
-        if fn.lower().endswith((".af", ".afx")):
-            shutil.copyfile(os.path.join(src, fn), os.path.join(dst, fn))
-            copied += 1
-    cwork = out + f"_{hand.lower()}{view}_cast_work"
-    crows = run_hkx_to_af(a, cwork, folder, cast_args(hand, first_person), first_person)
-    cast_tags = cast_descriptors(os.path.join(cwork, *folder.split("\\")), dst, crows, hand)
+    # third person: the moving clips with Skyrim's root motion (a run of their own), the rest in place
+    groups = [(pairs, False, work)] if first_person else [
+        ([p for p in pairs if not is_moving(p[0])], False, work),
+        ([p for p in pairs if is_moving(p[0])], True, work + "_moving")]
+    failed, missing, copied, moving = [], [], 0, {}
+    for group, motion, gwork in groups:
+        reps, miss = replace_args(group, names, folder, first_person)
+        missing += miss
+        if not reps:
+            continue
+        rows = run_hkx_to_af(a, gwork, folder, reps, first_person, motion=motion)
+        failed += [r["clip"] for r in rows if r.get("error")]
+        if motion:
+            moving.update({os.path.basename(r.get("af", "")): r.get("root_motion_m") for r in rows})
+        src = os.path.join(gwork, *folder.split("\\"))
+        for fn in os.listdir(src):
+            if fn.lower().endswith((".af", ".afx")):
+                shutil.copyfile(os.path.join(src, fn), os.path.join(dst, fn))
+                copied += 1
+    cast_tags, cast_failed = [], []
+    for ch in cast_hands or (hand,):
+        own = "" if ch == hand else "_" + ch.lower()
+        cwork = out + f"_{hand.lower()}{view}_cast{own}_work"
+        crows = run_hkx_to_af(a, cwork, folder, cast_args(ch, first_person), first_person)
+        cast_tags += cast_descriptors(os.path.join(cwork, *folder.split("\\")), dst, crows, ch)
+        cast_failed += [r["clip"] for r in crows if r.get("error")]
     return {"folder": folder, "clips": dict(pairs), "no_vanilla_descriptor": missing,
-            "failed": failed + [r["clip"] for r in crows if r.get("error")],
+            "failed": failed + cast_failed, "root_motion_m": moving,
             "files": copied + 2 * len(cast_tags), "cast_clips": cast_tags, "work": work}
 
 
@@ -188,6 +234,9 @@ def main(argv=None) -> int:
     ap.add_argument("--starfield-data", required=True)
     ap.add_argument("--hand", action="append", choices=("Right", "Left"), help="default: Right")
     ap.add_argument("--first-person", action="store_true", help="the 1st-person clips too (see the module doc)")
+    ap.add_argument("--sky-motion", required=True, metavar="DIR",
+                    help="scripts/armor/skyrim_anim_extract.py's output (animationdatasinglefile.txt, behaviours): "
+                         "the root motion of the third-person walk / run / sprint clips")
     a = ap.parse_args(argv)
     out = os.path.abspath(a.out)
     if out.lower().startswith(os.path.abspath(REPO).lower()):
@@ -196,9 +245,11 @@ def main(argv=None) -> int:
     report = {"hands": {}}
     hands = tuple(a.hand or ["Right"])
     for hand in hands:
-        report["hands"][hand] = hand_pass(a, out, names, hand)
+        both = folder_cast_hands(hand, hands)
+        report["hands"][hand] = hand_pass(a, out, names, hand, cast_hands=both)
         if a.first_person:
-            report["hands"][hand + " (first person)"] = hand_pass(a, out, names, hand, first_person=True)
+            report["hands"][hand + " (first person)"] = hand_pass(a, out, names, hand, first_person=True,
+                                                                  cast_hands=both)
     folders = [stance_plugin.magic_folder(h) for h in hands]
     folders += [stance_plugin.magic_folder(h, first_person=True) for h in hands] if a.first_person else []
     for rel, blob in cast_pack.fragment_files(hands, folders, first_person=a.first_person).items():

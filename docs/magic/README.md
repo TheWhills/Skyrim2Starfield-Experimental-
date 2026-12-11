@@ -376,3 +376,47 @@ wrists and MagicNodes in the camera's own frame. No FOV conversion is needed (fF
 Game 15 (research log, **verified**): the 1st-person graph takes Charge / Ready / Release, the drawn right hand charges,
 holds and pushes, and the ball leaves the drawn palm at the same spot on every cast (camera frame +0.15 right, 0.72
 ahead, 0.13 down, within 2 mm over 7 casts). Open: a short tap also casts; the left hand (mlh_) is next.
+
+
+## Left hand (2026-12-10, game 16: casts in both views)
+
+Owner: "Can we try the left hand now, we're probably have to take how we added left handed weapons to achieve it".
+The native left-hand blade (branch claude/left-hand-copy-test, merged; verified in game 2026-11-24) goes into
+Starfield's own LeftHand equip slot (`iLeftEquipKey`, `sLeftEquipWeapon`), each record in its own hand slot
+(`bLeftEquipHandSlots`), and Papyrus `GetEquippedWeapon(1)` names it. The left spell weapon takes the same path:
+
+* **S2SStances.esm** (`MAGIC_HANDS = ("Right", "Left")`): the keyword `S2S_AnimMagicLeft` (01000839), the weapon
+  `S2S_SpellWeaponLeft` "Spell (left hand)" (0100083B) as the right one but with ETYP **LeftHand** (00013F43;
+  `MAGIC_WEAPON_SLOTS`), the left test spell `S2S_TestSpellLeft` (0100083D), and the left rows (3rd and 1st person,
+  `melee\s2s_magic\left` first). The right weapon keeps the template's BothHands. Rebuilt, nothing existing changes
+  (10 race entries and the three records added).
+* **Clips:** `cast_pack.py` and `spell_weapon_pack.py` with `--hand Right --hand Left --first-person`: Skyrim's mlh_
+  casting clips as S2S_MLh_* states (SpellFireLeftHand, bLeftHandCasting) beside the right hand's in both graphs, and
+  the mlh_ draw / stance / walk clips in the left folders.
+* **S2SCombat** (`sSpellWeaponKeywordLeft = S2S_AnimMagicLeft`): every 0.5 s it asks `GetEquippedWeapon(1)` for the
+  left keyword as it asks `(0)` for the right one. While the left spell weapon is drawn the aim / block button
+  (SecondaryAttack: right mouse, left trigger) is the left hand's cast key, kept from the game (no block, no timed
+  block window); the attack button stays the right hand's (`combat::spell_button_hand`). Skyrim PC has the mouse
+  buttons the other way round; this keeps the right hand's button where it was. The left equip gives a left spell
+  weapon no dual stance (it is no blade). The launch already follows the hand: source 0 goes to LMag in third person
+  and to the caster's 1st-person node in first person (`hand_launch`).
+
+To put it on: add 0x1200083B (S2SStances.esm at load order 12), set `sLeftEquipWeapon = 0x1200083B`, and press
+`iLeftEquipKey` (53, the / key) with any weapon or the right spell weapon drawn; press again to take it off.
+
+Unresolved until the game test: whether the stance rows follow a left-hand weapon's keywords at all (the drawn set is
+picked from the right weapon's: with fists right, the left hand's mlh_ stance may not show), whether the left hand's
+casting states play over the right weapon's stance, whether both hands' casting can overlap (one upper-body state at a
+time: a left cast ends a right one's moves).
+
+Game 16 (research log, **verified**): the left equip and the plugin's poll find both spell weapons, right mouse casts
+the left hand in both views, and the ball leaves the left hand node: in first person from the drawn left palm, the
+same spot each cast (camera frame 0.14 left, 0.74 ahead, 0.05 down), in third person from the 3rd-person LMag. Open:
+in third person the left arm swings out to the side on the release instead of thrusting forward (supported
+hypothesis: the left casting clips come from cast_pack's upright-body set, since the drawn set follows the right
+weapon); a left-only draw (fists right) not tried.
+
+Game 17 (2026-12-11, **verified**): each spell weapon folder now holds both hands' casting clips
+(`spell_weapon_pack.folder_cast_hands`), so with the right spell weapon drawn the left cast plays Skyrim's own mlh_
+clips: the body stays in the bent-knee casting stance and the left arm thrusts forward; the ball starts in front of
+the body. Still open: a left-only draw (fists right), both hands at once.

@@ -89,7 +89,7 @@ PROP_OBJECTS = (("S2S_AnimObjectBroomSkyrim", "AnimObjectBroom", "S2S\\AnimObjec
 # weapons) with no model, the hand's keyword and AnimUnarmed instead of its sword keywords; S2SCombat casts with the
 # attack button while it is drawn. Fixed FormIDs from MAGIC_INDEX: the hands' keywords, then their weapons.
 MAGIC_INDEX = 56
-MAGIC_HANDS = ("Right",)
+MAGIC_HANDS = ("Right", "Left")
 MAGIC_ROOT = "actors\\human\\animations\\melee\\s2s_magic"
 # First person (2026-12-10): the player's 1st-person arms take their clips from the generated table's "Weapon 1st" rows
 # (AnimUnarmed -> 1stPerson_Melee.agx, _1stperson\animations\melee\unarmed, melee\common, common; no actor keywords;
@@ -103,6 +103,11 @@ MAGIC_DROP_KEYWORDS = ("AnimOneHanded", "AnimSword", "WeaponTypeMelee1H")
 MAGIC_ADD_KEYWORDS = ("AnimUnarmed", "WeaponTypeUnarmed")
 # the template's model, its mods (object templates, attach points, naming rules) and description
 MAGIC_DROP_SUBS = (b"MODL", b"MOD4", b"APPR", b"INRD", b"DESC")
+# The left hand's weapon in its own equip slot (2026-12-10, owner: "take how we added left handed weapons"): the native
+# left blade's records get their own hand slot (S2SCombat bLeftEquipHandSlots, verified in game 2026-11-24), so the
+# left spell weapon is a LeftHand record; the right one keeps the template's (BothHands, set to RightHand in memory by
+# the plugin when a left weapon goes on).
+MAGIC_WEAPON_SLOTS = {"Left": "LeftHand"}
 # A test spell per hand: a copy of Starfield's ArtifactPowerSolarFlare_Spell (a visible fire missile) with its equip
 # slot set to the hand. The vanilla one is a LeftHand power (ETYP 00013F43), and in game 3 (2026-12-10, owner's shot
 # from behind) its casting glow sat on the left hand while the right hand cast it. The copy shows whether the slot
@@ -175,9 +180,10 @@ def magic_test_spell(spell_subs, equip_slot: int, edid: str, name: str):
                                       b"ETYP": struct.pack("<I", equip_slot)})
 
 
-def magic_weapon(template_subs, keyword_ids, hand_kw: int, edid: str, name: str):
+def magic_weapon(template_subs, keyword_ids, hand_kw: int, edid: str, name: str, equip_slot=None):
     """A spell weapon's subrecords from a melee WEAP's: no model or mods, its name as text (this plugin is not
-    localized), the sword keywords swapped for MAGIC_ADD_KEYWORDS + the hand's keyword."""
+    localized), the sword keywords swapped for MAGIC_ADD_KEYWORDS + the hand's keyword; equip_slot (an EQUP FormID):
+    its ETYP."""
     drop = {keyword_ids[k.lower()] for k in MAGIC_DROP_KEYWORDS if k.lower() in keyword_ids}
     kws = [k for k in sfplugin.keywords(template_subs) if k not in drop]
     for k in MAGIC_ADD_KEYWORDS:
@@ -187,7 +193,10 @@ def magic_weapon(template_subs, keyword_ids, hand_kw: int, edid: str, name: str)
             kws.append(keyword_ids[k.lower()])
     kws.append(hand_kw)
     subs = without_object_templates(template_subs)
-    subs = sfplugin.edit(subs, {b"EDID": sfplugin.zs(edid), b"FULL": sfplugin.zs(name)}, drop=MAGIC_DROP_SUBS)
+    fields = {b"EDID": sfplugin.zs(edid), b"FULL": sfplugin.zs(name)}
+    if equip_slot is not None:
+        fields[b"ETYP"] = struct.pack("<I", equip_slot)
+    subs = sfplugin.edit(subs, fields, drop=MAGIC_DROP_SUBS)
     return set_keywords(subs, kws)
 
 
@@ -489,6 +498,7 @@ def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text
         if not weaps:
             raise SystemExit(f"no vanilla WEAP with {MAGIC_TEMPLATE_KEYWORD} to copy for the spell weapons")
         mag = []
+        slots = {sfplugin.edid(r[2]): r[3] for r in recs if r[0] == b"EQUP"}
         for hand in magic_hands:
             slot = list(MAGIC_WEAPON_NAMES).index(hand)      # fixed per hand
             kid = sfplugin.new_form_id(MAGIC_INDEX + slot)
@@ -499,10 +509,13 @@ def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text
             for e in ents:
                 mag += subgraph.build(e)
             wid = sfplugin.new_form_id(MAGIC_INDEX + len(MAGIC_WEAPON_NAMES) + slot)
+            wslot = MAGIC_WEAPON_SLOTS.get(hand)
+            if wslot is not None and wslot not in slots:
+                raise SystemExit(f"equip slot {wslot} not in Starfield.esm")
             out.append((b"WEAP", weaps[0][1], magic_weapon(weaps[0][2], keyword_ids, kid, magic_weapon_edid(hand),
-                                                           MAGIC_WEAPON_NAMES[hand]), wid))
+                                                           MAGIC_WEAPON_NAMES[hand],
+                                                           slots[wslot] if wslot else None), wid))
             spell = next((r for r in recs if r[0] == b"SPEL" and r[3] == MAGIC_TEST_SPELL), None)
-            slots = {sfplugin.edid(r[2]): r[3] for r in recs if r[0] == b"EQUP"}
             test = None
             if spell is not None and MAGIC_TEST_SLOTS[hand] in slots:
                 sid = sfplugin.new_form_id(MAGIC_INDEX + 2 * len(MAGIC_WEAPON_NAMES) + slot)
@@ -514,6 +527,7 @@ def build(esm_path: str, stances=STANCES, first_person: bool = False, table_text
             rep["magic"][hand] = {"keyword": magic_keyword_edid(hand), "keyword_form": f"{kid:08X}",
                                   "test_spell": test,
                                   "weapon": magic_weapon_edid(hand), "weapon_form": f"{wid:08X}",
+                                  "weapon_slot": wslot or "the template's",
                                   "copy_of": sfplugin.edid(weaps[0][2]), "folder": magic_folder(hand),
                                   "first_person_folder": magic_folder(hand, first_person=True),
                                   "entries": len(ents), "unresolved_keywords": sorted(unres)}

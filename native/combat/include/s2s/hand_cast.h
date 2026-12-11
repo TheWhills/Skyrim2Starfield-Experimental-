@@ -11,6 +11,8 @@
 // action stands in for it.
 #pragma once
 
+#include <string_view>
+
 namespace s2s::combat {
 
 enum class CasterState : int {
@@ -128,6 +130,17 @@ public:
 private:
     bool held_ = false;
 };
+
+// The spell weapons' buttons (Skyrim: a spell in each hand, each hand its own button). The attack button
+// (PrimaryAttack: left mouse, right trigger) is the right hand's, as it was with the right-hand spell weapon alone; the
+// aim / block button (SecondaryAttack: right mouse, left trigger) is the left hand's. Skyrim PC has them the other way
+// round (left mouse the left hand); kept so the right hand's button does not move. Returns the hand (0 left, 1 right)
+// or -1: not a spell weapon button.
+inline int spell_button_hand(std::string_view user_event, bool left_mouse, bool right_mouse) {
+    if (user_event == "PrimaryAttack" || left_mouse) return 1;
+    if (user_event == "SecondaryAttack" || right_mouse) return 0;
+    return -1;
+}
 
 // Skyrim keeps a drawn spell in its magic-ready stance. Starfield's unarmed set relaxes: the player graph's
 // iSyncRelaxReadySneak (ActorStateController.agx: 0 Relaxed on RelaxedStart / Unequip, 1 Ready on ReadyStart, attacks

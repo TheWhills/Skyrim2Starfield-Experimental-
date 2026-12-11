@@ -109,7 +109,10 @@ std::vector<std::uint32_t> ArmorsBesideKeyword(std::string_view editor_id);
 bool IsEquipped(std::uint32_t form_id, std::function<void(bool)> result);
 // Papyrus: the right-hand weapon's base form has the keyword (Actor.GetEquippedWeapon, then Form.HasKeyword on it).
 // WornHasKeyword alone loses the pair weapon's keyword after the stance re-equip (equipped without instance data).
-bool EquippedWeaponHasKeyword(std::string_view editor_id, std::function<void(bool)> result);
+// equip_index: Papyrus GetEquippedWeapon's (0 the right hand's weapon, 1 the LeftHand one: owner's run 2026-11-24)
+bool EquippedWeaponHasKeyword(std::string_view editor_id, std::function<void(bool)> result, int equip_index = 0);
+// The weapon record `form_id` carries the keyword (its base form; main thread). false: no such weapon / keyword.
+bool WeaponHasKeyword(std::uint32_t form_id, std::string_view editor_id);
 bool ItemCount(std::uint32_t form_id, std::function<void(int)> result);
 bool EquipForm(std::uint32_t form_id, bool equip);
 float ActorValue(std::string_view editor_id);    // < 0 when the value is not found

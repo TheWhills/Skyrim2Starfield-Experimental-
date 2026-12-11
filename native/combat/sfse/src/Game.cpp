@@ -837,13 +837,19 @@ std::vector<std::uint32_t> ArmorsBesideKeyword(std::string_view editor_id) {
     return out;
 }
 
-bool EquippedWeaponHasKeyword(std::string_view editor_id, std::function<void(bool)> result) {
+bool WeaponHasKeyword(std::uint32_t form_id, std::string_view editor_id) {
+    auto* keyword = RE::TESForm::LookupByEditorID<RE::BGSKeyword>(RE::BSFixedString(std::string(editor_id).c_str()));
+    auto* weap = form_id ? RE::TESForm::LookupByID<RE::TESObjectWEAP>(form_id) : nullptr;
+    return keyword && weap && static_cast<const RE::BGSKeywordForm*>(weap)->HasKeyword(keyword);
+}
+
+bool EquippedWeaponHasKeyword(std::string_view editor_id, std::function<void(bool)> result, int equip_index) {
     auto* keyword = RE::TESForm::LookupByEditorID<RE::BGSKeyword>(RE::BSFixedString(std::string(editor_id).c_str()));
     if (!keyword) return false;
     return Dispatch("Actor", "GetEquippedWeapon",
-        [](RE::BSScrapArray<RE::BSScript::Variable>& out) {
+        [equip_index](RE::BSScrapArray<RE::BSScript::Variable>& out) {
             out.resize(1);
-            RE::BSScript::PackVariable(out[0], static_cast<std::int32_t>(0));
+            RE::BSScript::PackVariable(out[0], static_cast<std::int32_t>(equip_index));
         },
         [keyword, result](const RE::BSScript::Variable& weapon) {
             auto obj = weapon.is<RE::BSScript::Object>() ? RE::BSScript::get<RE::BSScript::Object>(weapon) : nullptr;
