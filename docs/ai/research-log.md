@@ -1662,3 +1662,9 @@ RescueAxe left; combo and power attack filmed.
   (2) during the left swing the left fingers are half open. Offline: MeleeAttack_A (Skyrim's 1hm_attackright, whose
   left hand is empty) keeps the left fingertips 4.8 cm off the idle fist for the whole clip; B starts 3.8 cm open
   and closes by its end (Skyrim's own fingers).
+- Owner (crop of 3.08 s and 3.20 s of the left swing): "the wrist here and the shot before it are very different".
+  **verified** (offline, per-frame turn of the left hand in world): ours turns 61 then 51 deg per frame at
+  MeleeAttack_B f9-f10 (about 140 deg over 0.1 s), and Skyrim's own NPC L Hand in dw1hm1hm_attackright turns the same
+  (15 31 31 10 5 6 12 15 30 61 51 28 ...; ours 16 31 31 10 5 7 12 16 30 61 51 28 ...); likewise dw1hm1hm_powerattack
+  (65 at f17 in both). Not a blade-roll flip of ours: the left hand follows Skyrim's whip of the hand at that moment.
+  unresolved: whether it reads the same in Skyrim's own first person.
