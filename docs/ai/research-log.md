@@ -1541,3 +1541,19 @@ fingers, the padded back of the glove on the inner side).
   in Skyrim; the left fist holds its weapon). **Supported hypothesis** that one of these was the pose seen; walk / run
   / sneak stay vanilla (Skyrim's 1st-person walk cycles are one-handed). New file names in the Dual folder: AnimInfo
   must be regenerated. Not in game yet.
+
+## 2026-12-11 First-person dual wield, game 20: the left fist mirrors the right, the Dual pose from the draw on
+Owner: "Yes, install and test". The 21 clips of d168d8fc installed in the Dual folder (old ones in
+C:\Modding\work\s2s\backup_fp_dual_clips2_1231, with the S2S AnimInfo before), the Creation Kit's AnimInfo run again
+(817 entries; Relaxed_Idle, Idle_Flavor01-07 and Equip now listed for the 1st-person Dual folder) and copied in.
+qasmoke, Cutlass right, RescueAxe left; shots g20_*.png in C:\Modding\work\s2s\fp_dual_game_shots.
+- **verified** (g20_fists.png): the left fist is the mirror of the right: fingers round the handle, the back of the
+  glove outward (game 19: rolled ~160 deg, the handle across the outside of the fingers).
+- **verified** (g20_drawn_before_attack.png, g20_after_15s_30s.png): 4 s after the draw, before any attack, the Dual
+  idle plays; it stays at 15 s and 30 s standing (no fall back to Starfield's one-handed pose). Which of relaxed_idle /
+  idle_flavor* game 19 showed is still not known (both are replaced now).
+- **verified** (g20_attacks.png): the attacks as in game 19, back to the Dual idle.
+- **verified** (g20_sheathe_draw.png): holding R sheathes (a tap of R does not, it is WeaponReadyReload); the draw plays
+  Skyrim's 1hm_equip (the right hand draws the cutlass across, the axe rises in the left fist below the screen), then
+  the Dual idle.
+- Still vanilla: walk / run / sneak, unequip, block reactions, look up/down (pitch) clips.
