@@ -1739,3 +1739,12 @@ RescueAxe left; combo and power attack filmed.
   idle unchanged to the eye. **unresolved**: the end of the left swing still flicks the axe up and back (3210 ms) and
   then lays it across a twisted wrist (3266 ms), as in game 26. Offline Skyrim's own left wrist bends 80-95 deg and
   rolls up to -83 there; ours bends to the 85 cap.
+- Owner after game 27 (two crops of the left swing: mid swing the axe lies flat in a straight grip; ~55 ms later the
+  hand has rolled over, palm toward the camera, axe head up behind the fist). **verified** offline: our left hand's
+  turn, seen from the camera, stays within 3-22 deg of Skyrim's own left hand through the whole swing (calibrated on
+  dw1hm1hmidle; f12-13, the crop: 17, 14), so the roll-over is Skyrim's own motion (its hand turns 61 deg in one frame
+  at f9-10 and rolls to -83 deg on the forearm). Also **verified**: Skyrim's 1st-person clips hold the Shield node in
+  the left hand at a fixed turn per clip, not animated within a clip: 0 deg (about the blade) against the dual idle in
+  dw1hm1hmidle and dw1hm1hm_powerattack, 180 in dw1hm1hm_attackright and dw_sprintforwardsword, 159 in
+  1hm_attackright, dw1hm1hmblockidle and 1hm_equip (the right Weapon node: 0 or 21). Our left weapon stays pinned at the
+  idle's grip and takes the roll nearer Skyrim's hand, so it never spins in the fist between clips.
