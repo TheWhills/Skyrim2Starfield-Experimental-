@@ -252,6 +252,18 @@ static void spell_weapon_attack_button() {
     CHECK(!a.on_button(false, true));          // the late release is not taken twice
 }
 
+static void spell_buttons_per_hand() {
+    CHECK(spell_button_hand("PrimaryAttack", false, false) == 1);     // the attack button: the right hand
+    CHECK(spell_button_hand("", true, false) == 1);                   // left mouse without a user event
+    CHECK(spell_button_hand("SecondaryAttack", false, false) == 0);   // aim / block: the left hand
+    CHECK(spell_button_hand("", false, true) == 0);                   // right mouse
+    CHECK(spell_button_hand("Jump", false, false) == -1);
+    // the left hand's cast launches from its own node: LMag in third person, the caster's view node in first
+    CHECK(hand_launch(true, 0, false) == HandLaunch::ThirdPersonNode);
+    CHECK(hand_launch(true, 0, true) == HandLaunch::ViewNode);
+    CHECK(std::string(hand_magic_node(0)) == "NPC L MagicNode [LMag]");
+}
+
 static void spell_weapon_stays_ready() {
     SpellReadyKeeper k;
     CHECK(!k.step(false, 0, 1.0));             // not drawn: the game's own mood
@@ -331,6 +343,7 @@ int main() {
     animated_tap_and_concentration();
     cancelled_by_menu();
     spell_weapon_attack_button();
+    spell_buttons_per_hand();
     spell_weapon_stays_ready();
     magic_node_looked_up_again();
     launch_side_in_body_frame();

@@ -1349,3 +1349,14 @@ person, spell weapon 1200083A drawn; four held casts (2.5 s) each after a short 
 - Seen, not this task's: a short tap (0.12 s) also casts (Charge, then Release before Ready; the game fires); the
   left hand shows only its fingers low on the left in the stance (left hand not built yet); no hand glow while
   charging (the spell has no hand effect).
+
+## 2026-12-10 Left hand: built through the native left-hand weapon path (not run in game yet)
+Owner: "Can we try the left hand now, we're probably have to take how we added left handed weapons to achieve it".
+Branch claude/left-hand-casting (from claude/fp-cast-anims-7f830e 4ed27d21). docs/magic/README.md "Left hand".
+- **verified** (installed S2SStances.esm, read back): the right spell weapon's ETYP is BothHands (00013F45, the
+  Cutlass's), so the left copy needs its own slot; it gets LeftHand as the native left blade's records do.
+- **verified** (rebuilt S2SStances.esm against the installed one): only additions (S2S_AnimMagicLeft 01000839,
+  S2S_SpellWeaponLeft 0100083B, S2S_TestSpellLeft 0100083D, 785 -> 795 race entries, the old ones in order).
+- **supported hypothesis**: the drawn set follows the right-hand weapon's keywords only, so the left rows may go
+  unused; the casting states (S2S_MLh_*) are found through the fragment whatever the stance.
+- Unresolved: everything in game (equip, button, cast moves, launch from LMag, first person).

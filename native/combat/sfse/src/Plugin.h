@@ -72,8 +72,9 @@ struct Settings {
     bool cast_animations = true;                    // the casting moves (S2S_Cast<Hand><Cue> events, scripts/magic/cast_pack.py)
     float cast_charge_time = 0.5f;                  // seconds of charge move before the ready move
     float cast_fire_timeout = 0.4f;                 // seconds the release waits for the clip's SpellFire before firing
-    bool spell_attack = true;                       // the attack button casts (right hand) while the spell weapon is drawn
-    std::string spell_keyword = "S2S_AnimMagicRight";   // the right-hand spell weapon's keyword (S2SStances.esm)
+    bool spell_attack = true;                       // a drawn spell weapon's button casts with its hand
+    // the spell weapons' keywords (S2SStances.esm), left and right: GetEquippedWeapon(1) / (0) carrying it
+    std::string spell_keyword[2] = {"S2S_AnimMagicLeft", "S2S_AnimMagicRight"};
 };
 
 class Plugin {
@@ -93,13 +94,17 @@ public:
     // true: a press of `key` now must not reach the game's own controls (Controller::hides_power_press), in gameplay only
     bool HidesPowerPress(std::uint32_t key);
     std::uint32_t PowerKey() const { return controller_.config().power_key; }
-    // The spell weapon's attack button (PrimaryAttack): while the spell weapon is drawn the game's controls must not
-    // see it (Hooks.cpp ControlsInput; game test 2026-12-10: with only the UI-side answer the press punched).
-    bool IsSpellAttackButton(std::uint32_t key, std::string_view user_event) const {
-        return settings_.enabled && settings_.cast_probe && settings_.spell_attack && !settings_.spell_keyword.empty() &&
-               (user_event == "PrimaryAttack" || key == combat::key_from_mouse(0));
+    // A spell weapon's button (combat::spell_button_hand: PrimaryAttack the right hand's, SecondaryAttack the left
+    // hand's): the hand, or -1. While that hand's spell weapon is drawn the game's controls must not see it (Hooks.cpp
+    // ControlsInput; game test 2026-12-10: with only the UI-side answer the press punched).
+    int SpellButtonHand(std::uint32_t key, std::string_view user_event) const {
+        if (!settings_.enabled || !settings_.cast_probe || !settings_.spell_attack) return -1;
+        const int h = combat::spell_button_hand(user_event, key == combat::key_from_mouse(0),
+                                                key == combat::key_from_mouse(1));
+        return h >= 0 && !settings_.spell_keyword[h].empty() ? h : -1;
     }
-    bool SpellWeaponDrawn() const { return spell_weapon_.load() == 1 && weapon_drawn_.load() == 1; }
+    bool SpellWeaponDrawn(int hand) const { return spell_weapon_[hand].load() == 1 && weapon_drawn_.load() == 1; }
+    bool AnySpellWeaponDrawn() const { return SpellWeaponDrawn(0) || SpellWeaponDrawn(1); }
     void NoteHiddenKey();                   // logged (first iLogCommands): an event kept from the game's controls
     void OnStick(float x, float y);
     void OnAnimEvent(std::string_view tag, std::string_view payload);
@@ -137,12 +142,13 @@ private:
     std::atomic_bool cast_cut_{false};                   // a blocking menu opened: held cast keys count as let go
     combat::SpellReadyKeeper spell_ready_;               // the drawn spell weapon stays in the Ready mood
     int spell_ready_logs_ = 0;
-    combat::SpellAttack spell_attack_;                   // the attack button as the right hand's cast key (lock_)
-    std::atomic_int spell_weapon_{-1};                   // the right hand holds the spell weapon (-1 not known yet)
+    combat::SpellAttack spell_attack_[2];                // each hand's spell weapon button as its cast key (lock_)
+    std::atomic_int spell_weapon_[2] = {-1, -1};         // the hand holds its spell weapon (-1 not known yet)
+    std::atomic_bool left_spell_{false};                 // the native left weapon asked for is the left spell weapon
     std::atomic_int weapon_drawn_{-1};                   // weaponDraw / weaponSheathe, or Papyrus IsWeaponDrawn
     std::atomic_bool spell_changed_{false};
     double spell_poll_at_ = 0.0;
-    bool spell_missing_logged_ = false;
+    bool spell_missing_logged_[2] = {false, false};
     std::atomic_bool cast_pressed_{false};               // a cast key went down: the spell slots go to the log
     int cast_state_[2] = {-2, -2};
     std::string cast_why_[2];

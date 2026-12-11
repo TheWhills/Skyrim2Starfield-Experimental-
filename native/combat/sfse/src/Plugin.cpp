@@ -169,7 +169,8 @@ void Plugin::LoadSettings(const std::string& ini_path) {
     cast_float("fcastfiretimeout", settings_.cast_fire_timeout);
     settings_.cast_animations = to_int(cast, "bcastanimations", 1) != 0;
     settings_.spell_attack = to_int(cast, "bspellweaponattack", 1) != 0;
-    if (auto it = cast.find("sspellweaponkeyword"); it != cast.end()) settings_.spell_keyword = it->second;
+    if (auto it = cast.find("sspellweaponkeyword"); it != cast.end()) settings_.spell_keyword[1] = it->second;
+    if (auto it = cast.find("sspellweaponkeywordleft"); it != cast.end()) settings_.spell_keyword[0] = it->second;
     for (auto& h : hands_) h.set_animation(settings_.cast_animations, settings_.cast_charge_time, settings_.cast_fire_timeout);
     if (settings_.cast_probe)
         REX::INFO("casting probe: keys left {} right {}, spells left {:08X} right {:08X} (0 = the hand's own), skip checks {}, hand actions {}, body turn rate {}, moves {} (charge {} s, fire wait {} s)",
@@ -178,9 +179,11 @@ void Plugin::LoadSettings(const std::string& ini_path) {
                   settings_.cast_turn_rate, settings_.cast_animations ? "on" : "off", settings_.cast_charge_time,
                   settings_.cast_fire_timeout);
     if (settings_.cast_probe)
-        REX::INFO("spell weapon: the attack button casts with the right hand while a weapon with {} is drawn ({})",
-                  settings_.spell_keyword.empty() ? "(none)" : settings_.spell_keyword,
-                  settings_.spell_attack && !settings_.spell_keyword.empty() ? "on" : "off");
+        REX::INFO("spell weapons ({}): the attack button casts with the right hand while a right weapon with {} is "
+                  "drawn, the aim / block button with the left hand while a left weapon with {} is",
+                  settings_.spell_attack ? "on" : "off",
+                  settings_.spell_keyword[1].empty() ? "(none)" : settings_.spell_keyword[1],
+                  settings_.spell_keyword[0].empty() ? "(none)" : settings_.spell_keyword[0]);
 
     const auto lk = combat::ini_section(ini, "Lock");
     LockSettings ls;
@@ -245,7 +248,7 @@ void Plugin::NoteHiddenKey() {
     if (ClashActive()) return;                    // a clash holds back attack / block / movement: logged by S2SClash
     if (logged_hidden_ < settings_.log_commands) {
         ++logged_hidden_;
-        REX::INFO("{}", SpellWeaponDrawn() ? "spell weapon's attack button kept from the game's controls (it casts)"
+        REX::INFO("{}", AnySpellWeaponDrawn() ? "spell weapon's button kept from the game's controls (it casts)"
                                            : "power attack key kept from the game's controls (combo power attack sent "
                                              "by the plugin)");
     }
@@ -262,7 +265,8 @@ bool Plugin::OnButton(std::uint32_t key, bool down, std::string_view user_event,
     // The block key (the game's SecondaryAttack: right mouse with a melee weapon): the timed-block window starts on its
     // press. The graph's own block variables come later (iWantBlock stayed 0 for the player in the owner's run: it is
     // the AI's "block without an event" switch) or not at all.
-    if (user_event == "SecondaryAttack" || key == combat::key_from_mouse(1)) {
+    // (not while the left spell weapon is drawn: the button casts with the left hand)
+    if ((user_event == "SecondaryAttack" || key == combat::key_from_mouse(1)) && !SpellWeaponDrawn(0)) {
         if (down && !block_key_) block_key_at_ = game::Now();
         block_key_ = down;
     }
@@ -297,18 +301,18 @@ bool Plugin::OnButton(std::uint32_t key, bool down, std::string_view user_event,
             return settings_.cast_hide_keys;
         }
     }
-    // The spell weapon (S2S_SpellWeaponRight, scripts/armor/stance_plugin.py MAGIC_HANDS): drawn, the attack button
-    // (PrimaryAttack: left mouse, right trigger) is the right hand's cast key, kept from the game's punch.
-    if (settings_.cast_probe && settings_.spell_attack && !settings_.spell_keyword.empty() &&
-        (user_event == "PrimaryAttack" || key == combat::key_from_mouse(0))) {
+    // The spell weapons (S2S_SpellWeapon<Hand>, scripts/armor/stance_plugin.py MAGIC_HANDS): drawn, the hand's button
+    // (combat::spell_button_hand: the attack button the right hand's, aim / block the left hand's) is its cast key,
+    // kept from the game's punch / block.
+    if (const int h = SpellButtonHand(key, user_event); h >= 0) {
         bool mine, holding;
         {
             std::scoped_lock l(lock_);
-            mine = spell_attack_.on_button(down, spell_weapon_.load() == 1 && weapon_drawn_.load() == 1);
-            holding = spell_attack_.held();
+            mine = spell_attack_[h].on_button(down, SpellWeaponDrawn(h));
+            holding = spell_attack_[h].held();
         }
         if (mine) {
-            cast_held_[1] = holding;
+            cast_held_[h] = holding;
             if (down) cast_pressed_ = true;
             return true;
         }
@@ -327,7 +331,10 @@ bool Plugin::OnButton(std::uint32_t key, bool down, std::string_view user_event,
             // the dual stance first (its re-equip of the right weapon), the left equip after it (owner's runs
             // 2026-11-24: the stance re-equip after the left equip rebuilt both models, once swapped between the hands)
             left_wanted_ = true;
-            const bool stance_first = settings_.left_copy_dual && dual_applied_ != 1;
+            // a left spell weapon (S2S_SpellWeaponLeft) is no blade: no dual stance for it
+            left_spell_ = !settings_.spell_keyword[0].empty() &&
+                          game::WeaponHasKeyword(settings_.left_equip_weapon, settings_.spell_keyword[0]);
+            const bool stance_first = settings_.left_copy_dual && dual_applied_ != 1 && !left_spell_.load();
             left_equip_due_ = game::Now() + (stance_first ? 1.2 : 0.0);
             REX::INFO("left equip: asked{}", stance_first ? " (dual stance first, the equip in 1.2 s)" : "");
         } else {
@@ -547,6 +554,7 @@ void Plugin::StartLeftEquip() {
                 return;
             }
             // fists in the right hand (000001F4, also a WEAP record): no right weapon, its record left alone
+            left_spell_ = !settings_.spell_keyword[0].empty() && game::WeaponHasKeyword(id, settings_.spell_keyword[0]);
             const auto r = game::LeftEquip(id, right_id == 0x1F4u ? 0u : right_id, either);
             REX::INFO("left equip: {}", r);
             // the same weapon in both hands gets no left model from the game (owner's runs 2026-11-24: two
@@ -613,27 +621,30 @@ void Plugin::Tick() {
         if (c->wants_ghost()) invulnerable = true;
     }
     if (settings_.cast_probe) TickCasting(now);
-    // The spell weapon: does the right hand hold it? Asked every 0.5 s (Papyrus GetEquippedWeapon + HasKeyword); when it
-    // comes on, whether it is drawn (after that the draw / sheathe events keep weapon_drawn_).
-    if (settings_.cast_probe && settings_.spell_attack && !settings_.spell_keyword.empty() && now >= spell_poll_at_) {
+    // The spell weapons: does each hand hold its own? Asked every 0.5 s (Papyrus GetEquippedWeapon(1) left, (0) right,
+    // + HasKeyword); when one comes on, whether it is drawn (after that the draw / sheathe events keep weapon_drawn_).
+    if (settings_.cast_probe && settings_.spell_attack && now >= spell_poll_at_) {
         spell_poll_at_ = now + 0.5;
         auto* player = game::Player();
         if (player && player->parentCell && !menus_.blocked()) {
-            const bool sent = game::EquippedWeaponHasKeyword(settings_.spell_keyword, [this](bool has) {
-                const int v = has ? 1 : 0;
-                if (spell_weapon_.exchange(v) != v) spell_changed_ = true;
-            });
-            if (!sent && !spell_missing_logged_) {
-                spell_missing_logged_ = true;
-                CastLog(std::format("spell weapon: keyword {} not found (S2SStances.esm without spell weapons?): the "
-                                    "attack button stays the game's", settings_.spell_keyword));
+            for (int h = 0; h < 2; ++h) {
+                if (settings_.spell_keyword[h].empty()) continue;
+                const bool sent = game::EquippedWeaponHasKeyword(settings_.spell_keyword[h], [this, h](bool has) {
+                    const int v = has ? 1 : 0;
+                    if (spell_weapon_[h].exchange(v) != v) spell_changed_ = true;
+                }, h == 0 ? 1 : 0);
+                if (!sent && !spell_missing_logged_[h]) {
+                    spell_missing_logged_[h] = true;
+                    CastLog(std::format("spell weapon: keyword {} not found (S2SStances.esm without the {} hand's spell "
+                                        "weapon?): its button stays the game's", settings_.spell_keyword[h],
+                                        h ? "right" : "left"));
+                }
             }
         }
     }
-    // Drawn, the spell weapon stays in Skyrim's magic-ready stance: Starfield would relax the unarmed set (Relaxed_
+    // Drawn, a spell weapon stays in Skyrim's magic-ready stance: Starfield would relax the unarmed set (Relaxed_
     // clips, arms down) after a while; the Relaxed_ clips stay vanilla for the sheathed weapon.
-    if (settings_.cast_probe && settings_.spell_attack && spell_weapon_.load() == 1 && weapon_drawn_.load() == 1 &&
-        !menus_.blocked()) {
+    if (settings_.cast_probe && settings_.spell_attack && AnySpellWeaponDrawn() && !menus_.blocked()) {
         int mood = -1;
         if (game::GraphInt("iSyncRelaxReadySneak", mood) && spell_ready_.step(true, mood, now)) {
             const bool taken = game::SendEvent("ReadyStart");
@@ -645,10 +656,11 @@ void Plugin::Tick() {
         }
     }
     if (spell_changed_.exchange(false)) {
-        const bool on = spell_weapon_.load() == 1;
-        if (on) game::IsWeaponDrawn([this](bool d) { weapon_drawn_ = d ? 1 : 0; });
-        CastLog(on ? "spell weapon: in the right hand (drawn, the attack button casts with it)"
-                   : "spell weapon: not in the right hand");
+        const bool l = spell_weapon_[0].load() == 1, r = spell_weapon_[1].load() == 1;
+        if (l || r) game::IsWeaponDrawn([this](bool d) { weapon_drawn_ = d ? 1 : 0; });
+        CastLog(std::format("spell weapons: right hand {}, left hand {}",
+                            r ? "holds one (the attack button casts with it)" : "none",
+                            l ? "holds one (the aim / block button casts with it)" : "none"));
     }
     // Dual wield: is the left blade (sDualWornKeyword) worn? Asked every 0.5 s; a change switches the stance group
     // (the controller), the moveset following on the re-equip. The blade put away while sheathed counts as worn.
@@ -741,7 +753,8 @@ void Plugin::Tick() {
         std::scoped_lock l(lock_);
         copy_on = left_copy_.attached();
     }
-    copy_on = copy_on || (settings_.left_copy_dual && left_wanted_.load());     // a native left weapon too (asked)
+    // a native left weapon too (asked), unless it is the left spell weapon
+    copy_on = copy_on || (settings_.left_copy_dual && left_wanted_.load() && !left_spell_.load());
     // the game's own left model onto L_Wrist at the grip (bLeftEquipGrip), and let go of again
     if (settings_.left_equip_grip && (left_equipped_.load() || left_follow_holding_)) {
         const auto r = game::LeftWeaponFollow(left_equipped_.load(), left_copy_turn_now_, settings_.left_copy_rotation);
@@ -1067,7 +1080,7 @@ void Plugin::TickCasting(double now) {
                                 hand_name[i]));
         }
         std::scoped_lock l(lock_);
-        spell_attack_.cut();
+        for (auto& a : spell_attack_) a.cut();
     }
     if (cast_pressed_.exchange(false) && cast_dumps_ < 20) {
         ++cast_dumps_;
