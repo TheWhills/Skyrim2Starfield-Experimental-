@@ -1935,5 +1935,10 @@ the left copied". Decision: docs/ai/decisions.md 2026-12-11.
   "right"; the fists then stay 16-32 cm apart. Power_A "both" (a symmetric double strike) keeps the blades 18 cm apart.
   Blades pass close (1-4 cm, one frame) in MeleeAttack_A/B, MeleeAttackSprint, MeleeAttackPower_B, MeleeBlock_Idle
   (crossed guard).
-- DLL dll4 (C:\Modding\work\s2s\fp_dual_stage\dll4) built with xmake; the CMake native tests not run (no CMake
-  here); tests/test_left_copy_grip.py checks the constant against LEFT_GRIP_FP. **unresolved**: in game.
+- DLL dll4 (C:\Modding\work\s2s\fp_dual_stage\dll4) built with xmake; tests/test_left_copy_grip.py checks the
+  constant against LEFT_GRIP_FP. **unresolved**: in game.
+- **Correction** (the casting session, same day): CMake is here - Visual Studio 2022's own (Common7\IDE\
+  CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe). All 9 native test programs built and passed with it,
+  test_left_copy (the 1st-person pin leaves the left spell weapon alone: follow_call decides before FollowOnto, the
+  grip only changes what a pinned model gets) and test_hand_cast included, plus a new check that
+  left_grip_first_person() is a rotation ~175 deg from left_grip().

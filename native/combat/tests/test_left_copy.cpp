@@ -136,6 +136,24 @@ static void grip_is_a_rotation() {
     CHECK(near(g.t[0], 0.068f) && near(g.t[1], -0.011f) && near(g.t[2], -0.038f) && g.s == 1.0f);
 }
 
+// The first-person grip (Starfield's right-hand sword grip mirrored, owner 2026-12-11) is a rotation too, a separate
+// constant: the third-person grip stays left_grip().
+static void first_person_grip_is_a_rotation_and_its_own() {
+    const auto g = left_grip_first_person();
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            float dot = 0;
+            for (int k = 0; k < 3; ++k) dot += g.r[i][k] * g.r[j][k];
+            CHECK(std::fabs(dot - (i == j ? 1.0f : 0.0f)) < 2e-3f);
+        }
+    CHECK(near(g.t[0], 0.0714f) && near(g.t[1], -0.0186f) && near(g.t[2], -0.0248f) && g.s == 1.0f);
+    const auto o = left_grip();
+    float trace = 0;                                          // the turn between the two grips: ~175 deg
+    for (int i = 0; i < 3; ++i)
+        for (int k = 0; k < 3; ++k) trace += g.r[i][k] * o.r[i][k];
+    CHECK(trace < -0.9f);
+}
+
 static void copy_names() {
     CHECK(copy_node_name("Weapon") == "S2SL_Weapon");
     CHECK(copy_node_name("ProjectileNode") == "S2SL_ProjectileNode");
@@ -226,6 +244,7 @@ int main() {
     names_and_model_pick();
     turns_and_angles();
     grip_is_a_rotation();
+    first_person_grip_is_a_rotation_and_its_own();
     copy_names();
     form_ids();
     follow_steps();
