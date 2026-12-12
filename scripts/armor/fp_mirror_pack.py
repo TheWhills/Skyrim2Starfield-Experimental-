@@ -71,14 +71,20 @@ def hit_reaction(afx: bytes, value: int) -> bytes:
     return re.sub(rb"HitReactionTransferVariable=\d+", b"HitReactionTransferVariable=%d" % value, afx)
 
 
+def attack_timing(rig, lt, lq, side):
+    """The attacking hand's strike frame and the frame it comes back into the view, for leave_frame."""
+    strike = P.strike_frame(rig, lt, lq, side)
+    return {"strike": strike, "back": None if strike is None else P.back_frame(rig, lt, lq, side, strike)}
+
+
 def compose(rig, lt, lq, way, idle, idle_mirrored):
     """The slot's pose from Starfield's clip (lt, lq) per `way` (see the module text). idle / idle_mirrored: (t, q) of
     Starfield's idle and of its mirror, whose first frame the still hand holds."""
     if way == "right":
-        return P.leave_frame(rig, lt, lq, *idle_mirrored, side="L")
+        return P.leave_frame(rig, lt, lq, *idle_mirrored, side="L", **attack_timing(rig, lt, lq, "R"))
     if way == "left":
         mt, mq = P.mirror_pose(rig, lt, lq)
-        return P.leave_frame(rig, mt, mq, *idle, side="R")
+        return P.leave_frame(rig, mt, mq, *idle, side="R", **attack_timing(rig, mt, mq, "L"))
     if way == "both":
         mt, mq = P.mirror_pose(rig, lt, lq)
         return P.take_side(rig, lt, lq, mt, mq, side="L")

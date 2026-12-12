@@ -157,6 +157,55 @@ class LeaveFrame(unittest.TestCase):
         np.testing.assert_allclose(np.abs(np.sum(np.array(grip) * self.xq(15), axis=1)), 1.0, atol=1e-6)
         self.assertGreater(k, 0)
 
+    def test_skyrim_timing_leaves_before_the_strike_and_is_back_before_the_other_hand(self):
+        sf = self.rig()
+        F = 30
+        lt = np.repeat(sf.t[None], F, axis=0)
+        lq = np.repeat(sf.q[None], F, axis=0)
+        c = sf.index["L_Clavicle"]
+        swing = [0] * 14 + [-40, -110, -110, -110, -110, -110, -110, -110, -110, -110, -40] + [0] * 5
+        lq[:, c] = [self.xq(d) for d in swing]                                   # the clip's arm: out 15-23
+        own = ~P.on_screen(sf, lt, lq, "L_Wrist")
+        ot, oq = P.leave_frame(sf, lt, lq, lt[:1], lq[:1], "L", ramp=2, strike=10, back=24)
+        out = ~P.on_screen(sf, ot, oq, "L_Wrist")
+        self.assertTrue(out[8:21].all())                                         # out 2 frames before the strike
+        self.assertFalse(out[:6].any())
+        self.assertFalse(out[23:].any())                                         # back in view before frame 24
+        self.assertTrue(own[15:24].all() and not own[8:14].any())                # where the clip's own arm was not
+        ot2, oq2 = P.leave_frame(sf, lt, lq, lt[:1], lq[:1], "L", ramp=2)
+        out2 = ~P.on_screen(sf, ot2, oq2, "L_Wrist")
+        self.assertFalse(out2[8:11].any())                                       # without: only with the clip's arm
+
+    def test_hide_turn_takes_the_blade_out_of_view_too(self):
+        sf = self.rig()
+        c, w, wl = sf.index["L_Clavicle"], sf.index["L_Wrist"], sf.index["WeaponLeft"]
+        t1 = sf.t[None].copy()
+        q1 = sf.q[None].copy()
+        q1[0, c] = self.xq(-60)                          # the wrist below the view ...
+        fq = sf.q[None].copy()
+        fq[0, wl] = self.xq(60)                          # ... the blade held pointing up, its tip in the view
+        e = P.hide_turn(sf, t1, q1, t1, fq, "L", blade=0.7)
+        self.assertGreater(abs(e[3]), np.cos(np.radians(120) / 2))   # a turn, at most 120 deg
+        self.assertLess(abs(e[3]), 1.0 - 1e-9)
+        q2 = q1.copy()
+        q2[0, w] = R.qmul(q2[0, w], e)
+        tt, qq = P.free_arm(sf, t1, q2, t1, fq, "L")
+        wt, wq = sf.fk(tt, qq)
+        pc, tc = P.camera_space(sf, wt, wq)
+        tip = pc[0, wl] + R.qrot(R.qinv(tc[0]), R.qrot(wq[0, wl], np.array([0, 0, 1.0]))) * 0.7
+        px, d, _f = P.project(tip, 1920, 1080)
+        self.assertTrue(d <= 0 or not (0 <= px[0] <= 1920 and 0 <= px[1] <= 1080))
+        np.testing.assert_allclose(P.hide_turn(sf, t1, q1, t1, sf.q[None], "L", blade=0.01), [0, 0, 0, 1])
+
+    def test_strike_and_back_frames(self):
+        sf = self.rig()
+        lt = np.repeat(sf.t[None], 12, axis=0)
+        lq = np.repeat(sf.q[None], 12, axis=0)
+        lq[:, sf.index["L_Clavicle"]] = [self.xq(d) for d in [0, -1, -2, -3, -4, -60, -110, -110, -110, -60, 0, 0]]
+        self.assertEqual(P.strike_frame(sf, lt, lq, "L"), 5)
+        self.assertEqual(P.back_frame(sf, lt, lq, "L", 5), 10)
+        self.assertIsNone(P.strike_frame(sf, lt[:, :], np.repeat(sf.q[None], 12, axis=0), "L"))
+
     def test_an_arm_that_stays_in_view_is_held(self):
         sf = self.rig()
         lt = np.repeat(sf.t[None], 4, axis=0)

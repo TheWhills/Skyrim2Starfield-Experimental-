@@ -178,14 +178,87 @@ def on_screen(sf, lt, lq, bone, w=1920, h=1080):
     return (d > 0) & (px[:, 0] >= 0) & (px[:, 0] <= w) & (px[:, 1] >= 0) & (px[:, 1] <= h)
 
 
-def leave_frame(sf, lt, lq, ft, fq, side="L", ramp=4):
+def strike_frame(sf, lt, lq, side="R", min_speed=0.10):
+    """The first frame of side's strike: the wrist at half its top speed or more (metres a frame); None when the wrist
+    never moves min_speed a frame (no strike, e.g. the draw)."""
+    wt, _wq = sf.fk(lt, lq)
+    v = np.r_[0.0, np.linalg.norm(np.diff(wt[:, sf.index[side + "_Wrist"]], axis=0), axis=1)]
+    if v.max() < min_speed:
+        return None
+    return int(np.argmax(v >= 0.5 * v.max()))
+
+
+def back_frame(sf, lt, lq, side="R", after=0):
+    """The frame side's wrist comes back into the view after `after` (it having left it), or None."""
+    on = on_screen(sf, lt, lq, side + "_Wrist")
+    gone = False
+    for f in range(after, len(on)):
+        if not on[f]:
+            gone = True
+        elif gone:
+            return f
+    return None
+
+
+def _axis_q(axis, deg):
+    a = np.radians(deg) / 2
+    v = np.zeros(4)
+    v[axis], v[3] = np.sin(a), np.cos(a)
+    return v
+
+
+def hide_turn(sf, t1, q1, ft, fq, side, blade=0.70, margin=0.05, step=15, limit=90):
+    """The smallest extra turn of side's wrist (a local quaternion) that takes the wrist and the held blade (`blade`
+    metres along the weapon node's z) out of the view, in the one-frame pose (t1, q1); identity if already out or if
+    no turn up to `limit` degrees per axis does it. Starfield's free hand is empty, so its out-of-view pose can leave a
+    held blade showing (game 33: the cutlass tip at the bottom edge)."""
+    low = {x.lower(): k for k, x in enumerate(sf.names)}
+    w, wr = low["weapon" if side == "R" else "weaponleft"], sf.index[side + "_Wrist"]
+
+    def outness(tq):
+        tt, qq = free_arm(sf, t1, tq, ft, fq, side)
+        wt, wq = sf.fk(tt, qq)
+        pc, tc = camera_space(sf, wt, wq)
+        ax = R.qrot(R.qinv(tc[0]), R.qrot(wq[0, w], np.array([0.0, 0.0, 1.0])))
+        o = []
+        for pt in (pc[0, wr], pc[0, w] + ax * blade, pc[0, w] + ax * blade * 0.5):
+            px, d, _f = project(pt, 2.0, 2.0)
+            o.append(float(np.abs(px - 1.0).max() - 1.0) if d > 0 else 9.0)
+        return min(o)
+
+    ident = np.array([0.0, 0.0, 0.0, 1.0])
+    if outness(q1) > margin:
+        return ident
+    best = None
+    angles = range(-limit, limit + 1, step)
+    for ax_ in angles:
+        for ay in angles:
+            for az in angles:
+                e = R.qmul(R.qmul(_axis_q(0, ax_), _axis_q(1, ay)), _axis_q(2, az))
+                ang = 2 * np.degrees(np.arccos(min(1.0, abs(e[3]))))
+                if best is not None and ang >= best[0]:
+                    continue
+                tq = q1.copy()
+                tq[0, wr] = R.qmul(tq[0, wr], e)
+                if outness(tq) > margin:
+                    best = (ang, e)
+    return ident if best is None else best[1]
+
+
+def leave_frame(sf, lt, lq, ft, fq, side="L", ramp=4, strike=None, back=None, blade=0.70):
     """side's arm holds the pose (ft, fq) at its first frame, and leaves the view when the clip's own arm on that side
     does (owner 2026-12-11: "copy how the other arm leaves the frame"): over `ramp` frames it eases to the clip's
     farthest-out pose of that stretch, holds it while the clip's arm is out, and eases back. Following the clip's arm
     frame by frame instead swung the held weapon through the other blade's path (1 cm in MeleeAttack_A/C, frame 16);
     straight to the farthest-out pose the blades stay 7 cm or more apart while on screen. Starfield's free hand
     also crosses to the middle before it goes; with a weapon in it the blades met there, so that part is left out.
-    The fingers keep the fist and the weapon stays in it throughout."""
+    The fingers keep the fist and the weapon stays in it throughout.
+    strike (frame of the other hand's strike, strike_frame): the stretch around it starts early enough that the arm is
+    out `ramp` frames before the strike, so it goes during the wind-up, as Skyrim's free hand does (owner 2026-12-11:
+    "Yes" to Skyrim's timing); Starfield's own free hand only goes with the strike. back (the frame the other hand
+    comes back into the view, back_frame): this arm is back in view a few frames before it, as in Skyrim (not when the
+    other hand only shows mid-attack, as in MeleeAttackPower_B). While out, the wrist takes the smallest turn that
+    hides the held blade too (hide_turn; ~33 deg in MeleeAttack_A/C), eased in and out with the arm."""
     free_t, free_q = free_arm(sf, lt, lq, ft, fq, side)
     held_t, held_q = hold_side(sf, lt, lq, ft, fq, side)
     out = ~on_screen(sf, free_t, free_q, side + "_Wrist")
@@ -208,9 +281,20 @@ def leave_frame(sf, lt, lq, ft, fq, side="L", ramp=4):
     pc_, _tc = camera_space(sf, wt_, wq_)
     px_, d_, _f = project(pc_[:, sf.index[side + "_Wrist"]], 2.0, 2.0)
     far = np.where(d_ > 0, np.abs(px_ - 1.0).max(axis=1), 1e9)
-    for a, b in runs:
-        k = a + int(np.argmax(far[a:b + 1]))                     # straight to the farthest-out pose, held
-        free_t[a:b + 1], free_q[a:b + 1] = free_t[k], free_q[k]
+    pose = [a + int(np.argmax(far[a:b + 1])) for a, b in runs]   # the farthest-out pose of each stretch
+    if strike is not None:
+        for n, (a, b) in enumerate(runs):
+            if b >= strike:
+                a = max(0, min(a, strike - ramp))
+                if back is not None and back > b - ramp and back - 2 * ramp > strike:
+                    b = min(b, back - 2 * ramp)                  # back in view a few frames before the other hand
+                runs[n] = (a, b)
+                break
+    wr = sf.index[side + "_Wrist"]
+    for (a, b), k in zip(runs, pose):
+        free_t[a:b + 1], free_q[a:b + 1] = free_t[k].copy(), free_q[k].copy()   # straight there, held
+        e = hide_turn(sf, free_t[k:k + 1], free_q[k:k + 1], ft, fq, side, blade)
+        free_q[a:b + 1, wr] = R.qmul(free_q[a:b + 1, wr], np.broadcast_to(e, (b + 1 - a, 4)))
         weight[a:b + 1] = 1.0
         for k in range(1, ramp + 1):
             x = 1.0 - k / (ramp + 1)

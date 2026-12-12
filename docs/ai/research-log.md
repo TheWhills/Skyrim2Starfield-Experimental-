@@ -1970,3 +1970,19 @@ player.unequipall, Cutlass right, RescueAxe left (`/`), first person; the combo 
 - unresolved, seen: while the right arm is out, the cutlass's tip shows as a thin sliver at the bottom edge
   (3004-3541 ms); the held arm's farthest-out pose leaves the long blade pointing up.
 - Log: the attacks' preHitFrame / HitFrame fired twice; the third click started no third attack (as in games 26-32).
+
+## 2026-12-11 First-person dual: the free arm on Skyrim's timing, its blade hidden while out (clips19)
+Owner asked when Skyrim's other hand moves, then "Yes" to its timing.
+- **verified** (Skyrim footage sky_fp/RR_*, L_*; clip dw1hm1hm_attackright): Skyrim's free hand goes during the
+  wind-up (clip frames 8-12 of 39, the strike 9-13), is out of view when the strike lands, and comes back after the
+  attack ahead of the attacking hand (the free weapon first). Starfield's own free hand only goes with the strike
+  (sword A: the strike frames 15-17, the free hand out 15-28).
+- leave_frame(strike, back): out `ramp` (4) frames before the strike (strike_frame: the attacking wrist at half its
+  top speed), back in view a few frames before the attacking hand returns (back_frame), not for an attacking hand
+  that only shows mid-attack (MeleeAttackPower_B). Preview: sword A free arm out 7-29, back 30, the attacking hand
+  33; C out 9-29 / 30 / 33; Power_B out 5-48 / 49 / 53.
+- **verified** (preview): no frame of Starfield's free arm in sword A/C takes a held blade out of view (its hand is
+  empty); with the early exit the cutlass showed at the bottom for frames 8-29. hide_turn: the smallest wrist turn
+  that takes the wrist and a 0.7 m blade out of the view, applied while out and eased with the arm (33 deg in A/C).
+  Blades 9-16 cm apart while either shows. Rebuilt the 7 "right"/"left" slots (clips19, read back within 0.3 mm).
+  **unresolved**: in game.
