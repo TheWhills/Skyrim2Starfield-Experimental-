@@ -27,6 +27,28 @@ class LeftCopyGripTests(unittest.TestCase):
         for got, want in zip(nums[9:], trans):
             self.assertAlmostEqual(got, want, places=5)
 
+    def test_first_person_constant_matches_skeletonmap(self):
+        """left_grip_first_person() is skeletonmap.LEFT_GRIP_FP (Starfield's right-hand sword grip mirrored, measured
+        on the clips fp_mirror_pack.py builds) as a row-major rotation and metres."""
+        from fo4sf import skeletonmap
+        with open(SRC, encoding="utf-8") as f:
+            text = f.read()
+        body = text[text.index("Xform left_grip_first_person()"):]
+        body = body[:body.index("return g;")]
+        nums = [float(v) for v in re.findall(r"-?\d+\.\d+", body)]
+        self.assertEqual(len(nums), 12, body)
+        _h, t, q = skeletonmap.LEFT_GRIP_FP["weaponleft"]
+        x, y, z, w = q
+        n = (x * x + y * y + z * z + w * w) ** 0.5
+        x, y, z, w = x / n, y / n, z / n, w / n
+        rows = [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+                2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+                2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]
+        for got, want in zip(nums[:9], rows):
+            self.assertAlmostEqual(got, want, places=4)
+        for got, want in zip(nums[9:], t):
+            self.assertAlmostEqual(got, want, places=5)
+
 
 if __name__ == "__main__":
     unittest.main()

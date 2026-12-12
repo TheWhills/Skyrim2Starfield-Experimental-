@@ -200,6 +200,13 @@ Xform left_grip() {
     return g;
 }
 
+Xform left_grip_first_person() {
+    Xform g;
+    g.r = {{{0.255445f, -0.910475f, 0.325242f}, {0.279179f, -0.252609f, -0.926417f}, {0.925639f, 0.327449f, 0.189658f}}};
+    g.t = {0.0714f, -0.0186f, -0.0248f};
+    return g;
+}
+
 Xform oriented(const Xform& original, int turn_index, const float degrees[3]) {
     Xform out = original;
     out.r = mul(original.r, mul(turn(turn_index).r, euler_degrees(degrees[0], degrees[1], degrees[2]).r));

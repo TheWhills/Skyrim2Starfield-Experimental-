@@ -117,7 +117,7 @@ class Mirror(unittest.TestCase):
 
 class MirrorAttack(unittest.TestCase):
     def test_asymmetry_is_zero_for_a_mirrored_rig_and_catches_a_lopsided_one(self):
-        import fp_mirror_attack as M
+        import fp_mirror_pack as M
         rig = Mirror().rig()
         self.assertLess(M.asymmetry(rig), 1e-9)
         t = rig.t.copy()
@@ -125,7 +125,7 @@ class MirrorAttack(unittest.TestCase):
         self.assertAlmostEqual(M.asymmetry(R.Rig(rig.names, rig.parents, t, rig.q)), 0.05, places=6)
 
     def test_hit_reaction_is_set_in_the_descriptor(self):
-        import fp_mirror_attack as M
+        import fp_mirror_pack as M
         afx = b"<payload>HitReactionTransferVariable=1</payload>"
         self.assertEqual(M.hit_reaction(afx, 2), b"<payload>HitReactionTransferVariable=2</payload>")
 

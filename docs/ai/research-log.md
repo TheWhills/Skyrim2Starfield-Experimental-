@@ -1918,3 +1918,22 @@ apart (g32_new_left_swing.png, 2872-3482 ms).
   below the fist as in the idle.
 - Log: the startup "Failed to dispatch message to all listeners" only; left axe moved to L_Wrist ok; the attack's
   events fired.
+
+## 2026-12-11 First-person dual set from Starfield's own clips (fp_mirror_pack.py), plugin grip left_grip_first_person
+Owner: "we stop using the Skyrim converted one and go back to starfields actual right hand animation and grip etc with
+the left copied". Decision: docs/ai/decisions.md 2026-12-11.
+- **verified** (archives): every Dual slot has a Starfield 1st-person clip of the same name under
+  melee/onehanded/ (the sword overrides Equip, MeleeAttack_A/B/C, MeleeAttackPower_A).
+- **verified** (built clips17, read back within 0.4 mm): the mirrored left grip (WeaponLeft on L_Wrist) is rigid,
+  within 0.5 mm / 0.6 deg, in Idle, Relaxed_Idle, MeleeBlock_Idle, Sprint and every attack but Power_A; Starfield turns
+  the weapon in the hand (20-25 deg, up to 61 mm) in Idle_Flavor01-07 and TurnLeft/Right, 70 deg in Power_A frames
+  3-40. The plugin pins the left model at the rigid grip, so those turns do not show in the left hand.
+- **verified** (rig): the mirrored grip is 16 mm / 175 deg from left_grip() (the grip the 3rd-person copy uses):
+  without the new constant the left weapon would sit nearly turned round in the fist.
+- **verified** (preview, closest approach): with "both" the fists met in Equip (2 cm), MeleeAttackPower (blades 0 cm)
+  and MeleeAttackPower_B (fists 1 cm) - Starfield's own left hand comes to the middle there - so those three are
+  "right"; the fists then stay 16-32 cm apart. Power_A "both" (a symmetric double strike) keeps the blades 18 cm apart.
+  Blades pass close (1-4 cm, one frame) in MeleeAttack_A/B, MeleeAttackSprint, MeleeAttackPower_B, MeleeBlock_Idle
+  (crossed guard).
+- DLL dll4 (C:\Modding\work\s2s\fp_dual_stage\dll4) built with xmake; the CMake native tests not run (no CMake
+  here); tests/test_left_copy_grip.py checks the constant against LEFT_GRIP_FP. **unresolved**: in game.

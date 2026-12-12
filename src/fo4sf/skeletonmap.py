@@ -128,6 +128,14 @@ WEAPON_AXES: Dict[str, Tuple[str, Tuple[float, float, float, float]]] = {"weapon
 LEFT_GRIP: Dict[str, Tuple[str, Tuple[float, float, float], Tuple[float, float, float, float]]] = {
     "weaponleft": ("L_Wrist", (0.068, -0.011, -0.038), (-0.3752, -0.4993, 0.5833, -0.5193)),
 }
+# The left weapon's grip on L_Wrist in the first-person dual clips built from Starfield's own clips
+# (scripts/armor/fp_mirror_pack.py): Starfield's right-hand sword grip, mirrored. Measured 2026-12-11 on the built
+# MeleeAttack_A (and within 0.5 mm / 0.6 deg in the idle, attacks, block, sprint; only Starfield's fidgets, turns and
+# power attack A turn the weapon in the hand). The combat plugin pins the 1st-person left model here
+# (left_copy.cpp left_grip_first_person(); tests/test_left_copy_grip.py).
+LEFT_GRIP_FP: Dict[str, Tuple[str, Tuple[float, float, float], Tuple[float, float, float, float]]] = {
+    "weaponleft": ("L_Wrist", (0.0714, -0.0186, -0.0248), (0.5741, -0.2749, 0.5447, 0.546)),
+}
 LEFT_WEAPON_AXES: Dict[str, Tuple[str, Tuple[float, float, float, float]]] = {
     "weaponleft": ("Shield", (0.5792, 0.4057, 0.4055, -0.5793)),
 }

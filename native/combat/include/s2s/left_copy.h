@@ -58,6 +58,10 @@ bool parse_degrees(std::string_view text, float out[3]);
 // turn / idle clips leave WeaponLeft at its rest, away from the hand; the worn blade had the same problem, fixed by
 // skinning it to L_Wrist at this grip, decisions.md 2026-10-26).
 Xform left_grip();
+// The left weapon's grip on L_Wrist in the first-person dual clips built from Starfield's own clips (Starfield's
+// right-hand sword grip mirrored; skeletonmap.LEFT_GRIP_FP, checked by tests/test_left_copy_grip.py). Owner 2026-12-11:
+// "go back to starfields actual right hand animation and grip etc with the left copied". Metres.
+Xform left_grip_first_person();
 // The copy's local transform: `original` with its rotation turned (translation and scale kept).
 Xform oriented(const Xform& original, int turn_index, const float degrees[3]);
 

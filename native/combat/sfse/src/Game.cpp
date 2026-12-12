@@ -1293,7 +1293,8 @@ struct FollowTimer {
 };
 
 // The game's left model of one 3D (h: its WeaponLeft and L_Wrist) onto L_Wrist at the grip, and let go of again.
-LeftFollowResult FollowOnto(const HandNodes& h, LeftFollow& f, bool active, int turn, const float degrees[3]) {
+LeftFollowResult FollowOnto(const HandNodes& h, LeftFollow& f, bool active, int turn, const float degrees[3],
+                            const combat::Xform& grip) {
     LeftFollowResult r;
     if (!h.left || !h.wrist) {
         r.holding = f.node != nullptr;
@@ -1339,7 +1340,7 @@ LeftFollowResult FollowOnto(const HandNodes& h, LeftFollow& f, bool active, int 
     model->IncRefCount();                                   // alive between the detach and the attach
     reinterpret_cast<void (*)(void*, void*)>(detach)(h.left, model);
     reinterpret_cast<void (*)(void*, void*, bool)>(attach)(h.wrist, model, true);
-    WriteXform(model, 0x40, combat::oriented(combat::left_grip(), turn, degrees));
+    WriteXform(model, 0x40, combat::oriented(grip, turn, degrees));
     // its root is named "Weapon" like the right-hand bone, and the game finds attach nodes by name: under L_Wrist it is
     // found first, and the right weapon's re-equip hung the cutlass into the axe (owner's run 2026-11-24, both in the
     // left hand); renamed as the copy is (S2SL_*)
@@ -1383,7 +1384,7 @@ LeftFollowResult LeftWeaponFollow(bool active, int turn, const float degrees[3])
         r.holding = g_left_follow.node != nullptr;
         return r;
     }
-    return FollowOnto(g_hand_nodes, g_left_follow, active, turn, degrees);
+    return FollowOnto(g_hand_nodes, g_left_follow, active, turn, degrees, combat::left_grip());
 }
 
 float ActorValue(std::string_view editor_id) {
@@ -2011,7 +2012,8 @@ LeftFollowResult LeftWeaponFollowFirstPerson(bool active, int turn, const float 
         r.holding = g_fp_left_follow.node != nullptr;
         return r;
     }
-    return FollowOnto(g_fp_hand_nodes, g_fp_left_follow, active, turn, degrees);
+    // the first-person dual clips are Starfield's own, the left hand its right hand mirrored: that grip (owner)
+    return FollowOnto(g_fp_hand_nodes, g_fp_left_follow, active, turn, degrees, combat::left_grip_first_person());
 }
 
 // The 1st-person 3D's WeaponLeft and Weapon subtrees, for first-person dual wield: does the game hang the LeftHand

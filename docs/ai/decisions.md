@@ -3470,3 +3470,16 @@ texture (drops Skyrim's albedo factor).
   The slot table is a choice the owner may change.
 - **Open:** the left blade must also show in the 1st-person 3D (plugin: WeaponLeft of the 1st-person skeleton, via
   WithPlayer3D), not yet built; the first game run reads FirstPersonHandNodes first.
+
+## 2026-12-11 First-person dual wield from Starfield's own clips, the left hand mirrored (replaces the Skyrim conversion)
+- **Decision:** the 21 first-person Dual clips come from Starfield's own 1st-person one-handed / sword clips
+  (scripts/armor/fp_mirror_pack.py), not from Skyrim's converted dual clips. Per slot: "right" (Starfield's clip, the
+  left arm holding the mirrored idle), "left" (the clip mirrored, the right arm holding Starfield's idle) or "both" (the
+  left arm the mirrored copy of the right). The plugin pins the 1st-person left model to L_Wrist at Starfield's
+  right-hand grip mirrored (left_grip_first_person(), skeletonmap.LEFT_GRIP_FP); third person keeps left_grip().
+- **Why:** owner, after games 18-32 of wrist fixes on the converted clips: "we stop using the Skyrim converted one and go
+  back to starfields actual right hand animation and grip etc with the left copied". Starfield's 1st-person skeleton
+  mirrors exactly at rest, its grip is rigid in the idle and attacks, and its clips are made for its 1st-person camera.
+- **Alternatives:** keep converting Skyrim's clips (the wrist never matched; games 18-31); bLeftEquipGripFirstPerson = 0
+  (the left model under WeaponLeft, which the new clips animate at the same grip, but non-Dual clips leave WeaponLeft
+  off the hand and blends separate it, game 24). Third person still plays the converted Skyrim dual clips.

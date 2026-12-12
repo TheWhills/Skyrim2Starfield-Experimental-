@@ -124,16 +124,29 @@ def mirror_pose(sf, lt, lq):
     return out_t, out_q
 
 
-def hold_side(sf, lt, lq, ht, hq, side="R"):
-    """lt/lq with one arm (side's chain from the clavicle down, and its weapon node) replaced by the pose (ht, hq) at
-    its first frame: the other hand keeps a steady grip while this one swings."""
-    keep = [i for i, n in enumerate(sf.names) if n.startswith(side + "_") and not n.startswith(side + "_Thigh")
+def side_bones(sf, side):
+    """One arm: side's bones from the clavicle down (not the leg, eye or buttock bones) and its weapon node."""
+    keep = [i for i, n in enumerate(sf.names) if n.startswith(side + "_")
             and not any(k in n for k in ("Thigh", "Calf", "Foot", "Toe", "Knee", "Butt", "Eye"))]
     keep.append({x.lower(): k for k, x in enumerate(sf.names)}["weapon" if side == "R" else "weaponleft"])
+    return keep
+
+
+def take_side(sf, lt, lq, st, sq, side="L"):
+    """lt/lq with one arm's local tracks taken from (st, sq), frame by frame (the last frame held if shorter)."""
+    keep = side_bones(sf, side)
+    F = lt.shape[0]
+    idx = np.minimum(np.arange(F), st.shape[0] - 1)
     out_t, out_q = lt.copy(), lq.copy()
-    out_t[:, keep] = ht[0, keep]
-    out_q[:, keep] = hq[0, keep]
+    out_t[:, keep] = st[idx][:, keep]
+    out_q[:, keep] = sq[idx][:, keep]
     return out_t, out_q
+
+
+def hold_side(sf, lt, lq, ht, hq, side="R"):
+    """lt/lq with one arm (side_bones) replaced by the pose (ht, hq) at its first frame: the other hand keeps a steady
+    grip while this one swings."""
+    return take_side(sf, lt, lq, ht[:1], hq[:1], side)
 
 
 def camera_space(sf, wt, wq, cam="Camera"):
@@ -236,7 +249,7 @@ def main(argv=None):
     ap.add_argument("--hold-right", help="a clip (.af) whose first frame the right arm holds in mirrored builds")
     ap.add_argument("--no-left-weapon", action="store_true", help="hide WeaponLeft (vanilla one-handed clips move it too)")
     a = ap.parse_args(argv)
-    from PIL import Image
+    from PIL import Image, ImageDraw
     import hkx_to_af
     from fo4sf import af_writer
     w, h = (int(x) for x in a.size.lower().split("x"))
@@ -280,6 +293,9 @@ def main(argv=None):
                 for k, c in enumerate(cols):
                     if c:
                         row.paste(c[min(f, len(c) - 1)], (k * w, 0))
+                draw = ImageDraw.Draw(row)
+                for k in range(1, len(cols)):                 # a divider, so one column's arm is not read as the next's
+                    draw.rectangle([k * w - 2, 0, k * w + 1, h], fill=(40, 40, 40))
                 rows.append(row)
     rows[0].save(a.out, save_all=True, append_images=rows[1:], duration=int(1000 / FPS * a.slow), loop=0)
     step = max(1, len(rows) // 24)
