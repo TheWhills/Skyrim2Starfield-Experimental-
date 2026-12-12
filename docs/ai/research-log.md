@@ -1955,3 +1955,18 @@ out of the view under the swing and comes back after it; our "right" / "left" sl
   the held fingers and the weapon stays at the held grip (unit test LeaveFrame).
 - Rebuilt: Equip, MeleeAttack_A/B/C, MeleeAttackSprint, MeleeAttackPower, MeleeAttackPower_B (clips18, read back
   within 0.3 mm); the "both" slots unchanged from clips17. **unresolved**: in game.
+
+## 2026-12-11 Game 33: Starfield's own first-person dual set, the free arm leaving the view (owner: "Yes")
+clips18 (f2fb493f) and S2SCombat dll4 (left_grip_first_person) installed; backup
+C:\Modding\work\s2s\backup_fp_dual_clips16_1932 (clips16 + the previous DLL). Launched through MO2, coc qasmoke,
+player.unequipall, Cutlass right, RescueAxe left (`/`), first person; the combo filmed ~65 ms apart
+(C:\Modding\work\s2s\fp_dual_game_shots\g33_idle.png, g33_right_swing.png, g33_left_swing.png).
+- **verified** (g33_idle.png): both fists hold their weapon in Starfield's grip, the left a mirror of the right; the
+  axe sits in the left fist (plugin: "left equip (1st person) ... moved from WeaponLeft to L_Wrist at the grip: ok").
+- **verified** (g33_right_swing.png): the cutlass rises to the top right and swings down to the left; the axe drops
+  out at the bottom left under the swing (2032-2112 ms) and comes back with the cutlass after it (3541-3677 ms).
+- **verified** (g33_left_swing.png): the axe rises to the top left and chops down to the bottom middle; the cutlass
+  drops out at the bottom right (3004 ms) and comes back after (3610 ms).
+- unresolved, seen: while the right arm is out, the cutlass's tip shows as a thin sliver at the bottom edge
+  (3004-3541 ms); the held arm's farthest-out pose leaves the long blade pointing up.
+- Log: the attacks' preHitFrame / HitFrame fired twice; the third click started no third attack (as in games 26-32).
