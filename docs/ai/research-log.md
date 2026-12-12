@@ -1907,3 +1907,14 @@ frames) -> "Yes".
   22, its foley and windows), tag/filename MeleeAttack_B, HitReactionTransferVariable 2 (our B's).
 - Staged as clips16 = clips15 with MeleeAttack_B replaced (C:\Modding\work\s2s\fp_dual_stage\clips16); preview
   new_left_swing.gif. **unresolved**: in game.
+
+## 2026-12-11 Game 32: the left attack from Starfield's sword swing A, mirrored (owner: "Yes")
+clips16 (a11af1bd: only MeleeAttack_B.af/.afx differ from clips15) installed (backup
+C:\Modding\work\s2s\backup_fp_dual_clips15_1859); qasmoke, bare arms, cutlass + rescue axe, the combo filmed ~55 ms
+apart (g32_new_left_swing.png, 2872-3482 ms).
+- **verified** (in game): the left fist raises the axe up to the top left (2931-3264 ms), chops down across to the
+  right (3317) and leaves at the bottom middle (3373), the course the preview showed; the cutlass stays upright in the
+  right hand the whole swing. The axe sits in the fist at the idle's grip (the plugin's follower), the black grip end
+  below the fist as in the idle.
+- Log: the startup "Failed to dispatch message to all listeners" only; left axe moved to L_Wrist ok; the attack's
+  events fired.
