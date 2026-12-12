@@ -1942,3 +1942,16 @@ the left copied". Decision: docs/ai/decisions.md 2026-12-11.
   test_left_copy (the 1st-person pin leaves the left spell weapon alone: follow_call decides before FollowOnto, the
   grip only changes what a pinned model gets) and test_hand_cast included, plus a new check that
   left_grip_first_person() is a rotation ~175 deg from left_grip().
+
+## 2026-12-11 First-person dual: the free arm leaves the view as Starfield's own does (clips18)
+Owner: "Can we copy how the other arm leaves the frame?" In Starfield's one-handed attacks the free (left) hand drops
+out of the view under the swing and comes back after it; our "right" / "left" slots held it at the idle.
+- **verified** (preview, Starfield's clips): the left wrist leaves the view in sword A at frames 15-29, sword C 15-30,
+  MeleeAttackPower_B 17-49, MeleeAttackSprint and Equip before/after the strike; in MeleeAttackPower it stays out.
+- **verified** (preview): taking Starfield's own free arm frame by frame, with our held weapon in it, swung that weapon
+  through the other blade's path: 1 cm apart while on screen in A, C, Equip and the mirrored left swing. Easing
+  straight to the stretch's farthest-out pose (4 frames), holding it, easing back: 7-16 cm apart while either blade
+  shows. That is fp_preview.leave_frame, used by fp_mirror_pack for every "right" and "left" slot; the fist keeps
+  the held fingers and the weapon stays at the held grip (unit test LeaveFrame).
+- Rebuilt: Equip, MeleeAttack_A/B/C, MeleeAttackSprint, MeleeAttackPower, MeleeAttackPower_B (clips18, read back
+  within 0.3 mm); the "both" slots unchanged from clips17. **unresolved**: in game.

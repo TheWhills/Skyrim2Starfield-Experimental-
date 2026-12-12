@@ -143,6 +143,93 @@ def take_side(sf, lt, lq, st, sq, side="L"):
     return out_t, out_q
 
 
+FINGER_KEYS = ("Thumb", "Index", "Middle", "Ring", "Pinky", "Cup")
+
+
+def free_arm(sf, lt, lq, ft, fq, side="L"):
+    """The clip's own motion for side's arm (Starfield moves its free hand out of the frame while the other swings),
+    with the fingers held as the pose (ft, fq) has them at its first frame and the weapon node kept in the fist at
+    that pose's grip (owner 2026-12-11: "copy how the other arm leaves the frame")."""
+    low = {x.lower(): k for k, x in enumerate(sf.names)}
+    fingers = [i for i, n in enumerate(sf.names) if n.startswith(side + "_") and any(k in n for k in FINGER_KEYS)]
+    out_t, out_q = lt.copy(), lq.copy()
+    out_t[:, fingers] = ft[0, fingers]
+    out_q[:, fingers] = fq[0, fingers]
+    w, h = low["weapon" if side == "R" else "weaponleft"], sf.index[side + "_Wrist"]
+    gwt, gwq = sf.fk(ft[:1], fq[:1])
+    inv = R.qinv(gwq[0, h])
+    grip_t, grip_q = R.qrot(inv, gwt[0, w] - gwt[0, h]), R.qmul(inv, gwq[0, w])
+    wt, wq = sf.fk(out_t, out_q)
+    F = lt.shape[0]
+    ww_q = R.qmul(wq[:, h], np.broadcast_to(grip_q, (F, 4)))
+    ww_t = wt[:, h] + R.qrot(wq[:, h], np.broadcast_to(grip_t, (F, 3)))
+    pi = sf.parents[w]
+    pinv = R.qinv(wq[:, pi])
+    out_q[:, w] = R.qmul(pinv, ww_q)
+    out_t[:, w] = R.qrot(pinv, ww_t - wt[:, pi])
+    return out_t, out_q
+
+
+def on_screen(sf, lt, lq, bone, w=1920, h=1080):
+    """(F,) bool: the bone inside the first-person view (85 deg wide, 16:9) in each frame."""
+    wt, wq = sf.fk(lt, lq)
+    pc, _ = camera_space(sf, wt, wq)
+    px, d, _f = project(pc[:, sf.index[bone]], w, h)
+    return (d > 0) & (px[:, 0] >= 0) & (px[:, 0] <= w) & (px[:, 1] >= 0) & (px[:, 1] <= h)
+
+
+def leave_frame(sf, lt, lq, ft, fq, side="L", ramp=4):
+    """side's arm holds the pose (ft, fq) at its first frame, and leaves the view when the clip's own arm on that side
+    does (owner 2026-12-11: "copy how the other arm leaves the frame"): over `ramp` frames it eases to the clip's
+    farthest-out pose of that stretch, holds it while the clip's arm is out, and eases back. Following the clip's arm
+    frame by frame instead swung the held weapon through the other blade's path (1 cm in MeleeAttack_A/C, frame 16);
+    straight to the farthest-out pose the blades stay 7 cm or more apart while on screen. Starfield's free hand
+    also crosses to the middle before it goes; with a weapon in it the blades met there, so that part is left out.
+    The fingers keep the fist and the weapon stays in it throughout."""
+    free_t, free_q = free_arm(sf, lt, lq, ft, fq, side)
+    held_t, held_q = hold_side(sf, lt, lq, ft, fq, side)
+    out = ~on_screen(sf, free_t, free_q, side + "_Wrist")
+    F = lt.shape[0]
+    if not out.any():
+        return held_t, held_q
+    weight = np.zeros(F)
+    target = np.arange(F)
+    runs, f = [], 0
+    while f < F:
+        if out[f]:
+            g = f
+            while g + 1 < F and out[g + 1]:
+                g += 1
+            runs.append((f, g))
+            f = g + 1
+        else:
+            f += 1
+    wt_, wq_ = sf.fk(free_t, free_q)                             # how far out of the view the clip's wrist is
+    pc_, _tc = camera_space(sf, wt_, wq_)
+    px_, d_, _f = project(pc_[:, sf.index[side + "_Wrist"]], 2.0, 2.0)
+    far = np.where(d_ > 0, np.abs(px_ - 1.0).max(axis=1), 1e9)
+    for a, b in runs:
+        k = a + int(np.argmax(far[a:b + 1]))                     # straight to the farthest-out pose, held
+        free_t[a:b + 1], free_q[a:b + 1] = free_t[k], free_q[k]
+        weight[a:b + 1] = 1.0
+        for k in range(1, ramp + 1):
+            x = 1.0 - k / (ramp + 1)
+            s = x * x * (3 - 2 * x)                                   # smoothstep
+            if a - k >= 0 and s > weight[a - k]:
+                weight[a - k], target[a - k] = s, a
+            if b + k < F and s > weight[b + k]:
+                weight[b + k], target[b + k] = s, b
+    arm = [i for i in side_bones(sf, side) if not any(k in sf.names[i] for k in FINGER_KEYS)]
+    out_t, out_q = held_t.copy(), held_q.copy()
+    for f in range(F):
+        if weight[f] <= 0:
+            continue
+        g = target[f]
+        out_q[f, arm] = R.qslerp(held_q[f, arm], free_q[g, arm], np.full((len(arm), 1), weight[f]))
+        out_t[f, arm] = held_t[f, arm] * (1 - weight[f]) + free_t[g, arm] * weight[f]
+    return free_arm(sf, out_t, out_q, ft, fq, side)          # the weapon back in the fist after the blend
+
+
 def hold_side(sf, lt, lq, ht, hq, side="R"):
     """lt/lq with one arm (side_bones) replaced by the pose (ht, hq) at its first frame: the other hand keeps a steady
     grip while this one swings."""

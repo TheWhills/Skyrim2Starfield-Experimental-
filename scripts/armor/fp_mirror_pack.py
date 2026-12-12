@@ -4,8 +4,9 @@ animation and grip etc with the left copied").
 
 Each slot of the dual folder takes Starfield's clip of the same name (the sword's where it has one, as the game does for
 a sword), read through CALUMI against the game's 1st-person skeleton.rig, in one of three ways:
-  right: Starfield's clip as it is; the left arm holds the mirrored idle's first frame (the right hand attacks)
-  left:  the clip mirrored left for right; the right arm holds Starfield's idle's first frame (the left hand attacks)
+  right: Starfield's clip as it is; the left arm holds the mirrored idle's grip and leaves the view when Starfield's
+         own left arm does (fp_preview.leave_frame; owner: "copy how the other arm leaves the frame")
+  left:  the clip mirrored left for right; the right arm the same with Starfield's idle (the left hand attacks)
   both:  Starfield's clip, the left arm doing the mirrored copy of the right arm (idles, turns, sprint, power attacks)
 and is written against the same rig as our other clips (the animated-bone prefix; the bones vanilla never animates
 left out, as hkx_to_af does), with Starfield's own descriptor renamed to the slot.
@@ -74,10 +75,10 @@ def compose(rig, lt, lq, way, idle, idle_mirrored):
     """The slot's pose from Starfield's clip (lt, lq) per `way` (see the module text). idle / idle_mirrored: (t, q) of
     Starfield's idle and of its mirror, whose first frame the still hand holds."""
     if way == "right":
-        return P.hold_side(rig, lt, lq, *idle_mirrored, side="L")
+        return P.leave_frame(rig, lt, lq, *idle_mirrored, side="L")
     if way == "left":
         mt, mq = P.mirror_pose(rig, lt, lq)
-        return P.hold_side(rig, mt, mq, *idle, side="R")
+        return P.leave_frame(rig, mt, mq, *idle, side="R")
     if way == "both":
         mt, mq = P.mirror_pose(rig, lt, lq)
         return P.take_side(rig, lt, lq, mt, mq, side="L")

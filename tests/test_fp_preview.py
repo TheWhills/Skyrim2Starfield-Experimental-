@@ -115,6 +115,57 @@ class Mirror(unittest.TestCase):
                          ["L_Wrist", "R_Index1", "WeaponLeft", "WEAPON", "C_Chest"])
 
 
+class LeaveFrame(unittest.TestCase):
+    """The held arm leaves the view when the clip's own arm on that side does (owner 2026-12-11)."""
+
+    def rig(self):
+        # Root > Camera (world axes), Root > L_Clavicle > L_Wrist 0.5 ahead, 0.2 left and below: in view; the weapon
+        # in the left wrist, a finger on it
+        names = ["Root", "Camera", "L_Clavicle", "L_Wrist", "L_Index1", "WeaponLeft"]
+        t = [[0, 0, 0], [0, 0, 1.6], [-0.2, 0, 1.4], [0, 0.5, 0], [0.03, 0.02, 0], [0.0, 0.0, 0.05]]
+        return R.Rig(names, [-1, 0, 0, 2, 3, 3], t, [I] * 6)
+
+    def xq(self, deg):
+        a = np.radians(deg) / 2
+        return [np.sin(a), 0.0, 0.0, np.cos(a)]
+
+    def test_the_arm_holds_goes_out_to_the_farthest_pose_and_comes_back_with_the_weapon_in_the_fist(self):
+        sf = self.rig()
+        F = 16
+        lt = np.repeat(sf.t[None], F, axis=0)
+        lq = np.repeat(sf.q[None], F, axis=0)
+        c, w, wl, fi = (sf.index[n] for n in ("L_Clavicle", "L_Wrist", "WeaponLeft", "L_Index1"))
+        swing = [0, 0, 0, 0, 0, 0, -30, -70, -110, -90, -70, -30, 0, 0, 0, 0]    # the clip's arm drops out and back
+        lq[:, c] = [self.xq(d) for d in swing]
+        lq[:, fi] = self.xq(50)                                                  # the clip opens the finger
+        ht, hq = lt[:1].copy(), lq[:1].copy()
+        hq[0, fi] = self.xq(-20)                                                 # the held fist
+        hq[0, wl] = self.xq(15)                                                  # the held grip
+        out_clip = ~P.on_screen(sf, lt, lq, "L_Wrist")
+        self.assertTrue(out_clip[7:11].all() and not out_clip[:6].any())
+        ot, oq = P.leave_frame(sf, lt, lq, ht, hq, "L", ramp=2)
+        np.testing.assert_allclose(oq[0, c], I, atol=1e-9)                       # held before ...
+        np.testing.assert_allclose(oq[F - 1, c], I, atol=1e-9)                   # ... and after
+        out = ~P.on_screen(sf, ot, oq, "L_Wrist")
+        self.assertTrue(out[out_clip].all())                                     # out whenever the clip's arm is
+        k = int(np.argmax(out_clip)) + 1                                         # the farthest-out frame, -110 deg
+        for f in np.nonzero(out_clip)[0]:
+            np.testing.assert_allclose(oq[f, c], self.xq(swing[8]), atol=1e-9)
+        np.testing.assert_allclose(oq[:, fi], [self.xq(-20)] * F, atol=1e-9)     # the fist stays closed
+        wt, wq = sf.fk(ot, oq)
+        grip = [R.qmul(R.qinv(wq[f, w]), wq[f, wl]) for f in range(F)]
+        np.testing.assert_allclose(np.abs(np.sum(np.array(grip) * self.xq(15), axis=1)), 1.0, atol=1e-6)
+        self.assertGreater(k, 0)
+
+    def test_an_arm_that_stays_in_view_is_held(self):
+        sf = self.rig()
+        lt = np.repeat(sf.t[None], 4, axis=0)
+        lq = np.repeat(sf.q[None], 4, axis=0)
+        lq[:, sf.index["L_Clavicle"]] = [self.xq(4 * f) for f in range(4)]    # rises a little, stays in view
+        ot, oq = P.leave_frame(sf, lt, lq, lt[:1], lq[:1], "L")
+        np.testing.assert_allclose(oq[:, sf.index["L_Clavicle"]], [I] * 4, atol=1e-9)
+
+
 class MirrorAttack(unittest.TestCase):
     def test_asymmetry_is_zero_for_a_mirrored_rig_and_catches_a_lopsided_one(self):
         import fp_mirror_pack as M
