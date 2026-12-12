@@ -1986,3 +1986,19 @@ Owner asked when Skyrim's other hand moves, then "Yes" to its timing.
   that takes the wrist and a 0.7 m blade out of the view, applied while out and eased with the arm (33 deg in A/C).
   Blades 9-16 cm apart while either shows. Rebuilt the 7 "right"/"left" slots (clips19, read back within 0.3 mm).
   **unresolved**: in game.
+
+## 2026-12-11 Game 34: the free arm on Skyrim's timing in game (owner: "Yes")
+clips19 (bb38e9fe; MeleeAttack_A/B/C and MeleeAttackPower_B differ from clips18) installed, backup
+C:\Modding\work\s2s\backup_fp_dual_clips18_2046; plugin unchanged (dll4). MO2, coc qasmoke, bare arms, Cutlass right,
+RescueAxe left, two clicks filmed ~70 ms apart (fp_dual_game_shots\g34_right_swing.png, g34_left_swing.png).
+- **verified**: right swing - the axe arm drops out at the bottom left (2080-2188 ms) while the cutlass is still
+  rising (1961-2326), before the strike (2326-2411); game 33 dropped it with the strike.
+- **verified**: left swing - the cutlass tips to the middle and drops out (2926-2990) while the axe winds up
+  (2796-3059), before the chop (3122).
+- **verified**: while both arms are out (2411-2650, 3179-3448) nothing shows; game 33 had the cutlass tip at the
+  bottom edge (3004-3541 ms there).
+- **verified**, not as intended: coming back after the left swing, the axe head shows first (3507), then the axe and
+  the cutlass together (3577); the free hand is not ahead in game. The clip ends ~3 frames after the free arm is back
+  and the game's blend to the idle brings both in at once. Also between the two swings (2725) both weapons peek in
+  during the cross-fade.
+- Log: two preHitFrame / HitFrame pairs, the axe on L_Wrist ok.
