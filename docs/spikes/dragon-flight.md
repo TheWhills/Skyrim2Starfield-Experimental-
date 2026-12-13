@@ -867,7 +867,28 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
 * What the in-game test asks: does the dragon bank into turns, climb and dive with Skyrim's clips? Or does it hold a
   pose, freeze, or bank the wrong way (a sign error in the right-first order)? It is not run yet; the owner is asked
   first.
-* After this: hover turns (3b). Our own full-body clips for MTFlightHoverTurnLeft90 / Right90, in place of the
+* **In game (2026-12-09 / 13, owner: "Close Starfield and do the test", then the owner playing and watching):**
+  * The first save put the player under the map; a second `coc SKY_TamrielRiverwoodSpawn` loaded Riverwood
+    properly.
+  * The dragon placed with our graph loaded, with no freeze. It hovered, fought and chased the player, wings moving.
+  * It stayed low and close the whole time. It never cruised at speed, so the bank / climb / dive trees had little
+    or no chance to play, and no frame shows a bank. Not verified either way.
+  * Owner: on a change of direction it "flapped its wings glitchly like slightly going down and then immediately
+    back up". Owner: "that turning wing issue has been there this whole time". So it predates step 3: it is gate 2's
+    hover-turn problem, not the new banks.
+  * Owner: "it did not look like it had the dragon AI". Expected: the AI is still FlyerA's (close, low); Skyrim's
+    circling / strafing / landing is later work.
+* **Measured offline** (scratch dragon_clips\wing_phase.py, wing bones' local rotations against
+  MTFastForward_Flap at the same fraction of the cycle):
+  * MTBankRight / Left: about 20 deg off the flap, and no cycle shift does much better (18 deg). They beat in step
+    with the flap and hold another pose.
+  * MTIdle_Hover: 15 deg off the flap.
+  * The banks also turn NPC COM by about 45 deg against the flap's (a body roll), so a bank would be plain to see.
+* **Supported hypothesis for the hover-turn glitch:** a hovering turn runs through Pathing's Idle branch.
+  * Its NPCHeadingOffset turns are additive (rest pose for the dragon, so they add nothing).
+  * The Speed blend (Idle / Locomotion, 0..5) leans toward the walk (the flap) whenever the dragon moves a little.
+  * Hover and flap are 15 deg apart in the beat, so the wings dip and snap back instead of the dragon turning.
+* Next: hover turns (3b). Our own full-body clips for MTFlightHoverTurnLeft90 / Right90, in place of the
   additive NPCHeadingOffset turns (graph_fork.unmirror is ready for the left clip).
 
 ## Unresolved
