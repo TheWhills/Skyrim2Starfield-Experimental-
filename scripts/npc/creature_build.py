@@ -457,7 +457,30 @@ def combat_events(annotations):
     return [a for a in annotations or () if a["text"].strip().lower() in COMBAT_EVENTS]
 
 
-def plugin_entries(profiles, starfield_data: str, reps: dict):
+def combat_styles(profiles, starfield_data: str, skyrim_data: str) -> dict:
+    """{creature: (Starfield CSTY record, Skyrim's CSFL bytes, object index)} for the profiles with a combat_style."""
+    from fo4sf import sfplugin
+    want = [p for p in profiles if p.combat_style]
+    if not want:
+        return {}
+    by = {}
+    for side, esm in (("template", os.path.join(starfield_data, "Starfield.esm")),
+                      ("skyrim", os.path.join(skyrim_data, "Skyrim.esm"))):
+        by[side] = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(esm, [b"CSTY"])}
+    out = {}
+    for p in want:
+        for side, name in p.combat_style.items():
+            if name.lower() not in by[side]:
+                raise ValueError(f"{p.name}: no combat style {name} ({side})")
+        sky = by["skyrim"][p.combat_style["skyrim"].lower()]
+        csfl = next((bytes(d) for s, d in sky[2] if s == b"CSFL"), None)
+        if csfl is None:
+            raise ValueError(f"{p.name}: Skyrim's {p.combat_style['skyrim']} has no flight section")
+        out[p.name] = (by["template"][p.combat_style["template"].lower()], csfl, p.style_object())
+    return out
+
+
+def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str = ""):
     """S2SCreatures.esm bytes and report for the built creatures (creature_race.build_plugin_multi)."""
     from fo4sf import creature_race, sfplugin
     esm = os.path.join(starfield_data, "Starfield.esm")
@@ -467,6 +490,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
         by_type.setdefault(r[0], []).append(r)
     fact = {sfplugin.edid(r[2]).lower(): r[3] for r in by_type.get(b"FACT", [])}
     entries = []
+    styles = combat_styles(profiles, starfield_data, skyrim_data)
     for p in profiles:
         t = CP.TEMPLATES[p.template]
         race, skin, addon, npc = creature_race.find_chain(by_type, t.race, t.npc)
@@ -481,7 +505,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict):
             race, skin, addon, npc, t.plugin_prefix, p.plugin_folder, p.display, p.edid_prefix, p.form_objects(),
             ai={CP.AI_FIELDS[k]: v for k, v in p.ai.items()},
             factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
-            graphs=reps[p.name].get("graph_paths")))
+            graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name)))
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
 
 
@@ -728,7 +752,7 @@ def main(argv=None):
     for p in chosen:
         reps[p.name] = build_creature(p, a, g, out, work)
     if a.own_race:
-        data, prep = plugin_entries(chosen, a.starfield_data, reps)
+        data, prep = plugin_entries(chosen, a.starfield_data, reps, a.skyrim_data)
         with open(os.path.join(out, PLUGIN), "wb") as fh:
             fh.write(data)
         for p in chosen:

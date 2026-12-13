@@ -75,6 +75,8 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(hover["tags"], ["S2S_HoverTurnLeft", "Idle", "S2S_HoverTurnRight"])
         self.assertEqual(own["S2S_HoverTurnRight"], ("idle", "MTFlightHoverTurnRight90"))
         self.assertEqual(own["TurnInPlace_Left30"], ("mantaa/turninplace_left30", "MTFlightHoverTurnLeft90"))  # 3c
+        self.assertEqual(d.combat_style, {"template": "cs_CCT_Flyer_Flanking_Balanced",
+                                          "skyrim": "csDragonCharGenNoLand"})
         self.assertEqual(d.own_turns, {"TurnInPlace_Left30": 30, "TurnInPlace_Left180": 180,
                                        "TurnInPlace_Right30": -30, "TurnInPlace_Right180": -180})
         played |= set(hover["tags"])
@@ -94,6 +96,14 @@ class ProfileTests(unittest.TestCase):
             CP.from_dict(dict(base, own_clips=[["A", "runforward"]]))
         with self.assertRaisesRegex(ValueError, "given twice"):
             CP.from_dict(dict(base, own_clips=[["A", "runforward", "X"], ["a", "soarforward", "Y"]]))
+        # a combat style of its own: both names or nothing
+        cs = {"template": "cs_Flyer", "skyrim": "csDragon"}
+        self.assertEqual(CP.from_dict(dict(base, combat_style=cs)).combat_style, cs)
+        self.assertEqual(CP.from_dict(dict(base, combat_style=cs)).style_object(), 0x409)
+        self.assertEqual(CP.from_dict(base).combat_style, {})
+        for bad in ({"skyrim": "csDragon"}, dict(cs, more="x"), dict(cs, skyrim="")):
+            with self.assertRaisesRegex(ValueError, "combat_style is not"):
+                CP.from_dict(dict(base, combat_style=bad))
         # another creature's descriptor, and turn angles for own clips only
         q = CP.from_dict(dict(base, own_clips=[["T30", "MantaA/turninplace_left30", "X"]], own_turns={"T30": 30}))
         self.assertEqual(q.own_clips, [("T30", "mantaa/turninplace_left30", "X")])

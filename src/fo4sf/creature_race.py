@@ -80,13 +80,14 @@ class CreatureRecords(tuple):
     """One creature's entry for build_plugin_multi: (race, skin, addon, npc) vanilla records, (old_prefix, new_prefix)
     of its paths, its name, EditorID prefix, its four object indices in the plugin (creature_profile.form_objects:
     a fixed slot per creature, so FormIDs do not move when creatures are added), the NPC's AIDT bytes to set
-    ({byte index: value}, creature_profile.AI_FIELDS), its factions (FormIDs; None keeps the copied NPC's) and its
-    graphs ({old NAM6 / SGNM path, lower case: ours}, graph_fork.record_paths; empty keeps the vanilla graphs)."""
+    ({byte index: value}, creature_profile.AI_FIELDS), its factions (FormIDs; None keeps the copied NPC's), its
+    graphs ({old NAM6 / SGNM path, lower case: ours}, graph_fork.record_paths; empty keeps the vanilla graphs) and its
+    combat style ((Starfield CSTY record, Skyrim's CSFL bytes, object index), combat_style; None: the NPC's own)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
-                graphs=None):
+                graphs=None, style=None):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
-                                     dict(graphs or {})))
+                                     dict(graphs or {}), style))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -154,6 +155,36 @@ def set_factions(subs, factions):
     return out, [f"SNAM {' '.join(f'{f:08X}' for f in old) or '-'} -> {' '.join(f'{f:08X}' for f in factions) or '-'}"]
 
 
+def combat_style(template, csfl: bytes, edid: str, fid: int):
+    """A CSTY record of ours: the vanilla Starfield one (template) under our EditorID and FormID, its flight section
+    CSFL (8 floats, the same record in both games: hover, dive bomb, ground attack chance, hover, ground attack time,
+    perch attack chance / time, flying attack chance) replaced by Skyrim's. The other sections differ between the
+    games and stay the template's. Skyrim's 28-byte CSFL (no flying attack chance) keeps the template's last float."""
+    typ, header, subs, _fid = template
+    old = next((bytes(d) for s, d in subs if s == b"CSFL"), None)
+    if old is None or len(old) != 32:
+        raise ValueError(f"{sfplugin.edid(subs)} has no 32-byte CSFL")
+    if len(csfl) not in (28, 32):
+        raise ValueError(f"a CSFL of {len(csfl)} bytes, not 28 or 32")
+    new = bytes(csfl) + old[len(csfl):]
+    out = [(s, sfplugin.zs(edid) if s == b"EDID" else new if s == b"CSFL" else d) for s, d in subs]
+    return typ, header, out, fid
+
+
+def set_combat_style(subs, fid: int):
+    """(subs, changes) with the NPC's combat style ZNAM set to fid: in place, else right before NAM5, where every one of
+    Starfield.esm's 4112 NPC_ ZNAMs stands (verified 2026-12-13)."""
+    d = struct.pack("<I", fid)
+    for i, (s, old) in enumerate(subs):
+        if s == b"ZNAM":
+            was = struct.unpack("<I", old)[0]
+            return subs[:i] + [(s, d)] + subs[i + 1:], [f"ZNAM {was:08X} -> {fid:08X}"]
+    at = next((i for i, (s, _d) in enumerate(subs) if s == b"NAM5"), None)
+    if at is None:
+        raise ValueError("the NPC has neither ZNAM nor NAM5 to place a combat style at")
+    return subs[:at] + [(b"ZNAM", d)] + subs[at:], [f"ZNAM - -> {fid:08X}"]
+
+
 def _rebind(subs, sig: bytes, fid: int):
     """subs with the 4-byte subrecord sig set to fid (inserted after EDID when absent)."""
     out, done = [], False
@@ -171,13 +202,21 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
     Each creature's copies point at each other only (its own FormID map). The NPC copied may belong to another race
     than the template (Starfield.esm has no plain QuadrupedA NPC): its RNAM / WNAM are set to our race / skin, and its
     ATKR (the race whose attack data it uses) too when it has one: the borrowed trilobite's named CritterRace, whose
-    4 attacks (MeleeAttack01 / 02) are not QuadrupedA's 21 (MeleeAttack_Bite01 ...)."""
+    4 attacks (MeleeAttack01 / 02) are not QuadrupedA's 21 (MeleeAttack_Bite01 ...). A creature with a combat style
+    gets a CSTY of its own (<prefix>_CombatStyle) and its NPC's ZNAM points at it."""
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
-    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs in creatures:
+    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
+        style_fid = None
+        if style is not None:
+            template, csfl, obj = style
+            if obj in used:
+                raise ValueError(f"{prefix}: combat style object {obj} is taken")
+            used.add(obj)
+            style_fid = sfplugin.new_form_id(obj)
         olds = [race[3], skin[3], addon[3], npc[3]]
         news = [sfplugin.new_form_id(i) for i in objects]
         fid_map = dict(zip(olds, news))
@@ -204,9 +243,18 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
                 if factions is not None:
                     s2, c2 = set_factions(s2, factions)
                     ch += c2
+                if style_fid is not None:
+                    s2, c2 = set_combat_style(s2, style_fid)
+                    ch += c2
             recs.append((typ, header, s2, new))
             rep["form_ids"][edid] = f"{new:08X}"
             rep["changes"][edid] = ch
+        if style_fid is not None:
+            edid = f"{prefix}_CombatStyle"
+            recs.append(combat_style(template, csfl, edid, style_fid))
+            rep["form_ids"][edid] = f"{style_fid:08X}"
+            rep["changes"][edid] = [f"copy of {sfplugin.edid(template[2])}, CSFL " + " ".join(
+                f"{v:.2f}" for v in struct.unpack(f"<{len(csfl) // 4}f", csfl))]
     return sfplugin.build(recs, info), rep
 
 

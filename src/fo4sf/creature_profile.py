@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
 RECORDS_PER_CREATURE = 4            # race, skin, skin addon, NPC (creature_race.build_plugin)
+STYLE_OBJECTS = 0x400               # a creature's own combat style is object STYLE_OBJECTS + form_slot, past the slots
 # NPC_ AIDT bytes (7 in Starfield): supported hypothesis, the FO4 order read against Starfield.esm (2026-11-30):
 # Traits_Critter_Trilobite 00 00 32 03 00 01 00 (unaggressive), a PCM predator 01 04 32 03 00 01 00 (aggressive,
 # foolhardy), aggro turrets 02 .. (very aggressive); energy 0x32 = 50 and morality 3 everywhere.
@@ -174,6 +175,9 @@ class Profile:
     own_clips: List[Tuple[str, str, str]] = field(default_factory=list)
     # own clips whose Root turn is scaled to these degrees at their end ({tag: degrees}, rootmotion.scale_turn)
     own_turns: Dict[str, float] = field(default_factory=dict)
+    # a combat style of its own: {"template": Starfield CSTY EditorID, "skyrim": Skyrim CSTY EditorID}, the template
+    # with Skyrim's flight section (creature_race.combat_style); empty keeps the copied NPC's (FlyerA's have none)
+    combat_style: Dict[str, str] = field(default_factory=dict)
     # a branch of our own behind the template graph's rig switch (graph_fork.add_rig_input, flight_graph):
     # {"graph": vanilla graph, "name": our copy, "bank_blend" / "pitch_blend": node paths, "flight": {tag: sets}}
     rig_graph: Dict = field(default_factory=dict)
@@ -198,6 +202,10 @@ class Profile:
     def form_objects(self) -> List[int]:
         """This creature's object indices in S2SCreatures.esm (race, skin, addon, NPC)."""
         return [self.form_slot * RECORDS_PER_CREATURE + k for k in range(RECORDS_PER_CREATURE)]
+
+    def style_object(self) -> int:
+        """The object index of this creature's own combat style."""
+        return STYLE_OBJECTS + self.form_slot
 
     def clip_plan_entries(self) -> List[Tuple[str, List[str]]]:
         """(descriptor, [Skyrim clip candidates]) for every descriptor: the profile's own, then the template's for the
@@ -236,6 +244,9 @@ def from_dict(d: Dict) -> Profile:
     tags = [t.lower() for t, _l, _c in own_clips]
     if len(set(tags)) != len(tags):
         raise ValueError(f"{d.get('name')}: an own clip tag is given twice")
+    style = dict(d.get("combat_style") or {})
+    if style and (set(style) != {"template", "skyrim"} or not all(isinstance(v, str) and v for v in style.values())):
+        raise ValueError(f"{d.get('name')}: combat_style is not {{\"template\": CSTY, \"skyrim\": CSTY}}")
     own_turns = {}
     for tag, deg in (d.get("own_turns") or {}).items():
         if tag.lower() not in tags:
@@ -267,7 +278,7 @@ def from_dict(d: Dict) -> Profile:
                    death_droop=_pairs(d.get("death_droop"), float), ragdoll_kg=d.get("ragdoll_kg"),
                    template_clips=bool(d.get("template_clips", True)), ai=ai,
                    factions=None if factions is None else [str(f) for f in factions], own_clips=own_clips,
-                   own_turns=own_turns, rig_graph=rig_graph, notes=d.get("notes", ""))
+                   own_turns=own_turns, combat_style=style, rig_graph=rig_graph, notes=d.get("notes", ""))
 
 
 def load(path: str) -> Profile:

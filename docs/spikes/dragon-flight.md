@@ -1010,3 +1010,38 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * Not reported on: a jump as a turn ends (the random start point), the 30 / 180 deg amounts.
 * Console note: the first console use shows the achievements box, but the console behind it has the keyboard. Type
   the commands, close the console, then press E for the box. E first is typed into the console.
+
+
+## Dragon AI 1, a combat style of its own (2026-12-13, owner: "Now can we give it dragon ai")
+* **Read (verified, from the records):**
+  * Our dragon NPC (copy of AudioTemplate_Creature_FlyerA_Bat) has no ZNAM. All 4112 NPC_ references to a CSTY in
+    Starfield.esm are ZNAM, each right before NAM5.
+  * cs_CCT_Flyer_Flanking_Balanced 00295BA3: CSFL 0.5 / 1.0 / 0.5 / 0.5 / 0.5 / 0.5 / 0.5 / 0.75.
+  * Skyrim's CSFL (hover, dive bomb, ground attack chance, hover, ground attack time, perch attack chance / time,
+    flying attack chance):
+    * csDragon 0.52 / 0.36 / 0.85 / 0.42 / 1.0 / 0.5 / 0.5 / 0.75 (39 of 43 dragon NPCs);
+    * csDragonCharGenNoLand: the same with ground attack chance and time 0;
+    * csDragonNoLanding: that, with dive bomb 0.73.
+  * The other sections differ in size between the games (CSGD 40 / 60 bytes, CSCR 16 / 52), so they stay Starfield's.
+* **Settings (verified, strings in Starfield.exe):** fCombatHover{Chance,Time,Height}Min / Max, HoverStrafe*,
+  fCombatOrbit{Distance,TimeMin,TimeMax}, fCombatDiveBomb*, fCombatGroundAttack{Chance,Time}Min / Max, fCombatPerch*,
+  fCombatFlyingAttack*. Starfield.esm sets none of them; Skyrim.esm sets fCombatOrbitDistance 4000,
+  fCombatHoverTimeMin 5.5, fCombatPerchAttackTimeMin 4. Supported: the CSFL value picks between Min and Max.
+* **Built:** profile `combat_style` {"template": Starfield CSTY, "skyrim": Skyrim CSTY}. `creature_race.combat_style`
+  copies the template with Skyrim's CSFL as <prefix>_CombatStyle (object 0x400 + form_slot, so no FormID moves), and
+  `set_combat_style` gives the NPC its ZNAM. The dragon: cs_CCT_Flyer_Flanking_Balanced + csDragonCharGenNoLand, since
+  our graph has no landing for the AI to ask for. csDragon once it has.
+* **Found for the next step (verified, records): the dragon is far too slow to cruise.** Skyrim's Dragon_Flying_MT is
+  2000 / 7400 units/s (28.6 / 105.7 m/s at 0.0142875 m per unit), turning 1.57 rad/s. FlyerA_Default_MT's SPED runs
+  6 - 14 m/s. That fits step 3's banks never being seen. A movement type of our own must keep MNAM FlyerADefault
+  (creature_root.agx maps that name to a graph state).
+* **Build and install:** `--own-race --all` with `--own-graph` chicken / chickenb / chickenc / wolfb / wolfc `=wrap`
+  (the installed mod's options) into `C:\Modding\work\s2s\creatures_ai1`. Against the installed mod every file is
+  byte-identical but the plugin and the dragon's report. The plugin differs by one record (CSTY 01000C06
+  S2S_Dragon_CombatStyle) and one field (the dragon's ZNAM). Installed those two; originals in
+  `animinfo_stale\2026-12-13_ai1`. No animation data changes, so no table step.
+* What the in-game test asks:
+  * Does it hover, strafe or circle and keep its distance for a while, instead of always coming straight in low?
+  * If nothing changes: the CSFL does not steer this creature, and the next look is in the code (which tree runs).
+  * Not expected yet: landing, fire from the breath attack, cruising speed.
+  * Not run yet; the owner is asked first.

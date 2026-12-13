@@ -456,5 +456,26 @@ class MainTests(unittest.TestCase):
         self.assertEqual(t.wrapper, "Creature_Wrapping_SwimmerA")
 
 
+class CombatStyleTests(unittest.TestCase):
+    def test_combat_styles(self):
+        # the Starfield template by EditorID, Skyrim's flight section by EditorID, the creature's own object index
+        import dataclasses
+        from unittest import mock
+        from fo4sf import sfplugin
+        rec = lambda name, csfl: (b"CSTY", b"", [(b"EDID", sfplugin.zs(name))] + (  # noqa: E731
+            [(b"CSFL", csfl)] if csfl else []), 1)
+        files = {"Starfield.esm": [rec("cs_Flyer", b"s" * 32)],
+                 "Skyrim.esm": [rec("csDragon", b"d" * 32), rec("csPlain", None)]}
+        want = dataclasses.replace(CHICKEN, combat_style={"template": "CS_flyer", "skyrim": "csDragon"})
+        with mock.patch.object(sfplugin, "records", lambda p, _t: files[os.path.basename(p)]):
+            got = B.combat_styles([CHICKEN, dataclasses.replace(want, name="dragon")], "sf", "sky")
+            self.assertEqual(got, {"dragon": (files["Starfield.esm"][0], b"d" * 32, want.style_object())})
+            for side, name, msg in (("skyrim", "csNone", "no combat style csNone"), ("skyrim", "csPlain", "no flight")):
+                with self.assertRaisesRegex(ValueError, msg):
+                    B.combat_styles([dataclasses.replace(want, combat_style=dict(want.combat_style, **{side: name}))],
+                                    "sf", "sky")
+        self.assertEqual(B.combat_styles([CHICKEN], "nowhere", "nowhere"), {})      # none asked: no file read
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -112,6 +112,47 @@ class RaceTests(unittest.TestCase):
                                   R.CreatureRecords(qrace, qskin, qaddon, NPC, "a", "b", "W", "S2S_W", (3, 4, 5, 6))],
                                  info)
 
+    def test_combat_style(self):
+        # a flyer without a combat style (as every FlyerA NPC): its own CSTY, Starfield's with Skyrim's CSFL, and ZNAM
+        # right before NAM5
+        sf = (b"CSTY", HDR, [(b"EDID", z("cs_Flyer")), (b"CSGD", bytes(60)),
+                             (b"CSFL", struct.pack("<8f", 0.5, 1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.75)), (b"UNAM", bytes(68))],
+              0x295BA3)
+        sky = struct.pack("<8f", 0.52, 0.36, 0, 0.42, 0, 0.5, 0.5, 0.75)
+        npc = (b"NPC_", HDR, NPC[2] + [(b"DNAM", bytes(8)), (b"NAM5", b"\xff\0"), (b"NAM6", bytes(4))], NPC[3])
+        info = {"hedr_version": 0.96, "form_version": 555}
+        args = (RACE, SKIN, ADDON, npc, "a", "b", "Dragon", "S2S_Dragon", (24, 25, 26, 27))
+        data, rep = R.build_plugin_multi([R.CreatureRecords(*args, style=(sf, sky, 0x406))], info)
+        self.assertEqual(rep["form_ids"]["S2S_Dragon_CombatStyle"], "01000C06")
+        self.assertIn("ZNAM - -> 01000C06", rep["changes"]["S2S_Dragon"])
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "S2SCreatures.esm")
+            open(p, "wb").write(data)
+            recs = {r[0]: r for r in sfplugin.records(p, [b"NPC_", b"CSTY"])}
+        style = recs[b"CSTY"]
+        self.assertEqual((sfplugin.edid(style[2]), style[3]), ("S2S_Dragon_CombatStyle", 0x01000C06))
+        self.assertEqual([s for s, _d in style[2]], [s for s, _d in sf[2]])
+        self.assertEqual(dict(style[2])[b"CSFL"], sky)
+        sigs = [s for s, _d in recs[b"NPC_"][2]]
+        self.assertEqual(sigs[-4:], [b"DNAM", b"ZNAM", b"NAM5", b"NAM6"])
+        self.assertEqual(dict(recs[b"NPC_"][2])[b"ZNAM"], u(0x01000C06))
+        # without one: the same four records as ever, no CSTY
+        _d, plain = R.build_plugin_multi([R.CreatureRecords(*args)], info)
+        self.assertEqual(len(plain["form_ids"]), 4)
+        self.assertFalse(any(c.startswith("ZNAM") for c in plain["changes"]["S2S_Dragon"]))
+        # an existing ZNAM is replaced in place; Skyrim's 28-byte CSFL keeps the template's last float
+        out, ch = R.set_combat_style([(b"EDID", z("x")), (b"ZNAM", u(5)), (b"NAM5", b"\0\0")], 7)
+        self.assertEqual((out[1], ch), ((b"ZNAM", u(7)), ["ZNAM 00000005 -> 00000007"]))
+        short = dict(R.combat_style(sf, sky[:28], "S", 1)[2])[b"CSFL"]
+        self.assertEqual(short, sky[:28] + struct.pack("<f", 0.75))
+        with self.assertRaisesRegex(ValueError, "neither ZNAM nor NAM5"):
+            R.set_combat_style(NPC[2], 7)
+        with self.assertRaisesRegex(ValueError, "not 28 or 32"):
+            R.combat_style(sf, bytes(16), "S", 1)
+        with self.assertRaisesRegex(ValueError, "is taken"):
+            R.build_plugin_multi([R.CreatureRecords(*args, style=(sf, sky, 25))], info)
+
     def test_npc_hostility(self):
         # the borrowed trilobite: unaggressive, CreatureFaction, attacks from CritterRace (ATKR). On a QuadrupedA copy
         # ATKR follows our race, AIDT takes the profile's bytes, the factions are replaced
