@@ -71,7 +71,11 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual([s[1] for s in sets["RunForward"]], ["S2S_Dive", "RunForward", "S2S_Climb"])  # centres
         self.assertEqual(sets["RunForward"][0], sets["SoarForward"][0])         # both dive the same way
         played = {x for v in sets.values() for s in v for x in s}
-        self.assertEqual(played - set(own), {"RunForward", "SoarForward"})       # the rest: the mapped descriptors
+        hover = d.rig_graph["blends"]["Idle"]                                   # 3b: Skyrim's hover turns
+        self.assertEqual(hover["tags"], ["S2S_HoverTurnLeft", "Idle", "S2S_HoverTurnRight"])
+        self.assertEqual(own["S2S_HoverTurnRight"], ("idle", "MTFlightHoverTurnRight90"))
+        played |= set(hover["tags"])
+        self.assertEqual(played - set(own), {"RunForward", "SoarForward", "Idle"})  # the rest: mapped descriptors
         self.assertFalse(set(own) - played)                                     # every own clip is played
 
     def test_own_clips_and_rig_graph_checked(self):
@@ -93,6 +97,13 @@ class ProfileTests(unittest.TestCase):
             CP.from_dict(dict(base, rig_graph={"graph": "G", "bank_blend": [1], "pitch_blend": [2],
                                                  "flight": flight}))
         self.assertEqual(CP.from_dict(dict(base, rig_graph={"graph": "G"})).rig_graph, {"graph": "G"})
+        blends = {"Idle": {"blend": [20, 8], "tags": ["A", "runforward"]}}
+        self.assertEqual(CP.from_dict(dict(base, own_clips=[["A", "idle", "X"]],
+                                           rig_graph={"graph": "G", "blends": blends})).rig_graph["blends"], blends)
+        with self.assertRaisesRegex(ValueError, "plays \\['B'\\]"):
+            CP.from_dict(dict(base, rig_graph={"graph": "G", "blends": {"Idle": {"blend": [1], "tags": ["B"]}}}))
+        with self.assertRaisesRegex(ValueError, "blend Idle is not"):
+            CP.from_dict(dict(base, rig_graph={"graph": "G", "blends": {"Idle": {"tags": ["A"]}}}))
 
     def test_load_dir_refuses_shared_slot(self):
         with tempfile.TemporaryDirectory() as d:

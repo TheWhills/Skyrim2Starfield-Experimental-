@@ -132,21 +132,52 @@ def replace_animation_nodes(data: bytes, tag: str, make: Callable[[str], str]) -
     return "".join(out).encode("utf-8"), count
 
 
+def blend_tree(anim: str, blend: str, tags: Sequence[str], name: str, seed: str, nl: str = "\r\n") -> str:
+    """An NT_BLEND_TREE_EMBEDDED node: one animation node per tag (copies of anim) and a copy of blend over them, in
+    order, last (the tree's output). Dragon-flight step 3b: the hover idle as a blend on NPCHeadingOffset of Skyrim's
+    MTFlightHoverTurnLeft90 / MTIdle_Hover / MTFlightHoverTurnRight90, in the order of the vanilla turn blend's inputs
+    (TurnLeft, Idle, TurnRight)."""
+    n = len(re.findall(r"<link>", blend))
+    if n != len(tags):
+        raise ValueError(f"the blend has {n} inputs, {len(tags)} tags given")
+    gid = iter(str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{seed}/{i}")) for i in range(10 ** 6))
+    nodes = [animation(anim, t, next(gid)) for t in tags]
+    nodes.append(_with_guid(relinked(blend, range(1, len(tags) + 1)), next(gid)))
+    inner = "".join(x if x.endswith("\n") else x + nl for x in nodes)
+    return G.embed_blend_tree(name, inner, next(gid), nl)
+
+
 def flight_graph(vanilla: bytes, new_stem: str, spec: Dict) -> Tuple[bytes, Dict[str, int]]:
-    """(our graph, {forward tag: animation nodes replaced}): vanilla renamed to new_stem (graph_fork.self_named), each
-    forward clip named in spec["flight"] ({tag: [[right, centre, left] per pitch input]}) replaced by its
-    bank_pitch_tree, the bank and pitch blends copied from the vanilla nodes at spec["bank_blend"] and
-    spec["pitch_blend"] (node_at paths). Raises ValueError when a tag is found nowhere."""
+    """(our graph, {tag: animation nodes replaced}): vanilla renamed to new_stem (graph_fork.self_named), then
+    * each forward clip named in spec["flight"] ({tag: [[right, centre, left] per pitch input]}) replaced by its
+      bank_pitch_tree, the bank and pitch blends copied from the vanilla nodes at spec["bank_blend"] and
+      spec["pitch_blend"] (node_at paths);
+    * each clip named in spec["blends"] ({tag: {"blend": node path, "tags": [...]}}) replaced by its blend_tree.
+    The flight trees are made first; a tag may be replaced once (a key of both is refused), so a tree's own centre
+    clip (RunForward in its flap tree, Idle in the hover-turn tree) is not replaced again. Raises ValueError when a
+    tag is found nowhere."""
     nl = "\r\n" if b"\r\n" in vanilla else "\n"
-    bank, pitch = node_at(vanilla, spec["bank_blend"]), node_at(vanilla, spec["pitch_blend"])
+    flight, blends = spec.get("flight") or {}, spec.get("blends") or {}
+    both = {t.lower() for t in flight} & {t.lower() for t in blends}
+    if both:
+        raise ValueError(f"{sorted(both)} in both flight and blends")
     data = G.self_named(vanilla, new_stem)
     counts = {}
-    for tag, sets in spec["flight"].items():
+    jobs = []
+    if flight:
+        bank, pitch = node_at(vanilla, spec["bank_blend"]), node_at(vanilla, spec["pitch_blend"])
+        jobs += [(tag, lambda block, k, tag=tag, sets=sets: bank_pitch_tree(
+            block, bank, pitch, sets, f"S2S_Flight_{tag}", f"{new_stem}/{tag}/{k}", nl)) for tag, sets in flight.items()]
+    for tag, b in blends.items():
+        blend = node_at(vanilla, b["blend"])
+        jobs.append((tag, lambda block, k, tag=tag, blend=blend, tags=b["tags"]: blend_tree(
+            block, blend, tags, f"S2S_Blend_{tag}", f"{new_stem}/blend/{tag}/{k}", nl)))
+    for tag, build in jobs:
         seen = [0]
 
-        def make(block, tag=tag, sets=sets, seen=seen):
+        def make(block, build=build, seen=seen):
             seen[0] += 1                               # each copy its own guids
-            return bank_pitch_tree(block, bank, pitch, sets, f"S2S_Flight_{tag}", f"{new_stem}/{tag}/{seen[0]}", nl)
+            return build(block, seen[0])
         data, counts[tag] = replace_animation_nodes(data, tag, make)
         if counts[tag] == 0:
             raise ValueError(f"no unmirrored animation node plays {tag}")
@@ -154,11 +185,12 @@ def flight_graph(vanilla: bytes, new_stem: str, spec: Dict) -> Tuple[bytes, Dict
 
 
 def tags_of(spec: Dict) -> List[str]:
-    """Every tag the flight blocks of spec play, in order, each once."""
+    """Every tag the flight and blend trees of spec play, in order, each once."""
     seen = []
-    for sets in spec["flight"].values():
-        for tags in sets:
-            for t in tags:
-                if t not in seen:
-                    seen.append(t)
+    groups = [t for sets in (spec.get("flight") or {}).values() for t in sets]
+    groups += [b["tags"] for b in (spec.get("blends") or {}).values()]
+    for tags in groups:
+        for t in tags:
+            if t not in seen:
+                seen.append(t)
     return seen

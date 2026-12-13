@@ -489,14 +489,14 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict):
     rig_name = p.plugin_folder + "\\Animations"
     parent, ref_index = graph_fork.add_rig_input(vanilla, rig_name, child,
                                                  str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{graph}/{child}")))
-    if spec.get("flight"):
+    if spec.get("flight") or spec.get("blends"):
         data, counts = flight_graph.flight_graph(vanilla, child, spec)
     else:
         data, counts = graph_fork.self_named(vanilla, child), {}
     put(graph_fork.GRAPH_DIR + graph.lower() + ".agx", parent)
     put(graph_fork.GRAPH_DIR + child.lower() + ".agx", data)
     rep["graphs"] = {"mode": "rig", "graph": graph, "rig_input": rig_name, "graph_ref_node": ref_index, "copy": child,
-                     "flight_trees": counts, "tags": flight_graph.tags_of(spec) if spec.get("flight") else []}
+                     "flight_trees": counts, "tags": flight_graph.tags_of(spec)}
 
 
 GRAPH_MODES = ("rename", "wrap", "wrap-copy", "wrap-anim", "wrap-ref", "wrap-own", "wrap-switch",

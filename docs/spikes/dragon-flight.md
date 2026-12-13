@@ -888,7 +888,44 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * Its NPCHeadingOffset turns are additive (rest pose for the dragon, so they add nothing).
   * The Speed blend (Idle / Locomotion, 0..5) leans toward the walk (the flap) whenever the dragon moves a little.
   * Hover and flap are 15 deg apart in the beat, so the wings dip and snap back instead of the dragon turning.
-* Next: hover turns (3b). Our own full-body clips for MTFlightHoverTurnLeft90 / Right90, in place of the
+* Next: hover turns (3b).
+
+## Step 3b, Skyrim's hover turns (2026-12-13, owner: "yes")
+* **Read (verified, from the files):**
+  * FlyerA's TurnLeft / TurnRight descriptors are flagged `Additive` and `Motion Driven`. Idle and WalkForward are
+    `Motion Driven` and full-body, with SyncLeftFoot / SyncRightFoot events.
+  * The full-body turn path (Pathing's iTurnType switch, Fullbody -> Creature_IdleTurning.agx) plays
+    TurnInPlace_Left / Right 30 / 90 / 180, which FlyerA has none of (its 37 descriptors). So a flyer turns on the
+    Additive input: the NPCHeadingOffset blend (-2..2, TurnLeft / None / TurnRight) merged over the Idle state
+    machine (supported).
+  * The dragon's TurnLeft / TurnRight hold the rest pose, so its hover turn has neither a turn pose nor a turn's root
+    motion. If the vanilla turns turn the actor by their root motion (`Motion Driven`), that may be part of the
+    glitch (supported hypothesis).
+  * The hover idle is the Idle state's animation node (Pathing > Idle state machine > Idle), beside an "Every N
+    Events" modifier (IdleCount -> IdleFlavor, the roar).
+* **Measured** (wing_phase.py against MTIdle_Hover): MTFlightHoverTurnLeft90 / Right90 are 0.0 deg from the hover in
+  the wings at every point of the beat (31 frames each). The turn is all body and root, so they blend with the hover
+  without a dip.
+* **Built:**
+  * `flight_graph.blend_tree` and the `blends` entry of rig_graph replace the hover's Idle node with a blend on
+    NPCHeadingOffset (a copy of Pathing's turn blend [20, 8]) of S2S_HoverTurnLeft / Idle / S2S_HoverTurnRight.
+    The roar modifier and the additive layer stay as they are.
+  * Two own clips (MTFlightHoverTurnLeft90 / Right90) on the idle's descriptor (full-body, Motion Driven), with
+    Skyrim's root motion as the build writes it.
+  * The walk (the flap) is left alone, so this test changes only the turn.
+* **Build and install:**
+  * `--own-race --all` into `C:\Modding\work\s2s\creatures_step3b`.
+  * Built .af headers (rootmotion.read_header): S2S_HoverTurnLeft yaw +90.0 deg, S2S_HoverTurnRight -90.0 deg, no
+    translation. The dragon's TurnLeft slot: 0.
+  * Against the installed mod: 4 new clip files, the dragon's graph and report changed; the plugin differs only in
+    gate 1's chicken / wolf wrappers again, so the installed plugin was kept.
+  * Installed: the 4 clips, s2s_dragon_flying.agx, the report. `animinfo_add_clips.py` added 2 lines (44 -> 46).
+    Originals in `animinfo_stale\2026-12-13_step3b`.
+* What the in-game test asks:
+  * Does a hovering turn now rotate the dragon smoothly with Skyrim's turn, wings keeping the hover beat, with no
+    dip?
+  * Or does it spin too far or too fast? That would mean the clip's root motion and the AI's own turning add up.
+  * Not run yet; the owner is asked first. The game must be restarted to load the new graph. Our own full-body clips for MTFlightHoverTurnLeft90 / Right90, in place of the
   additive NPCHeadingOffset turns (graph_fork.unmirror is ready for the left clip).
 
 ## Unresolved

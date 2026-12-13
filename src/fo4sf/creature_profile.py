@@ -240,8 +240,12 @@ def from_dict(d: Dict) -> Profile:
         if missing:
             raise ValueError(f"{d.get('name')}: rig_graph lacks {missing}")
         known = set(tags) | {c[0].lower() for c in clips}
-        unknown = sorted({t for sets in (rig_graph.get("flight") or {}).values() for s in sets for t in s
-                          if t.lower() not in known})
+        for tag, bl in (rig_graph.get("blends") or {}).items():
+            if not isinstance(bl, dict) or not bl.get("blend") or not bl.get("tags"):
+                raise ValueError(f"{d.get('name')}: rig_graph blend {tag} is not {{\"blend\": path, \"tags\": [...]}}")
+        played = [t for sets in (rig_graph.get("flight") or {}).values() for s in sets for t in s]
+        played += [t for bl in (rig_graph.get("blends") or {}).values() for t in bl["tags"]]
+        unknown = sorted({t for t in played if t.lower() not in known})
         if unknown:
             raise ValueError(f"{d.get('name')}: rig_graph plays {unknown}, neither an own clip nor a mapped descriptor")
     return Profile(name=d["name"].lower(), display=d.get("display", d["name"].title()), template=d["template"],

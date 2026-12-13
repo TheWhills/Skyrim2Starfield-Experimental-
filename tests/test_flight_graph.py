@@ -78,6 +78,29 @@ class FlightGraphTests(unittest.TestCase):
         self.assertEqual(F.flight_graph(GRAPH, "S2S_Dragon_Flying", SPEC)[0], out)   # byte-stable rebuild
         self.assertEqual(F.tags_of(SPEC), [t for s in SETS for t in s])
 
+    def test_blends(self):
+        # step 3b's form: one clip (here Idle) replaced by a blend of three, the turn blend copied; flight first
+        spec = dict(SPEC, blends={"Idle": {"blend": [0, 1], "tags": ["TurnL", "Idle", "TurnR"]}})
+        out, counts = F.flight_graph(GRAPH, "S2S_Dragon_Flying", spec)
+        self.assertEqual(counts, {"RunForward": 1, "Idle": 1})
+        ET.fromstring(out.decode())
+        tree = F.node_at(out, [0, 0])
+        self.assertIn("<value>S2S_Blend_Idle</value>", tree)
+        inner = [F.node_at(out, [0, 0, k]) for k in range(4)]
+        tags = [re.search(r"TagName</value> </prop>\s*<prop> <type>2</type> <value>([^<]*)", n) for n in inner]
+        self.assertEqual([t.group(1) if t else None for t in tags], ["TurnL", "Idle", "TurnR", None])
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", inner[3]), ["1", "2", "3"])
+        self.assertIn("<value>TurnDeltaSmoothed</value>", inner[3])
+        flight_only = F.flight_graph(GRAPH, "S2S_Dragon_Flying", SPEC)[0]
+        self.assertEqual(F.node_at(out, [0, 3]), F.node_at(flight_only, [0, 3]))  # the flight tree unchanged
+        self.assertEqual(F.tags_of(spec), [t for s in SETS for t in s] + ["TurnL", "Idle", "TurnR"])
+        only = {"blends": spec["blends"]}                               # blends alone need no bank / pitch paths
+        self.assertEqual(F.flight_graph(GRAPH, "X", only)[1], {"Idle": 1})
+        with self.assertRaisesRegex(ValueError, "in both"):
+            F.flight_graph(GRAPH, "X", dict(spec, blends={"runforward": spec["blends"]["Idle"]}))
+        with self.assertRaisesRegex(ValueError, "3 inputs, 2 tags"):
+            F.flight_graph(GRAPH, "X", {"blends": {"Idle": {"blend": [0, 1], "tags": ["A", "B"]}}})
+
     def test_errors(self):
         with self.assertRaisesRegex(ValueError, "no unmirrored animation node plays Soar"):
             F.flight_graph(GRAPH, "X", dict(SPEC, flight={"Soar": SETS}))
