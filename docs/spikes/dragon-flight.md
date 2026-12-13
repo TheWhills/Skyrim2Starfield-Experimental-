@@ -925,7 +925,24 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * Does a hovering turn now rotate the dragon smoothly with Skyrim's turn, wings keeping the hover beat, with no
     dip?
   * Or does it spin too far or too fast? That would mean the clip's root motion and the AI's own turning add up.
-  * Not run yet; the owner is asked first. The game must be restarted to load the new graph. Our own full-body clips for MTFlightHoverTurnLeft90 / Right90, in place of the
+  * Not run yet; the owner is asked first. The game must be restarted to load the new graph.
+* **In game (2026-12-13, owner: "Yes, run it"; owner watching live):**
+  * Fresh launch through MO2, the save in Riverwood, `tgm`, `player.placeatme 1600081B 1 2000 0`.
+  * The first console use showed the achievements box. Confirming it left the console open, so the next keys went
+    in out of step: `tgm` twice (on, then off), two dragons, the player killed, the save reloaded. Then sent one
+    command at a time with a shot of the console between (god mode enabled, placeatme accepted).
+  * The dragon came through the village gate and hovered near the ground, facing different ways between frames
+    (step3b_t*). No frozen or broken pose.
+  * **Owner: "the turn is the same it's always been and I didn't notice anything different at all."** So 3b did not
+    touch the glitch.
+* **What that points to (supported hypothesis, not tested):** the glitch is not in the standing hover.
+  * The dragon turns while it moves (repositioning near the player). That runs the directional walk blends, where
+    dragon.json gives WalkForward / RunForward (+ _start) MTFastForward_Flap but WalkLeft / WalkRight /
+    WalkBackward (+ _start) MTIdle_Hover.
+  * Flap and hover are 15 deg apart in the wings at every shift (measured above). A change of direction crossfades
+    between them, and the _start clips restart a cycle, which would look like a short dip and back.
+  * Also possible: our graph is not what plays at all (steps 1 and 2 are supported, not verified). Step 3 and 3b
+    both changed nothing visible, which fits either reading. Our own full-body clips for MTFlightHoverTurnLeft90 / Right90, in place of the
   additive NPCHeadingOffset turns (graph_fork.unmirror is ready for the left clip).
 
 ## Unresolved
