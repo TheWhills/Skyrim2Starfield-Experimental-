@@ -996,4 +996,17 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * Does it turn the right way and by the right amount?
   * The Idle that comes back after a turn still starts at a random point (vanilla Creature_IdleTurning). If that
     still shows as a jump, the next step is our own copy of that graph.
-  * Not run yet; the owner is asked first. The game must be restarted.
+* **In game (2026-12-13, owner: "Yes, run it"; owner watching live): "NOW IT TURNS SMOOTHLY".**
+  * Fresh launch through MO2, the save in Riverwood, `tgm`, `player.placeatme 1600081B 1 2000 0`.
+  * **Verified (owner's eyes, before / after):** the turn-in-place clips fix the turn. Against the 3b run, where the
+    owner saw no change, only the 12 clip files and their 6 table lines differ (plus the report, which the game does
+    not read).
+  * **So also verified:** a clip whose table line was written by `animinfo_add_clips.py`, with no CK run and no
+    AnimationOffsets entry, plays in game (step 2's open question, for clips with these events).
+  * **Supported, not verified:** that iTurnType is Fullbody for the dragon. The clips are played by
+    Creature_IdleTurning, which only that input reaches in the graphs read here.
+  * **Not shown by this:** that the dragon runs on our own graph. Vanilla Creature_Flying and our copy both refer to
+    Creature_IdleTurning, so this fix would work on either. Step 3's banks are still unseen.
+  * Not reported on: a jump as a turn ends (the random start point), the 30 / 180 deg amounts.
+* Console note: the first console use shows the achievements box, but the console behind it has the keyboard. Type
+  the commands, close the console, then press E for the box. E first is typed into the console.
