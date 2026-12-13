@@ -1045,3 +1045,10 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * If nothing changes: the CSFL does not steer this creature, and the next look is in the code (which tree runs).
   * Not expected yet: landing, fire from the breath attack, cruising speed.
   * Not run yet; the owner is asked first.
+* **Correction (2026-12-13, owner: "Stop spawning it so far away I've been respawning it near me"):** the 3b, 3c and
+  AI 1 runs placed the dragon with `placeatme 1600081B 1 2000 0`. Starfield's unit is the metre, so that is probably
+  2 km away (supported; the engine's reading of the argument was not checked). The dragons seen in those runs were
+  likely the ones the owner spawned, not "the dragon that came through the village gate". The results stand: they are
+  the owner's own view of the same installed files. From now on: plain `player.placeatme 1600081B`, after `tgm`.
+* AI 1 run started (owner: "Yes"): launched through MO2, `tgm` enabled, the owner spawning it near and watching. Result
+  not in yet.
