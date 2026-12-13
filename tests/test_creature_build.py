@@ -176,6 +176,12 @@ class MainTests(unittest.TestCase):
         from fo4sf import graph_fork as G
         flying = TF.GRAPH.replace(b"</root>", G.node_of(TG.FLYING, "NT_RIG_SWITCH").encode() + b"</root>")
         sf_files[G.key_of("Creature_Flying")] = flying
+        # another creature's descriptor for an own clip ("<folder>/<stem>"): MantaA's turn, with a sound of its own
+        sf_files["meshes/actors/mantaa/animations/turninplace_left90.afx"] = (
+            b"<root><is_state>0</is_state><tag>TurnInPlace_Left90</tag><filename>TurnInPlace_Left90.af</filename>"
+            b"<flags><flag>Turn Animation</flag></flags><events><event><frame>0</frame><name>SetOrientBegin</name>"
+            b"<payload></payload></event></events><audios><audio><frame>1</frame><foley>NPC_MantaA_Move_Long</foley>"
+            b"</audio></audios></root>")
 
         class Ba2:
             names = list(sf_files)
@@ -234,7 +240,8 @@ class MainTests(unittest.TestCase):
                                          "--own-race"]), 0)
                 # a clip under a tag of our own, and a branch behind the flyer graph's rig switch playing it
                 import dataclasses
-                flyer = dataclasses.replace(CHICKEN, own_clips=[("S2S_Hop", "idle", "MT_Idle")], rig_graph={
+                flyer = dataclasses.replace(CHICKEN, own_clips=[("S2S_Hop", "idle", "MT_Idle"), (
+                    "TurnInPlace_Left90", "mantaa/turninplace_left90", "MT_Idle")], rig_graph={
                     "graph": "Creature_Flying", "bank_blend": [0, 1], "pitch_blend": [0, 2],
                     "flight": {"RunForward": [["S2S_Hop", "S2S_Hop", "S2S_Hop"]] * 3}})
                 rig_out = os.path.join(d, "S2S Chicken Rig")
@@ -244,7 +251,13 @@ class MainTests(unittest.TestCase):
                 with open(os.path.join(rig_out, "creature_build.json")) as fh:
                     rrep = json.load(fh)
                 self.assertEqual(rrep["table_clips"], {"folder": "actors\\s2s\\chicken\\animations",
-                                                       "clips": ["S2S_Hop"]})
+                                                       "clips": ["S2S_Hop", "TurnInPlace_Left90"]})
+                manta = likes["TurnInPlace_Left90"]                 # MantaA's descriptor: retagged, its sound dropped
+                self.assertIn(b"<tag>TurnInPlace_Left90</tag>", manta)
+                self.assertIn(b"SetOrientBegin", manta)
+                self.assertIn(b"Turn Animation", manta)
+                self.assertNotIn(b"NPC_MantaA_Move_Long", manta)
+                self.assertNotIn(b"NPC_MantaA", likes["S2S_Hop"] or b"")
                 self.assertEqual(rrep["own_clips"][0]["skyrim"],
                                  "meshes\\actors\\ambient\\chicken\\animations\\mt_idle.hkx")
                 for ext in (".af", ".afx"):

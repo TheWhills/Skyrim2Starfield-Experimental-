@@ -169,8 +169,11 @@ class Profile:
     factions: Optional[List[str]] = None  # Starfield FACT EditorIDs replacing the NPC's; None keeps the borrowed ones
     # clips under tags of our own, no vanilla descriptor of the template has: (tag, vanilla descriptor whose .afx is
     # copied under the tag, Skyrim clip); only a graph of ours plays them (rig_graph), and the CK does not index them
-    # (scripts/npc/animinfo_add_clips.py adds their table lines)
+    # (scripts/npc/animinfo_add_clips.py adds their table lines). The descriptor is the template's ("idle"), or
+    # another creature's as "<folder>/<stem>" ("mantaa/turninplace_left90": its timing rescaled, its sounds dropped)
     own_clips: List[Tuple[str, str, str]] = field(default_factory=list)
+    # own clips whose Root turn is scaled to these degrees at their end ({tag: degrees}, rootmotion.scale_turn)
+    own_turns: Dict[str, float] = field(default_factory=dict)
     # a branch of our own behind the template graph's rig switch (graph_fork.add_rig_input, flight_graph):
     # {"graph": vanilla graph, "name": our copy, "bank_blend" / "pitch_blend": node paths, "flight": {tag: sets}}
     rig_graph: Dict = field(default_factory=dict)
@@ -233,6 +236,16 @@ def from_dict(d: Dict) -> Profile:
     tags = [t.lower() for t, _l, _c in own_clips]
     if len(set(tags)) != len(tags):
         raise ValueError(f"{d.get('name')}: an own clip tag is given twice")
+    own_turns = {}
+    for tag, deg in (d.get("own_turns") or {}).items():
+        if tag.lower() not in tags:
+            raise ValueError(f"{d.get('name')}: own_turns {tag} is not an own clip")
+        if isinstance(deg, bool) or not isinstance(deg, (int, float)) or not 0 < abs(deg) <= 360:
+            raise ValueError(f"{d.get('name')}: own_turns {tag} is not degrees (0 < |deg| <= 360)")
+        own_turns[tag] = float(deg)
+    for _t, like, _c in own_clips:
+        if like.count("/") > 1 or like.startswith("/") or like.endswith("/"):
+            raise ValueError(f"{d.get('name')}: own clip descriptor {like!r} is not <stem> or <folder>/<stem>")
     rig_graph = dict(d.get("rig_graph") or {})
     if rig_graph:
         need = ["graph"] + (["bank_blend", "pitch_blend"] if rig_graph.get("flight") else [])
@@ -254,7 +267,7 @@ def from_dict(d: Dict) -> Profile:
                    death_droop=_pairs(d.get("death_droop"), float), ragdoll_kg=d.get("ragdoll_kg"),
                    template_clips=bool(d.get("template_clips", True)), ai=ai,
                    factions=None if factions is None else [str(f) for f in factions], own_clips=own_clips,
-                   rig_graph=rig_graph, notes=d.get("notes", ""))
+                   own_turns=own_turns, rig_graph=rig_graph, notes=d.get("notes", ""))
 
 
 def load(path: str) -> Profile:

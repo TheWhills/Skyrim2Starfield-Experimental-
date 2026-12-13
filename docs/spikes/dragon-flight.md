@@ -959,3 +959,41 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   trees of ours inside Locomotion and its state machine play.
 * Starfield's RACE DATA flags (a "Flies" bit) and its larger MOVT layout (252-byte SPED for FlyerA vs Skyrim's 40).
 * How big actors path and collide (the capsule from the skeleton shell; shared with the ground dragon).
+
+
+## Step 3c, the turn-in-place clips FlyerA lacks (2026-12-13)
+* **Owner (watching live):** "the turn acts like a hover, and its wings never go all the way down because it's
+  repositioning it and resetting its anim, it looks like, as opposed to having an actual turn animation".
+* **Read (verified, from the files):**
+  * Every side / back / start / turn / lean slot of the dragon is a 2-frame rest-pose additive (build report:
+    `skyrim: None, frames: 2`), as FlyerA's are additive. Only Idle (hover) and Walk / Run (flap) are full body.
+  * Creature_Flying_Walk.agx: any direction is WalkForward full body plus the Direction additives and start
+    additives, so nothing there restarts a full clip.
+  * Pathing's iTurnType switch: `Fullbody` (0) is the Graph Ref to Creature_IdleTurning, `Additive` (1) is the
+    merge holding the Idle state machine (where 3b went). Nothing in Creature_Flying sets iTurnType.
+  * Creature_IdleTurning: TurnRight / TurnLeft state machines playing TurnInPlace_Right / Left 30 / 90 / 180 (with
+    SET_ORIENT modifiers), and an Idle state whose Idle node has `Randomize Start Point = True` and no sync.
+  * FlyerA has none of the six TurnInPlace descriptors. FloaterA and MantaA (Starfield's floating creatures) have
+    all six: not states, flag `Turn Animation`, SetOrientBegin / SetOrientEnd, and turning by exactly their angle
+    (.af header yaw 30 / 90 / 180, no translation). MantaA: Begin 0, End 40 / 60 / 78.
+* **Supported hypothesis:** the dragon's turns go Fullbody (iTurnType 0 by default). Each turn enters a state whose
+  clip it does not have, and coming back restarts the hover at a random point. That is the owner's "resetting its
+  anim" with no turn clip, and it is why 3b (on the Additive branch) changed nothing.
+* **Built** (`--own-race --creature dragon` into `C:\Modding\work\s2s\creatures_step3c`):
+  * own_clips may name another creature's descriptor as `<folder>/<stem>`. Its timing is rescaled to the clip, its
+    sounds dropped.
+  * `own_turns` + `rootmotion.scale_turn`: the Root turn of a clip scaled to the given degrees, every frame in
+    proportion, the rest of the rotation kept.
+  * The dragon: TurnInPlace_Left / Right 30 / 90 / 180 from MTFlightHoverTurnLeft90 / Right90 on MantaA's
+    descriptors. Report: 31 frames each, turns 30 / 90 / 180 / -30 / -90 / -180; .af headers the same.
+    SetOrientEnd rescaled (Left30: 21 of 30, Right180: 24 of 30).
+  * The hover turns beat with the hover in the wings (0.0 deg, measured in 3b), so the turn itself does not dip.
+* **Installed:** the 12 files and the report into "S2S Creatures"; the dragon-only plugin was not installed (the
+  graph and every other file are unchanged). `animinfo_add_clips.py` added 6 lines (46 -> 52). Originals in
+  `animinfo_stale\2026-12-13_step3c`.
+* What the in-game test asks:
+  * Does a hovering dragon now turn with a turn clip instead of resetting its hover?
+  * Does it turn the right way and by the right amount?
+  * The Idle that comes back after a turn still starts at a random point (vanilla Creature_IdleTurning). If that
+    still shows as a jump, the next step is our own copy of that graph.
+  * Not run yet; the owner is asked first. The game must be restarted.

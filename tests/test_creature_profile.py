@@ -74,9 +74,13 @@ class ProfileTests(unittest.TestCase):
         hover = d.rig_graph["blends"]["Idle"]                                   # 3b: Skyrim's hover turns
         self.assertEqual(hover["tags"], ["S2S_HoverTurnLeft", "Idle", "S2S_HoverTurnRight"])
         self.assertEqual(own["S2S_HoverTurnRight"], ("idle", "MTFlightHoverTurnRight90"))
+        self.assertEqual(own["TurnInPlace_Left30"], ("mantaa/turninplace_left30", "MTFlightHoverTurnLeft90"))  # 3c
+        self.assertEqual(d.own_turns, {"TurnInPlace_Left30": 30, "TurnInPlace_Left180": 180,
+                                       "TurnInPlace_Right30": -30, "TurnInPlace_Right180": -180})
         played |= set(hover["tags"])
         self.assertEqual(played - set(own), {"RunForward", "SoarForward", "Idle"})  # the rest: mapped descriptors
-        self.assertFalse(set(own) - played)                                     # every own clip is played
+        # every own clip is played by our graph, but the six turns, which vanilla Creature_IdleTurning plays (3c)
+        self.assertEqual(set(own) - played, {f"TurnInPlace_{s}{a}" for s in ("Left", "Right") for a in (30, 90, 180)})
 
     def test_own_clips_and_rig_graph_checked(self):
         base = {"name": "x", "template": "flyera", "form_slot": 9, "clips": [["runforward", "MTFastForward_Flap"]]}
@@ -90,6 +94,18 @@ class ProfileTests(unittest.TestCase):
             CP.from_dict(dict(base, own_clips=[["A", "runforward"]]))
         with self.assertRaisesRegex(ValueError, "given twice"):
             CP.from_dict(dict(base, own_clips=[["A", "runforward", "X"], ["a", "soarforward", "Y"]]))
+        # another creature's descriptor, and turn angles for own clips only
+        q = CP.from_dict(dict(base, own_clips=[["T30", "MantaA/turninplace_left30", "X"]], own_turns={"T30": 30}))
+        self.assertEqual(q.own_clips, [("T30", "mantaa/turninplace_left30", "X")])
+        self.assertEqual(q.own_turns, {"T30": 30.0})
+        self.assertEqual(CP.from_dict(base).own_turns, {})
+        with self.assertRaisesRegex(ValueError, "not <stem> or <folder>/<stem>"):
+            CP.from_dict(dict(base, own_clips=[["T", "a/b/c", "X"]]))
+        with self.assertRaisesRegex(ValueError, "own_turns B is not an own clip"):
+            CP.from_dict(dict(base, own_clips=[["T", "idle", "X"]], own_turns={"B": 30}))
+        for bad in (0, 400, True, "30"):
+            with self.assertRaisesRegex(ValueError, "is not degrees"):
+                CP.from_dict(dict(base, own_clips=[["T", "idle", "X"]], own_turns={"T": bad}))
         with self.assertRaisesRegex(ValueError, "lacks \\['bank_blend', 'pitch_blend'\\]"):
             CP.from_dict(dict(base, own_clips=[["A", "runforward", "X"]],
                               rig_graph={"graph": "Creature_Flying", "flight": flight}))

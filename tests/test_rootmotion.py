@@ -128,5 +128,35 @@ class RootMotionTests(unittest.TestCase):
         self.assertIs(R.resample(dict(clip, fps=30.0), 30.0)["tracks"], clip["tracks"])   # already 30: unchanged
 
 
+class ScaleTurnTests(unittest.TestCase):
+    def track(self, deg, n=31, tilt=0.0):
+        """a Root track turning deg about Z over n frames, with a constant tilt about X put after the yaw"""
+        out = []
+        for k in range(n):
+            a = math.radians(deg) * k / (n - 1)
+            z = np.array([0, 0, math.sin(a / 2), math.cos(a / 2)])
+            x = np.array([math.sin(tilt / 2), 0, 0, math.cos(tilt / 2)])
+            out.append([z[3] * x[0], z[2] * x[0], z[2] * x[3], z[3] * x[3]])   # z * x (both unit, axes apart)
+        return np.zeros((n, 3)), np.array(out)
+
+    def test_scales_the_end_and_every_frame(self):
+        t, q = self.track(90)
+        for want in (30, 180, -180, -30):
+            nt, nq = M.scale_turn(t, q, want)
+            self.assertAlmostEqual(abs(M.yaw_degrees(nq[-1])), abs(want), places=4)
+            yaws = np.degrees(np.unwrap(2 * np.arctan2(nq[:, 2], nq[:, 3])))
+            self.assertTrue(np.allclose(yaws, np.linspace(0, want, len(q)), atol=1e-4), want)
+            self.assertTrue(np.allclose(np.linalg.norm(nq, axis=1), 1))
+        self.assertTrue(np.allclose(M.scale_turn(t, q, 90)[1], q))           # its own angle: unchanged
+
+    def test_keeps_the_tilt_and_refuses_no_turn(self):
+        t, q = self.track(-90, tilt=0.2)
+        _nt, nq = M.scale_turn(t, q, -30)
+        tilt = [2 * math.asin(min(1, math.hypot(x[0], x[1]))) for x in nq]     # the angle off Z: the tilt
+        self.assertTrue(np.allclose(tilt, 0.2, atol=1e-6))
+        with self.assertRaisesRegex(ValueError, "does not turn"):
+            M.scale_turn(*self.track(0.5), 30)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -395,7 +395,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
     if p.own_clips and a.own_race:
         rep["own_clips"] = []
         for tag, like, sky_clip in p.own_clips:
-            key = anims + like + ".afx"
+            other = "/" in like                          # another creature's descriptor: "<folder>/<stem>"
+            key = "meshes/actors/{}/animations/{}.afx".format(*like.split("/")) if other else anims + like + ".afx"
             if key not in sf_names:
                 raise ValueError(f"{p.name}: own clip {tag}: no vanilla descriptor {key}")
             src_clip = CP.pick_clip(clips_by_stem, [sky_clip],
@@ -407,7 +408,15 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                 raise ValueError(f"{p.name}: own clip {tag}: {like} is an additive slot, a full Skyrim pose on it "
                                  "breaks the pose; copy a full-body descriptor")
             own_afx = af_writer.set_tag(vafx, tag, tag + ".af")
+            if other:                                    # its creature's footsteps / whooshes are not ours
+                own_afx = af_writer.drop_audios(own_afx)
             lt, lq, rt, rq, moving, _v, _stem, events = prepared(key, src_clip, own_afx)
+            turn = p.own_turns.get(tag)
+            if turn is not None:                         # one turn clip at another angle (rootmotion.scale_turn)
+                if not moving:
+                    raise ValueError(f"{p.name}: own clip {tag}: {sky_clip} has no root motion to turn by {turn}")
+                rt, rq = rootmotion.scale_turn(rt, rq, turn)
+                lt[:, 0], lq[:, 0] = rt, rq
             vaf = agx.read_descriptor(vafx)["filename"]
             vaf_key = posixpath.dirname(key) + "/" + vaf.lower() if vaf else None
             vframes = af_writer.af_frames(sf_read(vaf_key) if vaf_key in index else None)
@@ -421,6 +430,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                 with open(os.path.join(anim_out, tag + ext), "rb") as fh:
                     put(dest["anims"] + tag + ext, fh.read())
             rep["own_clips"].append({"tag": tag, "like": like, "skyrim": src_clip, "frames": r["frames"],
+                                     "turn_deg": round(rootmotion.yaw_degrees(rq[-1]), 1) if moving else None,
                                      "events": sorted({(int(round(e["time"] * 30)), e["text"]) for e in events})
                                      or None})
         # the CK skips tags only a graph behind a rig input plays: animinfo_add_clips.py adds these lines

@@ -190,3 +190,26 @@ def read_header(data: bytes) -> Tuple[Tuple[float, float, float, float], Tuple[f
 def yaw_degrees(q_xyzw) -> float:
     x, y, z, w = q_xyzw
     return math.degrees(2 * math.atan2(z, w))
+
+
+def scale_turn(t, q_xyzw, degrees: float) -> Tuple[np.ndarray, np.ndarray]:
+    """(t, q) of a Root track that turns by `degrees` about Z at its end instead of its own turn: each frame's yaw
+    (unwrapped from its start) is scaled by degrees / the clip's end yaw, the rest of each rotation kept (an extra
+    yaw is put in front of it). Translation is scaled with it. Dragon-flight 3c: one 90 deg hover turn as the 30 and
+    180 deg turns. Raises ValueError when the clip does not turn (|end yaw| < 1 deg)."""
+    t, q = np.asarray(t, float), np.asarray(q_xyzw, float)
+    yaw = np.unwrap(2 * np.arctan2(q[:, 2], q[:, 3]))
+    yaw = yaw - yaw[0]
+    end = yaw[-1]
+    if abs(math.degrees(end)) < 1:
+        raise ValueError("the clip does not turn")
+    s = math.radians(degrees) / end
+    extra = yaw * (s - 1)
+    ez = np.stack([np.zeros_like(extra), np.zeros_like(extra), np.sin(extra / 2), np.cos(extra / 2)], axis=1)
+    x1, y1, z1, w1 = ez.T
+    x2, y2, z2, w2 = q.T
+    out = np.stack([w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                    w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                    w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+                    w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2], axis=1)
+    return t * abs(s), out
