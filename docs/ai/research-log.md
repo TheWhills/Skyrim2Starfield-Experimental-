@@ -857,7 +857,7 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   measure; walking them in game is not done).
 
 ## 2026-12-14 Quests and scripts: what carries over (Claude)
-Read-only over Skyrim.esm, Starfield.esm, both games' script sources and the Creation Kit's compiler; nothing run in game.
+Read-only over Skyrim.esm, Starfield.esm, both games' script sources and the Creation Kit's compiler; last point in game.
 - Skyrim's scripts through Starfield's compiler: 7,931 of 9,339 unchanged, 9,323 of 9,412 (with what they need) after
   papyrus.py: **verified** (compiles; behaviour in game is not tested).
 - Condition functions: 77,802 of 82,873 CTDA keep number and name. Re-used numbers among the rest: 79 GetQuestVariable ->
@@ -865,10 +865,15 @@ Read-only over Skyrim.esm, Starfield.esm, both games' script sources and the Cre
 - GetInContainer (624) exists in Starfield but no CTDA of an INFO in Starfield.esm uses it; GetItemCount on the player has
   468 uses: **verified**. That 624 does not work there: **unresolved**; the converter asks the item count instead.
 - A vanilla player-choice scene: action type 3, one ESCE (player topic) + ESCS (NPC topic) per choice, DTGT = the NPC's
-  alias, and always VNAM; seen on all scenes with ESCE: **verified**. That ours work in game: **unresolved**.
+  alias, and always VNAM; seen on all scenes with ESCE: **verified**. Ours work in game: **verified** (last point).
 - VMAD: Starfield version 6, the fragment script with its properties inside the fragment block: **verified** (2FF30A,
   2E7CA5, 00118F; Mutagen reads ours back the same).
 - OnHit, OnMagicEffectApply, OnItemAdded, OnItemRemoved need a registration call first: **supported hypothesis** (the
   functions and their use in Starfield's sources); papyrus.py adds it.
 - A placed reference without the persistent flag cannot fill a forced alias while its cell is unloaded: **supported
   hypothesis** (Riverwood's holding chest 000C9F has no flag 0x400; the actors have).
+- In game (owner, 2026-12-14): "got the letter, delivered it to camilla by lying about faendal and returned to sven and the
+  quest completed". So our scenes with player choices, a script fragment on an answer, an alias item created on a person
+  and given to the player, the item-count condition and the quest's end work: **verified** for that route. The session's
+  Papyrus log has no line naming a `Skyrim:` script. Its "GetItemCount: Type mismatch" lines are in the three sessions
+  before the quest mod as well (41, 41, 115, then 115): not from the quests.

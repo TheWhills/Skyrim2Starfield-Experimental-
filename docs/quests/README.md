@@ -3,7 +3,9 @@
 Owner: "we havent touched quests and scripted events yet in our converter ... the end goal is a fully converted skyrim".
 First step, agreed the same day: the foundations, aimed at one small quest, "A Lovely Letter" (FreeformRiverwood01).
 
-**State: built and played through offline. Not tested in game yet.**
+**State: played to the end in game on 2026-12-14 (owner), one of the 8 endings:** Sven's letter, the lie to Camilla,
+back to Sven, quest completed. No error from a quest script in the Papyrus log of that session. The other 7 endings are
+checked offline only.
 
 ## Commands
 ```powershell
@@ -49,16 +51,17 @@ It reads the towns already installed and rebuilds none of them. First run 1 min 
   answers with no convertible condition (112), aliases that search a location (107), speakers who are no alias (107).
 
 ## To check in game
+Done: Sven's side with the lie (Sven > 1, Camilla "I have a letter from Faendal. (Lie)", Sven's reward). Open:
 1. Faendal (Riverwood): "What's your problem with Sven?" shows, with his voice, then two choices.
 2. After either choice he gives the letter; the quest and its objectives show; the letter can be read.
 3. Camilla: the lie and the truth both show; either one goes on to a reward of 25 credits and the quest completes.
 4. Sven's side the same way, and telling one man about the other's letter swaps the letters.
 5. His other questions and the trade line still show next to these.
 
-Unproven until then: the choice action in a plugin of ours; items created on a person and handed over by script;
-objectives and markers. Not used by this quest and unproven too: scenes that start scenes (deeper trees), timers.
+Proven by that run: the choice action in a plugin of ours, an item created on a person and handed over by script, stages
+set by answers, the end of the quest. Not reported either way: voices, objective text and markers, the 25 credits, whether
+it starts on an older save. Not used by this quest and unproven: scenes that start scenes (deeper trees), timers.
 
 ## Next
-1. In-game test of the letter quest; fix what it shows.
-2. The scripted events, on Golden Claw (MS13): levers, traps, triggers, ambushes.
-3. The small quests that are ready on paper, then the four blockers above by how many quests each opens.
+1. The scripted events, on Golden Claw (MS13): levers, traps, triggers, ambushes.
+2. The small quests that are ready on paper, then the four blockers above by how many quests each opens.
