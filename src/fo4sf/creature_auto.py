@@ -164,6 +164,8 @@ def role_of(u: Use) -> Tuple[str, Dict]:
         # an idle played while ragdolled / under a rider still counts where the same clip is reached normally
         if not re.search(r"mount behavior|root state|default state", path) or "furniture" in text:
             return "", {"skip": "furniture / ragdoll"}
+    if "reversal" in (u.name + u.clip).lower():          # the sabre cat's turn about at a run: it ends going back
+        return "", {"skip": "reversal"}
     if re.search(r"\bget ?up\b", name) or re.search(r"\bget ?up\b", clip):
         side = _side([w for w in here if w not in ("get", "up")])
         return ("getup_" + side if side else "getup"), {}

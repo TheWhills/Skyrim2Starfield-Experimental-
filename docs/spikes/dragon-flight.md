@@ -1069,3 +1069,16 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   differs (and the plugin, which holds only the dragon there: do not install it). No animation table step.
 * What the in-game test asks: in a long chase, does it glide without jumping? If it still jumps, the next suspects are
   the actor itself being moved (flight path) and the animation detail at a distance.
+* **Result of the glide fix (2026-12-14, in game; owner):** still freezes: "preriodially when im in aposition it will
+  freeze, and then once i move around neough it will appear somewhere different". **Correction: the glide was not the
+  cause of the freeze.** The fix stays (it matches every other FlyerA clip).
+* **Verified (screenshots, 11 in 33 s, owner's view still):** the dragon hung mid wing-beat, no pixel of it moving, while
+  the sun and the trees moved. Between shots 11 and 12 (3 s, same view) it was gone and the HUD's combat ring went off.
+* **Verified (files):** the dragon carried FlyerA's box (BSBound half size 0.64 x 1.29 x 0.68 m; NPC OBND +-1.44 m from
+  the bat) where its mesh is 24 x 19 m and Skyrim's own BSBound 9.1 x 10.1 x 5.5 m. Its per-bone culling spheres are right.
+* **Open, two readings:** (a) the actor flies on and only its picture stops, because the game takes the small box as out
+  of view; (b) the actor itself is stuck and then moved. Against (a): it let go while the view stood still. Test:
+  `getpos` on the frozen dragon twice, 5 s apart.
+* **Built:** own_bounds (the dragon, and every generated creature): Skyrim's BSBound in the shell and the NPC's OBND.
+  `--own-race --all` in C:\Modding\work\s2s\creatures_bounds: against the installed mod only the dragon's skeleton.nif and
+  its OBND in the plugin differ. Not installed.

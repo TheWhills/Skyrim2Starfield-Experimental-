@@ -91,6 +91,9 @@ class RoleTests(unittest.TestCase):
         self.assertEqual(role("Attack_ReleaseSpit", "attack_releasespit", events=["attackStart_Spit"]),
                          "attack_ranged")
 
+    def test_reversal_is_no_gait(self):
+        self.assertEqual(A.role_of(use("RunForward", "reversalrun", loop=True)), ("", {"skip": "reversal"}))
+
     def test_idles(self):
         self.assertEqual(role("Main_Idle", "mt_idle", loop=True), "idle")
         self.assertEqual(role("CombatIdle", loop=True), "idle_combat")
@@ -196,6 +199,12 @@ class BodyTests(unittest.TestCase):
         self.assertEqual(m[at("Head")], at("Head"))
         for a, b in (("leg0", "leg1"), ("shin2", "shin3"), ("toe0a", "toe1a"), ("toe2b", "toe3b")):
             self.assertEqual((m[at(a)], m[at(b)]), (at(b), at(a)))
+        # a bone hanging off one side leans the trunk's middle over: the legs still pair
+        lop = list(pts) + [(1.5, 0, 1.0)] * 3
+        rel = [np.subtract(p, lop[q]) if q >= 0 else np.array(p, float) for p, q in zip(lop, parents + [1, 1, 1])]
+        more = C.CreatureRig(names + ["x1", "x2", "x3"], parents + [1, 1, 1], np.array(rel, float),
+                             np.tile([0.0, 0.0, 0.0, 1.0], (len(lop), 1)), list(range(len(lop))), 0, 1)
+        self.assertEqual(C.mirror_partners(more)[:len(m)], m)
         # names that say nothing, or the wrong side, do not matter; by name alone nothing here pairs
         self.assertEqual(C.rig_fields(cr)[0], list(range(len(names))))
         self.assertEqual(C.rig_fields(cr, by_position=True)[0], m)

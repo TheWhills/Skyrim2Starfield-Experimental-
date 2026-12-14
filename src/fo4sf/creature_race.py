@@ -83,12 +83,13 @@ class CreatureRecords(tuple):
     ({byte index: value}, creature_profile.AI_FIELDS), its factions (FormIDs; None keeps the copied NPC's), its
     graphs ({old NAM6 / SGNM path, lower case: ours}, graph_fork.record_paths; empty keeps the vanilla graphs) and its
     combat style ((Starfield CSTY record, Skyrim's CSFL bytes, object index), combat_style; None: the NPC's own) and the
-    race's height factor (set_height)."""
+    race's height factor (set_height) and its bounds ((centre), (half size)) in metres for the NPC's OBND (None keeps
+    the copied NPC's)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
-                graphs=None, style=None, height=1.0):
+                graphs=None, style=None, height=1.0, bound=None):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
-                                     dict(graphs or {}), style, float(height)))
+                                     dict(graphs or {}), style, float(height), bound))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -127,6 +128,23 @@ def set_height(subs, factor: float):
         out.append((s, d))
     if not ch:
         raise ValueError("the race has no DAT2 to set its height in")
+    return out, ch
+
+
+def set_bounds(subs, bound):
+    """(subs, changes) with the NPC's OBND (Starfield: 6 floats, min and max in metres) set to bound (centre, half)."""
+    if bound is None:
+        return subs, []
+    lo, hi = [c - h for c, h in zip(*bound)], [c + h for c, h in zip(*bound)]
+    out, ch = [], []
+    for s, d in subs:
+        if s == b"OBND" and len(d) == 24:
+            ch.append("OBND " + " ".join(f"{v:.2f}" for v in struct.unpack("<6f", bytes(d))) + " -> "
+                      + " ".join(f"{v:.2f}" for v in lo + hi))
+            d = struct.pack("<6f", *lo, *hi)
+        out.append((s, d))
+    if not ch:
+        raise ValueError("the NPC has no 24-byte OBND")
     return out, ch
 
 
@@ -223,7 +241,7 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
     gets a CSTY of its own (<prefix>_CombatStyle) and its NPC's ZNAM points at it."""
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
-    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height \
+    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound \
             in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
@@ -258,6 +276,8 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
                     s2 = _rebind(s2, sig, fid)
                     if s2 != before:
                         ch.append(f"{sig.decode()} -> {fid:08X} (rebound)")
+                s2, c2 = set_bounds(s2, bound)
+                ch += c2
                 s2, c2 = set_ai(s2, ai)
                 ch += c2
                 if factions is not None:

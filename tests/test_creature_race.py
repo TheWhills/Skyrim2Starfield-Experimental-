@@ -51,6 +51,15 @@ class RaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             R.set_height(subs[:1], 1.2)
 
+    def test_set_bounds(self):
+        subs = [(b"EDID", z("N")), (b"OBND", struct.pack("<6f", -1, -1, 0, 1, 1, 1))]
+        out, ch = R.set_bounds(subs, ((0, 0, 2.5), (4.5, 5, 2.5)))
+        self.assertEqual(struct.unpack("<6f", dict(out)[b"OBND"]), (-4.5, -5, 0, 4.5, 5, 5))
+        self.assertEqual(len(ch), 1)
+        self.assertEqual(R.set_bounds(subs, None), (subs, []))
+        with self.assertRaises(ValueError):
+            R.set_bounds(subs[:1], ((0, 0, 1), (1, 1, 1)))
+
     def test_build_plugin(self):
         data, rep = R.build_plugin(RACE, SKIN, ADDON, NPC, {"hedr_version": 0.96, "form_version": 555},
                                    "Actors\\Critter", "Actors\\S2S\\Chicken", "Chicken")

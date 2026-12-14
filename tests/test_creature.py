@@ -451,6 +451,15 @@ class FileTests(unittest.TestCase):
         self.assertEqual(C._node_name(out, 3), b"CharacterController")
         np.testing.assert_allclose(struct.unpack_from("<3f", out.blocks[2], 16), (0, 0.01, 0.2), atol=1e-6)
         self.assertEqual(nif.node_children(out, 0), [1, 3])
+        # its size box: the template's unless the creature's own is given; a shell without one cannot take it
+        self.assertIsNone(C.skeleton_bound(nif.serialize(f)))
+        with self.assertRaises(nif.NifError):
+            C.shell_skeleton(nif.serialize(f), "X_mrRigRoot", (0, 0, 0), bound=((0, 0, 2), (4, 5, 2)))
+        f.add_block("BSBound", struct.pack("<i6f", f.string_index(b"BBX"), 0, 0, 0.5, 0.5, 1, 0.5))
+        self.assertEqual(C.skeleton_bound(C.shell_skeleton(nif.serialize(f), "X_mrRigRoot", (0, 0, 0))),
+                         ((0, 0, 0.5), (0.5, 1, 0.5)))
+        big = C.shell_skeleton(nif.serialize(f), "X_mrRigRoot", (0, 0, 0), bound=((0, 0, 2), (4, 5, 2)))
+        self.assertEqual(C.skeleton_bound(big), ((0, 0, 2), (4, 5, 2)))
 
 
 if __name__ == "__main__":
