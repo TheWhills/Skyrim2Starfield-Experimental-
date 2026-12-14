@@ -1,0 +1,53 @@
+# Skyrim quests for Starfield (2026-12-14, docs\quests\README.md): converts the quests named into SkyrimQuests.esm with
+# their scripts and voices, plays them through offline, and puts the result into the MO2 mod folder "S2S Quests". Then
+# enable "S2S Quests" and SkyrimQuests.esm in MO2, below FO4Port.esm. Starfield must be closed.
+#   powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1
+#   ... -Quest FreeformRiverwood01,<another>    ... -NoInstall (only <Work>\out)
+param(
+    [string[]]$Quest = @("FreeformRiverwood01"),
+    [string]$Sky = "C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data",
+    [string]$SF = "D:\SteamLibrary\steamapps\common\Starfield",
+    [string]$Mods = "$env:LOCALAPPDATA\ModOrganizer\Starfield\mods",
+    [string]$S2S = "C:\Modding\work\s2s",                # the town builds' work folders (their source_map.json)
+    [string]$Work = "C:\Modding\work\s2s\quests",
+    [string]$Wwise = "C:\Audiokinetic\Wwise_2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe",
+    [switch]$NoInstall,
+    [switch]$Force                                        # install even when a quest cannot be played through
+)
+$ErrorActionPreference = "Stop"
+$Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Set-Location $Repo
+function Fail($t) { Write-Host "FAILED: $t" -ForegroundColor Red; exit 1 }
+if (-not $NoInstall -and (Get-Process Starfield -ErrorAction SilentlyContinue)) { Fail "close Starfield first" }
+$face = "$Mods\S2S Face Test\S2SFaceTest.esm"
+foreach ($p in "$Sky\Skyrim.esm", "$Sky\Source\Scripts", "$SF\Data\Starfield.esm", $face) {
+    if (-not (Test-Path $p)) { Fail "missing $p" }
+}
+# every town installed: FO4Port.esm (Riverwood) and Skyrim<Town>.esm, in the game's Data folder or an MO2 mod
+$towns = @()
+foreach ($d in Get-ChildItem $S2S -Directory | Where-Object { $_.Name -eq "riverwood_doors" -or $_.Name -like "*_interiors" }) {
+    $map = "$($d.FullName)\convert\source_map.json"
+    $esm = Get-ChildItem "$($d.FullName)\convert" -Filter *.esm -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $esm -or -not (Test-Path $map)) { continue }
+    $at = @("$SF\Data\$($esm.Name)") + @(Get-ChildItem $Mods -Directory | ForEach-Object { "$($_.FullName)\$($esm.Name)" }) |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($at) { $towns += @("--town", "$at|$($d.FullName)\convert") }
+}
+if (-not $towns) { Fail "no town plugin installed (tools\owner\riverwood_doors.ps1 first)" }
+Write-Host "towns: $($towns.Count / 2)"
+$ff = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+if (-not $ff) {
+    $ff = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe" -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+$voice = @()
+if ($ff -and (Test-Path $Wwise)) { $voice = @("--ffmpeg", $ff, "--wwise", $Wwise, "--lips") }
+else { Write-Host "no ffmpeg / Wwise found: lines not converted before stay silent" -ForegroundColor Yellow }
+$out = if ($NoInstall) { "$Work\out" } else { "$Mods\S2S Quests" }
+$a = @("scripts\quests\convert_quest.py", "--skyrim-data", $Sky, "--starfield", $SF, "--face", $face, "--work", $Work,
+       "--out", $out) + $towns + $voice
+foreach ($q in $Quest) { $a += @("--quest", $q) }
+if ($Force) { $a += "--force" }
+python @a
+if ($LASTEXITCODE -ne 0) { Fail "see the lines above and $Work\report.json" }
+if (-not $NoInstall) { Write-Host "enable 'S2S Quests' and SkyrimQuests.esm in MO2, below FO4Port.esm" -ForegroundColor Green }

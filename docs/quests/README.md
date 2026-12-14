@@ -1,0 +1,64 @@
+# Skyrim's quests, scripts and scripted events (2026-12-14)
+
+Owner: "we havent touched quests and scripted events yet in our converter ... the end goal is a fully converted skyrim".
+First step, agreed the same day: the foundations, aimed at one small quest, "A Lovely Letter" (FreeformRiverwood01).
+
+**State: built and played through offline. Not tested in game yet.**
+
+## Commands
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1
+```
+Converts the quest(s), plays them through offline and puts the MO2 mod "S2S Quests" in place (`-NoInstall`: only
+C:\Modding\work\s2s\quests\out; `-Quest A,B`: others). Then enable it and SkyrimQuests.esm in MO2, below FO4Port.esm.
+It reads the towns already installed and rebuilds none of them. First run 1 min 44 s (36 voice lines), later ones 6-9 s.
+
+## How it works
+| Part | File |
+|---|---|
+| Skyrim's script sources -> Starfield's | src/fo4sf/papyrus.py, scripts/quests/build_scripts.py |
+| Script attachments (VMAD) | src/fo4sf/vmad.py |
+| Quest, aliases, conditions, dialogue | src/fo4sf/questconv.py, skyrim_conditions.json |
+| Playing it offline | src/fo4sf/questwalk.py |
+| All of it, with voices | scripts/quests/convert_quest.py |
+
+- **Plugin:** SkyrimQuests.esm. A converted record keeps Skyrim.esm's own number, so a rebuild never moves it and a save
+  keeps its quests; records Skyrim does not have (player lines, scenes) get a number from a hash, from 0x200000 up.
+- **Scripts** are Skyrim's own, recompiled in the namespace `Skyrim:` (17 of their names are Starfield's too, and a
+  loose MQ106Script.pex would replace Starfield's main quest). What Starfield lacks goes to `Skyrim:Compat`, which
+  writes "S2S: ... is not converted yet" to the Papyrus log when it is called.
+- **Dialogue:** a top-level branch is a scene: player line, answer, then the follow-up topics as player choices.
+- **Conditions:** numbers are the same in both games except where skyrim_conditions.json has no entry. Those mean
+  something else in Starfield and are never copied: rewritten, or the line is left out and reported.
+- **Start:** a quest the story manager starts when the player reaches a place starts with the game (no Skyrim place is a
+  Location yet). Any other event is reported as not converted.
+- **Aliases:** people are the ones the towns placed. An item meant to lie in a container that is not always loaded
+  starts on the quest's first always-loaded person instead (the two letters: on Faendal). Nobody is reserved, or the
+  towns' small talk and trade would lose them.
+- **Nothing is lost silently:** every gap is in the printed list and <Work>\report.json. Nothing is installed when a
+  quest has no ending, a dead end, or a script that fails.
+
+## Measured (Skyrim.esm, offline)
+- Scripts: 9,323 of 9,412 compile (as they are: 7,931 of 9,339). All of them: 1 min 35 s.
+- Conditions: 77,802 of 82,873 have the same number and name; about 25 functions were renamed; the rest mean something
+  else or are gone.
+- "A Lovely Letter": 10 scenes, 21 states, 8 endings, 0 dead ends; 37 of 37 lines voiced.
+- All 396 quests with objectives go through without an error; 37 have nothing missing on paper. About ten of those have
+  dialogue of their own, e.g. The Spiced Wine, Dark Ancestor, A Bad Trade, Grin and Bear It, Payment Delivery. Not
+  played through, offline or in game. What stops the others, most common first: people or things not placed yet (246),
+  answers with no convertible condition (112), aliases that search a location (107), speakers who are no alias (107).
+
+## To check in game
+1. Faendal (Riverwood): "What's your problem with Sven?" shows, with his voice, then two choices.
+2. After either choice he gives the letter; the quest and its objectives show; the letter can be read.
+3. Camilla: the lie and the truth both show; either one goes on to a reward of 25 credits and the quest completes.
+4. Sven's side the same way, and telling one man about the other's letter swaps the letters.
+5. His other questions and the trade line still show next to these.
+
+Unproven until then: the choice action in a plugin of ours; items created on a person and handed over by script;
+objectives and markers. Not used by this quest and unproven too: scenes that start scenes (deeper trees), timers.
+
+## Next
+1. In-game test of the letter quest; fix what it shows.
+2. The scripted events, on Golden Claw (MS13): levers, traps, triggers, ambushes.
+3. The small quests that are ready on paper, then the four blockers above by how many quests each opens.

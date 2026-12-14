@@ -3442,3 +3442,13 @@ degrees, and deep treads left out. Starfield's own helpers are parallel to their
 **Alternatives:** a single plane lifted over the highest nosing (floats over every other step); the upper hull of the
 nosings (floats up to 0.3 m over a low first step); the FO4 path's 40-degree cap (floated a 21-step 46-degree flight
 1.3 m); per-step quads following each tread's own edge (needed for spirals, not done yet).
+
+## 2026-12-14: quests keep Skyrim's numbers, scripts and tree; a plugin of their own (Claude)
+**Decision:** SkyrimQuests.esm holds the quests, each record under its Skyrim.esm local FormID; Skyrim's own Papyrus
+sources are patched and recompiled in the namespace `Skyrim:`; dialogue branches become scenes with player choices; a
+condition whose number means something else in Starfield is rewritten or its line left out, always reported; a quest
+must play through offline (questwalk) before it is installed. **Why:** saves and scripts need numbers that never move;
+85 % of the scripts compile as they are and 99 % after general rewrites; Starfield has no dialogue branches to speak of
+(79 DLBR against 7,613 scenes); a wrong condition number fails without any message. **Alternatives:** quests inside the
+town plugins (every quest change would rebuild a town); numbers from a formids.json (one more file that must survive);
+scripts written by hand per quest (9,400 of them); unprefixed names (17 clash with Starfield's).

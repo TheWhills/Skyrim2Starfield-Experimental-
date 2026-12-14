@@ -1,0 +1,114 @@
+"""fo4sf.papyrus: Skyrim's Papyrus for Starfield (2026-12-14, owner: quests and scripted events), on made-up scripts."""
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+
+from fo4sf import papyrus as P  # noqa: E402
+
+SF = {
+    "ScriptObject": "Scriptname ScriptObject Native Hidden\nFunction GotoState(string s) native\n"
+                    "Event OnInit()\nEndEvent\nEvent OnTimer(int aiTimerID)\nEndEvent\n"
+                    "Event OnHit(ObjectReference akTarget, ObjectReference akAggressor, Form akSource, bool abPower)\nEndEvent\n",
+    "Form": "Scriptname Form extends ScriptObject Native Hidden\n",
+    "ObjectReference": "Scriptname ObjectReference extends Form Native Hidden\nFunction Delete() native\n"
+                       "float Function GetValue(ActorValue av) native\nEvent OnActivate(ObjectReference akActionRef)\nEndEvent\n",
+    "Actor": "Scriptname Actor extends ObjectReference Native Hidden\nEvent OnDeath(ObjectReference akKiller)\nEndEvent\n",
+    "Quest": "Scriptname Quest extends Form Native Hidden\nFunction SetStage(int i) native\n",
+    "ReferenceAlias": "Scriptname ReferenceAlias extends Form Native Hidden\nEvent OnAliasInit()\nEndEvent\n"
+                      "Event OnDeath(ObjectReference akKiller)\nEndEvent\n",
+    "Game": "Scriptname Game Native Hidden\nActor Function GetPlayer() native global\n",
+    "WwiseEvent": "Scriptname WwiseEvent extends Form Native Hidden\nint Function Play(ObjectReference r) native\n",
+    "MQ106Script": "Scriptname MQ106Script extends Quest\n",
+}
+SKY = {
+    "Form": "Scriptname Form Hidden\nFunction RegisterForUpdate(float f) native\n",
+    "ObjectReference": "Scriptname ObjectReference extends Form Hidden\nfloat Function GetAV(string s) native\n",
+    "Actor": "Scriptname Actor extends ObjectReference Hidden\nFunction UnlockWord(int w) native\n",
+    "Quest": "Scriptname Quest extends Form Hidden\nFunction SetStage(int i) native\n",
+    "ReferenceAlias": "Scriptname ReferenceAlias extends Form Hidden\n",
+    "Game": "Scriptname Game Hidden\nFunction ShowTrainingMenu(Actor a) native global\nActor Function GetPlayer() native global\n",
+    "Sound": "Scriptname Sound extends Form Hidden\nint Function Play(ObjectReference r) native\n",
+}
+
+
+class PapyrusTests(unittest.TestCase):
+    def convert(self, name, text, **others):
+        with tempfile.TemporaryDirectory() as d:
+            for sub, files in (("sky", {**SKY, name: text, **others}), ("sf", SF)):
+                os.mkdir(os.path.join(d, sub))
+                for n, t in files.items():
+                    with open(os.path.join(d, sub, n + ".psc"), "w", encoding="latin-1") as fh:
+                        fh.write(t)
+            lib = P.Library(os.path.join(d, "sky"), os.path.join(d, "sf"))
+            self.notes = []
+            self.missing = lib.missing()
+            self.compat = P.compat_source(self.missing, lib)
+            self.closure = P.closure([name], lib)
+            return P.convert(name, lib, self.missing, self.notes)
+
+    def test_a_name_starfield_has_too_goes_in_our_namespace(self):
+        out = self.convert("MQ106Script", "Scriptname MQ106Script extends Quest\nMQ106Script Property MQ106Script Auto\n")
+        self.assertIn("Scriptname Skyrim:MQ106Script extends Quest", out)
+        self.assertIn("Skyrim:MQ106Script Property MQ106Script Auto", out)      # the property keeps its name
+
+    def test_actor_values_by_name_become_forms_and_comments_stay(self):
+        out = self.convert("A", 'Scriptname A extends Quest\nFunction F(Actor a)\n; a.GetAV("Health")\n'
+                                'float x = a.GetAV("Health")\nEndFunction\n')
+        self.assertIn('a.GetValue(Skyrim:Compat.AV("Health"))', out)
+        self.assertIn('; a.GetAV("Health")', out)
+
+    def test_update_becomes_a_timer(self):
+        out = self.convert("A", "Scriptname A extends Quest\nEvent OnInit()\nRegisterForUpdate(5)\nEndEvent\n"
+                                "Event OnUpdate()\nSetStage(10)\nEndEvent\n")
+        self.assertIn("S2S_UpdateEvery(5)", out)
+        self.assertRegex(out, r"Function S2S_OnUpdate\(\)\nSetStage\(10\)\nEndFunction")
+        self.assertEqual(len(re.findall(r"Function S2S_OnUpdate\(\)", out)), 1)
+        self.assertIn("Event OnTimer(int aiTimerID)", out)
+
+    def test_a_wider_event_parameter_is_cast_back(self):
+        out = self.convert("A", "Scriptname A extends ReferenceAlias\nEvent OnDeath(Actor akKiller)\nakKiller.Delete()\nEndEvent\n")
+        self.assertIn("Event OnDeath(ObjectReference S2S_akKiller)", out)
+        self.assertIn("Actor akKiller = S2S_akKiller as Actor", out)
+
+    def test_a_hit_is_asked_for_and_its_parameters_go_by_name(self):
+        out = self.convert("A", "Scriptname A extends ObjectReference\nEvent OnHit(ObjectReference akAggressor, Form akSource)\n"
+                                "EndEvent\n")
+        self.assertIn("Event OnHit(ObjectReference akTarget, ObjectReference akAggressor, Form akSource, bool abPower)", out)
+        self.assertEqual(out.count("RegisterForHitEvent(Self)"), 2)             # at the start and again after each hit
+        self.assertRegex(out, r"Event OnInit\(\)\n\s+S2S_Register\(\)")
+
+    def test_an_actors_event_on_an_object_script_is_a_remote_event(self):
+        out = self.convert("A", "Scriptname A extends ObjectReference\nEvent OnDeath(Actor akKiller)\nEndEvent\n")
+        self.assertIn("extends ObjectReference", out)                           # it may be attached to a door as well
+        self.assertIn("Event Actor.OnDeath(Actor akSender, ObjectReference S2S_akKiller)", out)
+        self.assertIn('RegisterForRemoteEvent((Self as ObjectReference) as Actor, "OnDeath")', out)
+
+    def test_a_function_without_twin_is_logged_not_lost(self):
+        out = self.convert("A", "Scriptname A extends Quest\nFunction F()\nGame.GetPlayer().UnlockWord(3)\n"
+                                "Game.ShowTrainingMenu(None)\nEndFunction\n")
+        self.assertIn("Skyrim:Compat.actor_UnlockWord(Game.GetPlayer(), 3)", out)
+        self.assertIn("Skyrim:Compat.game_ShowTrainingMenu(None)", out)
+        self.assertIn("Function actor_unlockword(actor akSelf, int w) global", self.compat)
+        self.assertTrue(any("unlockword" in n for n in self.notes))
+
+    def test_state_of_another_script(self):
+        out = self.convert("A", 'Scriptname A extends Quest\nB Property Other Auto\nObjectReference Property Thing Auto\n'
+                                'Function F()\nOther.GotoState("x")\nThing.GotoState("y")\nGotoState("z")\nEndFunction\n',
+                           B="Scriptname B extends ObjectReference\n")
+        self.assertIn('Other.S2S_GotoState("x")', out)
+        self.assertIn('Skyrim:Compat.CallText(Thing, "S2S_GotoState", "y")', out)
+        self.assertIn('\nGotoState("z")', out)
+        self.assertEqual(self.closure, ["a", "b"])
+
+    def test_sound_is_a_wwise_event(self):
+        out = self.convert("A", "Scriptname A extends Quest\nSound Property Boom Auto\n")
+        self.assertIn("WwiseEvent Property Boom Auto", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
