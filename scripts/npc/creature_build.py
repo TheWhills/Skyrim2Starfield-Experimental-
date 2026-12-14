@@ -219,7 +219,16 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                   "com_level_q": [round(float(v), 4) for v in (cr.level if cr.level is not None else (0, 0, 0, 1))]}
 
     # 2. the shell
-    put(dest["skeleton"], creature.shell_skeleton(sf_read(tp["skeleton"]), t.root_node, cr.t[ci], cr.q[ci]))
+    bound = None
+    if p.own_bounds:
+        nif_path = sk_side.get("skeleton_nif")
+        sk_box = creature.skeleton_bound(sky._read(nif_path)) if nif_path else None
+        if sk_box is None:
+            rep["notes"].append("Skyrim's skeleton has no BSBound: the template's size kept")
+        else:
+            bound = tuple(tuple(round(float(v) * retarget.SKYRIM_M_PER_UNIT, 4) for v in x) for x in sk_box)
+            rep["bound_m"] = bound
+    put(dest["skeleton"], creature.shell_skeleton(sf_read(tp["skeleton"]), t.root_node, cr.t[ci], cr.q[ci], bound))
 
     # 3. the body: every skinned shape of the Skyrim model, each with its own material
     model = sky._read(sk_side["model"])
@@ -237,6 +246,9 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         from fo4sf import skyrimconvert
         conv = skyrimconvert.SkyrimConverter(sky, staging, texconv, cr_zip, prefix="s2s")
     parts, shader_rep, bind_rep = [], [], {}
+    shapes, glows = solid_shapes(src, shapes)
+    if glows:
+        rep["notes"].append(f"glow / effect shapes left out: {', '.join(glows)}")
     for s in shapes:
         shape, stray = creature.drop_stray_bones(gearfit.from_skyrim(s), cr.names, com_src)
         if stray:
@@ -532,7 +544,8 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             race, skin, addon, npc, t.plugin_prefix, p.plugin_folder, p.display, p.edid_prefix, p.form_objects(),
             ai={CP.AI_FIELDS[k]: v for k, v in p.ai.items()},
             factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
-            graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height))
+            graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height,
+            bound=reps[p.name].get("bound_m")))
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
 
 
@@ -899,6 +912,17 @@ def motion_blocks(sky, folder: str, project: str, rep: dict, behaviors=None) -> 
             pass
     rep["motion_behaviors"] = len(out)
     return animdata.clip_motion(proj, animdata.clip_generators(out))
+
+
+def solid_shapes(src, shapes):
+    """(shapes to build, names of the glow / effect shapes left out): an effect shader has no Starfield translation
+    here, so the template's skin would cover it (the death hound's eye glow). A body made of nothing else (a ghost)
+    keeps them all."""
+    glow = [s for s in shapes if s.shader_ref >= 0 and src.type_of(s.shader_ref) == "BSEffectShaderProperty"]
+    if not glow or len(glow) == len(shapes):
+        return shapes, []
+    return [s for s in shapes if s not in glow], [
+        s.name.decode("latin-1", "replace") if isinstance(s.name, bytes) else str(s.name) for s in glow]
 
 
 def root_motion(block, frames: int, rootmotion, fps: float = 30.0, in_place: bool = False):

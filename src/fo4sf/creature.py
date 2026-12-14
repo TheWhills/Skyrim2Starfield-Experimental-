@@ -424,12 +424,25 @@ def _node_name(n, i) -> bytes:
     return n.strings[idx] if 0 <= idx < len(n.strings) else b""
 
 
-def shell_skeleton(data: bytes, root_name: str, com_t, com_q=None) -> bytes:
+def skeleton_bound(data: bytes):
+    """(centre xyz, half size xyz) of a skeleton NIF's BSBound (Skyrim's in its units, Starfield's in metres), or
+    None."""
+    n = nifmod.parse(data)
+    for i in range(len(n.blocks)):
+        if n.type_of(i) == "BSBound" and len(n.blocks[i]) >= 28:
+            v = struct.unpack_from("<6f", n.blocks[i], 4)
+            return v[:3], v[3:]
+    return None
+
+
+def shell_skeleton(data: bytes, root_name: str, com_t, com_q=None, bound=None) -> bytes:
     """A copy of a vanilla creature skeleton.nif shell (the critter's) for another creature: the root node renamed
     (Critter_mrRigRoot -> <root_name>) and the COM node moved to com_t (metres, its local translation under Root) and,
     with com_q (x, y, z, w), turned to the creature's own COM rest rotation. Without com_q the critter's COM rotation
     stayed (owner, 2026-11-17 14:29: chickens drawn but tilted back, legs pedalling forward: supported, the engine
     places COM by the shell's node, so the rig's rest rotation must be there too).
+    bound ((centre), (half size)) in metres replaces the shell's BSBound: without it the 24 m dragon had FlyerA's
+    1.3 x 2.6 m box.
     The physics (a sphere on COM, the controller capsule) is kept as it is: critter-sized (unresolved: resizing)."""
     n = nifmod.parse(data)
     nodes = [i for i in range(len(n.blocks)) if n.type_of(i) in NODE_TYPES]
@@ -454,6 +467,12 @@ def shell_skeleton(data: bytes, root_name: str, com_t, com_q=None) -> bytes:
     if com_q is not None:
         b = b[:p + 12] + struct.pack("<9f", *quat_to_rot9(com_q)) + b[p + 48:]
     n.blocks[coms[0]] = b
+    if bound is not None:
+        boxes = [i for i in range(len(n.blocks)) if n.type_of(i) == "BSBound"]
+        if len(boxes) != 1:
+            raise nifmod.NifError(f"{len(boxes)} BSBound blocks in the shell, not 1")
+        i = boxes[0]
+        n.blocks[i] = n.blocks[i][:4] + struct.pack("<6f", *map(float, (*bound[0], *bound[1]))) + n.blocks[i][28:]
     return nifmod.serialize(n)
 
 
@@ -523,6 +542,8 @@ def mirror_partners(cr: "CreatureRig") -> List[int]:
             if out[x] == x and out[y] == y and _d < 0.2:
                 out[x], out[y] = y, x
                 todo.append((x, y))
+        if a == b:                                       # no partner: a centre bone after all (the troll's COM and
+            todo += [(c, c) for c in left + right if out[c] == c]   # spine, whose branches lean to one side)
     return out
 
 

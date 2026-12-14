@@ -183,6 +183,9 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual((p.height, p.death_lie_m, p.generated, p.turns),
                          (1.2, "auto", True, {"turninplace_left30": 30.0}))
         self.assertEqual(CP.from_dict(dict(base, death_lie_m=0.25)).death_lie_m, 0.25)
+        self.assertFalse(CP.from_dict(base).own_bounds)                        # the hand-made ones keep their sizes
+        self.assertTrue(CP.from_dict(dict(base, generated=True)).own_bounds)
+        self.assertTrue(CP.from_dict(dict(base, own_bounds=True)).own_bounds)
         for bad in ({"height": 0}, {"height": -1}, {"death_lie_m": "low"}):
             with self.assertRaises(ValueError):
                 CP.from_dict(dict(base, **bad))

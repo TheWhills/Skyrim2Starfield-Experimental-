@@ -185,6 +185,8 @@ class Profile:
     # a branch of our own behind the template graph's rig switch (graph_fork.add_rig_input, flight_graph):
     # {"graph": vanilla graph, "name": our copy, "bank_blend" / "pitch_blend": node paths, "flight": {tag: sets}}
     rig_graph: Dict = field(default_factory=dict)
+    # size: the box of Skyrim's own skeleton (its BSBound) instead of the template's, in the shell and the NPC's OBND
+    own_bounds: bool = False
     generated: bool = False          # made by scripts/npc/creature_auto.py: left / right bones paired by position
     # template turn slots whose clip is scaled to these degrees ({descriptor: degrees}, rootmotion.scale_turn): one 90
     # degree clip fills the 30, 90 and 180 slots
@@ -295,6 +297,7 @@ def from_dict(d: Dict) -> Profile:
                    factions=None if factions is None else [str(f) for f in factions], own_clips=own_clips,
                    own_turns=own_turns, combat_style=style, rig_graph=rig_graph,
                    generated=bool(d.get("generated", False)),
+                   own_bounds=bool(d.get("own_bounds", d.get("generated", False))),
                    turns={k.lower(): float(v) for k, v in (d.get("turns") or {}).items()},
                    height=float(height), death_lie_m=lie, notes=d.get("notes", ""))
 

@@ -119,6 +119,14 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(B.bind_vs_rig(sh2, cr2, "Pelvis")["COM"], (0.0, 0.0))
         self.assertAlmostEqual(r["HEAD"][0], 0.01, places=4)
 
+    def test_glow_shapes_left_out(self):
+        src = type("N", (), {"type_of": lambda _s, i: ["BSLightingShaderProperty", "BSEffectShaderProperty"][i]})()
+        mk = lambda name, ref: type("S", (), {"name": name, "shader_ref": ref})()  # noqa: E731
+        body, eye = mk(b"Body", 0), mk(b"Eye", 1)
+        self.assertEqual(B.solid_shapes(src, [body, eye]), ([body], ["Eye"]))
+        self.assertEqual(B.solid_shapes(src, [eye]), ([eye], []))              # a ghost: all it has
+        self.assertEqual(B.solid_shapes(src, [body, mk(b"Plain", -1)])[1], [])
+
     def test_root_motion(self):
         from fo4sf import rootmotion
         U = retarget.SKYRIM_M_PER_UNIT
