@@ -137,6 +137,28 @@ class InteriorTests(unittest.TestCase):
                           ("TrapTriggerBox", "NorPortcullis", 0.0, True, ["parent"]),
                           (None, "NorPortcullis", 0.0, True, ["parent unknown"])])
 
+    def test_gates(self):
+        """2026-12-14 (Bleak Falls): gates no lever opens yet are marked, so the build can leave the way open."""
+        def r(model, typ="Activator"):
+            return skyriminterior.is_gate({"type": typ, "model": model})
+        for m in ("Dungeons\\Nordic\\Doors\\Animated\\Portcullis\\NorPortcullisGate01.nif",
+                  "Dungeons\\Nordic\\Doors\\Animated\\PuzzleDoor\\PuzzleDoorLargeWheel02.nif",
+                  "Dungeons\\Imperial\\Portcullis\\PortGatePole01.nif",
+                  "Dungeons/Nordic/SecretPass/Animated/RmSmDoor01/NorSecRmSmDoorSm01.nif"):
+            self.assertTrue(r(m), m)
+        for m in ("Dungeons\\Imperial\\Door\\ImpButton01.nif", "Dungeons\\Nordic\\Levers\\RuinsLever01\\NorLever01.nif",
+                  "Dungeons\\Nordic\\Clutter\\RetractableBridge\\NorRetractableBridge01.nif", "", None):
+            self.assertFalse(r(m), m)
+        self.assertFalse(r("Dungeons\\Nordic\\Doors\\Frame01.nif", "Static"))      # a frame stays
+        exp = {"cell": "Barrow", "refs": [
+            {"formkey": f"00000{i}:Skyrim.esm", "type": "Activator", "base_editor_id": n, "model": m, "pos": [0, 0, 0],
+             "rot": [0, 0, 0], "scale": 1.0, "disabled": 0}
+            for i, (n, m) in enumerate([("NorPortcullis", "Doors\\NorPortcullisGate01.nif"),
+                                        ("NorLever01", "Levers\\NorLever01.nif")], 1)]}
+        cell = skyriminterior.plugin_cell(exp, exp["refs"])
+        self.assertEqual({x["base_editor_id"]: x.get("gate") for x in cell["refs"]},
+                         {"NorPortcullis": True, "NorLever01": None})
+
     def test_list(self):
         cells = {c["edid"]: c for c in skyriminterior.list_interiors(self.esm)}
         self.assertEqual(sorted(cells), ["EmptyRoom", "SleepingGiantInn", "TestHouse"])

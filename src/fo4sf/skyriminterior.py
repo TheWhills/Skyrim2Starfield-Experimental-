@@ -28,6 +28,9 @@ from fo4sf import fo4land, skyrimrefs
 
 INTERIOR = 0x1                     # CELL DATA flag
 COC_MARKER = "COCMarkerHeading"
+# an activator that is a gate (is_gate); ImpButton01 only lies in a folder named Door
+GATE_MODEL = re.compile(r"door|portcullis|gate", re.I)
+NOT_GATE_FILE = re.compile(r"button|lever", re.I)
 # A light reference's XRDS is an offset to its base's radius (2026-11-29, supported hypothesis: 124 of the 346 light
 # references in the Riverwood and Whiterun batches carry a negative XRDS, which no radius can be; per base the values
 # centre on 0, not on the base radius (WRFireLightShadow01, base 768: -460 .. -47; WRCandleFlickerNS, base 128:
@@ -744,6 +747,15 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
     return out
 
 
+def is_gate(r) -> bool:
+    """A reference that shuts a way and that Skyrim opens by script: an activator with a door's, gate's or portcullis's
+    model (portcullises, the claw door's parts, rotating and secret doors; docs/interior/skyrim-interiors.md "Gates").
+    Nothing opens it here yet, so PluginSpike leaves it out like a room door (INNER_DOORS)."""
+    model = r.get("model") or ""
+    return (r.get("type") == "Activator" and bool(GATE_MODEL.search(model))
+            and not NOT_GATE_FILE.search(model.replace("/", "\\").rsplit("\\", 1)[-1]))
+
+
 def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometry=None, light_rig=False,
                rig_light_scale=None, rig_fill=False, rig_shadow_clear_m=0.0,
                rig_tone_exp=None, rig_fill_without_daylight=False) -> dict:
@@ -764,6 +776,8 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
                 refs[-1]["teleport"] = r["teleport"]
             if r.get("obstacle"):
                 refs[-1]["obstacle"] = True
+            if is_gate(r):
+                refs[-1]["gate"] = True
     arr = export.get("arrival")
     if arr and not any(r["base_editor_id"] == COC_MARKER for r in refs):
         z_up = [arr["pos"][0], arr["pos"][1], arr["pos"][2] + 10.0]     # 10 units up: spawn above the floor, not in it

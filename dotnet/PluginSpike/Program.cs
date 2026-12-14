@@ -1847,7 +1847,7 @@ foreach (var cellPath in cellPaths)
     }
     var lit = new List<P3Float>();
     var placedBySource = new Dictionary<string, FormKey>();               // Skyrim / FO4 ref -> its new reference
-    int lights = 0, placed = 0, skipped = 0, disabled = 0, innerDoors = 0, effectRefs = 0, itemsPlaced = 0;
+    int lights = 0, placed = 0, skipped = 0, disabled = 0, innerDoors = 0, gates = 0, effectRefs = 0, itemsPlaced = 0;
     int shadowSpots = 0, windowSpots = 0;
     // 2026-12-01: LIGHT_RIG "starfield" (lighting.json) with the cell JSON's "sf_rig": the rig replaces the converted lights
     // "add" (2026-12-01, light lab round 4): the rig's lights (its fill lights) beside the converted lights, which stay
@@ -1998,6 +1998,15 @@ foreach (var cellPath in cellPaths)
             // doorway, until doors that open are converted. INNER_DOORS=static keeps them.
             if (!tele && r.GetProperty("type").GetString() == "Door" && Setting(src4, "INNER_DOORS", "open") != "static")
             { innerDoors++; continue; }
+            // a gate Skyrim opens by script (skyriminterior.is_gate: portcullis, claw door, secret door): the same, until
+            // gates and their levers work (2026-12-14, Bleak Falls; INNER_DOORS=static keeps them shut)
+            if (!tele && r.TryGetProperty("gate", out var gj) && gj.ValueKind == JsonValueKind.True
+                && Setting(src4, "INNER_DOORS", "open") != "static")
+            {
+                gates++;
+                Console.WriteLine($"gate left out: {r.GetProperty("base_editor_id").GetString()} {src}");
+                continue;
+            }
             if (tele) bas = (LoadDoorBase(srcModel, bas.key), bas.offset);
             // a Skyrim container (CONTAINERS): our CONT of the same model in place of the static
             JsonElement contRef = default;
@@ -2116,7 +2125,8 @@ foreach (var cellPath in cellPaths)
     if (windowSpots > 0) Console.WriteLine($"  {windowSpots} window spotlights (tilted into the room, WINDOW_SPOTS {Setting(src4, "WINDOW_SPOTS", "off")})");
     Console.WriteLine($"cell {cellName} {cell.FormKey}: placed {placed} references + {lights} lights ({disabled} initially disabled), skipped {skipped}"
         + (effectRefs > 0 ? $", {effectRefs} Starfield effects (particle fires)" : "")
-        + (innerDoors > 0 ? $", {innerDoors} room doors left out (open doorways)" : "") + navNote);
+        + (innerDoors > 0 ? $", {innerDoors} room doors left out (open doorways)" : "")
+        + (gates > 0 ? $", {gates} gate parts left out (nothing opens them yet)" : "") + navNote);
 }
 
 // ---- exterior load doors (2026-11-08, owner: "get the Riverwood inn connected to Riverwood") -------------------------
