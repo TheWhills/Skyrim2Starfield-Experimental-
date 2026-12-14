@@ -450,3 +450,13 @@ Offline, from the owner's kit output and Starfield - Animations.ba2; details in 
 - Our tables against the kit's: wolf the same; chicken the same but for three clips' event frames (that kit run is older
   than the 2026-12-08 event timing fix); dragon the same as the installed table with its hand-added lines: **verified**
   (creature_tables.compare_set). That the game plays a set written this way from scratch: **supported hypothesis**.
+
+## 2026-12-14 Claude: why converted animals do not charge, flee or roam
+- Question: in game our animals fight next to the player but never come from a distance; deer and hare never leave their spot.
+- Method: the installed 43-creature build at the Whiterun gate, Starfield's mantis and manta as controls; then every NPC_ of
+  Starfield.esm read for the fields the 946 PCM_ animals have and ours lack. Details: docs/npc/creatures.md.
+- Evidence: the mantis charged on the same ground (navmesh cause **refuted**); ECOR, ZNAM, RDSA, the ActorType keywords and (dragon)
+  DPLT missing on ours; HasKeyword conditions on the roaming packages; AIDT byte 6 = 1 exactly with RDSA (7131 NPCs, **verified**).
+- Status: animation tables written without the Creation Kit play in game (**verified**, six animals); the missing fields as the
+  cause: **supported hypothesis**, built (set_wild), in game pending. The dragon's freeze is the actor standing still with its
+  animation running (**verified**); its cause **unresolved**.

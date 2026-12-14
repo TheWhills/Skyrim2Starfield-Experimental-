@@ -11,6 +11,7 @@
  },
  "ai": {"aggression": 1, "confidence": 4, "assistance": 1},
  "factions": ["PredatorAFaction", "PlayerEnemyFaction"],
+ "wild": "predator",
  "clips": [
   ["relaxed_idle_flavor01", ["Wolf_Idle_Spice"]],
   ["ready_idle_taunt01", ["IdleCombat1"]]

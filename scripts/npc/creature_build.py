@@ -519,6 +519,39 @@ def combat_styles(profiles, starfield_data: str, skyrim_data: str) -> dict:
     return out
 
 
+def wild_fields(profiles, starfield_data: str) -> dict:
+    """{creature: creature_race.set_wild's fields} for the profiles with a `wild` kind (creature_profile.WILD)."""
+    from fo4sf import sfplugin
+    want = [p for p in profiles if p.wild]
+    if not want:
+        return {}
+    kinds = {p.wild: CP.WILD[p.wild] for p in want}
+    npcs = {w.reaction.lower() for w in kinds.values() if w.reaction}
+    by, radii = {}, {}
+    for typ, _h, subs, fid in sfplugin.records(os.path.join(starfield_data, "Starfield.esm"),
+                                               [b"KYWD", b"CSTY", b"FLST", b"CLAS", b"NPC_"]):
+        e = (sfplugin.edid(subs) or "").lower()
+        if typ != b"NPC_":
+            by[typ, e] = fid
+        elif e in npcs:
+            radii[e] = next((bytes(d) for s, d in subs if s == b"RDSA"), None)
+
+    def fid(typ, name):
+        if (typ, name.lower()) not in by:
+            raise ValueError(f"Starfield.esm has no {typ.decode()} {name}")
+        return by[typ, name.lower()]
+    out = {}
+    for k, w in kinds.items():
+        if w.reaction and not radii.get(w.reaction.lower()):
+            raise ValueError(f"Starfield.esm has no reaction radii {w.reaction}")
+        out[k] = {"combat": fid(b"FLST", CP.WILD_COMBAT), "default": fid(b"FLST", CP.WILD_DEFAULT),
+                  "class": fid(b"CLAS", CP.WILD_CLASS), "keyword": fid(b"KYWD", w.keyword),
+                  "style": fid(b"CSTY", w.style) if w.style else None,
+                  "reaction": radii[w.reaction.lower()] if w.reaction else None}
+    # a combat style of its own (the dragon's) stays
+    return {p.name: dict(out[p.wild], style=None) if p.combat_style else out[p.wild] for p in want}
+
+
 def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str = ""):
     """S2SCreatures.esm bytes and report for the built creatures (creature_race.build_plugin_multi)."""
     from fo4sf import creature_race, sfplugin
@@ -530,6 +563,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     fact = {sfplugin.edid(r[2]).lower(): r[3] for r in by_type.get(b"FACT", [])}
     entries = []
     styles = combat_styles(profiles, starfield_data, skyrim_data)
+    wild = wild_fields(profiles, starfield_data)
     for p in profiles:
         t = CP.TEMPLATES[p.template]
         race, skin, addon, npc = creature_race.find_chain(by_type, t.race, t.npc)
@@ -545,7 +579,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             ai={CP.AI_FIELDS[k]: v for k, v in p.ai.items()},
             factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
             graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height,
-            bound=reps[p.name].get("bound_m")))
+            bound=reps[p.name].get("bound_m"), wild=wild.get(p.name)))
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
 
 

@@ -13,6 +13,7 @@
  "own_bounds": true,
  "ai": {"aggression": 1, "confidence": 4, "assistance": 1},
  "factions": ["PredatorAFaction", "PlayerEnemyFaction"],
+ "wild": "predator",
  "combat_style": {"template": "cs_CCT_Flyer_Flanking_Balanced", "skyrim": "csDragonCharGenNoLand"},
  "own_clips": [
   ["S2S_FlapBankRight", "runforward", "MTBankRight"], ["S2S_FlapBankLeft", "runforward", "MTBankLeft"],

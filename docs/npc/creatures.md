@@ -444,7 +444,8 @@ creature comes out wrong, the shared rule is fixed, never that creature. The rul
 * **Left / right bones** are paired by position (creature.mirror_partners), not by name: Skyrim's names paired 4 of the
   bear's bones and none of the boar's, so their mirrored clips were wrong. Hand-made creatures keep their rigs.
 * **Temperament:** aggression, confidence and aggro radius of the race's own NPCs, through their templates. Attack radius
-  >= 1000 with confidence >= 2, or aggression >= 2: hunts the player; confidence 0: flees; a smaller radius: territorial.
+  >= 1000 with confidence >= 2, or aggression >= 2: hunts the player; confidence 0 - 1: flees with a radius, tame without; a
+  smaller radius: territorial. What each kind gets: "Behaving like a wild animal" below.
 * **No death clip:** it falls over to each side and lies at the height its mesh needs, at most half its hip height.
 * **Not converted** (skipped, named in the report): magic, shields, weapons, ambush poses, speech, flight, kill moves.
 
@@ -467,9 +468,40 @@ creature_build.py --own-race now writes the races' animation tables into the mod
 creature needs no GenerateAnimInfo run and no animinfo_add_clips.py after it. A creature keeps its template's graph and
 descriptors, so its tables are the template's shipped ones with the folder moved; lengths, movement and events come from
 our clips. Format and evidence: src/fo4sf/animtables.py. Checked offline against the kit's output (research-log.md,
-2026-12-14); also built: troll, horker, hare, sabrecat from automatic profiles. **Not yet tested in game.**
+2026-12-14); also built: troll, horker, hare, sabrecat from automatic profiles. **Verified in game 2026-12-14:** deer, bear,
+chaurus, wolf, mammoth and hare stand, idle, walk and turn with them.
 * An older "S2S Creature AnimInfo" hides these tables when it wins in MO2: keep "S2S Creatures" above it. **Do not just
   switch it off** (2026-12-14, files compared): 358 of its 400 tables are the kit's for vanilla sets and furniture, 127
   of them different from "S2S AnimInfo"'s, so stances and furniture could change.
 * DynamicIdleData (the wolf's threats and howls) is written as well; the kit writes it, our install steps never copied it.
 * Still the kit: a race on a graph of its own (--own-graph), because the game ships no tables for that graph.
+
+## Behaving like a wild animal (Claude, 2026-12-14)
+**In game (the 43-creature build, Whiterun gate, god mode; Claude ran it, owner: "can you do these tests?"):**
+* **Work (verified):** model, size, fur, idles, walking and turning with the tables written without the kit: deer (looks
+  round, grazes, lies down, gets up), bear, chaurus, wolf, mammoth, hare (sits up, sniffs). Hostility: red ring and name.
+  The dragon killed a deer placed beside it, and the dead deer lies on its side.
+* **Do not (verified):** bear, wolf and chaurus turn and step next to the player but never come from 13 m: they turn away,
+  walk into rocks or on the spot. The deer and the hare stay where they were placed. Minor: small dark slits in the bear's
+  fur close up.
+* **Control:** Starfield's own mantis (001791AE) charged from the same spot, so the ground is fine. **Correction:** "our
+  ground has no navmesh there" (said during the test) was wrong.
+
+**Cause (supported hypothesis; the fields are verified in Starfield.esm, their effect on ours not yet in game):** the NPCs we
+copy lack what all 946 PCM_ planet animals have: combat packages (ECOR DefaultCombatMasterPackageList), a fighting style
+(ZNAM), reaction distances (RDSA), and the ActorTypePrey / Predator / Critter keyword the roaming packages (CCT_*Sandbox*,
+CCT_PredatorFindPrey) ask for with HasKeyword. The dragon had no default packages (DPLT) either.
+
+**Rule (creature_race.set_wild, creature_profile.WILD):** a profile's `wild` kind gives its NPC those fields:
+| kind | from Skyrim | gets |
+|---|---|---|
+| predator | aggression >= 2, or radius >= 1000 with confidence >= 2 | the mantis's style, cs_CCT_Flanking_Offensive |
+| territorial | a shorter radius (mammoth, horker, boar) | that style, Prey_Territorial's distances |
+| prey | confidence 0 - 1 and a radius (deer, elk, hare, fox) | Prey_AlwaysFlee's distances |
+| tame | confidence 0 - 1, no radius (cow, chicken, horse) | no distances |
+| neutral | the rest (dogs) | the style only |
+All kinds: ECOR, DPLT, class GenericCombatant, the keyword; their own package (PKID) goes, because without conditions it
+hides the default list. AIDT byte 6 is 1 exactly where an NPC has RDSA (7131 of 7131, verified). The dragon keeps its own
+combat style. Next test: does the bear charge, does the deer run, do the hare and deer roam, does the dragon come?
+* **Built (offline):** C:\Modding\work\s2s\creatures_auto4, 43 of 43. Against the installed build only the plugin differs, in it only
+  the 43 NPC_ records; no FormID moved. Not installed.

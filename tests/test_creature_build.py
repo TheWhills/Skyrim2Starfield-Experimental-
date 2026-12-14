@@ -248,7 +248,14 @@ class MainTests(unittest.TestCase):
             import test_creature_race as TR
             from fo4sf import sfplugin
             own = os.path.join(d, "S2S Chicken Race")
-            with mock.patch.object(sfplugin, "records", lambda _p, _t: [TR.RACE, TR.SKIN, TR.ADDON, TR.NPC]), \
+            # the chicken is `wild` (tame): its NPC needs the places set_wild fills, Starfield.esm the records it names
+            npc = TR.NPC[:2] + ([s for s in TR.NPC[2] if s[0] not in (b"PRPS", b"AIDT", b"CNAM", b"EDCT")] + [
+                (b"PRPS", b""), (b"AIDT", bytes(7)), (b"CNAM", bytes(4)), (b"EDCT", b"\0")],) + TR.NPC[3:]
+            wild = [(t, b"", [(b"EDID", sfplugin.zs(n))], 0x900 + k) for k, (t, n) in enumerate((
+                (b"FLST", CP.WILD_COMBAT), (b"FLST", CP.WILD_DEFAULT), (b"CLAS", CP.WILD_CLASS),
+                (b"KYWD", CP.WILD["tame"].keyword)))]
+            with mock.patch.object(sfplugin, "records", lambda _p, types: [
+                    r for r in [TR.RACE, TR.SKIN, TR.ADDON, npc] + wild if r[0] in types]), \
                     mock.patch.object(sfplugin, "header_info", lambda _p: {"hedr_version": 0.96, "form_version": 555}):
                 self.assertEqual(B.main(["--skyrim-data", d, "--starfield-data", d, "--calumi", "x.dll", "--out", own,
                                          "--own-race"]), 0)
@@ -489,6 +496,29 @@ class CombatStyleTests(unittest.TestCase):
                     B.combat_styles([dataclasses.replace(want, combat_style=dict(want.combat_style, **{side: name}))],
                                     "sf", "sky")
         self.assertEqual(B.combat_styles([CHICKEN], "nowhere", "nowhere"), {})      # none asked: no file read
+
+    def test_wild_fields(self):
+        # each kind's records by EditorID from Starfield.esm; a creature with its own combat style keeps it
+        import dataclasses
+        from unittest import mock
+        from fo4sf import sfplugin
+        rec = lambda t, name, fid, *more: (t, b"", [(b"EDID", sfplugin.zs(name)), *more], fid)  # noqa: E731
+        flee = CP.WILD["prey"].reaction
+        esm = [rec(b"FLST", CP.WILD_COMBAT, 1), rec(b"FLST", CP.WILD_DEFAULT, 2), rec(b"CLAS", CP.WILD_CLASS, 3),
+               rec(b"KYWD", "ActorTypePrey", 4), rec(b"KYWD", "ActorTypePredator", 5),
+               rec(b"CSTY", "cs_CCT_Flanking_Offensive", 6), rec(b"NPC_", flee, 7, (b"RDSA", b"r" * 160))]
+        hare = dataclasses.replace(CHICKEN, name="hare", wild="prey")
+        wolf = dataclasses.replace(CHICKEN, name="wolf", wild="predator")
+        dragon = dataclasses.replace(wolf, name="dragon", combat_style={"template": "a", "skyrim": "b"})
+        with mock.patch.object(sfplugin, "records", lambda _p, _t: esm):
+            got = B.wild_fields([dataclasses.replace(CHICKEN, wild=""), hare, wolf, dragon], "sf")
+            self.assertEqual(sorted(got), ["dragon", "hare", "wolf"])
+            self.assertEqual(got["hare"], {"combat": 1, "default": 2, "class": 3, "keyword": 4, "style": None,
+                                           "reaction": b"r" * 160})
+            self.assertEqual((got["wolf"]["style"], got["wolf"]["reaction"], got["dragon"]["style"]), (6, None, None))
+        with mock.patch.object(sfplugin, "records", lambda _p, _t: esm[:-1]):
+            with self.assertRaisesRegex(ValueError, "no reaction radii"):
+                B.wild_fields([hare], "sf")
 
 
 if __name__ == "__main__":

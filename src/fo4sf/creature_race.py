@@ -83,13 +83,13 @@ class CreatureRecords(tuple):
     ({byte index: value}, creature_profile.AI_FIELDS), its factions (FormIDs; None keeps the copied NPC's), its
     graphs ({old NAM6 / SGNM path, lower case: ours}, graph_fork.record_paths; empty keeps the vanilla graphs) and its
     combat style ((Starfield CSTY record, Skyrim's CSFL bytes, object index), combat_style; None: the NPC's own) and the
-    race's height factor (set_height) and its bounds ((centre), (half size)) in metres for the NPC's OBND (None keeps
-    the copied NPC's)."""
+    race's height factor (set_height), its bounds ((centre), (half size)) in metres for the NPC's OBND (None keeps
+    the copied NPC's) and the wild animal's fields for its NPC (set_wild; None keeps the copied NPC's)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
-                graphs=None, style=None, height=1.0, bound=None):
+                graphs=None, style=None, height=1.0, bound=None, wild=None):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
-                                     dict(graphs or {}), style, float(height), bound))
+                                     dict(graphs or {}), style, float(height), bound, wild))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -220,6 +220,57 @@ def set_combat_style(subs, fid: int):
     return subs[:at] + [(b"ZNAM", d)] + subs[at:], [f"ZNAM - -> {fid:08X}"]
 
 
+def set_wild(subs, wild: Dict):
+    """(subs, changes) of an NPC with a wild animal's fields, wild = {"combat": ECOR FormID, "default": DPLT, "class":
+    CNAM, "keyword": added to KWDA, "style": ZNAM or None (kept), "reaction": RDSA bytes or None (removed)}.
+
+    Its own packages (PKID) go: every PCM_ animal runs on the default list alone, and the trilobite's
+    DefaultSandboxCurrentLocation, which has no conditions, would hide the list. AIDT byte 6 is 1 exactly where an NPC
+    has RDSA (all 7131 in Starfield.esm). Places read from the same file: ECOR before PRKZ / PRPS, RDSA after AIDT,
+    KSIZ / KWDA after that, DPLT before EDCT / CRIF."""
+    u = lambda v: struct.pack("<I", v)  # noqa: E731
+    ch, out = [], []
+    gone = [s for s, _d in subs if s == b"PKID"]
+    if gone:
+        ch.append(f"PKID: {len(gone)} removed")
+    keys = [v for s, d in subs if s == b"KWDA" for v in struct.unpack(f"<{len(d) // 4}I", d)]
+    if wild["keyword"] not in keys:
+        keys.append(wild["keyword"])
+        ch.append(f"KWDA + {wild['keyword']:08X}")
+    reaction = wild.get("reaction")
+    old_list = {s: struct.unpack("<I", d)[0] for s, d in subs if s in (b"ECOR", b"DPLT", b"CNAM")}
+    for s, d in subs:
+        if s in (b"PKID", b"RDSA", b"KSIZ", b"KWDA", b"ECOR", b"DPLT"):
+            continue
+        if s in (b"PRKZ", b"PRPS") and not any(x == b"ECOR" for x, _d in out):
+            out.append((b"ECOR", u(wild["combat"])))
+        if s in (b"EDCT", b"CRIF") and not any(x == b"DPLT" for x, _d in out):
+            out.append((b"DPLT", u(wild["default"])))
+        if s == b"CNAM":
+            d = u(wild["class"])
+        if s == b"AIDT":
+            if len(d) < 7:
+                raise ValueError(f"AIDT of {len(d)} bytes, no reaction flag")
+            d = bytes(d[:6]) + bytes([reaction is not None]) + bytes(d[7:])
+            out += [(s, d)] + ([(b"RDSA", bytes(reaction))] if reaction is not None else [])
+            out += [(b"KSIZ", u(len(keys))), (b"KWDA", struct.pack(f"<{len(keys)}I", *keys))]
+            continue
+        out.append((s, d))
+    have = {s for s, _d in out}
+    missing = [s.decode() for s in (b"ECOR", b"DPLT", b"CNAM", b"AIDT") if s not in have]
+    if missing:
+        raise ValueError(f"the NPC has no place for {' / '.join(missing)}")
+    for s, key in ((b"ECOR", "combat"), (b"DPLT", "default"), (b"CNAM", "class")):
+        if old_list.get(s) != wild[key]:
+            ch.append(f"{s.decode()} {old_list.get(s, 0):08X} -> {wild[key]:08X}")
+    if reaction is not None:
+        ch.append(f"RDSA {len(reaction) // 80} reaction radii, AIDT[6] 1")
+    if wild.get("style"):
+        out, c2 = set_combat_style(out, wild["style"])
+        ch += c2
+    return out, ch
+
+
 def _rebind(subs, sig: bytes, fid: int):
     """subs with the 4-byte subrecord sig set to fid (inserted after EDID when absent)."""
     out, done = [], False
@@ -241,8 +292,8 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
     gets a CSTY of its own (<prefix>_CombatStyle) and its NPC's ZNAM points at it."""
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
-    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound \
-            in creatures:
+    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound, \
+            wild in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -282,6 +333,9 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
                 ch += c2
                 if factions is not None:
                     s2, c2 = set_factions(s2, factions)
+                    ch += c2
+                if wild is not None:
+                    s2, c2 = set_wild(s2, wild)
                     ch += c2
                 if style_fid is not None:
                     s2, c2 = set_combat_style(s2, style_fid)

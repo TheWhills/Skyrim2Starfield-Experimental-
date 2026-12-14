@@ -31,6 +31,29 @@ AI_FIELDS = {"aggression": 0, "confidence": 1, "energy": 2, "morality": 3, "mood
 
 
 @dataclass(frozen=True)
+class Wild:
+    """What makes a Starfield NPC behave like one of the planets' animals, by EditorID in Starfield.esm. The NPCs we
+    copy (Traits_Critter_Trilobite, the Bat's audio template) have none of it. Read from the 946 PCM_ animals and the
+    CCT_ templates they use, 2026-12-14 (docs/npc/creatures.md, "behaving like a wild animal")."""
+    keyword: str                     # the CCT_ packages that let an animal roam ask for it (HasKeyword)
+    style: Optional[str] = None      # CSTY, ZNAM: how it fights
+    reaction: Optional[str] = None   # the NPC_ whose reaction radii (RDSA) it gets: at which distance it warns, flees
+
+
+# every animal: the combat packages (ECOR) and default packages (DPLT) of all PCM_ animals, and their class (CNAM)
+WILD_COMBAT, WILD_DEFAULT = "DefaultCombatMasterPackageList", "DefaultMasterPackageList_Creature"
+WILD_CLASS = "GenericCombatant"
+_CHARGE = "cs_CCT_Flanking_Offensive"                # PCM_Eta-Cassiopeia_Cassiopeia-I_Predator01: charged in game
+WILD: Dict[str, Wild] = {
+    "predator": Wild("ActorTypePredator", _CHARGE),  # hostile through its factions, as that animal: no radii there
+    "territorial": Wild("ActorTypePrey", _CHARGE, "CCT_Template_ReactionRadius_Prey_Territorial_NoAppearanceData"),
+    "prey": Wild("ActorTypePrey", None, "CCT_Template_ReactionRadius_Prey_AlwaysFlee_NoAppearanceData"),
+    "tame": Wild("ActorTypePrey"),                   # cows, chickens, horses: no radius in Skyrim, so none here
+    "neutral": Wild("ActorTypePrey", _CHARGE),
+}
+
+
+@dataclass(frozen=True)
 class Template:
     """A vanilla Starfield creature race ours copy. Paths are archive keys (lower case, forward slashes)."""
     key: str
@@ -182,6 +205,8 @@ class Profile:
     # a combat style of its own: {"template": Starfield CSTY EditorID, "skyrim": Skyrim CSTY EditorID}, the template
     # with Skyrim's flight section (creature_race.combat_style); empty keeps the copied NPC's (FlyerA's have none)
     combat_style: Dict[str, str] = field(default_factory=dict)
+    # a kind of WILD: the NPC gets that animal's packages, fighting style and reaction radii; "" leaves the copied NPC's
+    wild: str = ""
     # a branch of our own behind the template graph's rig switch (graph_fork.add_rig_input, flight_graph):
     # {"graph": vanilla graph, "name": our copy, "bank_blend" / "pitch_blend": node paths, "flight": {tag: sets}}
     rig_graph: Dict = field(default_factory=dict)
@@ -258,6 +283,9 @@ def from_dict(d: Dict) -> Profile:
     style = dict(d.get("combat_style") or {})
     if style and (set(style) != {"template", "skyrim"} or not all(isinstance(v, str) and v for v in style.values())):
         raise ValueError(f"{d.get('name')}: combat_style is not {{\"template\": CSTY, \"skyrim\": CSTY}}")
+    wild = d.get("wild") or ""
+    if wild and wild not in WILD:
+        raise ValueError(f"{d.get('name')}: wild {wild!r} is none of {sorted(WILD)}")
     own_turns = {}
     for tag, deg in (d.get("own_turns") or {}).items():
         if tag.lower() not in tags:
@@ -295,7 +323,7 @@ def from_dict(d: Dict) -> Profile:
                    death_droop=_pairs(d.get("death_droop"), float), ragdoll_kg=d.get("ragdoll_kg"),
                    template_clips=bool(d.get("template_clips", True)), ai=ai,
                    factions=None if factions is None else [str(f) for f in factions], own_clips=own_clips,
-                   own_turns=own_turns, combat_style=style, rig_graph=rig_graph,
+                   own_turns=own_turns, combat_style=style, wild=wild, rig_graph=rig_graph,
                    generated=bool(d.get("generated", False)),
                    own_bounds=bool(d.get("own_bounds", d.get("generated", False))),
                    turns={k.lower(): float(v) for k, v in (d.get("turns") or {}).items()},

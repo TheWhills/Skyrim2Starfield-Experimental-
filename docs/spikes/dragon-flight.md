@@ -1082,3 +1082,12 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
 * **Built:** own_bounds (the dragon, and every generated creature): Skyrim's BSBound in the shell and the NPC's OBND.
   `--own-race --all` in C:\Modding\work\s2s\creatures_bounds: against the installed mod only the dragon's skeleton.nif and
   its OBND in the plugin differ. Not installed.
+* **In game with the box installed (2026-12-14, Claude; 4 spots, 150 shots): still there, and (b) is right.** Twenty to fifty
+  metres from the player the dragon keeps beating its wings, faces the player, half sunk in the ground, and its body stays
+  on one spot for 20 - 60 s: between trees, on open ground and at the gate alike. The actor stays; the picture runs.
+  Next to the player it moves, turns and attacks (it killed a deer). So the size box was not the cause either; it stays.
+* **Control:** Starfield's own hostile flyer LvlMantaA (001F981E, style csMantaA), placed on the dragon's spot, sat 18 s, then
+  rose and flew about. It did not charge within a minute.
+* **Supported hypothesis:** the same gap as the ground animals' (docs/npc/creatures.md, "Behaving like a wild animal"): no
+  combat packages and no default packages, so far from a target it has nothing to do. The manta has the default list (DPLT).
+  Built with those; in game not yet tested.

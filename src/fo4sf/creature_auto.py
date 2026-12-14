@@ -501,7 +501,9 @@ def temperament(npcs: Sequence[Dict]) -> Tuple[str, Dict[str, int], Optional[Lis
     leaves the fields out. Read from Skyrim.esm 2026-12-14: what makes a creature attack is aggression 2 and up (trolls,
     chaurus), or its aggro radius (wolf, bear, sabre cat 1500, skeever 1000; mammoth 375, horker 320, mudcrab 500).
     predator: Starfield's hostile creature (PredatorAFaction + PlayerEnemyFaction, the wolf's). prey (confidence 0-1):
-    PreyAFaction, runs. territorial (a short radius) and neutral: fight back only, Starfield's AIDT has no radius."""
+    PreyAFaction. It runs from people only with a radius of its own (deer, elk, hare 1500-2048): without one it is
+    tame (cow, chicken, horse). territorial: a short radius. neutral: fights back only. The kind is the profile's
+    `wild` (creature_profile.WILD), which holds Starfield's reaction distances."""
     n = next((n for n in npcs if n.get("aggression") is not None), None)
     if n is None:
         return "neutral", {"aggression": 0, "confidence": 2, "assistance": 1}, None
@@ -511,7 +513,7 @@ def temperament(npcs: Sequence[Dict]) -> Tuple[str, Dict[str, int], Optional[Lis
         ai["aggression"] = 1
         return "predator", ai, ["PredatorAFaction", "PlayerEnemyFaction"]
     if conf <= 1:
-        return "prey", ai, ["PreyAFaction"]
+        return ("prey" if radius else "tame"), ai, ["PreyAFaction"]
     return ("territorial" if radius else "neutral"), ai, None
 
 
@@ -560,7 +562,7 @@ def make_profile(info: Dict, slot: int) -> Tuple[Optional[Dict], Dict]:
          "clips": [[a, b] for a, b in s["clips"]], "mirrored": [list(x) for x in s["mirrored"]],
          "turns": {a: (1 if "left" in a else -1) * int(re.search(r"\d+$", a).group(0))
                    for a in s["from"] if re.search(r"turninplace|rundeparture", a)},
-         "ai": ai}
+         "ai": ai, "wild": kind}
     if factions is not None:
         d["factions"] = factions
     if abs(float(info.get("height", 1.0)) - 1.0) > 0.005:

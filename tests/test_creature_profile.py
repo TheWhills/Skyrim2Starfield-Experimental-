@@ -96,6 +96,10 @@ class ProfileTests(unittest.TestCase):
             CP.from_dict(dict(base, own_clips=[["A", "runforward"]]))
         with self.assertRaisesRegex(ValueError, "given twice"):
             CP.from_dict(dict(base, own_clips=[["A", "runforward", "X"], ["a", "soarforward", "Y"]]))
+        # a wild animal's kind: one of WILD, none by default
+        self.assertEqual((CP.from_dict(base).wild, CP.from_dict(dict(base, wild="prey")).wild), ("", "prey"))
+        with self.assertRaisesRegex(ValueError, "wild 'fish' is none of"):
+            CP.from_dict(dict(base, wild="fish"))
         # a combat style of its own: both names or nothing
         cs = {"template": "cs_Flyer", "skyrim": "csDragon"}
         self.assertEqual(CP.from_dict(dict(base, combat_style=cs)).combat_style, cs)

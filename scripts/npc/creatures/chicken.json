@@ -3,6 +3,7 @@
  "display": "Chicken",
  "template": "critter",
  "form_slot": 0,
+ "wild": "tame",
  "notes": "verified in game 2026-11-17 (docs/npc/creatures.md): walks, runs, turns, dies with its ragdoll, animates at a distance",
  "skyrim": {
   "race": "ChickenRace",

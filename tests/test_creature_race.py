@@ -207,6 +207,34 @@ class RaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "byte 9"):
             R.set_ai(npc[2], {9: 1})
 
+    def test_wild(self):
+        # the borrowed trilobite (its own sandbox package, no combat packages) and the Bat's audio template (keywords,
+        # no packages at all) become wild animals; every field where Starfield.esm's own NPCs have it
+        tri = [(b"EDID", z("T")), (b"RNAM", u(1)), (b"ATKR", u(1)), (b"PRPS", bytes(8)),
+               (b"AIDT", bytes.fromhex("00003203000100")), (b"PKID", u(0x89605)), (b"STOP", b""), (b"CNAM", u(5)),
+               (b"NAM5", b"\xff\0"), (b"DPLT", u(0x26F68A)), (b"EDCT", b"\0")]
+        wild = {"combat": 0x102ED, "default": 0x26F68A, "class": 0x1CD, "keyword": 0x258350, "style": None,
+                "reaction": bytes(160)}
+        out, ch = R.set_wild(tri, wild)
+        self.assertEqual([s.decode() for s, _d in out], ["EDID", "RNAM", "ATKR", "ECOR", "PRPS", "AIDT", "RDSA", "KSIZ",
+                                                         "KWDA", "STOP", "CNAM", "NAM5", "DPLT", "EDCT"])
+        got = dict(out)
+        self.assertEqual(got[b"AIDT"], bytes.fromhex("00003203000101"))          # the reaction flag goes with RDSA
+        self.assertEqual((got[b"RDSA"], got[b"ECOR"], got[b"CNAM"]), (bytes(160), u(0x102ED), u(0x1CD)))
+        self.assertEqual((got[b"KSIZ"], got[b"KWDA"]), (u(1), u(0x258350)))
+        self.assertIn("PKID: 1 removed", ch)
+        self.assertFalse(any(c.startswith("DPLT") for c in ch))                  # it had that one already
+        self.assertEqual(R.set_wild(out, wild), (out, ["RDSA 2 reaction radii, AIDT[6] 1"]))     # twice: the same
+        bat = [(b"EDID", z("B")), (b"PRPS", bytes(8)), (b"AIDT", bytes.fromhex("00023203000101")), (b"RDSA", bytes(80)),
+               (b"KSIZ", u(2)), (b"KWDA", u(7) + u(8)), (b"CNAM", u(5)), (b"NAM5", b"\xff\0"), (b"EDCT", b"\0")]
+        out, _ch = R.set_wild(bat, dict(wild, reaction=None, style=0xA576C))
+        self.assertEqual([s.decode() for s, _d in out], ["EDID", "ECOR", "PRPS", "AIDT", "KSIZ", "KWDA", "CNAM", "ZNAM",
+                                                         "NAM5", "DPLT", "EDCT"])
+        self.assertEqual(dict(out)[b"KWDA"], u(7) + u(8) + u(0x258350))
+        self.assertEqual((dict(out)[b"AIDT"][6], dict(out)[b"ZNAM"]), (0, u(0xA576C)))
+        with self.assertRaisesRegex(ValueError, "no place for ECOR / DPLT"):
+            R.set_wild([s for s in tri if s[0] not in (b"PRPS", b"EDCT")], wild)
+
 
 if __name__ == "__main__":
     unittest.main()

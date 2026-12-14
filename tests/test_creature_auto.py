@@ -227,6 +227,8 @@ class TemperamentTests(unittest.TestCase):
         self.assertEqual(self.kind(2, 4)[0], "predator")                                             # EncTroll
         self.assertEqual(self.kind(1, 4, 375)[0], "territorial")                                      # the mammoth
         self.assertEqual(self.kind(0, 0, 1500)[0::2], ("prey", ["PreyAFaction"]))                     # the deer
+        self.assertEqual(self.kind(0, 0)[0::2], ("tame", ["PreyAFaction"]))                           # cow, chicken
+        self.assertEqual(self.kind(0, 1)[0], "tame")                                                  # the horse
         self.assertEqual(self.kind(0, 3)[0], "neutral")
         self.assertEqual(A.temperament([{"factions": []}])[0], "neutral")                             # nothing known
 
@@ -251,6 +253,7 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(p.template_clips)
         self.assertEqual(p.height, 1.2)
         self.assertEqual(p.factions, ["PredatorAFaction", "PlayerEnemyFaction"])
+        self.assertEqual(p.wild, "predator")
         self.assertEqual(p.turns["relaxed_turninplace_left30"], 30.0)
         self.assertEqual(p.turns["ready_turninplace_right180"], -180.0)
         self.assertEqual(dict(p.deaths)["death_left01"], -1)             # no death clip: fall-overs to each side
