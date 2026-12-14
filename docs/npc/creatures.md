@@ -454,3 +454,13 @@ WKMV); its clips' root motion carries the speed, and that equals Skyrim's MOVT: 
 (CritterDefault_MT: walk 0.33, run 1.33); Skyrim's hare is 1.27 / 3.49. Whether that record limits a critter is
 unresolved. Starfield's 252-byte SPED reads as 9 rows (forward, left, right, back, up, down, pitch, roll, yaw) of 7 floats
 (stand, walk, jog, run, sprint, two more; m/s and rad/s): supported by Human_Default_MT's values.
+
+## Animation tables without the Creation Kit (Claude, 2026-12-14)
+creature_build.py --own-race now writes the races' animation tables into the mod (meshes\animtextdata), so adding a
+creature needs no GenerateAnimInfo run and no animinfo_add_clips.py after it. A creature keeps its template's graph and
+descriptors, so its tables are the template's shipped ones with the folder moved; lengths, movement and events come from
+our clips. Format and evidence: src/fo4sf/animtables.py. Checked offline against the kit's output (research-log.md,
+2026-12-14); also built: troll, horker, hare, sabrecat from automatic profiles. **Not yet tested in game.**
+* An older "S2S Creature AnimInfo" hides these tables when it wins in MO2: switch it off with a new build.
+* DynamicIdleData (the wolf's threats and howls) is written as well; the kit writes it, our install steps never copied it.
+* Still the kit: a race on a graph of its own (--own-graph), because the game ships no tables for that graph.

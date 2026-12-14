@@ -436,3 +436,17 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   SourceSoftAdditive, no EmissiveOnlyEffect; WaterJetTile_Ribbon_01 adaptive emittance; FiresGeneric (our effect
   template) EmissiveOnlyEffect true + adaptive emittance 5000: **verified**. Effect BlendingMode values in vanilla:
   SourceSoftAdditive 254, Additive 220, AlphaBlend 3, DestinationInvertedSoftAdditive 3, others 1: **verified**.
+
+## 2026-12-14: AnimTextData tables, how they are numbered and filled (Claude)
+Offline, from the owner's kit output and Starfield - Animations.ba2; details in src/fo4sf/animtables.py.
+- Set number = H(folders joined with "|") << 32 | H(graph path), H = CRC-32 with start 0 and no final xor over the lower-case
+  path: **verified** (786 of 786 multi-folder stance sets, all creature sets, the graph half of 996 sets).
+- AnimationOffsets V5 layout: **verified** (1868 shipped tables come back byte for byte; the 32 of
+  NPC_Gun_ZeroG_Wrapping do not read: **unresolved**).
+- Movement keys: greedy straight lines within 2 game units (0.028575 m), turns within 0.3 degrees: **verified** on vanilla
+  creature clips (221 of 223, 41 of 42).
+- Events: by name at frame / 30; AnimObj* and StartAnimatedCamera keep their payload: **verified** (604 of 607 creature
+  clips, 1817 of 1850 human ones; the rest not looked into).
+- Our tables against the kit's: wolf the same; chicken the same but for three clips' event frames (that kit run is older
+  than the 2026-12-08 event timing fix); dragon the same as the installed table with its hand-added lines: **verified**
+  (creature_tables.compare_set). That the game plays a set written this way from scratch: **supported hypothesis**.

@@ -208,7 +208,14 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    vanilla trilobite freeze and slide a few feet away; send critter_roundtrip.json if it lists errors.
    [Later, 2026-11-17 19:11: done; the rig test froze, fixed by the per-bone rig fields (creatures.md fix 11).
    Delete the "S2S Critter Clip Test", "S2S Critter Rig Test" and "S2S Rig Fix A/B/C" mods.]
-7j. B + C: the chicken as a race of its own (docs/npc/creatures.md, "own race"). Starfield closed; disable
+7j. [2026-12-14: the Creation Kit part below is no longer needed for creatures. creature_build.py --own-race writes the
+   animation tables into "S2S Creatures" itself; switch "S2S Creature AnimInfo" off in MO2 when you use such a build.
+   For a build made before that, with Starfield closed:
+   `python -I scripts\npc\creature_tables.py --mod "$mods\S2S Creatures" --starfield-data "$sf\Data" --calumi $calumi`
+   (it names any race that still needs the kit: the chicken and the b / c test races of the 2026-12-08 build are on
+   test graphs, so rebuild instead of switching the old tables off). Not yet tested in game. Stances / furniture still
+   need their own Creation Kit run.]
+   B + C: the chicken as a race of its own (docs/npc/creatures.md, "own race"). Starfield closed; disable
    "S2S Chicken Test" (the critter-replacing build) and, for this test, "S2S AnimInfo" (the stance index; one loose
    index at a time) [2026-11-30: no longer needed, both caches load together: 8u]:
    ```powershell

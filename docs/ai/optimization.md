@@ -145,3 +145,9 @@ moving it would change textures.py again and cost one more full reconvert.
   977 files, 152 MB packed (-78 %); Archive2 + copy of the archive: under 3 s. The 1,283 files left out (541 MB) are
   already loaded with Tamriel. Also: the city's ground textures are not converted again (terrain cut from Tamriel's:
   the terrain build took 4.8 s); its 319 models converted in 112 s, a rebuild with --resume in 17 s.
+
+## 2026-12-14 Claude: animation tables without the Creation Kit
+- What: creature_build.py writes the creature races' tables itself (src/fo4sf/animtables.py).
+- Before / after (S2SCreatures.esm): a GenerateAnimInfo run 372 s (timed 2026-12-09), then the robocopy lines and
+  animinfo_add_clips.py by hand -> **0.8 s** inside the build (chicken, wolf, dragon; archives already open).
+- For a mod already built: creature_tables.py, 15 s for 7 races, most of it opening the archives.

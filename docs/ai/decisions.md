@@ -3077,3 +3077,13 @@ auto converter like TES4 project does"; a profile by hand for 100+ races does no
 does not help the next. **Alternatives:** translating every behaviour graph (tes4skyrim's way; needed for the dragon's
 flight, but Starfield's base graphs already walk, fight and die); clip roles from file names only (wrong for mirrored
 and oddly named clips).
+
+## 2026-12-14: creature animation tables written by the build, not the Creation Kit (Claude)
+**Decision:** creature_build.py --own-race writes each race's tables (AnimationFileData, AnimationOffsets,
+DynamicIdleData) itself: the template's shipped tables with the folder moved and the clip data read from our files
+(src/fo4sf/animtables.py, scripts/npc/creature_tables.py). **Why:** owner: "look into why its needed and if theres a
+better, faster way"; the GenerateAnimInfo run loads all of Starfield.esm to write a few small files, is needed for every
+creature added, and leaves out the dragon's own clips (animinfo_add_clips.py after each run). **Alternatives:** a kit run
+(kept as the fallback and for --own-graph races: the game ships no tables for a graph of ours); SAM fragments (need a
+list for a race's set to exist already). **Not yet tested in game.** Stances and furniture still use the kit; the set
+numbers are solved for them too (786 of 786).

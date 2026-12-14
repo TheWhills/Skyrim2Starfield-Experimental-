@@ -745,7 +745,8 @@ movement type are the candidate scaffold for dragon flight.
   caches change (the mod regenerated 909 sets, creatures included). The number is unidentified: paired sets
   (1stPerson_Gun vs its ZeroG wrapping) differ by exactly 1,429,745,511 every time (suggests a sum of per-part
   hashes); FNV-1 / FNV-1a / CRC-64 (three polynomials) sums over graph + folders, raw or lower case: no match.
-  Unresolved: how to generate them ourselves (the Creation Kit presumably regenerates them).
+  Solved 2026-12-14: two CRC-32s side by side, folders and graph (src/fo4sf/animtables.py); creature_build writes the
+  creatures' tables itself.
 * CP's Menagerie: no race or animation records; ARMA skins (new .nif) on vanilla creature races (ashta-style
   skeletons), applied to vanilla NPC_ records: a new creature body on an existing creature skeleton and graph works.
   That is the scaffold route for the first Skyrim creature test.

@@ -1,0 +1,226 @@
+"""The animation tables of our creature races, written from the template's shipped ones instead of by the Creation Kit's
+GenerateAnimInfo run (src/fo4sf/animtables.py: format, set numbers, evidence). creature_build.py --own-race calls
+write(); this tool does the same for a creature mod that is already built:
+
+  python -I scripts\\npc\\creature_tables.py --mod "$mods\\S2S Creatures" --starfield-data "$sf\\Data" --calumi $calumi `
+      --out C:\\Modding\\work\\s2s\\creature_tables
+
+--out: where meshes\\animtextdata\\... goes (default: into --mod). --compare <folder>\\Meshes\\AnimTextData: a kit run's
+output to check ours against, set by set (clips, tags, lengths, flags, events, movement keys).
+A race whose subgraph names a graph of our own (--own-graph) has no shipped set to start from and still needs the kit.
+"""
+import argparse
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+for _p in (os.path.join(REPO, "src"), os.path.join(REPO, "scripts", "armor"), HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import numpy as np  # noqa: E402
+
+from fo4sf import af_writer, agx, animfiledata, animtables as AT, creature_profile as CP  # noqa: E402
+
+PLUGIN = "S2SCreatures.esm"
+
+
+def race_sets(plugin: str) -> dict:
+    """{race EditorID: [(graph, [folders])]}: the subgraph entries of every race in the plugin, each set once."""
+    from fo4sf import sfplugin, subgraph
+    out = {}
+    for _typ, _hdr, subs, _fid in sfplugin.records(plugin, [b"RACE"]):
+        sets, seen = out.setdefault(sfplugin.edid(subs), []), set()
+        for e in subgraph.parse(subs):
+            if e["graph"] and e["paths"] and AT.set_id(e["graph"], e["paths"]) not in seen:
+                seen.add(AT.set_id(e["graph"], e["paths"]))
+                sets.append((e["graph"], e["paths"]))
+    return out
+
+
+def own_clips(mod: str, folder: str, root_of) -> dict:
+    """{lower-case path without extension: animtables.OwnClip} for every clip (.af with its .afx) under
+    <mod>\\meshes\\<folder>. root_of(path of the .af) gives its Root track function, or None."""
+    base = os.path.join(mod, "meshes")
+    out = {}
+    for d, _dirs, names in os.walk(os.path.join(base, *folder.replace("/", "\\").split("\\"))):
+        have = {n.lower() for n in names}
+        for n in names:
+            stem, ext = os.path.splitext(n)
+            if ext.lower() != ".af" or stem.lower() + ".afx" not in have:
+                continue
+            path = os.path.join(d, n)
+            with open(path, "rb") as fh:
+                frames = af_writer.af_frames(fh.read(64))
+            if frames is None:
+                continue
+            with open(os.path.join(d, stem + ".afx"), "rb") as fh:
+                desc = agx.read_descriptor(fh.read())
+            rel = AT.norm(os.path.relpath(os.path.join(d, stem), base))
+            out[rel] = AT.OwnClip(stem, frames, desc["events"], root_of(path))
+    return out
+
+
+def dense(keys, frames: int, rest) -> np.ndarray:
+    """A track per frame from (frame, value) keys: held before the first and after the last; rotations are close
+    enough between neighbouring keys for a normalised line."""
+    if not keys:
+        return np.tile(np.asarray(rest, float), (frames, 1))
+    v = np.array([k[1] for k in keys], float)
+    if v.shape[1] == 4:
+        for i in range(1, len(v)):
+            if v[i] @ v[i - 1] < 0:
+                v[i] = -v[i]
+    out = np.stack([np.interp(np.arange(frames), [k[0] for k in keys], v[:, i]) for i in range(v.shape[1])], axis=1)
+    return out / np.linalg.norm(out, axis=1)[:, None] if v.shape[1] == 4 else out
+
+
+def calumi_roots(calumi: str, rig: str):
+    """root_of for own_clips that reads the Root track back from the .af (only the clips a table holds are read)."""
+    def root_of(path):
+        def track():
+            r = af_writer.read_back(calumi, path, rig)
+            return (dense(r["translations"].get("Root"), r["frames"], (0, 0, 0)),
+                    dense(r["rotations"].get("Root"), r["frames"], (0, 0, 0, 1)))
+        return track
+    return root_of
+
+
+def shipped_sets(names) -> list:
+    """The set ids of the AnimationFileData tables among archive keys."""
+    head = AT.TABLE_DIR + AT.FILE_DATA + "/"
+    return [int(n[len(head):-4]) for n in names if n.startswith(head) and n[len(head):-4].isdigit()]
+
+
+def creature_tables(p: CP.Profile, sets, clips: dict, read, shipped) -> tuple:
+    """({relative path: bytes}, [set reports], [graphs with no shipped set]) for one creature's sets."""
+    t = CP.TEMPLATES[p.template]
+    files, reports, missing = {}, [], []
+    for graph, folders in sets:
+        try:
+            out, rep = AT.retarget_set(graph, folders, t.plugin_prefix, p.plugin_folder, clips, read,
+                                       also=[tag for tag, _like, _clip in p.own_clips],
+                                       same_graph=AT.graph_stems(graph, shipped, read))
+        except ValueError as e:
+            missing.append(str(e))
+            continue
+        files.update(out)
+        if out:
+            reports.append(rep)
+    return files, reports, missing
+
+
+def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str = None, plugin: str = None) -> list:
+    """Write the tables of every creature in the mod's plugin into out (default: the mod). roots: {creature: {clip
+    stem, lower case: (metres, quaternions) or None}} from the build, or {creature: a root_of function}. Adds "tables"
+    (and notes) to each creature's report; returns the creatures that still need the Creation Kit."""
+    def read(key):
+        return sf_read(key) if key in index else None
+    races = race_sets(plugin or os.path.join(mod, PLUGIN))
+    shipped = shipped_sets(index)
+    need_kit = []
+    for p in profiles:
+        rep = reps.setdefault(p.name, {})
+        given = roots.get(p.name) or {}
+        root_of = given if callable(given) else lambda path, r=given: (
+            lambda v: None if v is None else lambda: v)(r.get(os.path.splitext(os.path.basename(path))[0].lower()))
+        clips = own_clips(mod, p.plugin_folder, root_of)
+        files, rep["tables"], missing = creature_tables(p, races.get(p.edid_prefix + "Race", []), clips, read, shipped)
+        for rel, data in files.items():
+            path = os.path.join(out or mod, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as fh:
+                fh.write(data)
+            rep.setdefault("written", []).append(rel)
+        if missing or not files:
+            need_kit.append(p.name)
+            rep.setdefault("notes", []).append("animation tables: " + ("; ".join(missing) or "no set holds our clips"))
+    return need_kit
+
+
+def compare_set(ours: str, kit: str, sid: str) -> list:
+    """How our set differs from the kit's (empty: the same content; order and letter case do not count)."""
+    def data(root, family):
+        path = os.path.join(root, family, sid + ".txt")
+        if not os.path.exists(path):
+            return None
+        with open(path, "rb") as fh:
+            return fh.read()
+    out = []
+    for family in (AT.FILE_DATA, AT.OFFSETS, AT.IDLES):
+        a, b = data(ours, family), data(kit, family)
+        if a is None or b is None:
+            if a is not b:
+                out.append(f"{family}: only {'the kit' if a is None else 'we'} wrote it")
+            continue
+        if family != AT.OFFSETS:
+            rows = animfiledata.parse if family == AT.FILE_DATA else AT.parse_idles
+            a, b = (set(map(AT.norm, getattr(rows(x), "paths", None) or rows(x))) for x in (a, b))
+            out += [f"{family}: only ours {x}" for x in sorted(a - b)] + [f"{family}: only the kit's {x}"
+                                                                          for x in sorted(b - a)]
+            continue
+        a, b = AT.parse_offsets(a), AT.parse_offsets(b)
+        if {(t.lower(), AT.norm(x)) for t, x in a.tags} != {(t.lower(), AT.norm(x)) for t, x in b.tags}:
+            out.append(f"{family}: the tags differ")
+        ca, cb = ({AT.norm(c.path): c for c in x.clips} for x in (a, b))
+        out += [f"{family}: {x} in one only" for x in sorted(set(ca) ^ set(cb))]
+        for x in sorted(set(ca) & set(cb)):
+            va, vb = ca[x], cb[x]
+            if abs(va.seconds - vb.seconds) > 1e-3:
+                out.append(f"{family}: {x}: {va.seconds:.3f} s, the kit {vb.seconds:.3f}")
+            if va.flags != vb.flags:
+                out.append(f"{family}: {x}: flags {va.flags:x}, the kit {vb.flags:x}")
+            if sorted((round(t * 30), n.lower()) for t, n in va.events) != sorted((round(t * 30), n.lower())
+                                                                                for t, n in vb.events):
+                out.append(f"{family}: {x}: the events differ")
+            for what, ka, kb in (("movement", va.moves, vb.moves), ("turn", va.turns, vb.turns)):
+                if [round(k[0] * 30) for k in ka] != [round(k[0] * 30) for k in kb]:
+                    out.append(f"{family}: {x}: {what} keys at frames {[round(k[0] * 30) for k in ka]}, the kit "
+                               f"{[round(k[0] * 30) for k in kb]}")
+                elif ka and np.abs(np.array(ka) - np.array(kb)).max() > 2e-3:
+                    out.append(f"{family}: {x}: {what} values differ")
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--mod", required=True, help="the built creature mod (S2SCreatures.esm, meshes\\actors\\s2s)")
+    ap.add_argument("--starfield-data", required=True)
+    ap.add_argument("--calumi", required=True, help="CALUMI.Animation.dll (reads the clips' movement)")
+    ap.add_argument("--profiles", default=os.path.join(HERE, "creatures"))
+    ap.add_argument("--out", help="write here instead of into --mod")
+    ap.add_argument("--compare", help="a kit run's AnimTextData folder to check against")
+    a = ap.parse_args(argv)
+    import sf_anim_survey as SAS
+    index = {}
+    for _label, ar in SAS.archives(a.starfield_data):
+        for i, n in enumerate(ar.names):
+            index.setdefault(SAS.norm(n), (ar, i))
+    races = race_sets(os.path.join(a.mod, PLUGIN))
+    profiles = [p for p in CP.load_dir(a.profiles).values() if p.edid_prefix + "Race" in races]
+    if not profiles:
+        ap.error(f"no profile in {a.profiles} matches a race of {PLUGIN}")
+    roots = {p.name: calumi_roots(a.calumi, os.path.join(
+        a.mod, "meshes", *p.plugin_folder.split("\\"), "characterassets", "skeleton.rig")) for p in profiles}
+    reps = {}
+    need_kit = write(a.mod, profiles, lambda k: index[k][0].read(index[k][1]), index, roots, reps, a.out)
+    differ = 0
+    for p in profiles:
+        for s in reps[p.name]["tables"]:
+            print(f"{p.name}: set {s['set']} {s['graph']}: {s['clips']} clips (+ {len(s['clips_added'])} of ours, "
+                  f"{len(s['clips_left_out'])} left out), {s.get('offset_clips', 0)} with offsets, "
+                  f"{s.get('idles', 0)} idles")
+            if a.compare:
+                d = compare_set(os.path.join(a.out or a.mod, *AT.TABLE_DIR.strip("/").split("/")), a.compare, s["set"])
+                differ += bool(d)
+                print("   the same as the kit's" if not d else "\n".join("   " + x for x in d))
+    for name in need_kit:
+        print(f"{name}: needs the Creation Kit run ({reps[name]['notes'][-1]})")
+    print(json.dumps({"creatures": len(profiles), "need_kit": need_kit, "sets_that_differ": differ}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

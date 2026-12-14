@@ -7,8 +7,8 @@ Two modes:
   paths, as loose files, no plugin; the template's vanilla NPC then shows the creature (critter: `player.placeatme
   2C180F`, every trilobite is the chicken while the mod is on). Only templates with a test_npc.
 * --own-race: the creature's files under meshes\\actors\\s2s\\<name>\\ and S2SCreatures.esm with a race, skin, addon
-  and NPC per creature (fixed FormIDs per profile form_slot). Every creature built in one run goes in that one plugin,
-  so the Creation Kit's GenerateAnimInfo runs once for all of them (docs/OWNER-SETUP.md 7j).
+  and NPC per creature (fixed FormIDs per profile form_slot). Every creature built in one run goes in that one plugin.
+  The races' animation tables (meshes\\animtextdata) are written too (creature_tables.py), so no Creation Kit run.
 
 Per creature, under --out: the template's skeleton.nif shell (COM moved to the creature's), the creature's rig (its
 Skyrim skeleton, root folded into COM, per-bone mirror / level / weight set, bones sorted by level), its clips under the
@@ -33,9 +33,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, os.path.join(REPO, "scripts", "armor"))
+sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
 
+import creature_tables  # noqa: E402
 from fo4sf import creature_profile as CP  # noqa: E402
 
 PROFILES = os.path.join(HERE, "creatures")
@@ -389,6 +391,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                 rep["notes"].append(f"rig fields not set: {e}")
         put(dest["rig"], rig_bytes)
     rep["clips"] = []
+    roots = g.setdefault("roots", {}).setdefault(p.name, {})   # {clip stem: its Root track}, for the animation tables
     for key, src_clip in plan:
         lt, lq, rt, rq, moving, vafx, stem, events = prepared(key, src_clip)
         # the vanilla clip's length, so its events scale by it (af_writer.af_frames): Sync marks mid-cycle stay mid-cycle
@@ -402,6 +405,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                             omit=() if moving else (creature.ROOT,), events=events or None)
         if moving:
             rootmotion.patch_header(os.path.join(anim_out, stem + ".af"), rt[-1], rq[-1])
+        roots[stem.lower()] = (rt, rq) if moving else None
         for ext in (".af", ".afx"):
             with open(os.path.join(anim_out, stem + ext), "rb") as fh:
                 put(dest["anims"] + stem + ext, fh.read())
@@ -447,6 +451,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                                 omit=() if moving else (creature.ROOT,), events=events or None)
             if moving:
                 rootmotion.patch_header(os.path.join(anim_out, tag + ".af"), rt[-1], rq[-1])
+            roots[tag.lower()] = (rt, rq) if moving else None
             for ext in (".af", ".afx"):
                 with open(os.path.join(anim_out, tag + ext), "rb") as fh:
                     put(dest["anims"] + tag + ext, fh.read())
@@ -454,7 +459,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                                      "turn_deg": round(rootmotion.yaw_degrees(rq[-1]), 1) if moving else None,
                                      "events": sorted({(int(round(e["time"] * 30)), e["text"]) for e in events})
                                      or None})
-        # the CK skips tags only a graph behind a rig input plays: animinfo_add_clips.py adds these lines
+        # tags only a graph behind a rig input plays: creature_tables adds their lines (after a Creation Kit run, which
+        # skips them, animinfo_add_clips.py does)
         rep["table_clips"] = {"folder": dest["anims"][len("meshes/"):].strip("/").replace("/", "\\"),
                               "clips": [t for t, _l, _c in p.own_clips]}
     modes = getattr(a, "own_graph_modes", None) or {}
@@ -697,7 +703,7 @@ def main(argv=None):
                          "creature's descriptors (chicken: Death_Left01; wolf: Threat_Intimidate01, its snarl)")
     ap.add_argument("--own-race", action="store_true",
                     help="each creature as a race of its own (S2SCreatures.esm, files under actors\\s2s\\<name>) "
-                         "instead of in the template's place; needs the Creation Kit's GenerateAnimInfo run after")
+                         "instead of in the template's place, with its animation tables (creature_tables)")
     ap.add_argument("--no-ragdoll", action="store_true", help="build the body without the ragdoll")
     ap.add_argument("--no-rig-package", action="store_true",
                     help="build the rig without the vanilla template rig's package settings (the old rig)")
@@ -794,6 +800,7 @@ def main(argv=None):
             reps[p.name]["written"].append(PLUGIN)
             reps[p.name]["plugin"] = {k: {e: v for e, v in prep[k].items() if e.startswith(p.edid_prefix)}
                                       for k in ("form_ids", "changes")}
+        need_kit = creature_tables.write(out, chosen, sf_read, index, g["roots"], reps)
     shutil.rmtree(work, ignore_errors=True)
     for p in chosen:
         fn = "creature_build.json" if len(chosen) == 1 else f"creature_build.{p.name}.json"
@@ -806,9 +813,12 @@ def main(argv=None):
     for n, why in failed.items():
         print(f"left out: {n}: {why}")
     if a.own_race:
-        print(f"the Creation Kit's GenerateAnimInfo run over {PLUGIN} (docs/OWNER-SETUP.md 7j) is needed the first "
-              "time, when a creature is added and when clips or descriptors are added or removed (not for body / rig "
-              "/ clip-content changes); in game:  help S2S_<Name> 4  (its FormID), then  player.placeatme <that id>")
+        print(f"animation tables: {sum(len(r.get('tables', [])) for r in reps.values())} sets written, no Creation Kit "
+              "run needed (switch off an older \"S2S Creature AnimInfo\": its tables would hide these)")
+        if need_kit:
+            print(f"  but not for {', '.join(need_kit)} (graphs of our own): the GenerateAnimInfo run over {PLUGIN}, "
+                  "docs/OWNER-SETUP.md 7j")
+        print("in game:  help S2S_<Name> 4  (its FormID), then  player.placeatme <that id>")
     else:
         print(f"in game: enable the mod, then  player.placeatme {template_paths(CP.TEMPLATES[chosen[0].template])['npc']}")
     return 0

@@ -6,8 +6,8 @@ vanilla ones instead of replacing them.
 What is redirected (verified on CritterRace 000176B6 in the owner's probe, 2026-11-17): the race's ANAM skeleton,
 NAM5 rig, DNAM default animation folder and its subgraph entries' SAPT folders; the addon's model paths (MOD2-MOD5).
 Graph paths (NAM6, SGNM) stay the vanilla creature's: the same behaviour drives our clips. The race keeps its own
-subgraph entries and no SRAC (subgraph template race), so the game needs this race's own animation data: the Creation
-Kit's GenerateAnimInfo run over S2SCreatures.esm (docs/OWNER-SETUP.md). A copied race without that data stood in the
+subgraph entries and no SRAC (subgraph template race), so the game needs this race's own animation data: animtables.py
+writes it (before 2026-12-14 the Creation Kit's GenerateAnimInfo run over S2SCreatures.esm). A copied race without that data stood in the
 reference pose (race_heads, 2026-11-09).
 Records reference each other through 4-byte fields (RACE RNAM armor race and WNAM skin, ARMO RNAM and its addon,
 ARMA RNAM, NPC RNAM / WNAM): every 4-byte field holding one of the vanilla FormIDs is pointed at our copy.

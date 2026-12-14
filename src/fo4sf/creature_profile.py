@@ -10,7 +10,7 @@ creature is adding a file.
 For converting many creatures at once:
 * every profile has a fixed form_slot: its four records in S2SCreatures.esm are objects 4*slot .. 4*slot+3, so FormIDs
   stay the same however many creatures are built together (the chicken, slot 0, keeps 0x800-0x803), and all of them
-  go in one plugin, which needs one Creation Kit GenerateAnimInfo run;
+  go in one plugin (their animation tables are written with it, creature_tables.py);
 * clip candidates: each descriptor lists Skyrim clip names in order of preference and the first one the creature has
   wins, so a template's shared defaults (template_clips) cover the common Skyrim names (MT_Idle, WalkForward,
   TurnCannedL90 ...) and a profile only adds what differs;
