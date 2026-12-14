@@ -315,6 +315,29 @@ def staged_complete(out: str, rows, report_mtime: float) -> bool:
     return True
 
 
+def sit_lines(out: str, edids, sexes) -> list:
+    """One line per item / sex from its fit's sitting check (gear_fit.sit_check; owner 2026-12-14: thighs through
+    the armour of seated NPCs), worst first; fits made before the check are counted, not listed."""
+    from fo4sf import posecheck
+    rows, old = [], 0
+    for e in edids:
+        for sex in sexes:
+            try:
+                with open(stage_report(out, f"Items\\{e}_{TAG[sex]}"), encoding="utf-8") as fh:
+                    rep = json.load(fh)
+            except (OSError, ValueError):
+                continue
+            if "sit_check" not in rep:
+                old += 1
+            elif rep["sit_check"]:
+                rows.append(((rep["sit_check"].get("on_top", 0), rep["sit_check"].get("through", 0)),
+                             f"{e} ({sex}): " + posecheck.summary(rep["sit_check"])))
+    out_ = [r for _k, r in sorted(rows, key=lambda kr: kr[0], reverse=True)]
+    if old:
+        out_.append(f"{old} fits made before the sitting check (--refit, --refit-male to check them)")
+    return out_
+
+
 def reused_fit(a, edid: str, sex: str, fit_args, cache: dict, save=None):
     """The earlier result of this item / sex fit when it can be reused (fit_or_reuse's rules), else None."""
     name = f"Items\\{edid}_{TAG[sex]}"
@@ -734,6 +757,8 @@ def main(argv=None):
                                       "slot_moves": slot_notes}
         if pairs:
             items.append({"edid": armo["edid"], "full": item_name(armo, strings), "pairs": pairs})
+    for n in sit_lines(a.out, [inv["armo"][by_edid[e.lower()]]["edid"] for e in fitted], sexes):
+        print("  " + n)
     import os_export
     _material, tpl_vertices = os_export.template_model(sf_data)
     import gear_fit

@@ -143,6 +143,11 @@ names head gear a leveled list in an outfit may give instead of the entry taken,
 `--dry-run` lists each outfit's items and each `--npc`'s inventory armor, and a mistyped `--npc` suggests EditorIDs.
 
 
+Seated NPCs (owner 2026-12-14, Torvar, Aela): thigh skin through the armour, standing fine. Each fit now reports
+a sitting check (`fo4sf.posecheck`: thighs 90 degrees forward, knees 90 back; skin under the gear at rest that comes
+in front of it, and how much of that is on top of the thighs), listed per item at the end of an `item_convert` run.
+Report only; the fix waits for its numbers.
+
 Not yet: hoods and neck guards against the body (only the head is pushed
 out of), face-shape (chargen) changes under a helmet. Command: docs/OWNER-SETUP.md.
 

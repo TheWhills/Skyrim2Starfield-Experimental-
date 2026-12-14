@@ -735,3 +735,25 @@ class HiddenHeadGearTests(unittest.TestCase):
         self.assertEqual(os_convert.near_edids(names, "olava"), ["OlavaTheFeeble"])
         self.assertIn("FraliaGrayMane", os_convert.near_edids(names, "FraliaGreyMane"))     # a close spelling
         self.assertEqual(os_convert.near_edids(names, "Nobody"), [])
+
+
+class SitLinesTests(unittest.TestCase):
+    """Owner 2026-12-14: thighs through the armour of seated NPCs; the run lists each fit's sitting check."""
+
+    def test_worst_first_and_old_fits_counted(self):
+        reps = {("Skirt", "female"): {"sit_check": {"pose": "seated", "checked": 900, "through": 120, "on_top": 80,
+                                                   "deepest_mm": 21.0, "where": {"L_Thigh": 100}}},
+                ("Boots", "female"): {"sit_check": {"pose": "seated", "checked": 50, "through": 3, "on_top": 0,
+                                                   "deepest_mm": 1.0, "where": {"L_Calf": 3}}},
+                ("Gloves", "female"): {"sit_check": None},
+                ("Skirt", "male"): {}}
+        with tempfile.TemporaryDirectory() as d:
+            for (e, sex), r in reps.items():
+                with open(IC.stage_report(d, f"Items\\{e}_{IC.TAG[sex]}"), "w", encoding="utf-8") as fh:
+                    json.dump(r, fh)
+            lines = IC.sit_lines(d, ["Boots", "Skirt", "Gloves", "Missing"], ["male", "female"])
+        self.assertTrue(lines[0].startswith("Skirt (female): sitting check"))
+        self.assertIn("80 on top of the thighs", lines[0])
+        self.assertTrue(lines[1].startswith("Boots (female)"))
+        self.assertEqual(lines[-1], "1 fits made before the sitting check (--refit, --refit-male to check them)")
+        self.assertEqual(len(lines), 3)

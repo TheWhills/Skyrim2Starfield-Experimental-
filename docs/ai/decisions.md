@@ -3144,3 +3144,15 @@ exposure per room (next if the exposure still pumps).
   So the records hold the hat; unresolved why it is not drawn: the female hat model (every in-game NPC check so far
   was male), or the save keeping their earlier outfit items. Next: the owner equips 01000A14 on the player and checks
   Olava's inventory in the console.
+- 2026-12-14 Claude: owner (in game, screenshots): seated Torvar and Aela show a patchwork of thigh skin and armour
+  on the thighs and above the knees; standing they do not. Every fit is made and checked in the bind pose only.
+  Unresolved which cause: skirt plates on hips + thigh shares (skirt_gradient, 0.3 -> 0.9 thigh; at a 90 degree hip
+  a 0.6 share lags the thigh by ~30 mm on the synthetic leg), skin kept under the gear's edges (COVER_MARGIN, up to
+  5 cm above a bare knee), or gear on its own Skyrim weights past NEAR_WEIGHTS. Not the nearest-vertex weight copy
+  (synthetic leg, 1-4 cm skin rings: through counts the same as with smooth weights; the inside of a bent knee folds
+  either way, as linear blend skinning does). **Decision:** measure first: fo4sf.posecheck poses the skeleton
+  seated (thighs 90 degrees forward about their joints, knees 90 back; bones under them follow by parent and by
+  side name), skins gear and skin piece with their own weights, and counts skin under the gear at rest that comes in
+  front of it ("on top": where the gear faces up, the raised thigh in view). gear_fit reports it (report only, fits
+  unchanged, no version bump), item_convert lists it per item worst first. Cost ~3 s per fit (synthetic 12k skin /
+  19k gear vertices, without scipy). The fix waits for the numbers on Aela's and Torvar's items.

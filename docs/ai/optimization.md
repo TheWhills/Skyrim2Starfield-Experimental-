@@ -207,3 +207,8 @@ Measured (cloud container, same input: an 8064-face sphere shell r = 106 mm, 12 
 outward): ray_hits 18.11 s -> ray_hits_grid 0.40 s, identical hits and face indices (7500 hits). Test:
 tests/test_helmet_pack.py FitTests.test_grid_rays_match_all_faces. Not measured: a whole helmet_pack run with the
 new check (the owner's next run prints it; the face_through rounds add to the per-item time).
+
+### 2026-12-14 Claude: cost added by the sitting check (gear_fit, every fit)
+Not a speed-up: a new report step, so a fit gets slower. Measured (cloud container, no scipy, synthetic leg: 12 160
+skin / 19 400 gear vertices): posecheck.through 3.3 s, of which 2.8 s in gearfit._k_nearest (two closest_on_mesh
+searches). Fits take minutes each; not measured on the owner's PC (with scipy the nearest search is the KD tree).

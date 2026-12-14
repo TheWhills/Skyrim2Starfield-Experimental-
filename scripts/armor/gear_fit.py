@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "scripts", "npc"))
 
-from fo4sf import ba2, bsa, facefit, gearfit, sfmesh, sfmorph, skyrimarmor, skyrimskin  # noqa: E402
+from fo4sf import ba2, bsa, facefit, gearfit, posecheck, sfmesh, sfmorph, skyrimarmor, skyrimskin  # noqa: E402
 from fo4sf import nif as nifmod  # noqa: E402
 import hkx_to_af  # noqa: E402
 import npc_hair  # noqa: E402
@@ -978,6 +978,27 @@ def debug_meshes(folder: str, shapes, frame, surf_pts, surf_tris, sky_gear, sky_
     return z
 
 
+def sit_check(gear, skin, body_pts, body_w, world, skel_nif: bytes, body_piece_names=None):
+    """posecheck.through for a fit (report only, the meshes unchanged; 2026-12-14, owner: Torvar's and Aela's thighs
+    through their armour when seated): the gear against the skin piece, or against the Starfield body when the item
+    does not cover the body (no body pieces); None for body gear without a skin piece (the naked body is hidden)."""
+    gear = [sh for sh in gear if sh.name not in (SKIN_SHAPE, HAND_SKIN_SHAPE)]
+    if skin is not None:
+        pts_, w_, against = np.asarray(skin.positions, float), list(skin.weights), "skin piece"
+    elif body_piece_names is not None and not list(body_piece_names):
+        pts_, w_, against = np.asarray(body_pts, float), list(body_w), "body"
+    else:
+        return None
+    try:
+        from fo4sf import skyrimhair
+        parents = skyrimhair.node_worlds(nifmod.parse(skel_nif))[1]
+        rep = posecheck.through(pts_, w_, gear, world, parents)
+    except Exception as e:                                       # noqa: BLE001 (a check never stops a fit)
+        return {"error": f"{type(e).__name__}: {e}"}
+    rep["against"] = against
+    return rep
+
+
 def run(gear_nifs, body_nif, sf_data: str, female: bool, skip=(), gap: float = gearfit.GAP, skin_names=(),
         size_feet: bool = False, tessellate: int = TESSELLATE, sky_head: bytes = None, body_skin_names=(),
         head_weights: bool = False, body_piece_names=None, feet_skin: bool = False, whole_skin: bool = False,
@@ -987,7 +1008,8 @@ def run(gear_nifs, body_nif, sf_data: str, female: bool, skip=(), gap: float = g
     """(shapes in mesh space with tangents, binds, report). head_weights: gear near the head takes the whole head's
     weights (off by default since 2026-11-07, owner: Skyrim's cowl sits on the outfit, low, and does not follow the
     neck or head; only the body's and neck part's weights are copied)."""
-    world = npc_hair.skeleton_world(hkx_to_af.vanilla_file(npc_hair.SF_SKELETON, sf_data)[0])
+    skel_nif = hkx_to_af.vanilla_file(npc_hair.SF_SKELETON, sf_data)[0]
+    world = npc_hair.skeleton_world(skel_nif)
     pts, tris, body_binds, body_w = starfield_body(sf_data, female)
     frame = gearfit.mesh_frame(body_binds, world)
     skel_pts = pts @ frame[:3, :3].T + frame[:3, 3]
@@ -1111,6 +1133,8 @@ def run(gear_nifs, body_nif, sf_data: str, female: bool, skip=(), gap: float = g
         drop = {n for n in res.report["shapes"] if n in set(skin_names)}
         res.shapes = [sh for sh in res.shapes if sh.name.decode("latin-1", "replace") not in drop]
         res.report["dropped_skin_pieces"] = sorted(drop)
+    res.report["sit_check"] = sit_check(res.shapes, skin, skel_pts, body_w, world, skel_nif, body_piece_names)
+    print("  " + posecheck.summary(res.report["sit_check"]))
     if skin is not None:
         res.shapes = list(res.shapes) + [skin]
     if hand_skin is not None:
