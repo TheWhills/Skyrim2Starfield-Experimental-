@@ -1123,3 +1123,6 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   (seconds for seconds: csDragon gives 0 = 10 s).
 * **Unresolved until the game shows it:** whether the lean looks right on the Skyrim rig, straight up (90 degrees, vanilla levels out
   there), and whether a dragon that leaves its hover sooner attacks. It still has no fire breath.
+* **Built (offline):** C:\Modding\work\s2s\creatures_auto5, 43 of 43. Against creatures_auto4 (installed) four files differ: the
+  plugin (one value, the dragon's hover time 0.42 -> 0), PitchUp.af, PitchDown.af (COM reads back as FlyerA's) and
+  s2s_dragon_flying.agx. Not installed.
