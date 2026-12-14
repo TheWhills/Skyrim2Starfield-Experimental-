@@ -456,7 +456,8 @@ unresolved. Starfield's 252-byte SPED reads as 9 rows (forward, left, right, bac
 (stand, walk, jog, run, sprint, two more; m/s and rad/s): supported by Human_Default_MT's values.
 * **Size (2026-12-14):** the shell's BSBound and the NPC's OBND come from Skyrim's own skeleton, not the base creature's.
 * **First batch (2026-12-14, offline):** 42 of 44 built; the rest: a Dragonborn prop without a body (DLC2FakeCoffinRace,
-  left out) and the horker (a mesh bone its skeleton lacks; now dropped when it carries little weight). Checked: turns,
+  left out) and the horker (a mesh bone its skeleton lacks; now dropped when it carries little weight; its box-shaped
+  ragdoll parts become capsules). Second batch: all 43 build. Checked: turns,
   speeds, binds, ragdolls, textures. Fixed as shared rules: the sabre cat ran on its turn-about clip (backwards), the
   trolls' left / right bones did not pair, glow shapes (the death hound's eyes) got the base creature's skin. Known:
   horses have no walk-back clip; MG07DogRace (a ghost, effect shaders only) wears the base creature's skin.

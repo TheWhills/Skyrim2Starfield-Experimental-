@@ -63,13 +63,29 @@ def _name(n, i) -> Optional[str]:
     return n.strings[ni].decode("latin-1") if ni >= 0 else None
 
 
+def capsule_of(kind: str, block: bytes):
+    """(radius, end a, end b) of a Havok shape block as a capsule: a bhkCapsuleShape's own, or the capsule along a
+    bhkBoxShape's longest side, as thick as its other two on average (the horker's flippers). Others: None."""
+    if kind == "bhkCapsuleShape":
+        return (struct.unpack_from("<f", block, 4)[0], np.array(struct.unpack_from("<3f", block, 16)),
+                np.array(struct.unpack_from("<3f", block, 32)))
+    if kind == "bhkBoxShape":
+        half = np.array(struct.unpack_from("<3f", block, 16), float)
+        k = int(np.argmax(half))
+        radius = float(min((half.sum() - half[k]) / 2, half[k]))
+        end = np.zeros(3)
+        end[k] = max(half[k] - radius, 0.01 * radius)                      # never a point: a capsule needs an axis
+        return radius, -end, end
+    return None
+
+
 def skyrim_bodies(nif_bytes: bytes) -> List[Dict]:
     """The ragdoll of a Skyrim skeleton NIF: per body (parents first) {"node", "world_t" (3), "world_R" (3x3, v_world
     = R v_local), "radius", "a", "b" (capsule ends, node frame), "mass", "inertia" (3x3), "com" (3), "parent" (index
     into the list or -1), "constraint": None, or {kind "ragdoll", twist_a, plane_a, pivot_a, twist_b, plane_b,
     pivot_b, cone, plane_min, plane_max, twist_min, twist_max, friction}, or {kind "hinge", axis_a, perp_a, pivot_a,
     axis_b, perp_b, pivot_b, min, max, friction}; "pivot_fix" (metres the B pivot was moved onto A's, 0 if none)}.
-    Non-capsule shapes and other joint types raise ValueError."""
+    Boxes become capsules (capsule_of); other shapes and joint types raise ValueError."""
     n = nifmod.parse(nif_bytes)
     world = nifmod.world_transforms(n)
     raw, body_index = [], {}
@@ -79,15 +95,14 @@ def skyrim_bodies(nif_bytes: bytes) -> List[Dict]:
         target, _flags, body = struct.unpack_from("<iHi", n.blocks[i], 0)
         rb = n.blocks[body]
         shape, = struct.unpack_from("<i", rb, 0)
-        if n.type_of(shape) != "bhkCapsuleShape":
-            raise ValueError(f"{_name(n, target)}: {n.type_of(shape)} (only capsules are converted)")
-        cs = n.blocks[shape]
+        cap = capsule_of(n.type_of(shape), n.blocks[shape])
+        if cap is None:
+            raise ValueError(f"{_name(n, target)}: {n.type_of(shape)} (only capsules and boxes are converted)")
         t, R, _s = world(target)
         nc, = struct.unpack_from("<I", rb, 244)
         raw.append({"node": _name(n, target), "block": body, "world_t": np.asarray(t, float) / _havok_scale(),
                     "world_R": np.asarray(R, float).reshape(3, 3),
-                    "radius": struct.unpack_from("<f", cs, 4)[0],
-                    "a": np.array(struct.unpack_from("<3f", cs, 16)), "b": np.array(struct.unpack_from("<3f", cs, 32)),
+                    "radius": cap[0], "a": cap[1], "b": cap[2],
                     "mass": struct.unpack_from("<f", rb, 180)[0],
                     "inertia": np.array(struct.unpack_from("<12f", rb, 116)).reshape(3, 4)[:, :3],
                     "com": np.array(struct.unpack_from("<3f", rb, 164)),

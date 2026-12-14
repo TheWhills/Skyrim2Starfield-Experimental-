@@ -86,6 +86,16 @@ class RagdollTests(unittest.TestCase):
         self.assertAlmostEqual(k["twist_max"], 0.7, 6)
         self.assertIsNone(bodies[0]["constraint"])
 
+    def test_box_becomes_capsule(self):
+        box = lambda *h: struct.pack("<IfII4f", 0, 0.1, 0, 0, *h, 0)  # noqa: E731
+        r, a, b = R.capsule_of("bhkBoxShape", box(0.05, 0.2, 0.07))
+        self.assertAlmostEqual(r, 0.06, places=5)
+        np.testing.assert_allclose((a, b), ((0, -0.14, 0), (0, 0.14, 0)), atol=1e-6)   # ends at the box's ends
+        r, a, b = R.capsule_of("bhkBoxShape", box(0.1, 0.1, 0.1))                      # a cube: still has an axis
+        self.assertAlmostEqual(r, 0.1, places=5)
+        self.assertGreater(np.linalg.norm(b - a), 0)
+        self.assertIsNone(R.capsule_of("bhkConvexVerticesShape", b""))
+
     def test_hinge_joint(self):
         # a limited hinge (the wolf's legs): two frames (axis, perp, axis x perp, pivot), then min, max, friction
         bodies = R.skyrim_bodies(skyrim_ragdoll_nif("bhkLimitedHingeConstraint", limits=(-0.25, 0.6, 0.01)))
