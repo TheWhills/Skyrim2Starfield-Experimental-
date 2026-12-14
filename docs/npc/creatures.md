@@ -505,3 +505,8 @@ hides the default list. AIDT byte 6 is 1 exactly where an NPC has RDSA (7131 of 
 combat style. Next test: does the bear charge, does the deer run, do the hare and deer roam, does the dragon come?
 * **Built (offline):** C:\Modding\work\s2s\creatures_auto4, 43 of 43. Against the installed build only the plugin differs, in it only
   the 43 NPC_ records; no FormID moved. Not installed.
+* **First in-game try (2026-12-14, 16:54): the save never finished loading** (5 minutes, CPU busy, no reads; the world cell was
+  there, the loading screen stayed). Another session had loaded the same save at 16:29 in about 20 s; only S2SCreatures.esm
+  changed in between. Cause **unresolved**: the plugin (supported hypothesis) or a one-off stall. Its groups are whole and every
+  FormID it names exists. The installed mod is back on the earlier plugin. Bisection: C:\Modding\work\s2s\creature_variants
+  (a_no_radii: without RDSA; c_style_only: fighting style only).
