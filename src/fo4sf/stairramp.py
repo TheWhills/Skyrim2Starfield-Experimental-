@@ -306,3 +306,16 @@ def stair_ramps(points, triangles):
                        "slope_deg": round(max(slopes), 1), "segments": len(slopes),
                        "max_lift_m": round(lift, 3)})
     return out_p, out_t, report
+
+
+def ramp_digest(points, triangles) -> str:
+    """A short digest of the ramps stair_ramps returned (0.1 mm): what a model's converted collision holds on the stair
+    layer. make_skyrim_objects keeps it per model, so a change to this module reconverts only the models whose ramps it
+    changes (2026-12-10, owner: "will this rebuild ANYTHING else ... I don't want to get stuck in a hours long process")."""
+    if not triangles:
+        return "none"
+    import hashlib
+    h = hashlib.sha256()
+    h.update(repr([tuple(round(v, 4) + 0.0 for v in p) for p in points]).encode())
+    h.update(repr([tuple(t) for t in triangles]).encode())
+    return h.hexdigest()[:16]
