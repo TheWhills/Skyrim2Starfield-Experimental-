@@ -468,6 +468,8 @@ creature needs no GenerateAnimInfo run and no animinfo_add_clips.py after it. A 
 descriptors, so its tables are the template's shipped ones with the folder moved; lengths, movement and events come from
 our clips. Format and evidence: src/fo4sf/animtables.py. Checked offline against the kit's output (research-log.md,
 2026-12-14); also built: troll, horker, hare, sabrecat from automatic profiles. **Not yet tested in game.**
-* An older "S2S Creature AnimInfo" hides these tables when it wins in MO2: switch it off with a new build.
+* An older "S2S Creature AnimInfo" hides these tables when it wins in MO2: keep "S2S Creatures" above it. **Do not just
+  switch it off** (2026-12-14, files compared): 358 of its 400 tables are the kit's for vanilla sets and furniture, 127
+  of them different from "S2S AnimInfo"'s, so stances and furniture could change.
 * DynamicIdleData (the wolf's threats and howls) is written as well; the kit writes it, our install steps never copied it.
 * Still the kit: a race on a graph of its own (--own-graph), because the game ships no tables for that graph.

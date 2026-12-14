@@ -827,7 +827,7 @@ def main(argv=None):
         print(f"left out: {n}: {why}")
     if a.own_race:
         print(f"animation tables: {sum(len(r.get('tables', [])) for r in reps.values())} sets written, no Creation Kit "
-              "run needed (switch off an older \"S2S Creature AnimInfo\": its tables would hide these)")
+              "run needed (in MO2 this mod must win over an older \"S2S Creature AnimInfo\")")
         if need_kit:
             print(f"  but not for {', '.join(need_kit)} (graphs of our own): the GenerateAnimInfo run over {PLUGIN}, "
                   "docs/OWNER-SETUP.md 7j")

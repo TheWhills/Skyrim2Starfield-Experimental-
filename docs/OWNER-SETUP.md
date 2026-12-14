@@ -209,7 +209,7 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
    [Later, 2026-11-17 19:11: done; the rig test froze, fixed by the per-bone rig fields (creatures.md fix 11).
    Delete the "S2S Critter Clip Test", "S2S Critter Rig Test" and "S2S Rig Fix A/B/C" mods.]
 7j. [2026-12-14: the Creation Kit part below is no longer needed for creatures. creature_build.py --own-race writes the
-   animation tables into "S2S Creatures" itself; switch "S2S Creature AnimInfo" off in MO2 when you use such a build.
+   animation tables into "S2S Creatures" itself; keep "S2S Creatures" above "S2S Creature AnimInfo" in MO2 (leave that on: it also holds tables of other animations).
    For a build made before that, with Starfield closed:
    `python -I scripts\npc\creature_tables.py --mod "$mods\S2S Creatures" --starfield-data "$sf\Data" --calumi $calumi`
    (it names any race that still needs the kit: the chicken and the b / c test races of the 2026-12-08 build are on
