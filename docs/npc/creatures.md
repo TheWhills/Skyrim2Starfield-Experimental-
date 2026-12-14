@@ -510,3 +510,10 @@ combat style. Next test: does the bear charge, does the deer run, do the hare an
   changed in between. Cause **unresolved**: the plugin (supported hypothesis) or a one-off stall. Its groups are whole and every
   FormID it names exists. The installed mod is back on the earlier plugin. Bisection: C:\Modding\work\s2s\creature_variants
   (a_no_radii: without RDSA; c_style_only: fighting style only).
+* **Second in-game try (2026-12-14, 17:03): `coc SKY_TamrielRiverwoodSpawn` from the main menu loads** with the same plugin, so
+  the plugin alone does not stop a load (corrects the hypothesis above). Why the save stalled stays **unresolved** (the save
+  together with the plugin, or a one-off).
+* **Verified in game (Riverwood road, god mode, one animal of each):** the black bear and the wolf, placed 15 m away, run in and
+  attack; the deer, 12 m away, looks up and runs out of sight in about 5 s; a cow walks about for a minute and ignores the player.
+  With the earlier plugin the bear and wolf never came from 13 m and the deer never left its spot. **Supported hypothesis:** the
+  new fields are the cause (the earlier test was at the Whiterun gate, so the place changed too). Hare not tested again.

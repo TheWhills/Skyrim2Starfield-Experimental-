@@ -1091,3 +1091,6 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
 * **Supported hypothesis:** the same gap as the ground animals' (docs/npc/creatures.md, "Behaving like a wild animal"): no
   combat packages and no default packages, so far from a target it has nothing to do. The manta has the default list (DPLT).
   Built with those; in game not yet tested.
+* **With the wild-animal fields (2026-12-14, Riverwood road, 30 m away):** the dragon stayed on one spot for about 10 s (20 - 60 s
+  before), then left it. The threat ring put it about 45 degrees right of the road, by the river, where it did not move again for
+  about a minute; trees and a boulder hid it. No attack seen. **Unresolved:** one run, no clear view; repeat on open ground.
