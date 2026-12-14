@@ -283,6 +283,7 @@ class Source:
         self._strings, self.language = strings, language    # strings: {id: text} (tests), else read on first use
         self._locations = None
         self.bases = skyrimrefs.read_bases(p)
+        self.obstacles = skyrimrefs.obstacle_bases(p)
         self.lights = read_lights(p)
         self.cells, self.names = {}, {}           # lower EditorID -> (fid, fields, children range); fid -> EditorID
         for fid, fields, rng in _cells(p):
@@ -561,6 +562,12 @@ class Source:
                      "persistent": bool(pers or flags & skyrimrefs.PERSISTENT),
                      "enable_parent": None if r["xesp"] is None else
                      {"reference": skyrimrefs.formkey(r["xesp"][0], plugin_name), "flags": r["xesp"][1]}}
+            if r["base"] in self.obstacles:
+                entry["obstacle"] = True
+            if r["xapr"]:
+                entry["activate_parents"] = [{"reference": skyrimrefs.formkey(f, plugin_name), "delay": round(s, 3)}
+                                             for f, s in r["xapr"]]
+                entry["parent_activate_only"] = bool(r["xapd"] & 1)
             if btype == "Light" and r["base"] in lights:
                 light = dict(lights[r["base"]])
                 xr = _xrds(data)
@@ -755,6 +762,8 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
                 refs[-1]["light"] = r["light"]
             if "teleport" in r:
                 refs[-1]["teleport"] = r["teleport"]
+            if r.get("obstacle"):
+                refs[-1]["obstacle"] = True
     arr = export.get("arrival")
     if arr and not any(r["base_editor_id"] == COC_MARKER for r in refs):
         z_up = [arr["pos"][0], arr["pos"][1], arr["pos"][2] + 10.0]     # 10 units up: spawn above the floor, not in it
@@ -849,6 +858,30 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
     if mean is not None:
         out["skyrim_mean_light"] = round(mean, 4)
         out["light_scale"] = round(lightmodel.adaptation_scale(mean), 4)
+    return out
+
+
+def activation_links(exports: list, placed) -> list:
+    """Skyrim's activate parents (XAPR) of a batch, one entry per link: what wires a pull chain to its gate and blades, a
+    pressure plate to its trap, a trigger box to the draugr it wakes. placed: formkeys the build places. "missing" names
+    the ends it does not ("parent", "child"; "parent unknown": in no cell of the batch).
+
+    Starfield has no such field (2026-12-14: none of Starfield.esm's 3,291,860 references has an XAPR, nor does Mutagen's
+    PlacedObject): there the parent carries the script DefaultActivateLinkedRefOnActivate and links to the child (XLKR).
+    That needs both ends to be activators, and the build still places them as statics, so the links are kept as data."""
+    entries = {r["formkey"]: r for e in exports for r in e["refs"] + e["deferred_refs"]}
+    out = []
+    for e in exports:
+        for r in e["refs"] + e["deferred_refs"]:
+            for link in r.get("activate_parents") or ():
+                parent = entries.get(link["reference"])
+                missing = ["parent unknown"] if parent is None else [] if link["reference"] in placed else ["parent"]
+                missing += [] if r["formkey"] in placed else ["child"]
+                out.append({"cell": e["cell"], "parent": link["reference"],
+                            "parent_base": parent["base_editor_id"] if parent else None,
+                            "parent_type": parent["type"] if parent else None, "child": r["formkey"],
+                            "child_base": r["base_editor_id"], "child_type": r["type"], "delay_s": link["delay"],
+                            "parent_activate_only": r["parent_activate_only"], "missing": missing})
     return out
 
 

@@ -8,6 +8,8 @@ means it is their measurement, not ours. Their own code is MIT (README "Credits 
 and `external/openmw/` are GPL-3.0, `hkxcmd.exe` and the mopp bridge embed proprietary Havok: methods only from those.
 Supersedes the 2026-10-19 summary in docs/armor/animation-port.md "Creatures: lessons from TES4 AutoConvert".
 
+Third read for dungeons (2026-12-14, traps, gates, ambushes, scripts): [tes4skyrim-dungeons.md](tes4skyrim-dungeons.md).
+
 ## What it is
 A full pipeline from Morrowind, Oblivion, Fallout 3 / New Vegas (and total conversions: Nehrim, Arktwend, mods for
 them) to Skyrim SE: export (pure text dump of every record) -> extract -> meshes -> SpeedTrees -> creatures -> import

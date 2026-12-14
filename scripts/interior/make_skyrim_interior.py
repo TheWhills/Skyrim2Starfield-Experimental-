@@ -509,10 +509,11 @@ def cmd_batch(a):
     doors = skyriminterior.link_load_doors(exports, exterior=a.exterior)
     batch_nav = {n["formkey"] for e in exports for n in e["navmeshes"]}
     adapt_blob = write_adapt_imagespace(work, a, skyrim_grade)
-    by_model, rows, cell_files, container_refs = {}, [], [], []
+    by_model, rows, cell_files, container_refs, placed_refs = {}, [], [], [], set()
     archives, geo_cache = None, {}
     for e in exports:
         sub, skipped = exterior.select(e, skyrimrefs.CONVERT_TYPES)
+        placed_refs |= {r["formkey"] for r in sub["refs"]}
         for r in sub["refs"]:
             by_model.setdefault(exterior.source_key(r["model"]), {"model": r["model"], "type": r["type"],
                                                                   "formkey": r["formkey"]})
@@ -553,6 +554,12 @@ def cmd_batch(a):
                      "navmeshes": len(e["navmeshes"]), "unreadable_navmeshes": len(e["unreadable_navmeshes"]),
                      "linked_doors": sum(1 for r in cell["refs"] if "teleport" in r),
                      "arrival": (e["arrival"] or {}).get("source")})
+    links = skyriminterior.activation_links(exports, placed_refs)
+    save(os.path.join(work, "activation_links.json"), links)
+    if links:
+        ready = sum(1 for x in links if not x["missing"])
+        print(f"activation links: {len(links)} (one object sets off another), {ready} with both ends built -> "
+              "activation_links.json; not in the plugin yet: their objects are still statics")
     if a.exterior_furniture:
         ext_furn = exterior_furniture(a.skyrim, a.exterior_furniture, a.exterior_radius, a.exterior_world)
         for r in ext_furn["refs"]:

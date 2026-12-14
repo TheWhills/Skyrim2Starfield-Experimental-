@@ -119,6 +119,7 @@ foreach (var it in manifestDoc.RootElement.GetProperty("items").EnumerateArray()
 // graph / skeleton / animations; their NIF origin sits at a different point, so references are shifted by origin_offset.
 var bySource = new Dictionary<string, (FormKey key, P3Float offset)>(StringComparer.OrdinalIgnoreCase);
 var itemBySource = items.ToDictionary(i => i.source.Replace('/', '\\'), i => i, StringComparer.OrdinalIgnoreCase);
+var statBySource = new Dictionary<string, Static>(StringComparer.OrdinalIgnoreCase);
 int doors = 0;
 foreach (var (editorId, model, source, door) in items)
 {
@@ -153,6 +154,7 @@ foreach (var (editorId, model, source, door) in items)
     }
     var stat = new Static(Id("STAT:" + editorId), release) { EditorID = editorId, Model = new Model { File = model } };
     mod.Statics.Add(stat);
+    statBySource[source.Replace('/', '\\')] = stat;
     bySource[source.Replace('/', '\\')] = (stat.FormKey, new P3Float(0, 0, 0));
 }
 Console.WriteLine($"{items.Count - doors} statics, {doors} doors");
@@ -1983,6 +1985,13 @@ foreach (var cellPath in cellPaths)
         {
             var srcModel = "meshes\\" + model.TrimStart('\\');
             if (model.Length == 0 || !bySource.TryGetValue(srcModel, out var bas)) { skipped++; continue; }
+            // Skyrim's Obstacle mark (a portcullis, a web over a doorway): NPCs path round it; the same bit in Starfield
+            if (r.TryGetProperty("obstacle", out var obj0) && obj0.ValueKind == JsonValueKind.True
+                && statBySource.TryGetValue(srcModel, out var obst) && (obst.MajorRecordFlagsRaw & 0x2000000) == 0)
+            {
+                obst.MajorRecordFlagsRaw |= 0x2000000;
+                Console.WriteLine($"obstacle: {obst.EditorID} (Skyrim's {r.GetProperty("base_editor_id").GetString()})");
+            }
             var tele = r.TryGetProperty("teleport", out var tj) && tj.ValueKind == JsonValueKind.Object;
             // a Skyrim door that is not a load door (room doors) would be a solid static here: it cannot open, and NPCs
             // walk into it, the navmesh passing through (owner 2026-11-08, Sleeping Giant Inn). Left out: an open

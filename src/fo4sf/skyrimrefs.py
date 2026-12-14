@@ -192,8 +192,27 @@ def read_bases(p: fo4land.Plugin, wanted_sigs=tuple(SIG_TYPES)) -> dict:
     return out
 
 
+# base record flag 0x02000000 "Obstacle": actors path round the object while it stands (a portcullis, a web over a
+# doorway). Named so for these signatures in Mutagen's Skyrim enums, and for STAT / ACTI / MSTT / FURN in its Starfield
+# ones; Starfield.esm sets it on 88 of 1,771 MSTT and 5 of 1,463 ACTI (2026-12-14). Other signatures use the bit otherwise.
+OBSTACLE = 0x02000000
+OBSTACLE_SIGS = ("ACTI", "CONT", "MSTT", "STAT")
+
+
+def obstacle_bases(p: fo4land.Plugin) -> set:
+    """Form ids of the base records Skyrim marks as obstacles (OBSTACLE)."""
+    want, out = {s.encode() for s in OBSTACLE_SIGS}, set()
+    for item in fo4land.iter_items(p.buf, p.body, len(p.buf)):
+        if item[0] != "GRUP" or item[3] not in want:
+            continue
+        for typ, _off, flags, fid in fo4land.iter_items(p.buf, item[1] + 24, item[2]):
+            if typ != "GRUP" and flags & OBSTACLE and not flags & DELETED:
+                out.add(fid)
+    return out
+
+
 def _parse_ref(data: bytes):
-    r = {"base": None, "pos": None, "rot": None, "scale": 1.0, "xesp": None, "xtel": None}
+    r = {"base": None, "pos": None, "rot": None, "scale": 1.0, "xesp": None, "xtel": None, "xapr": [], "xapd": 0}
     for sig, d in fo4land.iter_subrecords(data):
         if sig == b"NAME" and len(d) >= 4:
             r["base"] = struct.unpack_from("<I", d)[0]
@@ -205,6 +224,10 @@ def _parse_ref(data: bytes):
         elif sig == b"XESP" and len(d) >= 5:
             parent, flags = struct.unpack_from("<IB", d)
             r["xesp"] = (parent, flags)
+        elif sig == b"XAPR" and len(d) >= 8:             # an activate parent: activating it activates this, delay s later
+            r["xapr"].append(struct.unpack_from("<If", d))
+        elif sig == b"XAPD" and len(d) >= 1:             # flag 1: only through its parents, not by hand
+            r["xapd"] = d[0]
         elif sig == b"XTEL" and len(d) >= 28:            # load door: destination door, landing pos / rot, flags
             door, *pr = struct.unpack_from("<I6f", d)
             r["xtel"] = (door, list(pr[:3]), list(pr[3:]), struct.unpack_from("<I", d, 28)[0] if len(d) >= 32 else 0)

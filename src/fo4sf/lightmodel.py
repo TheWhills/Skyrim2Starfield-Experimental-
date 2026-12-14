@@ -17,6 +17,74 @@ import re
 UNITS_PER_M = 70.0
 AXES = ("x+", "x-", "y+", "y-", "z+", "z-")
 
+# --- Rays against a room's collision (2026-12-14, Bleak Falls) ---
+# gearfit.ray_hits tests every ray against every triangle: 1.4 ms a ray in a Dawnstar house (9,000 triangles), 26 - 53 ms
+# in a Bleak Falls level (173,000 - 317,000), where the lights need tens of thousands of rays. RoomRays sorts the
+# triangles into blocks of neighbours and hands gearfit.ray_hits only those whose block the ray passes through, so the
+# hit test, and with it the result, stays the same. (gearfit itself is left alone: the gear and face fits use it.)
+RAY_BLOCK = 48                    # triangles per block
+RAY_PAD_M = 1e-4                  # blocks grown by this: hits on an edge count
+
+
+class RoomRays:
+    """ray_hits(origins, directions) -> distance per ray (inf: none) against one mesh, as gearfit.ray_hits."""
+
+    def __init__(self, points_m, tris):
+        import numpy as np
+        self.pts = np.asarray(points_m, float)
+        self.tris = np.asarray(tris, int).reshape(-1, 3)
+        if not len(self.tris):
+            return
+        c = self.pts[self.tris]
+        mid, lo = c.mean(1), self.pts.min(0)
+        q = np.clip((mid - lo) / max(float((self.pts.max(0) - lo).max()), 1e-9) * 1023, 0, 1023).astype(np.int64)
+        code = np.zeros(len(q), np.int64)         # Morton order: neighbours in space end up side by side
+        for bit in range(10):
+            for ax in range(3):
+                code |= ((q[:, ax] >> bit) & 1) << (3 * bit + ax)
+        self.order = np.argsort(code, kind="stable")
+        starts = np.arange(0, len(self.order), RAY_BLOCK)
+        c = c[self.order]
+        self.lo = np.minimum.reduceat(c.min(1), starts, axis=0) - RAY_PAD_M
+        self.hi = np.maximum.reduceat(c.max(1), starts, axis=0) + RAY_PAD_M
+
+    def ray_hits(self, origins, dirs):
+        import numpy as np
+        from . import gearfit
+        o, d = np.asarray(origins, float), np.asarray(dirs, float)
+        out = np.full(len(o), np.inf)
+        if not len(self.tris):
+            return out
+        for i in range(len(o)):
+            flat = np.abs(d[i]) < 1e-12           # no way along this axis: inside the block's slab or never
+            near, far = np.full(len(self.lo), 0.0), np.full(len(self.lo), np.inf)
+            for ax in range(3):
+                if flat[ax]:
+                    far[(o[i, ax] < self.lo[:, ax]) | (o[i, ax] > self.hi[:, ax])] = -1.0
+                    continue
+                a, b = (self.lo[:, ax] - o[i, ax]) / d[i, ax], (self.hi[:, ax] - o[i, ax]) / d[i, ax]
+                near, far = np.maximum(near, np.minimum(a, b)), np.minimum(far, np.maximum(a, b))
+            blocks = np.nonzero(near <= far)[0]
+            blocks = blocks[np.argsort(near[blocks], kind="stable")]
+            for k in range(0, len(blocks), 16):   # nearest blocks first; the rest only if they start before the hit
+                if near[blocks[k]] > out[i]:
+                    break
+                pick = (blocks[k:k + 16, None] * RAY_BLOCK + np.arange(RAY_BLOCK)).ravel()
+                pick = self.order[pick[pick < len(self.order)]]
+                out[i] = min(out[i], gearfit.ray_hits(o[i:i + 1], d[i:i + 1], self.pts, self.tris[pick])[0])
+        return out
+
+
+_room_rays = None                 # (points, triangles, RoomRays) of the room in hand: its lights share one index
+
+
+def ray_hits(origins, dirs, points_m, tris):
+    """gearfit.ray_hits, through the index of this room's mesh (built at its first ray)."""
+    global _room_rays
+    if _room_rays is None or _room_rays[0] is not points_m or _room_rays[1] is not tris:
+        _room_rays = (points_m, tris, RoomRays(points_m, tris))
+    return _room_rays[2].ray_hits(origins, dirs)
+
 
 def _sub(a, b):
     return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
@@ -457,7 +525,6 @@ def clear_of_surfaces(pos_units, radius_m: float, points_m, tris):
     """(new position in units, moved m, clearance before m, after m) for a light at pos_units among the collision
     triangles (points in metres, triangle indices). Unmoved when clear, small, embedded or without geometry."""
     import numpy as np
-    from . import gearfit
     pos = np.asarray(pos_units, float) / UNITS_PER_M
     if points_m is None or not len(tris) or radius_m < CLEAR_MIN_RADIUS_M:
         return list(pos_units), 0.0, None, None
@@ -465,7 +532,7 @@ def clear_of_surfaces(pos_units, radius_m: float, points_m, tris):
     dirs = np.asarray(ray_directions(), float)
 
     def cast(o):
-        h = gearfit.ray_hits(np.repeat(o[None], len(dirs), 0), dirs, points_m, tris)
+        h = ray_hits(np.repeat(o[None], len(dirs), 0), dirs, points_m, tris)
         return np.minimum(h, radius_m)
 
     h = cast(pos)
@@ -478,7 +545,7 @@ def clear_of_surfaces(pos_units, radius_m: float, points_m, tris):
         if np.linalg.norm(v) < 1e-6:
             break
         v /= np.linalg.norm(v)
-        ahead = float(gearfit.ray_hits(p[None], v[None], points_m, tris)[0])
+        ahead = float(ray_hits(p[None], v[None], points_m, tris)[0])
         step = min(want - float(h.min()) + 0.02, 0.5 * ahead, CLEAR_MAX_MOVE_M - moved)
         if step <= 1e-3:
             break
@@ -511,9 +578,8 @@ def shadow_aim(pos_units, light: dict, points_m, tris):
     if not (int(light.get("flags") or 0) & SKYRIM_OMNI_SHADOW) or light.get("spot"):
         return None
     import numpy as np
-    from . import gearfit
     o = np.asarray(pos_units, float) / UNITS_PER_M
-    d = gearfit.ray_hits(np.array([o, o]), np.array([[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]), points_m, tris)
+    d = ray_hits(np.array([o, o]), np.array([[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]), points_m, tris)
     floor, ceiling = float(d[0]), float(d[1])
     aim = "down" if (ceiling <= floor or floor >= SHADOW_HANG_M) else "up"
     r = lambda v: round(v, 2) if math.isfinite(v) else None
@@ -567,13 +633,12 @@ def window_aim(pos_units, points_m, tris, tilt_deg: float = WINDOW_TILT_DEG):
     """{"dir": [ux, uy], "wall_m", "rot_deg": [x, y, z]} for a shadow spot at a window light: aimed away from the
     nearest wall when one is within WINDOW_NEAR_M, else None (also without geometry)."""
     import numpy as np
-    from . import gearfit
     if points_m is None or not len(points_m):
         return None
     o = np.asarray(pos_units, float) / UNITS_PER_M
     hs = [2 * math.pi * k / WINDOW_DIRS for k in range(WINDOW_DIRS)]
     d = np.array([(math.cos(h), math.sin(h), 0.0) for h in hs])
-    t = gearfit.ray_hits(np.repeat(o[None], len(hs), 0), d, np.asarray(points_m, float), tris)
+    t = ray_hits(np.repeat(o[None], len(hs), 0), d, np.asarray(points_m, float), tris)
     t = np.minimum(np.nan_to_num(t, posinf=WINDOW_OPEN_CAP_M), WINDOW_OPEN_CAP_M)
     k = int(np.argmin(t))
     if t[k] > WINDOW_NEAR_M:
@@ -585,7 +650,7 @@ def window_aim(pos_units, points_m, tris, tilt_deg: float = WINDOW_TILT_DEG):
     px, py = float(o[0] + ux * WINDOW_INSET_M), float(o[1] + uy * WINDOW_INSET_M)
     # hung high like the Lodge's (6.5 m): WINDOW_HANG_M over the floor below, at most WINDOW_CEIL_GAP_M under the
     # ceiling (2026-12-01 lab: at the window lights' own 2.8 m the beams ran into pillars and benches: small patches)
-    v = gearfit.ray_hits(np.array([[px, py, o[2]]] * 2), np.array([[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]),
+    v = ray_hits(np.array([[px, py, o[2]]] * 2), np.array([[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]),
                          np.asarray(points_m, float), tris)
     floor_z = o[2] - v[0] if math.isfinite(v[0]) else o[2] - 3.0
     ceil_z = o[2] + v[1] if math.isfinite(v[1]) else floor_z + WINDOW_HANG_M + WINDOW_CEIL_GAP_M
@@ -709,7 +774,6 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
     lights (shadow_aim "up": a hearth), which PluginSpike SHADOW_LIGHTS hang keeps as point lights that bring their own
     light; every other light stays in the target ("omni" left Warmaiden's 1 - 2 stops dark)."""
     import numpy as np
-    from . import gearfit
     pts = np.asarray(points_m, float)
     if not len(pts) or not len(tris):
         return {"lights": [], "targets": 0, "fit": None}
@@ -733,7 +797,7 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
     for _ in range(RIG_MAX_LAYERS):
         if not len(alive):
             break
-        t = gearfit.ray_hits(o[alive], down[alive], pts, tris)
+        t = ray_hits(o[alive], down[alive], pts, tris)
         keep = []
         for a, tt in zip(alive, t):
             if np.isfinite(tt):
@@ -795,7 +859,7 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
         for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0)):
             wo.append((x, y, h)); wd.append(d); wf.append((fz, cz))
     if wo:
-        t = gearfit.ray_hits(np.array(wo, float), np.array(wd, float), pts, tris)
+        t = ray_hits(np.array(wo, float), np.array(wd, float), pts, tris)
         washers, found = [], []
         for oo, dd, (fz, cz), tt in zip(wo, wd, wf, t):
             if not (np.isfinite(tt) and 0.3 < tt <= RIG_WALL_M):
@@ -814,7 +878,7 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
             side = np.array([-dd[1], dd[0], 0.0])
             so += [oo + side * RIG_WASH_SPAN_M, oo - side * RIG_WASH_SPAN_M]
             sd += [dd, dd]
-        st = gearfit.ray_hits(np.array(so, float), np.array(sd, float), pts, tris) if so else []
+        st = ray_hits(np.array(so, float), np.array(sd, float), pts, tris) if so else []
         for i, (oo, dd, tt, w, q) in enumerate(found):
             n = -dd
             pw = [w] + [so[2 * i + k_] + dd * st[2 * i + k_] for k_ in (0, 1)
@@ -879,7 +943,7 @@ def starfield_rig(refs, lighting: dict, points_m, tris, light_scale: float = 1.0
         if L["kind"] in RIG_SHADOW:                               # a shadow spot stops at walls
             idx = np.nonzero(G[:, j])[0]
             if len(idx):
-                h = gearfit.ray_hits(np.repeat(L["pos"][None], len(idx), 0), u[idx], pts, tris)
+                h = ray_hits(np.repeat(L["pos"][None], len(idx), 0), u[idx], pts, tris)
                 G[idx[h < d[idx] - 0.1], j] = 0.0
     phi = np.array([tau[L["own"]] / max(G[L["own"], j], 1e-9) for j, L in enumerate(lights)])
     sw = np.sqrt(np.asarray(weight, float))

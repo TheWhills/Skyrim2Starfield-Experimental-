@@ -108,6 +108,35 @@ class InteriorTests(unittest.TestCase):
         json.dumps(cell)                                                   # the writer reads it as JSON
         self.assertEqual(skyriminterior.export_interior(self.esm, "TestHouse")["navmeshes"], [])
 
+    def test_obstacles_and_activation_links(self):
+        """2026-12-14 (Bleak Falls): a gate's Obstacle mark and the pull chain that opens it reach the build."""
+        def acti(fid, edid, flags=0):
+            r = rec(b"ACTI", fid, [(b"EDID", z(edid)), (b"MODL", z(f"Traps\\{edid}.nif"))])
+            return r[:8] + struct.pack("<I", flags) + r[12:]
+        gate, chain, trigger = 0x200, 0x201, 0x202
+        esm = rec(b"TES4", 0, [(b"HEDR", struct.pack("<fII", 1.71, 0, 0x800))]) + grup(b"ACTI", 0, [
+            acti(gate, "NorPortcullis", 0x02000000), acti(chain, "NorPullChain01"), acti(trigger, "TrapTriggerBox")])
+        wired = [(b"XAPD", b"\x01"), (b"XAPR", struct.pack("<If", 0x2302, 1.5)), (b"XAPR", struct.pack("<If", 0x2303, 0.0)),
+                 (b"XAPR", struct.pack("<If", 0x9999, 0.0))]
+        esm += grup(b"CELL", 0, [grup(0, 2, [grup(0, 3, interior(0x2300, "Barrow", [
+            ref(0x2301, gate, (0.0, 0.0, 0.0), extra=wired), ref(0x2302, chain, (1.0, 0.0, 0.0)),
+            ref(0x2303, trigger, (2.0, 0.0, 0.0))]))])])
+        path = os.path.join(self.tmp.name, "Barrow.esm")
+        with open(path, "wb") as f:
+            f.write(esm)
+        exp = skyriminterior.export_interior(path, "Barrow")
+        self.assertEqual([r.get("obstacle", False) for r in exp["refs"]], [True, False, False])
+        placed = exp["refs"][:2]
+        cell = skyriminterior.plugin_cell(exp, placed)
+        self.assertEqual({r["base_editor_id"]: r.get("obstacle") for r in cell["refs"]},
+                         {"NorPortcullis": True, "NorPullChain01": None})
+        links = skyriminterior.activation_links([exp], {r["formkey"] for r in placed})
+        self.assertEqual([(x["parent_base"], x["child_base"], x["delay_s"], x["parent_activate_only"], x["missing"])
+                          for x in links],
+                         [("NorPullChain01", "NorPortcullis", 1.5, True, []),
+                          ("TrapTriggerBox", "NorPortcullis", 0.0, True, ["parent"]),
+                          (None, "NorPortcullis", 0.0, True, ["parent unknown"])])
+
     def test_list(self):
         cells = {c["edid"]: c for c in skyriminterior.list_interiors(self.esm)}
         self.assertEqual(sorted(cells), ["EmptyRoom", "SleepingGiantInn", "TestHouse"])
