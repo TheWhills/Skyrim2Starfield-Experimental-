@@ -15,6 +15,7 @@ VerticalDirection), inside one embedded blend tree. replace_animation_nodes puts
 so no node index of the graph changes. Which variable the flight AI drives how is read from the vanilla graph, not
 known from the game's code: the result is to be judged in game.
 """
+import math
 import re
 import uuid
 from typing import Callable, Dict, List, Sequence, Tuple
@@ -71,6 +72,51 @@ def relinked(node: str, targets: Sequence[int]) -> str:
     return "".join(out) + node[pos:]
 
 
+def with_curves(node: str, curves: Sequence[Sequence[Tuple[float, float]]]) -> str:
+    """A blend node with its inputs' weight curves replaced: per input, (range 0..1, weight) points in order."""
+    blocks = list(re.finditer(r"([ \t]*)<blendInput>.*?</blendInput>(\r?\n)", node, re.S))
+    if len(blocks) != len(curves):
+        raise ValueError(f"node has {len(blocks)} blend curves, {len(curves)} given")
+    out, pos = [], 0
+    for m, points in zip(blocks, curves):
+        ind, nl = m.group(1), m.group(2)
+        out.append(node[pos:m.start()] + f"{ind}<blendInput>{nl}" + "".join(
+            f"{ind}\t<point><Range>{x:.8g}</Range><Weight>{w:.8g}</Weight></point>{nl}" for x, w in points)
+            + f"{ind}</blendInput>{nl}")
+        pos = m.end()
+    return "".join(out) + node[pos:]
+
+
+def pitch_curves(steps: int = 8) -> List[List[Tuple[float, float]]]:
+    """Skyrim's pitch blend as curves over VerticalDirection (-1..1) for the inputs dive / level / climb.
+
+    Skyrim (dragonbehavior.hkx, verified 2026-12-14): FlightPitchBlendTarget = fabs(MoveDirZ), the sine of the path's
+    angle, and its flap / glide blends go straight from level (weight 0) to climb / dive (weight 1). Starfield's
+    AnimationVerticalDirectionChannel (Starfield.exe +0xB959D0, verified) gives clamp(angle * -2 / pi, -1, 1), the
+    angle over 90 degrees. So the weight is sin(90 deg * |VerticalDirection|). The vanilla "Up and Down" blend, which
+    step 3 copied as it was, only switches at -0.854 and 0.6875 (77 degrees down, 62 up)."""
+    xs = [k / (2 * steps) for k in range(2 * steps + 1)]
+    s = [math.sin(math.pi / 2 * (2 * x - 1)) for x in xs]
+    r = lambda v: round(v, 6)  # noqa: E731
+    return [[(x, r(max(0.0, -v))) for x, v in zip(xs, s)], [(x, r(1 - abs(v))) for x, v in zip(xs, s)],
+            [(x, r(max(0.0, v))) for x, v in zip(xs, s)]]
+
+
+def edit_at(data: bytes, path: Sequence[int], edit: Callable[[str], str]) -> bytes:
+    """data with the node at path (node_at) replaced by edit(its text)."""
+    text = data.decode("utf-8")
+    at, part = 0, text
+    for depth, k in enumerate(path):
+        spans = G.top_nodes(part)
+        if not 0 <= k < len(spans):
+            raise ValueError(f"path {list(path)}: no node {k} at depth {depth} ({len(spans)} there)")
+        at, part = at + spans[k][0], part[spans[k][0]:spans[k][1]]
+        if depth < len(path) - 1:
+            s, e = _graph_body(part)
+            at, part = at + s, part[s:e]
+    return (text[:at] + edit(part) + text[at + len(part):]).encode("utf-8")
+
+
 def animation(template: str, tag: str, guid: str) -> str:
     """An animation node playing tag unmirrored, every other property the template's (Sync System, crops...)."""
     return _with_guid(G.set_prop(G.set_prop(template, "TagName", tag), "Mirror", "False"), guid)
@@ -81,8 +127,8 @@ def bank_pitch_tree(anim: str, bank: str, pitch: str, sets: Sequence[Sequence[st
     """An NT_BLEND_TREE_EMBEDDED node: for each of sets ((right, centre, left) tags for the pitch blend's inputs in
     order, dive / level / climb for Creature_Flying's DownFull / Middle / UpFull) three animation nodes (copies of
     anim) and a bank blend (a copy of bank, three inputs in the same right / centre / left order), then the pitch blend
-    (a copy of pitch, one input per set) last, as the tree's output. guids are uuid5 of seed, so a rebuild is
-    byte-stable."""
+    (a copy of pitch, one input per set, on Skyrim's curves: pitch_curves) last, as the tree's output. guids are uuid5
+    of seed, so a rebuild is byte-stable."""
     n_bank = len(re.findall(r"<link>", bank))
     n_pitch = len(re.findall(r"<link>", pitch))
     if n_bank != 3:
@@ -99,9 +145,22 @@ def bank_pitch_tree(anim: str, bank: str, pitch: str, sets: Sequence[Sequence[st
         nodes += [animation(anim, t, next(gid)) for t in tags]
         nodes.append(_with_guid(relinked(bank, [first, first + 1, first + 2]), next(gid)))
         outs.append(len(nodes))
-    nodes.append(_with_guid(relinked(pitch, outs), next(gid)))
+    nodes.append(_with_guid(with_curves(relinked(pitch, outs), pitch_curves()), next(gid)))
     inner = "".join(n if n.endswith("\n") else n + nl for n in nodes)
     return G.embed_blend_tree(name, inner, next(gid), nl)
+
+
+def leaning_tree(tree: str, parts: Sequence[str], name: str, seed: str, nl: str = "\r\n") -> str:
+    """tree with Starfield's additive pitch over it, as Locomotion has it: parts = copies of the PitchDown and PitchUp
+    clips, their blend (Down, Up) and the merge node (base, additive)."""
+    down, up, blend, merge = parts
+    for node, n, what in ((blend, 2, "additive pitch blend"), (merge, 2, "merge")):
+        if len(re.findall(r"<link>", node)) != n:
+            raise ValueError(f"the {what} node has not {n} inputs")
+    gid = iter(str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{seed}/{i}")) for i in range(10))
+    nodes = [tree, _with_guid(down, next(gid)), _with_guid(up, next(gid)), _with_guid(relinked(blend, [2, 3]), next(gid)),
+             _with_guid(relinked(merge, [1, 4]), next(gid))]
+    return G.embed_blend_tree(name, "".join(n if n.endswith("\n") else n + nl for n in nodes), next(gid), nl)
 
 
 def _animation_spans(text: str):
@@ -152,6 +211,12 @@ def flight_graph(vanilla: bytes, new_stem: str, spec: Dict) -> Tuple[bytes, Dict
     * each forward clip named in spec["flight"] ({tag: [[right, centre, left] per pitch input]}) replaced by its
       bank_pitch_tree, the bank and pitch blends copied from the vanilla nodes at spec["bank_blend"] and
       spec["pitch_blend"] (node_at paths);
+    * each graph ref at spec["walk_refs"] ({tag: [node paths]}: Creature_Flying_Walk, the flight below 2 m/s and the
+      combat walk, which knows no pitch) replaced by the same tree of that tag;
+      A walk outside Locomotion (the combat walk) gets no additive pitch there, so spec["additive_pitch"] (the node
+      paths of the vanilla PitchDown / PitchUp clips, their blend and the merge that adds it) is put over its tree;
+    * the vanilla pitch blend itself kept on its middle input (spec["middle_only"]): beyond 62 degrees up or 77 down it
+      leaves the trees for the walk, so a steep climb never showed the climb clip;
     * each clip named in spec["blends"] ({tag: {"blend": node path, "tags": [...]}}) replaced by its blend_tree.
     The flight trees are made first; a tag may be replaced once (a key of both is refused), so a tree's own centre
     clip (RunForward in its flap tree, Idle in the hover-turn tree) is not replaced again. Raises ValueError when a
@@ -163,11 +228,28 @@ def flight_graph(vanilla: bytes, new_stem: str, spec: Dict) -> Tuple[bytes, Dict
         raise ValueError(f"{sorted(both)} in both flight and blends")
     data = G.self_named(vanilla, new_stem)
     counts = {}
-    jobs = []
+    jobs, walk = [], []
     if flight:
         bank, pitch = node_at(vanilla, spec["bank_blend"]), node_at(vanilla, spec["pitch_blend"])
         jobs += [(tag, lambda block, k, tag=tag, sets=sets: bank_pitch_tree(
             block, bank, pitch, sets, f"S2S_Flight_{tag}", f"{new_stem}/{tag}/{k}", nl)) for tag, sets in flight.items()]
+        for tag, paths in (spec.get("walk_refs") or {}).items():
+            anim = next((b for b in (data.decode("utf-8")[s:e] for s, e in _animation_spans(data.decode("utf-8")))
+                         if f"<value>{tag}</value>" in b), None)
+            if anim is None or tag not in flight:
+                raise ValueError(f"walk_refs: {tag} is no flight clip of the graph")
+            for k, path in enumerate(paths, 1):
+                if "<node_type>NT_GRAPH_REF</node_type>" not in node_at(data, path):
+                    raise ValueError(f"walk_refs: the node at {list(path)} is no graph ref")
+                tree = bank_pitch_tree(anim, bank, pitch, flight[tag], f"S2S_Flight_Walk_{tag}", f"{new_stem}/walk/{tag}/{k}", nl)
+                add = spec.get("additive_pitch")
+                if add and list(path[:len(spec["pitch_blend"]) - 1]) != list(spec["pitch_blend"][:-1]):
+                    tree = leaning_tree(tree, [node_at(vanilla, q) for q in add], f"S2S_Flight_Lean_{tag}",
+                                        f"{new_stem}/lean/{tag}/{k}", nl)
+                walk.append((path, tree))
+        if spec.get("middle_only"):
+            data = edit_at(data, spec["pitch_blend"], lambda n: with_curves(
+                n, [[(0.0, float(k == 1)), (1.0, float(k == 1))] for k in range(3)]))
     for tag, b in blends.items():
         blend = node_at(vanilla, b["blend"])
         jobs.append((tag, lambda block, k, tag=tag, blend=blend, tags=b["tags"]: blend_tree(
@@ -181,6 +263,10 @@ def flight_graph(vanilla: bytes, new_stem: str, spec: Dict) -> Tuple[bytes, Dict
         data, counts[tag] = replace_animation_nodes(data, tag, make)
         if counts[tag] == 0:
             raise ValueError(f"no unmirrored animation node plays {tag}")
+    for path, tree in walk:                            # last: their centre clips are the flight tags themselves
+        data = edit_at(data, path, lambda _n, tree=tree: tree)
+    if walk:
+        counts["walk_refs"] = len(walk)
     return data, counts
 
 

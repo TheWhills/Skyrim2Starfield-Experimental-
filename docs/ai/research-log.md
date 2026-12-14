@@ -460,3 +460,11 @@ Offline, from the owner's kit output and Starfield - Animations.ba2; details in 
 - Status: animation tables written without the Creation Kit play in game (**verified**, six animals); the missing fields as the
   cause: **supported hypothesis**, built (set_wild), in game pending. The dragon's freeze is the actor standing still with its
   animation running (**verified**); its cause **unresolved**.
+
+## 2026-12-14 Claude: why the dragon climbs with the forward flap and hovers for a minute
+- Question: owner: climbing and diving show the normal forward animation; in game it hovered over a minute without attacking.
+- Method: creature_flying.agx and dragonbehavior.hkx read node by node; Starfield.exe's vertical direction channel disassembled
+  (dumpbin); the combat settings' defaults read from both exes; FlyerA / MantaA pitch clips read with CALUMI.
+- Evidence: docs/spikes/dragon-flight.md, "Climbing, diving and the long hover": the pitch blend switched at 62 / 77 degrees and was
+  bypassed there, the lean slots were empty, hover time 0.42 = 9.5 s in Skyrim and 56 s in Starfield (all **verified**).
+- Status: fixed as converter rules, offline tests pass; the look and the attacks in game: **unresolved**, test pending.

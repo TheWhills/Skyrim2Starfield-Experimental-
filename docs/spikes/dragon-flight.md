@@ -1100,3 +1100,26 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   20 s in the first series, and still on one spot in the next). The threat ring shows it hostile. It never came down and no
   attack was seen. **Unresolved:** why it hovers there. To check offline first: how Starfield's own flyers leave a hover and
   attack (flight data, combat style, attack distance) against the dragon's records; it has no ranged attack yet (no fire breath).
+
+## Climbing, diving and the long hover (2026-12-14, owner: "going up and down animations are just the normal forward one")
+* **The climb clip could never play (verified, creature_flying.agx and Starfield.exe).** Step 3 copied Starfield's "Up and
+  Down" blend for Skyrim's dive / level / climb sets. That blend is a switch at -0.854 and 0.6875 of VerticalDirection, and the
+  vanilla copy around our trees leaves them for Creature_Flying_Walk at the same two values.
+* **VerticalDirection (verified, Starfield.exe AnimationVerticalDirectionChannel, RVA 0xB959D0):** clamp(pitch * -2 / pi, -1, 1),
+  the path's angle over 90 degrees. So the switch sat at 62 degrees up and 77 down.
+* **Skyrim (verified, dragonbehavior.hkx):** FlightPitchBlendTarget = fabs(MoveDirZ), the sine of that angle; the blends go from
+  level at 0 to climb / dive at 1.
+* **The clips do not lean the body (measured, pelvis to neck, mean over the clip):** flap 7.6, glide 8.2, climb -2.9, dive -2.8,
+  hover 32.7 degrees. In the 17:30 pictures the dragon rose with a level body, so Starfield does not lean the actor either.
+  **Starfield's flyers lean with the additive PitchUp / PitchDown (verified, CALUMI):** FlyerA and MantaA turn COM by exactly
+  +90 / -90 degrees about the side axis, blended straight on VerticalDirection, so the body follows the path. Ours held the
+  rest pose (additive_neutral) and added nothing.
+* **The hover (verified, records and both exes):** CSFL's hover time picks between fCombatHoverTimeMin and Max. Skyrim: 5.5 - 15 s.
+  Starfield: 10 - 120 s. csDragon's 0.42 is 9.5 s there and 56 s here, which fits the long hang seen in game. The other times
+  (ground attack, perch) have nearly the same range in both.
+* **Built, as rules:** flight_graph.pitch_curves (sine weights on every flight tree); `middle_only` (the trees stay at every angle);
+  `walk_refs` (the walk below 2 m/s and the combat walk, plain level flap until now, fly on the same tree); `additive_pitch`
+  (the combat walk lies outside Locomotion's lean); creature.additive_pitch for FlyerA / MantaA; creature_race.hover_time
+  (seconds for seconds: csDragon gives 0 = 10 s).
+* **Unresolved until the game shows it:** whether the lean looks right on the Skyrim rig, straight up (90 degrees, vanilla levels out
+  there), and whether a dragon that leaves its hover sooner attacks. It still has no fire breath.

@@ -24,7 +24,9 @@ def blend(name, var, inputs, targets):
     ins = "".join(f"\t<input> <name>{n}</name> <id>{i + 1}</id> <idx>{i}</idx>{NL}{NL}\t\t<link>{NL}"
                   f"\t\t\t<node>{t}</node> <output>0</output> <hidden>False</hidden>{NL}\t\t</link>{NL} </input>{NL}"
                   for i, (n, t) in enumerate(zip(inputs, targets)))
-    return (f"<node>{NL}\t<node_type>NT_BLEND_NODE</node_type>{NL}\t<guid>g-{name}</guid>{NL}{ins}"
+    curves = "".join(f"\t<blendInput>{NL}\t\t<point><Range>0</Range><Weight>{int(i == 1)}</Weight></point>{NL}\t</blendInput>{NL}"
+                     for i in range(len(inputs)))
+    return (f"<node>{NL}\t<node_type>NT_BLEND_NODE</node_type>{NL}{curves}\t<guid>g-{name}</guid>{NL}{ins}"
             f"\t<property_sheet>{NL}" + ROW.format("Name", name) + ROW.format("Variable Name", var)
             + f"\t</property_sheet>{NL}</node>{NL}")
 
@@ -100,6 +102,66 @@ class FlightGraphTests(unittest.TestCase):
             F.flight_graph(GRAPH, "X", dict(spec, blends={"runforward": spec["blends"]["Idle"]}))
         with self.assertRaisesRegex(ValueError, "3 inputs, 2 tags"):
             F.flight_graph(GRAPH, "X", {"blends": {"Idle": {"blend": [0, 1], "tags": ["A", "B"]}}})
+
+    def test_pitch_curves(self):
+        # Skyrim's sine of the path's angle over Starfield's angle / 90 deg: 30 deg down / level / 30 up / straight up
+        dive, level, climb = F.pitch_curves(6)
+        at = lambda c, v: next(w for x, w in c if abs(x - (v + 1) / 2) < 1e-9)  # noqa: E731
+        self.assertEqual([at(c, 0.0) for c in (dive, level, climb)], [0.0, 1.0, 0.0])
+        for v, want in ((1 / 3, (0, 0.5, 0.5)), (-1 / 3, (0.5, 0.5, 0)), (1.0, (0, 0, 1)), (-1.0, (1, 0, 0))):
+            for c, w in zip((dive, level, climb), want):
+                self.assertAlmostEqual(at(c, v), w, places=5)
+        out = F.flight_graph(GRAPH, "X", SPEC)[0]                       # the tree's pitch blend has them, its banks not
+        self.assertEqual(F.node_at(out, [0, 3, 12]).count("<point>"), 3 * 17)
+        self.assertEqual(F.node_at(out, [0, 3, 3]).count("<point>"), 3)
+        with self.assertRaisesRegex(ValueError, "3 blend curves, 1 given"):
+            F.with_curves(blend("B", "V", ["a", "b", "c"], [1, 2, 3]), [[(0, 1)]])
+
+    def test_walk_refs_and_middle_only(self):
+        ref = (f"<node>{NL}\t<node_type>NT_GRAPH_REF</node_type>{NL}\t<guid>g-walk</guid>{NL}\t<property_sheet>{NL}"
+               + ROW.format("Graph Ref", "Creature_Flying_Walk") + f"\t</property_sheet>{NL}</node>{NL}")
+        graph = ("<root>" + NL + "<Name>Data\\Meshes\\AnimTextData\\Tables\\Graphs\\Creature_Flying.agx</Name>" + NL
+                 + G.embed_blend_tree("Pathing", INNER + ref, "g-path", NL) + ref + "</root>" + NL).encode()
+        spec = dict(SPEC, walk_refs={"RunForward": [[0, 4], [1]]}, middle_only=True)
+        out, counts = F.flight_graph(graph, "X", spec)
+        self.assertEqual(counts, {"RunForward": 1, "walk_refs": 2})
+        ET.fromstring(out.decode())
+        self.assertNotIn(b"Creature_Flying_Walk", out)
+        for path in ([0, 4], [1]):                                     # the walk flies on the same banks and pitch
+            self.assertIn("<value>S2S_Flight_Walk_RunForward</value>", F.node_at(out, path))
+            self.assertEqual(F.node_at(out, path + [12]).count("<point>"), 3 * 17)
+            self.assertIn("<value>RunForward</value>", F.node_at(out, path + [5]))
+        outer = F.node_at(out, [0, 2])                                  # the vanilla pitch blend: its middle, always
+        self.assertEqual(re.findall(r"<Weight>(\d)</Weight>", outer), ["0", "0", "1", "1", "0", "0"])
+        self.assertEqual(F.node_at(out, [0, 0]), F.node_at(graph, [0, 0]))
+        guids = re.findall(r"<guid>([^<]*)</guid>", out.decode())
+        self.assertEqual(len(guids), len(set(guids)))
+        with self.assertRaisesRegex(ValueError, "no graph ref"):
+            F.flight_graph(graph, "X", dict(spec, walk_refs={"RunForward": [[0, 0]]}))
+        with self.assertRaisesRegex(ValueError, "no flight clip"):
+            F.flight_graph(graph, "X", dict(spec, walk_refs={"Soar": [[0, 4]]}))
+
+    def test_combat_walk_leans(self):
+        # a walk outside the pitch blend's own tree (Pathing's combat walk) gets the additive pitch over its flight tree
+        ref = (f"<node>{NL}\t<node_type>NT_GRAPH_REF</node_type>{NL}\t<guid>g-walk</guid>{NL}\t<property_sheet>{NL}"
+               + ROW.format("Graph Ref", "Creature_Flying_Walk") + f"\t</property_sheet>{NL}</node>{NL}")
+        inner = (INNER + ref + anim("PitchDown") + anim("PitchUp")
+                 + blend("Additive Pitch Blend", "VerticalDirection", ["Down", "Up"], [6, 7])
+                 + blend("Merge", "", ["Input1", "Input2"], [4, 8]))
+        graph = ("<root>" + NL + "<Name>Data\\Meshes\\AnimTextData\\Tables\\Graphs\\Creature_Flying.agx</Name>" + NL
+                 + G.embed_blend_tree("Pathing", inner, "g-path", NL) + ref + "</root>" + NL).encode()
+        spec = dict(SPEC, walk_refs={"RunForward": [[1], [0, 4]]}, additive_pitch=[[0, 5], [0, 6], [0, 7], [0, 8]])
+        out = F.flight_graph(graph, "X", spec)[0]
+        ET.fromstring(out.decode())
+        self.assertIn("<value>S2S_Flight_Lean_RunForward</value>", F.node_at(out, [1]))
+        self.assertIn("<value>S2S_Flight_Walk_RunForward</value>", F.node_at(out, [1, 0]))
+        self.assertIn("<value>PitchDown</value>", F.node_at(out, [1, 1]))
+        self.assertIn("<value>PitchUp</value>", F.node_at(out, [1, 2]))
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", F.node_at(out, [1, 3])), ["2", "3"])
+        self.assertEqual(re.findall(r"<node>(\d+)</node>", F.node_at(out, [1, 4])), ["1", "4"])
+        self.assertNotIn("S2S_Flight_Lean", F.node_at(out, [0, 4]))     # inside, the vanilla merge already adds it
+        with self.assertRaisesRegex(ValueError, "merge node has not 2"):
+            F.leaning_tree("x", ["a", "b", blend("B", "V", ["a", "b"], [1, 2]), anim("c")], "n", "s")
 
     def test_errors(self):
         with self.assertRaisesRegex(ValueError, "no unmirrored animation node plays Soar"):

@@ -40,6 +40,9 @@ class Wild:
     reaction: Optional[str] = None   # the NPC_ whose reaction radii (RDSA) it gets: at which distance it warns, flees
 
 
+# the templates whose PitchUp / PitchDown turn COM by 90 degrees (creature.FLYER_PITCH; SwimmerA's bend its spine)
+PITCHING_FLYERS = ("flyera", "mantaa")
+
 # every animal: the combat packages (ECOR) and default packages (DPLT) of all PCM_ animals, and their class (CNAM)
 WILD_COMBAT, WILD_DEFAULT = "DefaultCombatMasterPackageList", "DefaultMasterPackageList_Creature"
 WILD_CLASS = "GenericCombatant"

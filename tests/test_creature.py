@@ -409,6 +409,20 @@ class FileTests(unittest.TestCase):
             np.testing.assert_allclose(lt[f], cr.t)
             np.testing.assert_allclose(lq[f], cr.q)
 
+    def test_additive_pitch(self):
+        # FlyerA's PitchUp / PitchDown: COM alone, 90 degrees about the side axis; the nose (+y) goes up / down
+        from fo4sf.retarget import qrot
+        cr = self._legs()
+        ci = cr.names.index(C.COM)
+        for stem, up in (("pitchup", 1), ("pitchdown", -1)):
+            lt, lq = C.additive_pitch(cr, C.FLYER_PITCH[stem])
+            np.testing.assert_allclose(lt, np.repeat(np.asarray(cr.t)[None], 2, 0))
+            keep = [i for i in range(len(cr.names)) if i != ci]
+            np.testing.assert_allclose(lq[:, keep], np.repeat(np.asarray(cr.q)[None][:, keep], 2, 0))
+            inv = np.asarray(cr.q[ci]) * [-1, -1, -1, 1]
+            nose = qrot(lq[0, ci], qrot(inv, np.array([0.0, 1.0, 0.0])))
+            np.testing.assert_allclose(nose, (0, 0, up), atol=1e-9)
+
     def test_death_clip(self):
         from fo4sf.retarget import qrot
         cr = self._legs()

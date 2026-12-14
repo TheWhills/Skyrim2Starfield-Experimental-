@@ -190,10 +190,23 @@ def set_factions(subs, factions):
     return out, [f"SNAM {' '.join(f'{f:08X}' for f in old) or '-'} -> {' '.join(f'{f:08X}' for f in factions) or '-'}"]
 
 
+# fCombatHoverTimeMin / Max, seconds: what the hover time (CSFL float 3, 0..1) picks between. Verified 2026-12-14:
+# SkyrimSE.exe's default 7.5 / 15, Skyrim.esm's GMST sets the first to 5.5; Starfield.exe's defaults, no GMST. The other
+# times (ground attack, perch) have the same range in both games but for half a second.
+HOVER_SECONDS = {"skyrim": (5.5, 15.0), "starfield": (10.0, 120.0)}
+
+
+def hover_time(value: float) -> float:
+    """Skyrim's CSFL hover time as the Starfield value giving the same seconds, 0..1 (csDragon: 0.42 = 9.5 s, which is
+    under Starfield's 10 s, so 0; copied as it was it made the dragon hang in the air for 56 s)."""
+    (a, b), (c, d) = HOVER_SECONDS["skyrim"], HOVER_SECONDS["starfield"]
+    return min(1.0, max(0.0, (a + value * (b - a) - c) / (d - c)))
+
+
 def combat_style(template, csfl: bytes, edid: str, fid: int):
     """A CSTY record of ours: the vanilla Starfield one (template) under our EditorID and FormID, its flight section
     CSFL (8 floats, the same record in both games: hover, dive bomb, ground attack chance, hover, ground attack time,
-    perch attack chance / time, flying attack chance) replaced by Skyrim's. The other sections differ between the
+    perch attack chance / time, flying attack chance) replaced by Skyrim's, the hover time in seconds (hover_time). The other sections differ between the
     games and stay the template's. Skyrim's 28-byte CSFL (no flying attack chance) keeps the template's last float."""
     typ, header, subs, _fid = template
     old = next((bytes(d) for s, d in subs if s == b"CSFL"), None)
@@ -202,6 +215,7 @@ def combat_style(template, csfl: bytes, edid: str, fid: int):
     if len(csfl) not in (28, 32):
         raise ValueError(f"a CSFL of {len(csfl)} bytes, not 28 or 32")
     new = bytes(csfl) + old[len(csfl):]
+    new = new[:12] + struct.pack("<f", hover_time(struct.unpack_from("<f", new, 12)[0])) + new[16:]
     out = [(s, sfplugin.zs(edid) if s == b"EDID" else new if s == b"CSFL" else d) for s, d in subs]
     return typ, header, out, fid
 

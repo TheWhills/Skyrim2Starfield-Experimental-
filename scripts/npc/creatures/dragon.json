@@ -30,6 +30,8 @@
  "own_turns": {"TurnInPlace_Left30": 30, "TurnInPlace_Left180": 180, "TurnInPlace_Right30": -30, "TurnInPlace_Right180": -180},
  "rig_graph": {
   "graph": "Creature_Flying", "name": "S2S_Dragon_Flying", "bank_blend": [20, 24], "pitch_blend": [20, 25, 17],
+  "middle_only": true, "walk_refs": {"RunForward": [[20, 19], [20, 25, 11]]},
+  "additive_pitch": [[20, 25, 16], [20, 25, 15], [20, 25, 18], [20, 25, 19]],
   "blends": {"Idle": {"blend": [20, 8], "tags": ["S2S_HoverTurnLeft", "Idle", "S2S_HoverTurnRight"]}},
   "flight": {
    "RunForward": [["S2S_DiveBankRight", "S2S_Dive", "S2S_DiveBankLeft"],

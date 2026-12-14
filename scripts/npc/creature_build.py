@@ -343,6 +343,10 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         desc = agx.read_descriptor(vafx)
         if "Additive" in desc["flags"]:                # an additive slot: rest pose, no change (creature.additive_neutral)
             lt, lq = creature.additive_neutral(cr)
+            pitch = creature.FLYER_PITCH.get(posixpath.basename(key)[:-len(".afx")].lower())
+            if pitch is not None and p.template in CP.PITCHING_FLYERS:        # the body leans along the path
+                lt, lq = creature.additive_pitch(cr, pitch)
+                rep.setdefault("flyer_pitch_deg", {})[posixpath.basename(key)] = pitch
             stem = os.path.splitext(desc["filename"] or posixpath.basename(key))[0]
             return lt, lq, None, None, False, vafx, stem, []
         if src_clip.startswith(DEATH_SRC):            # a fall-over from the idle's first pose (creature.death_clip)

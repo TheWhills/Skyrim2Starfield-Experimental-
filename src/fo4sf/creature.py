@@ -644,6 +644,21 @@ def additive_neutral(cr: "CreatureRig", frames: int = 2):
     return t, q
 
 
+# The additive pitch slots of Starfield's flyers (FlyerA, MantaA; CALUMI read-back 2026-12-14, verified): COM alone,
+# turned 90 degrees about the actor's side axis, nose up in PitchUp, nose down in PitchDown. Their blend runs on
+# VerticalDirection, the path's angle over 90 degrees, so the body leans along the path: 30 degrees up shows 30.
+FLYER_PITCH = {"pitchup": 90.0, "pitchdown": -90.0}
+
+
+def additive_pitch(cr: "CreatureRig", deg: float, frames: int = 2):
+    """additive_neutral with COM turned deg about the actor's side axis (+x): the nose (+y) goes up for deg > 0."""
+    t, q = additive_neutral(cr, frames)
+    h, ci = math.radians(deg) / 2, cr.names.index(COM)
+    turned = qmul(np.array([math.sin(h), 0.0, 0.0, math.cos(h)]), q[0, ci])
+    q[:, ci] = turned
+    return t, q
+
+
 DEATH_FRAMES, DEATH_ROLL_DEG, DEATH_LIE_M = 21, 85.0, 0.09
 DEATH_DROOP = (("Neck0", -25.0), ("Neck1", -20.0), ("Neck2", -15.0))
 

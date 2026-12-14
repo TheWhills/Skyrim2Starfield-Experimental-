@@ -152,7 +152,11 @@ class RaceTests(unittest.TestCase):
         style = recs[b"CSTY"]
         self.assertEqual((sfplugin.edid(style[2]), style[3]), ("S2S_Dragon_CombatStyle", 0x01000C06))
         self.assertEqual([s for s, _d in style[2]], [s for s, _d in sf[2]])
-        self.assertEqual(dict(style[2])[b"CSFL"], sky)
+        # Skyrim's flight section, the hover time in seconds: 0.42 = 9.5 s there, under Starfield's 10 s, so 0
+        want = sky[:12] + struct.pack("<f", 0.0) + sky[16:]
+        self.assertEqual(dict(style[2])[b"CSFL"], want)
+        self.assertAlmostEqual(R.hover_time(1.0), 5 / 110)               # 15 s
+        self.assertEqual(R.hover_time(0.0), 0.0)
         sigs = [s for s, _d in recs[b"NPC_"][2]]
         self.assertEqual(sigs[-4:], [b"DNAM", b"ZNAM", b"NAM5", b"NAM6"])
         self.assertEqual(dict(recs[b"NPC_"][2])[b"ZNAM"], u(0x01000C06))
@@ -164,7 +168,7 @@ class RaceTests(unittest.TestCase):
         out, ch = R.set_combat_style([(b"EDID", z("x")), (b"ZNAM", u(5)), (b"NAM5", b"\0\0")], 7)
         self.assertEqual((out[1], ch), ((b"ZNAM", u(7)), ["ZNAM 00000005 -> 00000007"]))
         short = dict(R.combat_style(sf, sky[:28], "S", 1)[2])[b"CSFL"]
-        self.assertEqual(short, sky[:28] + struct.pack("<f", 0.75))
+        self.assertEqual(short, want[:28] + struct.pack("<f", 0.75))
         with self.assertRaisesRegex(ValueError, "neither ZNAM nor NAM5"):
             R.set_combat_style(NPC[2], 7)
         with self.assertRaisesRegex(ValueError, "not 28 or 32"):
