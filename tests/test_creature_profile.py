@@ -175,6 +175,18 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(parts["behaviors"], ["Behaviors Wolf\\WolfBehavior.hkx", "Behaviors\\DogBehavior.hkx"])
         self.assertEqual(parts["animations"], ["Animations\\RunForward.hkx"])
 
+    def test_height_and_lie_height(self):
+        base = {"name": "w", "template": "quadrupeda", "form_slot": 1, "skyrim": {"race": "WolfRace"}}
+        p = CP.from_dict(base)
+        self.assertEqual((p.height, p.death_lie_m, p.generated, p.turns), (1.0, None, False, {}))
+        p = CP.from_dict(dict(base, height=1.2, death_lie_m="auto", generated=True, turns={"TurnInPlace_Left30": 30}))
+        self.assertEqual((p.height, p.death_lie_m, p.generated, p.turns),
+                         (1.2, "auto", True, {"turninplace_left30": 30.0}))
+        self.assertEqual(CP.from_dict(dict(base, death_lie_m=0.25)).death_lie_m, 0.25)
+        for bad in ({"height": 0}, {"height": -1}, {"death_lie_m": "low"}):
+            with self.assertRaises(ValueError):
+                CP.from_dict(dict(base, **bad))
+
     def test_resolve_skyrim(self):
         race = [(b"EDID", z("WolfRace")), (b"ANAM", z("Actors\\Canine\\Character Assets Wolf\\skeleton.nif")),
                 (b"MODL", z("Actors\\Character\\UpperBodyHumanMale.egt")),
@@ -197,6 +209,12 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(r["model"], "meshes\\actors\\canine\\character assets wolf\\wolf.nif")   # not the cow
         self.assertEqual(CP.resolve_skyrim(race, armo, arma, strings.get, have)["model"],
                          "meshes\\actors\\cow\\cow.nif")                     # without the race: the first that exists
+        # a project whose file is not named ...Project.hkx (Spriggan.hkx): any .hkx outside the character folder
+        other = [(s, z("Actors\\Canine\\Wolf.hkx")) if d == z("Actors\\Canine\\WolfProject.hkx") else (s, d)
+                 for s, d in race]
+        other.insert(0, (b"MODL", z("Actors\\Character\\DefaultMale.hkx")))
+        files = dict(strings, **{"meshes\\actors\\canine\\wolf.hkx": strings["meshes\\actors\\canine\\wolfproject.hkx"]})
+        self.assertEqual(CP.resolve_skyrim(other, armo, arma, files.get, have, 0x1320A)["project"], "wolf")
         p = CP.from_dict({"name": "w", "template": "quadrupeda", "form_slot": 1,
                           "skyrim": {"race": "WolfRace", "model": "meshes\\mine.nif", "com": ""}})
         filled = CP.fill_skyrim(p, r)

@@ -41,6 +41,8 @@ TRANSITION_SIZE = 72
 EVENT_PROPERTY_SIZE = 16
 TRIGGER_SIZE = 32
 BINDING_SIZE = 40
+CLIP_MIRROR = 4                     # hkbClipGenerator flags bit: the clip is played mirrored (2026-12-14: set on the
+                                    # 15 [Mirrored] clips of bear / wolf / giant / horse and the bear's GetUpRight)
 SM_MODES = {0: "default", 1: "sync", 2: "random", 3: "chooser"}
 
 
@@ -181,7 +183,7 @@ def read(data: bytes) -> Dict:
         elif c == "hkbClipGenerator":
             crop0, crop1, start, speed = r.u("<4f", o, 88)
             n.update(animation=r.string(o, 72), triggers=r.p(o, 80), crop=(crop0, crop1), start_time=start,
-                     speed=speed, mode=r.u("<B", o, 114)[0])
+                     speed=speed, mode=r.u("<B", o, 114)[0], mirror=bool(r.u("<B", o, 115)[0] & CLIP_MIRROR))
         elif c == "hkbBlenderGenerator":
             n.update(blend_parameter=r.u("<f", o, 76)[0], blend_children=[x for x in r.ptr_array(o, 96) if x])
         elif c == "hkbBehaviorReferenceGenerator":

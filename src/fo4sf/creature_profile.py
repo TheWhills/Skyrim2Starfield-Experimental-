@@ -164,6 +164,8 @@ class Profile:
     mirrored: List[Tuple[str, str]] = field(default_factory=list)    # (right descriptor, left descriptor)
     deaths: List[Tuple[str, int]] = field(default_factory=list)      # synthesised fall-overs (creature.death_clip)
     death_droop: List[Tuple[str, float]] = field(default_factory=list)
+    # how high COM lies after a synthesised death: metres, "auto" (half the body's width at COM), None = the chicken's
+    death_lie_m: object = None
     ragdoll_kg: Optional[float] = None    # total ragdoll mass; None keeps Skyrim's
     template_clips: bool = True      # add TEMPLATE_CLIPS after the profile's own
     ai: Dict[str, int] = field(default_factory=dict)       # AIDT fields set on the NPC (AI_FIELDS); others kept
@@ -181,6 +183,11 @@ class Profile:
     # a branch of our own behind the template graph's rig switch (graph_fork.add_rig_input, flight_graph):
     # {"graph": vanilla graph, "name": our copy, "bank_blend" / "pitch_blend": node paths, "flight": {tag: sets}}
     rig_graph: Dict = field(default_factory=dict)
+    generated: bool = False          # made by scripts/npc/creature_auto.py: left / right bones paired by position
+    # template turn slots whose clip is scaled to these degrees ({descriptor: degrees}, rootmotion.scale_turn): one 90
+    # degree clip fills the 30, 90 and 180 slots
+    turns: Dict[str, float] = field(default_factory=dict)
+    height: float = 1.0              # the Skyrim race's height factor (RACE DATA), set on ours (DAT2)
     notes: str = ""
 
     @property
@@ -272,13 +279,22 @@ def from_dict(d: Dict) -> Profile:
         unknown = sorted({t for t in played if t.lower() not in known})
         if unknown:
             raise ValueError(f"{d.get('name')}: rig_graph plays {unknown}, neither an own clip nor a mapped descriptor")
+    height = d.get("height", 1.0)
+    if isinstance(height, bool) or not isinstance(height, (int, float)) or not 0.05 <= height <= 20:
+        raise ValueError(f"{d.get('name')}: height {height!r} is not a factor between 0.05 and 20")
+    lie = d.get("death_lie_m")
+    if not (lie is None or lie == "auto" or (isinstance(lie, (int, float)) and not isinstance(lie, bool) and lie > 0)):
+        raise ValueError(f"{d.get('name')}: death_lie_m {lie!r} is not metres or \"auto\"")
     return Profile(name=d["name"].lower(), display=d.get("display", d["name"].title()), template=d["template"],
                    form_slot=int(d["form_slot"]), skyrim=dict(d.get("skyrim", {})), clips=clips,
                    mirrored=_pairs(d.get("mirrored")), deaths=_pairs(d.get("deaths"), int),
                    death_droop=_pairs(d.get("death_droop"), float), ragdoll_kg=d.get("ragdoll_kg"),
                    template_clips=bool(d.get("template_clips", True)), ai=ai,
                    factions=None if factions is None else [str(f) for f in factions], own_clips=own_clips,
-                   own_turns=own_turns, combat_style=style, rig_graph=rig_graph, notes=d.get("notes", ""))
+                   own_turns=own_turns, combat_style=style, rig_graph=rig_graph,
+                   generated=bool(d.get("generated", False)),
+                   turns={k.lower(): float(v) for k, v in (d.get("turns") or {}).items()},
+                   height=float(height), death_lie_m=lie, notes=d.get("notes", ""))
 
 
 def load(path: str) -> Profile:
@@ -389,7 +405,10 @@ def resolve_skyrim(race_subs, armo: Dict[int, list], arma: Dict[int, list], read
     anam = [text(d) for s, d in race_subs if s == b"ANAM" and text(d)]
     if anam:
         out["skeleton_nif"] = _meshes(anam[0])
-    proj = next((text(d) for s, d in race_subs if s == b"MODL" and text(d).lower().endswith("project.hkx")), None)
+    # the behaviour project: the race's MODL that is a .hkx (the others are body .egt files). Most are named
+    # <X>Project.hkx, seven are not (Spriggan.hkx, SphereCenturion.hkx, 2026-12-14); people's are under Actors\\Character
+    proj = next((text(d) for s, d in race_subs if s == b"MODL" and text(d).lower().endswith(".hkx")
+                 and "actors\\character\\" not in text(d).lower().replace("/", "\\")), None)
     if proj:
         pp = _meshes(proj)
         out["project"] = posixpath.basename(pp.replace("\\", "/"))[:-4]

@@ -460,7 +460,49 @@ def mirror_name(name: str) -> str:
     return name
 
 
-def rig_fields(cr: "CreatureRig", trunk_share: float = 0.4, body_level: int = LEVEL_BODY):
+def mirror_partners(cr: "CreatureRig") -> List[int]:
+    """Each bone's left / right partner (itself for centre bones and bones without one) found by position, whatever the
+    bones are called: Skyrim's creatures name their sides in a dozen ways (Canine_LFrontLeg1, "NPC L_Toe", ElkLFemur,
+    "L UpperArm[RClv]", both sides tagged R). Walks down from the root: the children of a centre bone pair up across
+    the middle line, the children of a pair pair up with each other, each with the one whose mirrored place (its own
+    and its branch's middle) is nearest; closer names decide between equally near ones. A partner further off than a
+    tenth of the creature's size is none."""
+    import difflib
+    wt = np.asarray(cr.rig().rest_world()[0], float)
+    n = len(cr.names)
+    kids = [[] for _ in range(n)]
+    total, count = wt.copy(), np.ones(n)
+    for i in reversed(range(n)):
+        p = cr.parents[i]
+        if p >= 0:
+            kids[p].insert(0, i)
+            total[p] += total[i]
+            count[p] += count[i]
+    mid = total / count[:, None]
+    flip = np.array([-1.0, 1.0, 1.0])
+    size = float(np.max(wt.max(0) - wt.min(0))) or 1.0
+    side = np.where(np.abs(mid[:, 0]) < 0.01 * size, 0, np.sign(mid[:, 0]))
+
+    def cost(a, b):
+        d = np.linalg.norm(wt[a] * flip - wt[b]) + np.linalg.norm(mid[a] * flip - mid[b])
+        return float(d) / size + 0.02 * (1 - difflib.SequenceMatcher(None, cr.names[a], cr.names[b]).ratio())
+    out = list(range(n))
+    todo = [(i, i) for i in range(n) if cr.parents[i] < 0]
+    while todo:
+        a, b = todo.pop()
+        if a == b:
+            left, right = [c for c in kids[a] if side[c] < 0], [c for c in kids[a] if side[c] > 0]
+            todo += [(c, c) for c in kids[a] if side[c] == 0]
+        else:
+            left, right = kids[a], kids[b]
+        for _d, x, y in sorted((cost(x, y), x, y) for x in left for y in right):
+            if out[x] == x and out[y] == y and _d < 0.2:
+                out[x], out[y] = y, x
+                todo.append((x, y))
+    return out
+
+
+def rig_fields(cr: "CreatureRig", trunk_share: float = 0.4, body_level: int = LEVEL_BODY, by_position: bool = False):
     """(mirror, level, weight) per bone (rig order) in the vanilla critter rig's pattern: mirror = the partner's index
     (itself for centre bones or when the partner is missing); level Root 5, COM 4, trunk 3 (from COM down the child
     with the most descendants while that subtree holds >= trunk_share of all bones: the critter's two spine bones),
@@ -469,7 +511,10 @@ def rig_fields(cr: "CreatureRig", trunk_share: float = 0.4, body_level: int = LE
     vanilla grows from 1 at the core to 60 at the tips) 1 core, 2 trunk, then 5 / 30 / 60 for levels 2 / 1 / 0.
     Levels are what the distance freeze turned on: a Root at 0 (fix 7) froze the whole body.
     body_level is the template's (creature_profile.Template.body_level): the critter's body sits at 2; the vanilla
-    QuadrupedA rig keeps its spine and legs at 4, as COM (read 2026-11-30), so there the trunk and body go up to 4."""
+    QuadrupedA rig keeps its spine and legs at 4, as COM (read 2026-11-30), so there the trunk and body go up to 4.
+    by_position: partners by mirror_partners instead of by name (generated profiles; the hand-made creatures keep the
+    rigs verified in game)."""
+    partners = mirror_partners(cr) if by_position else None
     names, parents = list(cr.names), list(cr.parents)
     n = len(names)
     idx = {nm.lower(): i for i, nm in enumerate(names)}
@@ -498,7 +543,7 @@ def rig_fields(cr: "CreatureRig", trunk_share: float = 0.4, body_level: int = LE
     deepest = max((depth[i] for i in below), default=0)
     mirror, level, weight = [], [], []
     for i, nm in enumerate(names):
-        mirror.append(idx.get(mirror_name(nm).lower(), i))
+        mirror.append(partners[i] if partners else idx.get(mirror_name(nm).lower(), i))
         if nm == ROOT or parents[i] < 0:
             lv, w = LEVEL_ROOT, WEIGHT_CORE
         elif i == ci:
@@ -556,6 +601,18 @@ def additive_neutral(cr: "CreatureRig", frames: int = 2):
 
 DEATH_FRAMES, DEATH_ROLL_DEG, DEATH_LIE_M = 21, 85.0, 0.09
 DEATH_DROOP = (("Neck0", -25.0), ("Neck1", -20.0), ("Neck2", -15.0))
+
+
+def lie_height(points, com_w, share: float = 0.2) -> float:
+    """How high COM lies when the body rests on its side: the body's half width around COM (the 90th percentile of the
+    vertices' distance from the middle line, in the slice within `share` of the body's length from COM, above half
+    COM's height so the legs do not count). points: (N, 3) model space metres; com_w: COM's position there."""
+    p = np.asarray(points, float)
+    length = float(p[:, 1].max() - p[:, 1].min())
+    near = p[(np.abs(p[:, 1] - com_w[1]) <= share * length) & (p[:, 2] > 0.5 * com_w[2])]
+    if len(near) < 8:
+        near = p
+    return max(0.02, float(np.percentile(np.abs(near[:, 0] - com_w[0]), 90)))
 
 
 def death_clip(cr: "CreatureRig", start_t, start_q, side: int = 1, frames: int = DEATH_FRAMES,

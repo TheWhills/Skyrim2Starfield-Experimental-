@@ -14,7 +14,7 @@ from fo4sf import skyrimbehavior as SB  # noqa: E402
 from test_skyrim_hkx import Hkx2010  # noqa: E402
 
 
-def graph(bias=0, triggers=False, enter=False):
+def graph(bias=0, triggers=False, enter=False, mirror=False):
     h = Hkx2010()
     B = bias
     root = h.obj("hkRootLevelContainer", 16 + B)
@@ -65,6 +65,8 @@ def graph(bias=0, triggers=False, enter=False):
         h.string(c + B + 56, name)
         h.string(c + B + 72, anim)
         h.put(c + B + 88, "<4f", 0, 0, 0, 1.25)
+    if mirror:                                         # WalkClip plays mirrored (flags byte, bit 4), mode looping
+        h.put(c1 + B + 114, "<2B", 1, 4)
     if triggers:                                       # IdleClip: moveStop at 0.5 s with a string payload
         h.string(pay + B + 16, "AnimObjectHammer")
         rec2 = h.alloc(32)
@@ -100,6 +102,12 @@ class SkyrimBehaviorTests(unittest.TestCase):
             self.assertEqual((walk["animation"], walk["speed"]), ("Animations\\Walk.hkx", 1.25))
             self.assertEqual(b["checks"], [])
             self.assertEqual(SB.summary(b)["transitions"], 1)
+
+    def test_mirrored_clip(self):
+        for bias in (0, 8):
+            clips = {n["name"]: n for n in SB.read(graph(bias, mirror=True))["nodes"].values() if "animation" in n}
+            self.assertEqual((clips["IdleClip"]["mirror"], clips["WalkClip"]["mirror"]), (False, True))
+            self.assertEqual(clips["WalkClip"]["mode"], 1)
 
     def test_clip_triggers_and_string_payloads(self):
         """2026-11-16 (smithing_probe): a clip's triggers (time, event, payload) and string payloads (prop names)."""

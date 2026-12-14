@@ -113,11 +113,13 @@ class LoadOrderArchives(bsa.SkyrimArchives):
 
 
 class LoadOrder:
-    def __init__(self, skyrim_data: str, mods=()):
+    def __init__(self, skyrim_data: str, mods=(), masters=()):
+        """masters: vanilla masters to load even when no mod names them (VANILLA_MASTERS for the DLC)."""
         self.data = skyrim_data
         self.mods = [os.path.abspath(m) for m in mods]
         mod_plugins = [(name, os.path.join(m, name)) for m in self.mods for name in folder_plugins(m)]
-        wanted, cased = set(), {}
+        wanted = {m.lower() for m in masters if os.path.isfile(os.path.join(skyrim_data, m))}
+        cased = {m.lower(): m for m in masters}
         for _n, p in mod_plugins:
             for x in masters_of(p):
                 wanted.add(x.lower())

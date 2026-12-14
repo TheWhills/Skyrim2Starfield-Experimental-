@@ -427,3 +427,30 @@ keep mass conversion in mind. Probes run by Claude on the owner's install (game 
   (scripts\npc\animinfo_merge.py; equivalence without decoding AnimationOffsets fully: supported hypothesis). Our
   tables are in one cache each (617 stance files, 2 creature files), so both mods can be enabled together (OWNER-SETUP
   8u); the 7j advice to disable S2S AnimInfo was caution, not a measured clash. Not yet confirmed in game.
+
+## Automatic profiles: every creature from Skyrim's own files (Claude, 2026-12-14)
+Owner: "ideally I want an auto converter like TES4 project does". scripts/npc/creature_auto.py (rules in
+src/fo4sf/creature_auto.py) writes the profiles creature_build.py builds from, with no per-creature setup. When one
+creature comes out wrong, the shared rule is fixed, never that creature. The rules:
+* **Which creatures:** every race whose behaviour project lies outside actors\character\, with the DLC. A race keeps its
+  form slot for good (scripts/npc/creature_slots.json); chicken, wolf and dragon keep their hand-made profiles and
+  FormIDs unless --no-hand-made.
+* **Base:** feet counted in standing poses (first frame of the idle / combat idle / walk, and the rest pose; the pose
+  showing the most), with the race's flies / swims / walks flags. Small animals that never attack take the critter.
+* **Clips:** from the behaviour graph (the state a clip plays in, the events leading there, its name), not from file
+  names alone: the bear's GetUpRight plays GetUpL.hkx mirrored. Mirrored = hkbClipGenerator flags byte @115 bit 4
+  (verified on 5 graphs). A turn clip must turn its root at least half its angle: the bear's TurnCannedL90 turns 0.1
+  degrees, so its looping turn is used. One turn clip fills the 30 / 90 / 180 slots, scaled (`turns`).
+* **Left / right bones** are paired by position (creature.mirror_partners), not by name: Skyrim's names paired 4 of the
+  bear's bones and none of the boar's, so their mirrored clips were wrong. Hand-made creatures keep their rigs.
+* **Temperament:** aggression, confidence and aggro radius of the race's own NPCs, through their templates. Attack radius
+  >= 1000 with confidence >= 2, or aggression >= 2: hunts the player; confidence 0: flees; a smaller radius: territorial.
+* **No death clip:** it falls over to each side and lies at the height its mesh needs, at most half its hip height.
+* **Not converted** (skipped, named in the report): magic, shields, weapons, ambush poses, speech, flight, kill moves.
+
+**Speed needs no step on QuadrupedA (verified 2026-12-14, offline):** QuadrupedARace has no movement type at all (no
+WKMV); its clips' root motion carries the speed, and that equals Skyrim's MOVT: bear 0.85 / 9.12 / back 0.74 m/s, mammoth
+0.88 / 5.71, deer 2.43 / 11.9. Corrects the earlier note that it uses WKMV. CritterRace does have one
+(CritterDefault_MT: walk 0.33, run 1.33); Skyrim's hare is 1.27 / 3.49. Whether that record limits a critter is
+unresolved. Starfield's 252-byte SPED reads as 9 rows (forward, left, right, back, up, down, pitch, roll, yaw) of 7 floats
+(stand, walk, jog, run, sprint, two more; m/s and rad/s): supported by Human_Default_MT's values.

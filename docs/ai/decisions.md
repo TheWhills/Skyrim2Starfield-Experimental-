@@ -3068,3 +3068,12 @@ combat tree, flight event handlers) and every combat style keeps the flight sect
 them; FlyerA has a single movement type and no take-off / landing tags.
 **Alternatives:** FlyerA template (always airborne, perches as furniture: what Starfield's flyers do; the fallback if
 gate 2 fails); SFSE-driven flight from scratch (only for what the engine's own code does not do).
+
+## 2026-12-14: creature profiles are generated; hand-made ones are the check (Claude)
+**Decision:** scripts/npc/creature_auto.py works every creature's profile out of Skyrim's races, behaviour graphs,
+skeletons and NPCs; creature_build.py builds from those. The chicken, wolf and dragon keep their hand-made profiles, and
+the generator is compared with them (--compare). Form slots live in a kept registry. **Why:** owner: "ideally I want an
+auto converter like TES4 project does"; a profile by hand for 100+ races does not scale, and a fix made to one creature
+does not help the next. **Alternatives:** translating every behaviour graph (tes4skyrim's way; needed for the dragon's
+flight, but Starfield's base graphs already walk, fight and die); clip roles from file names only (wrong for mirrored
+and oddly named clips).

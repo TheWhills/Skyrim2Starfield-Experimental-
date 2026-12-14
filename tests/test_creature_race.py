@@ -41,6 +41,16 @@ class RaceTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             R.find_chain(by, "NoRace", 0x2C180F)
 
+    def test_set_height(self):
+        subs = [(b"EDID", z("R")), (b"DAT2", struct.pack("<3f", 1.0, 0.9, 7.0))]
+        out, ch = R.set_height(subs, 1.2)
+        for a, b in zip(struct.unpack("<3f", dict(out)[b"DAT2"]), (1.2, 1.08, 7.0)):    # the rest of DAT2 kept
+            self.assertAlmostEqual(a, b, places=5)
+        self.assertEqual(len(ch), 1)
+        self.assertEqual(R.set_height(subs, 1.0), (subs, []))
+        with self.assertRaises(ValueError):
+            R.set_height(subs[:1], 1.2)
+
     def test_build_plugin(self):
         data, rep = R.build_plugin(RACE, SKIN, ADDON, NPC, {"hedr_version": 0.96, "form_version": 555},
                                    "Actors\\Critter", "Actors\\S2S\\Chicken", "Chicken")

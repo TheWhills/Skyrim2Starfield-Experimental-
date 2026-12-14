@@ -82,12 +82,13 @@ class CreatureRecords(tuple):
     a fixed slot per creature, so FormIDs do not move when creatures are added), the NPC's AIDT bytes to set
     ({byte index: value}, creature_profile.AI_FIELDS), its factions (FormIDs; None keeps the copied NPC's), its
     graphs ({old NAM6 / SGNM path, lower case: ours}, graph_fork.record_paths; empty keeps the vanilla graphs) and its
-    combat style ((Starfield CSTY record, Skyrim's CSFL bytes, object index), combat_style; None: the NPC's own)."""
+    combat style ((Starfield CSTY record, Skyrim's CSFL bytes, object index), combat_style; None: the NPC's own) and the
+    race's height factor (set_height)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
-                graphs=None, style=None):
+                graphs=None, style=None, height=1.0):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
-                                     dict(graphs or {}), style))
+                                     dict(graphs or {}), style, float(height)))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -110,6 +111,22 @@ def set_graphs(subs, graphs: Dict[str, str]):
         out.append((s, d))
     if not used:
         raise ValueError(f"the race names none of the forked graphs {sorted(graphs)}")
+    return out, ch
+
+
+def set_height(subs, factor: float):
+    """(subs, changes) with the RACE's male / female height (DAT2 floats at 0 and 4, xEdit SF1) times factor."""
+    if abs(factor - 1.0) < 1e-6:
+        return subs, []
+    out, ch = [], []
+    for s, d in subs:
+        if s == b"DAT2" and len(d) >= 8:
+            m, f = struct.unpack_from("<2f", bytes(d), 0)
+            d = struct.pack("<2f", m * factor, f * factor) + bytes(d[8:])
+            ch.append(f"DAT2 height {m:.3f} / {f:.3f} x {factor:.3f}")
+        out.append((s, d))
+    if not ch:
+        raise ValueError("the race has no DAT2 to set its height in")
     return out, ch
 
 
@@ -206,7 +223,8 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
     gets a CSTY of its own (<prefix>_CombatStyle) and its NPC's ZNAM points at it."""
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
-    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style in creatures:
+    for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height \
+            in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -228,6 +246,8 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
             s2, ch = retarget_record(subs, fid_map, paths, old_prefix, new_prefix, edid, nm)
             if typ == b"RACE":
                 s2, c2 = set_graphs(s2, graphs)
+                ch += c2
+                s2, c2 = set_height(s2, height)
                 ch += c2
             if typ == b"NPC_":
                 rebind = [(b"RNAM", news[0]), (b"WNAM", news[1])]

@@ -120,6 +120,13 @@ class LoadOrderTests(unittest.TestCase):
         self.assertEqual(ar.source_of(fg), "B")
         self.assertEqual(ar.source_of("meshes\\shared.nif"), "A.bsa")
 
+    def test_vanilla_masters_without_a_mod(self):
+        """masters: the DLC load although no mod names them; one that is not installed is left out."""
+        self.f.write(self.f.data, "Dawnguard.esm", [], ("Skyrim.esm",))
+        lo = SL.LoadOrder(self.f.data, masters=("Skyrim.esm", "Dawnguard.esm", "Dragonborn.esm"))
+        self.assertEqual(lo.loaded(), ["Skyrim.esm", "Dawnguard.esm"])
+        self.assertEqual(lo.missing, [])
+
     def test_no_mods_is_skyrim_esm(self):
         lo = SL.LoadOrder(self.f.data)
         self.assertEqual(lo.loaded(), ["Skyrim.esm"])

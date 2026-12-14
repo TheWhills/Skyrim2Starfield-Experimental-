@@ -148,16 +148,23 @@ def skyrim_side(profile: CP.Profile, skyrim_data: str, sky, have, rep: dict) -> 
         return dict(profile.skyrim)
     from fo4sf import sfplugin
     import creature_probe as PR
-    recs = {b"RACE": [], b"ARMO": {}, b"ARMA": {}}
-    for typ, _h, subs, fid in sfplugin.records(esm, [b"RACE", b"ARMO", b"ARMA"]):
-        if typ == b"RACE":
-            recs[typ].append((subs, fid))
-        else:
-            recs[typ][fid] = subs
-    subs, race_fid = next(((s, f) for s, f in recs[b"RACE"] if (sfplugin.edid(s) or "").lower() == race.lower()),
+    def find(records):
+        recs = {b"RACE": [], b"ARMO": {}, b"ARMA": {}}
+        for typ, _h, subs, fid in records:
+            if typ == b"RACE":
+                recs[typ].append((subs, fid))
+            else:
+                recs[typ][fid] = subs
+        return recs, next(((s, f) for s, f in recs[b"RACE"] if (sfplugin.edid(s) or "").lower() == race.lower()),
                           (None, None))
+    types = [b"RACE", b"ARMO", b"ARMA"]
+    recs, (subs, race_fid) = find(sfplugin.records(esm, types))
+    if subs is None:                                     # a DLC's race (DLC2BoarRace): the vanilla load order
+        from fo4sf import skyrimload
+        recs, (subs, race_fid) = find(skyrimload.LoadOrder(skyrim_data, masters=skyrimload.VANILLA_MASTERS)
+                                      .flat_records(types))
     if subs is None:
-        rep["notes"].append(f"Skyrim.esm has no RACE {race}: the profile's paths only")
+        rep["notes"].append(f"Skyrim has no RACE {race}: the profile's paths only")
         return dict(profile.skyrim)
 
     def strings(path):
@@ -276,7 +283,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
     if not a.no_ragdoll:
         skel_nif = sk_side.get("skeleton_nif")
         ragdoll = build_ragdoll(sky._read(skel_nif) if skel_nif else None, sf_read(tp["model"]), cr, rep, com_src,
-                                p.ragdoll_kg)
+                                p.ragdoll_kg, lambda: sf_read(CP.TEMPLATES["quadrupeda"].model))
     files = creature.skinned_files_multi(parts, dest["model"][len("meshes/"):-len(".nif")], com_src, cr,
                                          lods=a.body_lods, ragdoll=ragdoll)
     rep["body_lods"] = a.body_lods
@@ -303,9 +310,16 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         rep["clips_idle_filled"] = [posixpath.basename(k) for k, _s in fill]
     missing += m_missing
     rep["clips_missing"] = missing
-    mirror_of = creature.rig_fields(cr, body_level=t.body_level)[0]
+    mirror_of = creature.rig_fields(cr, body_level=t.body_level, by_position=p.generated)[0]
     anim_out = os.path.join(work, "anims")
     droop = tuple(p.death_droop) if p.death_droop else creature.DEATH_DROOP
+    lie = creature.DEATH_LIE_M if p.death_lie_m is None else p.death_lie_m
+    if lie == "auto":
+        com_w = creature.com_world(cr)[:3, 3]            # no higher than half its hips: wide low bodies (chaurus)
+        lie = min(0.5 * float(com_w[2]), creature.lie_height(
+            np.concatenate([np.asarray(s.points, float) for s, _m, _t in parts]), com_w))
+    if p.deaths:
+        rep["death_lie_m"] = round(float(lie), 3)
     rig_name = "S2S" + p.display.replace(" ", "")
 
     def prepared(key, src_clip, own_afx=None):
@@ -318,7 +332,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         if src_clip.startswith(DEATH_SRC):            # a fall-over from the idle's first pose (creature.death_clip)
             clip = retarget.resample(skyrimhkx.decode_clip(sky._read(idle_src), sk_desc["bones"]))
             st, sq = creature.clip_locals(clip, sk, cr)
-            lt, lq = creature.death_clip(cr, st[0], sq[0], int(src_clip[len(DEATH_SRC):]), droop=droop)
+            lt, lq = creature.death_clip(cr, st[0], sq[0], int(src_clip[len(DEATH_SRC):]), lie_height=lie,
+                                         droop=droop)
             vafx = sf_read(key)
             stem = os.path.splitext(agx.read_descriptor(vafx)["filename"] or posixpath.basename(key))[0]
             return lt, lq, None, None, False, vafx, stem, []
@@ -333,6 +348,10 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             lt, lq = creature.mirror_clip(cr, lt, lq, mirror_of)
             if moving:
                 rt, rq = lt[:, 0].copy(), lq[:, 0].copy()
+        turn = p.turns.get(posixpath.basename(key)[:-len(".afx")]) if own_afx is None else None
+        if turn is not None and moving and abs(rootmotion.yaw_degrees(rq[-1])) >= 1:
+            rt, rq = rootmotion.scale_turn(rt, rq, turn)
+            lt[:, 0], lq[:, 0] = rt, rq
         vafx = own_afx or sf_read(key)
         stem = os.path.splitext(agx.read_descriptor(vafx)["filename"] or posixpath.basename(key))[0]
         return lt, lq, rt, rq, moving, vafx, stem, combat_events(clip.get("annotations"))
@@ -358,7 +377,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         with open(rig_file, "rb") as fh:
             rig_bytes = fh.read()
         if not a.no_rig_fields:
-            mirror, level, weight = creature.rig_fields(cr, body_level=t.body_level)
+            mirror, level, weight = creature.rig_fields(cr, body_level=t.body_level, by_position=p.generated)
             try:
                 rig_bytes = creature.set_rig_fields(rig_bytes, mirror, level, weight)
                 rep["rig"]["fields"] = {n: [cr.names[m], lv, w] for n, m, lv, w in zip(cr.names, mirror, level, weight)}
@@ -505,7 +524,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             race, skin, addon, npc, t.plugin_prefix, p.plugin_folder, p.display, p.edid_prefix, p.form_objects(),
             ai={CP.AI_FIELDS[k]: v for k, v in p.ai.items()},
             factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
-            graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name)))
+            graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height))
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
 
 
@@ -653,6 +672,8 @@ def main(argv=None):
     ap.add_argument("--creature", action="append", default=[],
                     help="a profile name (scripts/npc/creatures/<name>.json; repeatable; default chicken)")
     ap.add_argument("--all", action="store_true", help="every profile (with --own-race: all in one plugin)")
+    ap.add_argument("--keep-going", action="store_true",
+                    help="a creature that fails is left out (named at the end) instead of stopping the build")
     ap.add_argument("--list", action="store_true", help="list the profiles and templates and stop")
     ap.add_argument("--profiles", default=PROFILES, help="the profile folder")
     ap.add_argument("--texconv", default="", help="texconv.exe: the creature's own textures (else the template's material)")
@@ -749,8 +770,20 @@ def main(argv=None):
         return ar.read(i)
     g = {"sky": sky, "sky_names": sky_names, "index": index, "sf_read": sf_read}
     reps = {}
+    failed = {}
     for p in chosen:
-        reps[p.name] = build_creature(p, a, g, out, work)
+        try:
+            reps[p.name] = build_creature(p, a, g, out, work)
+        except Exception as e:                           # noqa: BLE001
+            if not a.keep_going:
+                raise
+            failed[p.name] = f"{type(e).__name__}: {e}"
+            print(f"{p.name}: NOT built ({failed[p.name]})", flush=True)
+            continue
+        print(f"{p.name}: built", flush=True)
+    chosen = [p for p in chosen if p.name not in failed]
+    if not chosen:
+        sys.exit("no creature was built")
     if a.own_race:
         data, prep = plugin_entries(chosen, a.starfield_data, reps, a.skyrim_data)
         with open(os.path.join(out, PLUGIN), "wb") as fh:
@@ -768,6 +801,8 @@ def main(argv=None):
         print(f"{p.name}: {len(r['written'])} files, clips {len(r['clips'])}, missing {len(r['clips_missing'])}"
               + (f" (first: {r['clips_missing'][:3]})" if r["clips_missing"] else ""))
     print(f"wrote {out}")
+    for n, why in failed.items():
+        print(f"left out: {n}: {why}")
     if a.own_race:
         print(f"the Creation Kit's GenerateAnimInfo run over {PLUGIN} (docs/OWNER-SETUP.md 7j) is needed the first "
               "time, when a creature is added and when clips or descriptors are added or removed (not for body / rig "
@@ -777,7 +812,7 @@ def main(argv=None):
     return 0
 
 
-def build_ragdoll(sky_skeleton_nif, vanilla_body, cr, rep: dict, com_source: str, total_kg=None):
+def build_ragdoll(sky_skeleton_nif, vanilla_body, cr, rep: dict, com_source: str, total_kg=None, hinge_body=None):
     """(tagfile, [rig bone per body]) for creature.skinned_files, or None with a note: Skyrim's ragdoll bodies from
     its skeleton NIF moved into the rig's bone frames (creature_ragdoll.to_rig_frames; the levelled COM takes the
     pelvis' pitch) and written on the vanilla body's ragdoll as the template. total_kg scales the masses (the chicken:
@@ -792,7 +827,14 @@ def build_ragdoll(sky_skeleton_nif, vanilla_body, cr, rep: dict, com_source: str
         name_map = {b["node"]: (creature.COM if b["node"].lower() == com_source.lower() else low.get(b["node"].lower()))
                     for b in bodies}
         rb = creature_ragdoll.to_rig_frames(bodies, creature.rest_worlds(cr), {k: v for k, v in name_map.items() if v})
-        blob = creature_ragdoll.build_ragdoll(creature_ragdoll.template_from_body(vanilla_body), rb, total_kg)
+        try:
+            blob = creature_ragdoll.build_ragdoll(creature_ragdoll.template_from_body(vanilla_body), rb, total_kg)
+        except ValueError as e:
+            if hinge_body is None or "no hinge joint" not in str(e):
+                raise
+            # the critter's ragdoll has cone joints only, the hare's legs are hinges: a body that has both lends them
+            blob = creature_ragdoll.build_ragdoll(creature_ragdoll.template_from_body(hinge_body()), rb, total_kg)
+            rep["ragdoll_template"] = "quadrupeda (hinges)"
     except Exception as e:                                # noqa: BLE001  (a body without a ragdoll still works)
         rep["notes"].append(f"no ragdoll: {type(e).__name__}: {e}")
         return None
