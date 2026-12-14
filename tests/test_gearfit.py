@@ -1057,6 +1057,140 @@ class SpeedEquivalenceTests(unittest.TestCase):
 
 
 
+    # 2026-11-30 (owner: "why the outfit converter takes so long"): the per-vertex loops below were replaced by
+    # whole-mesh numpy and per-mesh caches; each must give the same numbers, to the bit, as the code it replaced
+
+    def _mesh(self, rng, n=900, parts=True):
+        p = rng.uniform(0, 0.12, size=(n, 3))
+        p[: n // 10] = p[n // 10: 2 * (n // 10)]                      # UV-seam copies: same position
+        t = rng.integers(0, n, size=(n, 3))
+        if parts:                                                     # many separate small parts
+            t[:, 1] = np.minimum(t[:, 0] + rng.integers(0, 3, size=n), n - 1)
+            t[:, 2] = np.minimum(t[:, 1] + rng.integers(0, 3, size=n), n - 1)
+        return p, t
+
+    def test_smooth_moves_matches_per_vertex(self):
+        rng = np.random.default_rng(11)
+        p, t = self._mesh(rng, parts=False)
+        base = p + rng.normal(scale=0.004, size=p.shape)
+        nb = G._neighbours_raw(len(p), t)
+        d = p - base
+        for _ in range(5):
+            d = np.array([(d[v] + d[nb[v]].sum(0)) / (1 + len(nb[v])) if len(nb[v]) else d[v] for v in range(len(d))])
+        self.assertTrue(np.array_equal(G.smooth_moves(base, p, t, rounds=5), base + d))
+
+    def test_part_links_matches_full_matrix(self):
+        def ref(p, st, reach=G.PART_JOIN):
+            n = len(p)
+            par = list(range(n))
+
+            def find(x):
+                while par[x] != x:
+                    par[x] = par[par[x]]
+                    x = par[x]
+                return x
+            for x, y, z in st:
+                for u, v in ((x, y), (y, z)):
+                    ru, rv = find(u), find(v)
+                    if ru != rv:
+                        par[ru] = rv
+            used = np.unique(st)
+            comp = np.array([find(i) for i in range(n)])
+            q, cu = p[used], comp[used]
+            d2 = ((q[:, None, :] - q[None]) ** 2).sum(-1)
+            d2[cu[:, None] == cu[None, :]] = np.inf
+            j = d2.argmin(1)
+            ok = d2[np.arange(len(j)), j] < reach ** 2
+            return np.array([(used[i], used[j[i]]) for i in np.nonzero(ok)[0]], int).reshape(-1, 2)
+        rng = np.random.default_rng(12)
+        for k in range(6):
+            p, t = self._mesh(rng)
+            if k % 2:
+                p = np.round(p, 3)                                     # equal distances: lowest index wins
+            st, canon = G.seam_tris(p, t, join=False)
+            links = G.part_links(p, st, canon)
+            self.assertGreater(len(links), 0)
+            self.assertTrue(np.array_equal(links, ref(p, st)))
+
+    def test_seam_tris_cached_by_content(self):
+        rng = np.random.default_rng(13)
+        p, t = self._mesh(rng)
+        a = G.seam_tris(p, t)
+        self.assertIs(G.seam_tris(p.copy(), t.copy())[0], a[0])         # same mesh: the cached answer
+        q = p.copy()
+        q[0] += 0.05
+        self.assertIsNot(G.seam_tris(q, t)[0], a[0])                     # a moved vertex: a new key
+        with self.assertRaises(ValueError):                             # shared, so read-only
+            a[0][0, 0] = 1
+
+    def test_final_relax_spread_matches_per_vertex(self):
+        rng = np.random.default_rng(14)
+
+        def tube(r, n, rows):
+            a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+            pts = np.array([[r * np.cos(x), r * np.sin(x), h] for h in np.linspace(0, 1, rows) for x in a])
+            tris = [(i * n + j, i * n + (j + 1) % n, i * n + j + n) for i in range(rows - 1) for j in range(n)]
+            tris += [(i * n + (j + 1) % n, i * n + (j + 1) % n + n, i * n + j + n) for i in range(rows - 1)
+                     for j in range(n)]
+            return pts, np.array(tris)
+        bp, bt = tube(0.10, 60, 50)
+        bn = G.with_normals(bp, bt)[2]
+        gp, gt = tube(0.104, 40, 30)
+
+        def ref(sky, p, t, outside, rounds=G.FINAL_ROUNDS, gap=G.GAP):
+            out = G.smooth_moves(sky, p, t, rounds=rounds)
+            nb = G._neighbours_raw(len(out), t)
+            for _ in range(4):
+                pushed, _n = G.push_out(out, bp, bn, gap, tris=bt)
+                lift = np.where(outside[:, None], pushed - out, 0.0)
+                if not (np.linalg.norm(lift, axis=1) > 1e-5).any():
+                    break
+                mag = np.linalg.norm(lift, axis=1)
+                spread = lift.copy()
+                for _r in range(2):
+                    nxt = spread.copy()
+                    for v in range(len(out)):
+                        if len(nb[v]):
+                            m = np.linalg.norm(spread[nb[v]], axis=1)
+                            j = int(np.argmax(m))
+                            if m[j] * 0.6 > np.linalg.norm(nxt[v]):
+                                nxt[v] = spread[nb[v][j]] * 0.6
+                    spread = nxt
+                spread = np.where((mag > 1e-5)[:, None], lift, spread)
+                out = out + spread
+            pushed, _n = G.push_out(out, bp, bn, gap, tris=bt)
+            return np.where(outside[:, None], pushed, out)
+        for _k in range(3):
+            sky = gp + rng.normal(scale=0.003, size=gp.shape)
+            pts = gp * (1 + rng.normal(scale=0.03, size=(len(gp), 1)))
+            outside = rng.random(len(gp)) > 0.2
+            new = G.final_relax(sky, pts, gt, bp, bt, bn, outside)
+            self.assertTrue(np.array_equal(new, ref(sky, pts, gt, outside)))
+            self.assertGreater(np.abs(new - G.smooth_moves(sky, pts, gt, rounds=G.FINAL_ROUNDS)).max(), 1e-4)
+
+    def test_nearest_surface_tree_matches_full_matrix(self):
+        from fo4sf import skyrimhair as H
+        if H._kd_tree(np.zeros((2, 3))) is None:
+            self.skipTest("scipy not installed: only the full-matrix path runs")
+        rng = np.random.default_rng(15)
+        hp = rng.uniform(0, 0.3, size=(3000, 3))
+        hp[:300] = hp[300:600]                                         # copies at one position, other normals
+        hn = rng.normal(size=hp.shape)
+        q = np.concatenate([rng.uniform(-0.05, 0.35, size=(2000, 3)), hp[:50]])
+        old_min = H.KD_MIN
+        try:
+            H.KD_MIN = 10 ** 18
+            ref = H.nearest_surface(q, hp, hn)
+            H.KD_MIN = 0
+            new = H.nearest_surface(q, hp, hn)
+        finally:
+            H.KD_MIN = old_min
+        self.assertTrue(np.array_equal(ref[2], new[2]))                # the same vertex, lowest index among copies
+        self.assertTrue(np.allclose(ref[0], new[0], rtol=0, atol=1e-12))
+        # distances: the same formula, its rounding differs by ~1e-15 m^2 (BLAS vs einsum dot); exactly on a vertex
+        # that is the square root of rounding noise either way (~1e-8 m)
+        self.assertTrue(np.allclose(ref[1], new[1], rtol=0, atol=1e-7))
+
 
 class StrapTargetTests(unittest.TestCase):
     def test_strap_target(self):

@@ -323,13 +323,44 @@ def fit_head_axes(sky_points: np.ndarray, sky_head: np.ndarray, sf_points: np.nd
     return tuple(float(x) for x in sc), tuple(float(x) for x in t), rms
 
 
+KD_K = 8               # nearest_surface: candidates taken from the k-d tree (more than any seam's copies of a vertex)
+KD_MIN = 2_000_000     # points x surface vertices above which the k-d tree is used (when scipy is installed)
+
+
+def _kd_tree(pts: np.ndarray):
+    """scipy's cKDTree of pts, or None without scipy."""
+    try:
+        from scipy.spatial import cKDTree
+    except Exception:                                          # noqa: BLE001 - numpy only
+        return None
+    return cKDTree(pts)
+
+
 def nearest_surface(points: np.ndarray, head_pts: np.ndarray, head_nrm: np.ndarray, chunk: int = 512):
     """(signed depth, distance, nearest index) of each point against a head surface given as vertices with outward
     normals: depth = (p - nearest) . normal (negative = inside)."""
     points = np.asarray(points, float)
     hp = np.asarray(head_pts, float)
     hh = (hp * hp).sum(1)
-    depth, dist, idx = np.empty(len(points)), np.empty(len(points)), np.empty(len(points), int)
+    depth, dist, idx = np.empty(len(points)), np.empty(len(points), float), np.empty(len(points), int)
+    tree = _kd_tree(hp) if len(points) * len(hp) > KD_MIN and len(hp) > KD_K else None
+    if tree is not None:
+        # 2026-11-30 (owner: outfit conversion too slow; a full distance matrix against the ~20k-vertex body per
+        # call): the KD_K nearest by the tree, then the same expanded distance as below and the lowest index among
+        # equals (seam copies share a position, not always a normal), so the same vertex is chosen
+        _d, cand = tree.query(points, k=KD_K)
+        cand = np.sort(np.asarray(cand, int).reshape(len(points), KD_K), axis=1)
+        for c in range(0, len(points), chunk):
+            p = points[c:c + chunk]
+            cc = cand[c:c + chunk]
+            d2 = (p * p).sum(1)[:, None] + hh[cc] - 2.0 * np.einsum("ij,ikj->ik", p, hp[cc])
+            k = np.argmin(d2, axis=1)
+            rows = np.arange(len(p))
+            j = cc[rows, k]
+            idx[c:c + chunk] = j
+            dist[c:c + chunk] = np.sqrt(np.maximum(d2[rows, k], 0.0))
+            depth[c:c + chunk] = np.einsum("ij,ij->i", p - hp[j], np.asarray(head_nrm, float)[j])
+        return depth, dist, idx
     for c in range(0, len(points), chunk):
         p = points[c:c + chunk]
         d2 = (p * p).sum(1)[:, None] + hh[None, :] - 2.0 * p @ hp.T

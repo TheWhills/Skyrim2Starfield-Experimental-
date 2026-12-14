@@ -65,7 +65,7 @@ class SkyrimSideTests(unittest.TestCase):
                 C.outfit_armor(p, "Nobody")
             with self.assertRaises(SystemExit) as cm:
                 C.outfit_armor(p, "Hadv")
-            self.assertIn("EditorIDs containing it: Hadvar", str(cm.exception))
+            self.assertIn("EditorIDs like it: Hadvar", str(cm.exception))
             h = C.outfit_armor(p, "Hadvar")
             self.assertEqual(h["armor"], [0x910, 0x911])                  # past the list's empty first entry
             self.assertEqual(h["skipped"], ["00000998 (not an armor or leveled list)"])     # reported
