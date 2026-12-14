@@ -1094,3 +1094,9 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
 * **With the wild-animal fields (2026-12-14, Riverwood road, 30 m away):** the dragon stayed on one spot for about 10 s (20 - 60 s
   before), then left it. The threat ring put it about 45 degrees right of the road, by the river, where it did not move again for
   about a minute; trees and a boulder hid it. No attack seen. **Unresolved:** one run, no clear view; repeat on open ground.
+* **Open plain by Whiterun, a new dragon 25 m away (2026-12-14, 17:30, night, god mode). Verified (one run):** it takes off
+  within a second or two, climbs, turns over the plain; it does not sink into the ground or flap there as before. Then it hangs in
+  the air: about 10 s on one spot, then on a second one, wings beating, facing the player, for the rest of the pictures (over
+  20 s in the first series, and still on one spot in the next). The threat ring shows it hostile. It never came down and no
+  attack was seen. **Unresolved:** why it hovers there. To check offline first: how Starfield's own flyers leave a hover and
+  attack (flight data, combat style, attack distance) against the dragon's records; it has no ranged attack yet (no fire breath).
