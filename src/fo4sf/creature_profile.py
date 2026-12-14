@@ -48,6 +48,8 @@ class Template:
     idle: str = "idle"               # the descriptor whose clip fills descriptors without one (--own-race)
     notes: str = ""
     graph_chain: Tuple[str, ...] = ()  # the race's graphs from NAM6 down, copied by --own-graph (graph_fork)
+    in_place: bool = False           # its clips never carry the body along (FlyerA: 37 of 38, only the power attack):
+                                     # the movement type moves the creature, so ours keep only their turns
     wrapper: str = ""                # a vanilla wrapping graph on the same root, cloned by --own-graph NAME=wrap(-copy)
 
 
@@ -103,7 +105,7 @@ TEMPLATES: Dict[str, Template] = {t.key: t for t in (
              "Actors\\FlyerA", 0x229011, body_level=4,
              # NAM6 Creature_Root -> SGNM Creature_Flying (beside Furniture) -> Creature_Flying_Walk and the shared
              # Creature_* action graphs, 2026-12-08
-             graph_chain=("Creature_Root", "Creature_Flying"),
+             graph_chain=("Creature_Root", "Creature_Flying"), in_place=True,
              notes="NPC borrowed from AudioTemplate_Creature_FlyerA_Bat (0x229011)"),
 )}
 

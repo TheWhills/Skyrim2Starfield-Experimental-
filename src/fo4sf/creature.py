@@ -134,6 +134,30 @@ def clip_locals(clip: dict, sk: Rig, cr: CreatureRig, unit: float = SKYRIM_M_PER
     return cr.fold(lt, lq, unit)
 
 
+def drop_stray_bones(shape, rig_names, com_source: str, most: float = 0.25):
+    """(shape, [bones dropped]): a SkyShape without the mesh bones its skeleton lacks, their share given to each
+    vertex's other bones (the horker: 2 of 1718 vertices lean 8 % on a "Horker" its skeleton does not have). A vertex
+    that leans on them by more than `most` is a real mismatch: ValueError."""
+    import dataclasses
+    have = {n.lower() for n in rig_names} | {com_source.lower()}
+    stray = {i for i, b in enumerate(shape.bones) if b.lower() not in have}
+    if not stray:
+        return shape, []
+    new = {old: k for k, old in enumerate(i for i in range(len(shape.bones)) if i not in stray)}
+    weights = []
+    for w in shape.weights:
+        lost = sum(x for b, x in w if b in stray)
+        keep = [(new[b], x) for b, x in w if b not in stray]
+        total = sum(x for _b, x in keep)
+        if lost > most or (lost > 0 and total <= 0):
+            names = sorted(shape.bones[b] for b, x in w if b in stray and x > 0)
+            raise ValueError(f"mesh bone {names[0]!r} is not in the rig and holds {lost:.0%} of a vertex")
+        weights.append([(b, x * (total + lost) / total) for b, x in keep] if lost > 0 else keep)
+    gone = [shape.bones[i] for i in sorted(stray)]
+    return dataclasses.replace(shape, bones=[b for i, b in enumerate(shape.bones) if i not in stray], weights=weights,
+                               joints={b: m for b, m in shape.joints.items() if b not in gone}), gone
+
+
 def bone_name_map(mesh_bones, rig_names, com_source: str) -> Dict[str, str]:
     """{mesh bone: rig bone}: the same name ignoring case (Skyrim's mesh says HEAD where its skeleton says Head), the
     COM source bone to COM. Raises on a mesh bone the rig lacks."""

@@ -78,6 +78,16 @@ class RigTests(unittest.TestCase):
         np.testing.assert_allclose(wt[:, 1:], wt_sk[:, 1:] * U, atol=1e-9)     # the root's motion rides on COM
 
     def test_bone_names_and_weights(self):
+        from fo4sf import gearfit
+        sh = gearfit.SkyShape(b"h", np.zeros((2, 3)), np.zeros((2, 3)), [], [], ["Pelvis", "Horker", "HEAD"],
+                              [[(0, 0.6), (1, 0.1), (2, 0.3)], [(2, 1.0)]], {"Horker": np.eye(4), "HEAD": np.eye(4)})
+        got, gone = C.drop_stray_bones(sh, ["COM", "Head"], "Pelvis")
+        self.assertEqual((got.bones, gone, list(got.joints)), (["Pelvis", "HEAD"], ["Horker"], ["HEAD"]))
+        np.testing.assert_allclose([x for _b, x in got.weights[0]], [2 / 3, 1 / 3])
+        self.assertEqual(got.weights[1], [(1, 1.0)])
+        self.assertIs(C.drop_stray_bones(got, ["COM", "Head"], "Pelvis")[0], got)
+        with self.assertRaises(ValueError):                                # a vertex that really hangs on it
+            C.drop_stray_bones(sh, ["COM", "Horker"], "Pelvis")
         m = C.bone_name_map(["Pelvis", "HEAD"], ["COM", "Spine", "Head"], "Pelvis")
         self.assertEqual(m, {"Pelvis": "COM", "HEAD": "Head"})
         with self.assertRaises(ValueError):

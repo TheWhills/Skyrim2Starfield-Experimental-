@@ -236,7 +236,9 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         conv = skyrimconvert.SkyrimConverter(sky, staging, texconv, cr_zip, prefix="s2s")
     parts, shader_rep, bind_rep = [], [], {}
     for s in shapes:
-        shape = gearfit.from_skyrim(s)
+        shape, stray = creature.drop_stray_bones(gearfit.from_skyrim(s), cr.names, com_src)
+        if stray:
+            rep["notes"].append(f"mesh bones the skeleton lacks, left out: {', '.join(stray)}")
         bind_rep.update(bind_vs_rig(shape, cr, com_src))
         material = None
         if conv is not None:
@@ -340,7 +342,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         clip = retarget.resample(skyrimhkx.decode_clip(sky._read(src_clip), sk_desc["bones"]))
         lt, lq = creature.clip_locals(clip, sk, cr)
         clip_stem = posixpath.basename(src_clip.replace("\\", "/"))[:-len(".hkx")].lower()
-        rt, rq = root_motion(motion.get(clip_stem), lt.shape[0], rootmotion)
+        rt, rq = root_motion(motion.get(clip_stem), lt.shape[0], rootmotion, in_place=t.in_place)
         moving = rt is not None and rootmotion.moves(rt, rq)
         if moving:
             lt[:, 0], lq[:, 0] = rt, rq
@@ -889,15 +891,17 @@ def motion_blocks(sky, folder: str, project: str, rep: dict, behaviors=None) -> 
     return animdata.clip_motion(proj, animdata.clip_generators(out))
 
 
-def root_motion(block, frames: int, rootmotion, fps: float = 30.0):
-    """(F, 3) metres / (F, 4) Root track of a motion block over a clip of `frames` at fps, or (None, None)."""
+def root_motion(block, frames: int, rootmotion, fps: float = 30.0, in_place: bool = False):
+    """(F, 3) metres / (F, 4) Root track of a motion block over a clip of `frames` at fps, or (None, None). in_place:
+    its turn only, no travel (a flyer's clips: the dragon's glide carried its body 29 m ahead of the actor and back)."""
     from fo4sf.retarget import SKYRIM_M_PER_UNIT
     if not block:
         return None, None
     m = rootmotion.from_annotations(rootmotion.motion_annotations(block), frames, fps)
     if m is None:
         return None, None
-    return rootmotion.root_track(m, SKYRIM_M_PER_UNIT)
+    t, q = rootmotion.root_track(m, SKYRIM_M_PER_UNIT)
+    return (t * 0.0 if in_place else t), q
 
 
 def gearfit_find_texconv(given):

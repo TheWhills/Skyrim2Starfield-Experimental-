@@ -1052,3 +1052,20 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   the owner's own view of the same installed files. From now on: plain `player.placeatme 1600081B`, after `tgm`.
 * AI 1 run started (owner: "Yes"): launched through MO2, `tgm` enabled, the owner spawning it near and watching. Result
   not in yet.
+* **Result (2026-12-14, owner):** "it would chase me like normal but was freezing periodically, and then would appear
+  somewhere differnt, at one point it looked like it flew up sligtly and froze and then appearwd somewhere else".
+  So it is not stuck. Whether the combat style changed anything (hover, orbit, distance) is not answered.
+
+## The periodic freeze and jump: the glide carried the body away (2026-12-14)
+* **Verified (offline, .af headers):** 37 of FlyerA's 38 clips end where they start; only the power attack travels
+  (19.8 m, Animation Driven). The movement type moves a flyer. All of the dragon's clips match but one: SoarForward
+  (Skyrim's MTForward_Glide) ended 29.26 m ahead after 1.33 s (about 22 m/s).
+* **Verified (Creature_Flying.agx):** in fast flight with bUseSoaring the graph alternates RunForward and SoarForward by
+  timers: SoarStart after 3 - 6 s, SoarStop after 2 - 5 s.
+* **Supported hypothesis:** each glide holds the wings still (the freeze) and pulls the body ahead of the actor, then
+  puts it back (the jump). The clip is from 2026-12-08, so this is older than the combat style. In game not yet tested.
+* **Fix (shared rule):** Template.in_place (flyera): a flyer's clips keep their turn and lose their travel. Rebuilt with
+  `--own-race --creature dragon` into C:\Modding\work\s2s\creatures_glide: against the installed mod only SoarForward.af
+  differs (and the plugin, which holds only the dragon there: do not install it). No animation table step.
+* What the in-game test asks: in a long chase, does it glide without jumping? If it still jumps, the next suspects are
+  the actor itself being moved (flight path) and the animation detail at a distance.

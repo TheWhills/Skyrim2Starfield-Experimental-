@@ -131,6 +131,12 @@ class BuildTests(unittest.TestCase):
         t, q = B.root_motion(turn, 26, rootmotion)
         self.assertAlmostEqual(rootmotion.yaw_degrees(q[-1]), 90.0, places=3)
         self.assertEqual(B.root_motion(None, 10, rootmotion), (None, None))
+        # a flyer's clip keeps its turn and loses its travel: the movement type moves it
+        both = dict(walk, rotations=turn["rotations"])
+        t, q = B.root_motion(both, 31, rootmotion, in_place=True)
+        self.assertFalse(np.any(t))
+        self.assertAlmostEqual(rootmotion.yaw_degrees(q[-1]), 90.0, places=3)
+        self.assertEqual([k for k, x in CP.TEMPLATES.items() if x.in_place], ["flyera"])
 
 
 class MainTests(unittest.TestCase):
