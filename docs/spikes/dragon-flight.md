@@ -1438,3 +1438,26 @@ fly state 2, allowed true, canfly false (expected: CanFlyHere reads only the wor
 **The dragon still never moved** (2565.03 / -806.19 / 116.65 on every line, graph speed 9.9 - 10). So either the
 cell data is not found in the planet world (the grid question agent I left open), or the max heights are not what
 holds a cruising flyer in place. Unresolved; the code path that moves a flying actor decides it.
+
+### What moves a cruising flyer (2026-12-15, headless Ghidra, agent J; owner: "yes")
+Command files / outputs: session scratch agentJ\q1-q17 / r1-r17 (names.py, race.py, movt.py, npc.py, flst.py).
+* **Verified:** entering a fly state (FUN_141944c20 -> FUN_1419470c0) switches the actor's movement controller
+  (actor+0x240) to the flight agent sets: with the race's Flies bit, sets holding "Path Follower Flight" (FUN_141ab7b70
+  / FUN_141ab7e60: controller+0x5c == 2 -> the full set with planner output, +0xc0 = 3; else a set with no handler,
+  +0xc0 = 0xb). The flight path follower's update FUN_142771e80 starts `if (path == 0) { out.speed = current speed;
+  return; }`: **with no path a cruising actor stands still and still reports its speed** - exactly what the log shows.
+* Paths: the procedures' path helper FUN_141a9d720 builds a PathingRequestFly whenever the fly state is not 0 / 5;
+  PathBuilderFlyPath (FUN_140ea9eb0) needs only the actor (height-smoothed in high process, else straight) and reads
+  **no MHDT and no navmesh**. The fDetachedFlightPathing* ini settings belong to the virtual path follower: not it.
+* **Movement type is not it (verified):** our race's movement subrecords equal FlyerARace's (FlyerA_Default_MT, SPED
+  6.0 / 9.9 / 10 / 14, which is the logged Speed); Starfield has no fly MOVT (43 MOVT records).
+* Max heights matter for combat hover / orbit points only (FUN_140bc2400 via FUN_141d319d0 / FUN_141d30880 builds
+  candidates from cells with a CELL MHDT); whether an overlay cell's stored grid is in the planet frame stays
+  unresolved (if not, every candidate is ~2.4 km off).
+* Out of combat the dragon runs DefaultMasterPackageList_Creature (sandbox / wander): either it never asks for a path
+  while flying, or a path exists and the no-handler set is active. Skyrim's dragon NPCs (EncDragon01Fire etc.) carry
+  no packages at all (checked by Claude): Skyrim's engine flies them itself.
+* **Test built:** the probe now asks the creature, 6 s in, to PathToReference the player (Actor.psc:490; the same path
+  request) and logs the result and position. Moves -> the movement works and the dragon needs flying AI (Skyrim's
+  default flight behaviour or Travel / Orbit / Hover procedures); does not move -> the controller side (read
+  actor+0x240 +0xc0 / +0x5c with a tiny DLL).

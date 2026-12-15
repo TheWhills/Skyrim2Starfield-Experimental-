@@ -65,6 +65,7 @@ Event OnInit()
 	t0 = Utility.GetCurrentRealTime()
 	Log("init " + self)
 	StartTimer(0.25, 1)
+	StartTimer(6.0, 2)
 EndEvent
 
 Event OnLoad()
@@ -79,6 +80,14 @@ EndEvent
 
 Event OnTimer(int aiTimerID)
 	Actor p = Game.GetPlayer()
+	if aiTimerID == 2
+		; 6 s in: ask the creature to move to the player itself (the same path request its AI would make), so a creature
+		; that stands still shows whether it cannot move or is never asked to (docs/spikes/dragon-flight.md, agent J)
+		Log("path to player: start, fly state " + GetFlyingState())
+		int r = PathToReference(p, 1.0, 1.0, 10.0)
+		Log("path to player: result " + r + " at " + GetPositionX() + " " + GetPositionY() + " " + GetPositionZ() + " dist " + GetDistance(p))
+		return
+	endif
 	ticks += 1
 	Log("pos " + GetPositionX() + " " + GetPositionY() + " " + GetPositionZ() + " dist " + GetDistance(p) + " up " + (GetPositionZ() - p.GetPositionZ()) + " fly " + IsFlying() + " combat " + GetCombatState() + " target " + GetCombatTarget() + " 3D " + Is3DLoaded() + " speed " + GetAnimationVariableFloat("Speed") + " fstate " + GetFlyingState() + " allowed " + IsAllowedToFly() + " canfly " + CanFlyHere())
 	if ticks % 40 == 0
