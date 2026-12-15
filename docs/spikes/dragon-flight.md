@@ -1296,3 +1296,20 @@ Starfiled 44 / Starfield.exe.1 (1.16.244); command files and outputs in the sess
   take-off / land actions (AACT ActionTakeOff / ActionLand ... exist in Starfield.esm; which default-object slots
   +0x2b8 / +0x2c0 hold unresolved). No script; SetAllowFlying(true) adds nothing (already set). Fallback only: an SFSE
   call to FUN_141944c20.
+
+### Stage A: Skyrim's flight-state events on the dragon's clips (2026-12-15, owner: "yes")
+* **How Skyrim's graph sends them (verified, DragonBehavior.hkx via skyrimbehavior.read):** as state **enter notify
+  events**: ST_Flight FlightCruising (32 clips), ST_Hover FlightHovering (21), the nine ST_TakeOff_* FlightTakeOff,
+  ST_Land FlightLanding (52), the touch-downs FlightLanded, ST_Perch FlightPerching (25), ST_Flight_Kill_Grab
+  FlightAction (7); FlightLandEnd comes from clip triggers, FlightCrashLandStart from transitions.
+* **Starfield graphs have no state enter events (verified, 347 vanilla .agx):** their event senders are clip events
+  (descriptor `<events>`, read through AnimationOffsets), `Send Event On End`, NT_TIMER_EVENT and NT_EVENT_CONTROLLER
+  (catch one event, send another). So the rule puts a state's announcement on its clips at frame 0.
+* **Rule (creature_auto.state_entry_events, creature_build.with_flight_event):** every clip a Skyrim state plays gets
+  that state's flight-state event (FLIGHT_STATE_EVENTS, the ones Starfield's handlers act on), the innermost
+  announcing state wins, a clip announced as two states is left out (none in DragonBehavior: 131 clips, 0 clashes).
+  The dragon's clips: MTIdle_Hover FlightHovering; MTForward_Glide, MTFastForward_Flap, MTAscend_Climb,
+  MTDescend_Dive, MTBank* FlightCruising. Additive slots, death fall-overs and the breath layer get none.
+  animtables.retarget_set(timed_events=...) gives an added clip carrying one its AnimationOffsets line.
+* Next: build (auto8), check the descriptors and tables, install with the owner's OK, probe run with the race's
+  Flies flag (probe override) and the flight state logged.
