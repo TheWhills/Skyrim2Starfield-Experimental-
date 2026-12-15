@@ -19,5 +19,54 @@
     "d2b119c0a66bca693f946ffe18eba8c91ba58614a596ab2ba5944be12bccd6db"
    ]
   }
+ },
+ {
+  "date": "2026-12-14",
+  "why": "Bleak Falls (claude/bleak-falls): skyrimconvert passes the model's name to the stair code (stair-named models' slope ramps, checked per model by the stair key); lightmodel's light rays (cell lighting; SKYRIM_GAMMA and physical_env_scale, all the converter reads, unchanged)",
+  "changed": {
+   "src/fo4sf/skyrimconvert.py": [
+    "00a99db669bd482f0c7f6b0e652ffcc40c8bbbf2883a67867d2fed7b3ec073db",
+    "b55a42aee3c5a7330f89f75eac472e0af6e812462f1451449873203b9592029e"
+   ],
+   "src/fo4sf/lightmodel.py": [
+    "5afbbf3aa1a833dd8f8aabc46b891b605cf17c6aed6750f32c35f94230cf97af",
+    "9304dced613966e7dd7a050480eb4e19650e93f7570b9384f7d1d7811fa4285c"
+   ]
+  }
+ },
+ {
+  "date": "2026-12-14",
+  "why": "Bleak Falls (claude/bleak-falls): skyrimconvert passes the model's name to the stair code (stair-named models' slope ramps, checked per model by the stair key); lightmodel's light rays (cell lighting; SKYRIM_GAMMA and physical_env_scale, all the converter reads, unchanged); from before 2026-12-10: that migration and this one together",
+  "dropped": [
+   "src/fo4sf/stairramp.py"
+  ],
+  "changed": {
+   "src/fo4sf/checkpoints.py": [
+    "59ad2d1f67747899d05cddf800fdd5b39341ca5065f8912dbb90aaf536570e0a",
+    "44943682af3370c33b8525250a572ddef7b4a32895197449d6864cf11e90ceb5"
+   ],
+   "src/fo4sf/skyrimconvert.py": [
+    "f0cc73fa5b9ad767ecc4116b436429d3d7c608be064c4ad0df0d6eedeac8fde2",
+    "b55a42aee3c5a7330f89f75eac472e0af6e812462f1451449873203b9592029e"
+   ],
+   "make_skyrim_objects convert": [
+    "376085f1976e82fa2f0a46d1c9f5b6fe830fc6a5190eea1e447c543c27b60279",
+    "d2b119c0a66bca693f946ffe18eba8c91ba58614a596ab2ba5944be12bccd6db"
+   ],
+   "src/fo4sf/lightmodel.py": [
+    "5afbbf3aa1a833dd8f8aabc46b891b605cf17c6aed6750f32c35f94230cf97af",
+    "9304dced613966e7dd7a050480eb4e19650e93f7570b9384f7d1d7811fa4285c"
+   ]
+  }
+ },
+ {
+  "date": "2026-12-14",
+  "why": "the Bleak Falls build made before skyrimconvert.py got Git's line endings back (same code)",
+  "changed": {
+   "src/fo4sf/skyrimconvert.py": [
+    "76c861892588adf9a8107ed90b5bd1f3c5897902dd41ac1c81eb756231101760",
+    "b55a42aee3c5a7330f89f75eac472e0af6e812462f1451449873203b9592029e"
+   ]
+  }
  }
 ]
