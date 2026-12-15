@@ -747,6 +747,21 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
     return out
 
 
+def mark_auto_doors(exports: list, auto_bases: set, plugin: str = "Skyrim.esm") -> int:
+    """Mark the batch's walk-in load doors (a DOOR base with the Automatic flag, Source.auto_door_bases: Skyrim's
+    AutoLoadDoor01, an invisible marker that loads when walked into) "auto_door": True; PluginSpike places Starfield's
+    own walk-in door there (2026-12-14, Bleak Falls' back exit: as a plain door with the invisible marker it could
+    neither be walked into nor pressed). Returns how many."""
+    keys = {skyrimrefs.formkey(fid, plugin) for fid in auto_bases}
+    n = 0
+    for e in exports:
+        for r in e["refs"]:
+            if r.get("type") == "Door" and r.get("base_formkey") in keys:
+                r["auto_door"] = True
+                n += 1
+    return n
+
+
 def is_gate(r) -> bool:
     """A reference that shuts a way and that Skyrim opens by script: an activator with a door's, gate's or portcullis's
     model (portcullises, the claw door's parts, rotating and secret doors; docs/interior/skyrim-interiors.md "Gates").
@@ -778,6 +793,8 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
                 refs[-1]["obstacle"] = True
             if is_gate(r):
                 refs[-1]["gate"] = True
+            if r.get("auto_door"):
+                refs[-1]["auto_door"] = True
     arr = export.get("arrival")
     if arr and not any(r["base_editor_id"] == COC_MARKER for r in refs):
         z_up = [arr["pos"][0], arr["pos"][1], arr["pos"][2] + 10.0]     # 10 units up: spawn above the floor, not in it

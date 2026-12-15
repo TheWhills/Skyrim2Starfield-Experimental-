@@ -502,6 +502,9 @@ def cmd_batch(a):
             sys.exit("no interior cell matches (--cells / --find / --connected-from / --from-world)")
         ov = load_overlay(a)
         exports = overlaid([src.export(n) for n in picked], ov, src.lights)
+        n_auto = skyriminterior.mark_auto_doors(exports, src.auto_door_bases(), src.plugin_name)
+        if n_auto:
+            print(f"walk-in load doors: {n_auto} (Starfield's walk-in door in their place)")
         ext_doors = (skyriminterior.exterior_doors(src, exports, getattr(a, "from_world", "") or "")
                      if a.exterior else [])
         skyrim_grade = skyrim_grading(exports, src.image_spaces(),

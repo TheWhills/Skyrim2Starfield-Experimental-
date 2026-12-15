@@ -623,6 +623,11 @@ string WriteNavmeshes(Cell cell, string cellName, JsonElement root, Dictionary<s
 // The teleport itself is set after every cell is placed (the destination may come later), as XTEL: destination door,
 // position / 70, rotation, flags. Mutagen's Starfield TeleportDestination as in its Skyrim one; unverified until built.
 var loadDoorBases = new Dictionary<string, FormKey>(StringComparer.OrdinalIgnoreCase);
+// Starfield's walk-in load door for caves (DOOR AutoloadDoor_Cave, verified in Starfield.esm: FNAM 02 Automatic, model
+// autoloadmarker01.nif as Skyrim's AutoLoadDoor01; its 92 vanilla references carry only XTEL / XNDP / DATA / XSCL).
+// Skyrim's walk-in doors become it on both sides: outside (EXTERIOR_DOORS "auto") and inside ("auto_door", 2026-12-14)
+var autoloadDoorCave = new FormKey(sfEsm, 0x24F9CE);
+int autoDoors = 0;
 FormKey LoadDoorBase(string source, FormKey fallback)
 {
     if (loadDoorBases.TryGetValue(source, out var have)) return have;
@@ -2007,7 +2012,12 @@ foreach (var cellPath in cellPaths)
                 Console.WriteLine($"gate left out: {r.GetProperty("base_editor_id").GetString()} {src}");
                 continue;
             }
-            if (tele) bas = (LoadDoorBase(srcModel, bas.key), bas.offset);
+            if (tele && r.TryGetProperty("auto_door", out var adj) && adj.ValueKind == JsonValueKind.True)
+            {
+                bas = (autoloadDoorCave, new P3Float(0, 0, 0));          // the marker itself: no model offset
+                autoDoors++;
+            }
+            else if (tele) bas = (LoadDoorBase(srcModel, bas.key), bas.offset);
             // a Skyrim container (CONTAINERS): our CONT of the same model in place of the static
             JsonElement contRef = default;
             var isCont = !tele && contRefs.TryGetValue(src, out contRef)
@@ -2179,9 +2189,6 @@ if (extDir != null)
 P3Float ExtPos(JsonElement p) => new(p[0].GetSingle() / UnitsPerMetre - extOx, p[1].GetSingle() / UnitsPerMetre - extOy,
                                      p[2].GetSingle() / UnitsPerMetre + extOz);
 int extIn = 0, extInLost = 0, extInClosed = 0, extInAuto = 0;
-// Starfield's walk-in load door for caves (DOOR AutoloadDoor_Cave, verified in Starfield.esm: FNAM 02 Automatic, model
-// autoloadmarker01.nif as Skyrim's AutoLoadDoor01; its 92 vanilla references carry only XTEL / XNDP / DATA / XSCL)
-var autoloadDoorCave = new FormKey(sfEsm, 0x24F9CE);
 if (extDir != null && (extDoorsPath != null || extNavPath != null))
 {
     // their masters' styles (Mutagen needs them to read a plugin with masters; as dotnet/ReferenceLinks/PluginReader.cs):
@@ -2706,7 +2713,8 @@ if (teleOut + teleOutLost > 0)
     Console.WriteLine($"doors out to the exterior: {teleOut} linked, {teleOutLost} not (" +
                       (extDir == null ? "no EXTERIOR_DIR / EXTERIOR_DOORS" : "its exterior door was not made a load door") + ")");
 if (pendingTeleports.Count > 0)
-    Console.WriteLine($"load doors: {teleLinked} linked, {teleLost} lost (destination door not placed); {loadDoorBases.Count} door models");
+    Console.WriteLine($"load doors: {teleLinked} linked, {teleLost} lost (destination door not placed); {loadDoorBases.Count} door models" +
+                      (autoDoors > 0 ? $"; {autoDoors} walk-in (Starfield's AutoloadDoor_Cave)" : ""));
 
 // ---- door test cell (FO4PORT_DOORTEST=<door editor id>) ------------------------------------------------------------------
 // One 8x8 m vanilla platform, the converted door at the origin (facing +X like an FO4 door with no rotation), the vanilla

@@ -159,6 +159,20 @@ class InteriorTests(unittest.TestCase):
         self.assertEqual({x["base_editor_id"]: x.get("gate") for x in cell["refs"]},
                          {"NorPortcullis": True, "NorLever01": None})
 
+    def test_walk_in_doors(self):
+        """2026-12-14 (Bleak Falls' back exit): a door whose base is a walk-in (Automatic) door is marked, so the build
+        places Starfield's walk-in door; other load doors and other types are not."""
+        tele = {"door": "02893F:Skyrim.esm", "cell": "exterior", "pos": [0, 0, 0], "rot": [0, 0, 0], "flags": 0}
+        def ref(fk, typ, base):
+            return {"formkey": fk, "type": typ, "base_editor_id": "B" + fk[:6], "base_formkey": base, "model": "m.nif",
+                    "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": 1.0, "disabled": 0, "teleport": tele}
+        exp = {"cell": "Barrow02", "refs": [ref("031898:Skyrim.esm", "Door", "031897:Skyrim.esm"),
+                                            ref("037B0C:Skyrim.esm", "Door", "03C30A:Skyrim.esm"),
+                                            ref("000001:Skyrim.esm", "Static", "031897:Skyrim.esm")]}
+        self.assertEqual(skyriminterior.mark_auto_doors([exp], {0x031897}), 1)
+        cell = skyriminterior.plugin_cell(exp, exp["refs"])
+        self.assertEqual([x.get("auto_door") for x in cell["refs"]], [True, None, None])
+
     def test_list(self):
         cells = {c["edid"]: c for c in skyriminterior.list_interiors(self.esm)}
         self.assertEqual(sorted(cells), ["EmptyRoom", "SleepingGiantInn", "TestHouse"])

@@ -603,6 +603,14 @@ items or spinning parts; those read Tamriel). Decision in docs/ai/decisions.md (
   of Whiterun's 1,034 interior models (rugs, banners, castle wall trims). Starfield's own mesh decals use the
   1LayerStandardDecal shader model (IsDecal); not used here (unmeasured in our pipeline).
 
+## Walk-in exits (2026-12-14, Bleak Falls)
+
+Skyrim's walk-in load doors (AutoLoadDoor01: a DOOR with FNAM's Automatic flag and the invisible AutoLoadMarker01.nif)
+load when the player walks into them; caves and barrow back exits use them. Both halves now become Starfield's own
+walk-in door, AutoloadDoor_Cave (Starfield.esm 24F9CE, FNAM 02, the same marker model): the outside one since
+2026-12-08 (EXTERIOR_DOORS "auto"), the inside one from the batch's "auto_door" mark. Before, the inside half was a
+plain door with the invisible marker: Bleak Falls' back exit could not be used (owner, 2026-12-14).
+
 ## Gates (2026-12-14, Bleak Falls)
 
 Skyrim's gates are activators a lever or pull chain opens by script (portcullises, the claw door's five parts, rotating

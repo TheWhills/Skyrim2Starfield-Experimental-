@@ -129,6 +129,58 @@ class RampTests(unittest.TestCase):
         two = stairs(n=2)                                                         # two steps: not a flight
         self.assertEqual(S.stair_ramps(two.P, two.T)[2], [])
 
+    def test_two_tall_steps_and_a_platform_edge(self):
+        """Bleak Falls' log stairs (NorPlatWallStair01): two 0.34 m steps and the edge of the platform, whose posts at
+        both ends make it one wide region centred behind the steps; no floor in the model."""
+        m = Mesh()
+        m.box(0.0, 0.0, 0.0, 2.7, 0.42, 0.23)                              # log 1
+        m.box(0.0, 0.44, 0.23, 2.7, 0.74, 0.57)                            # log 2
+        m.box(0.3, 0.84, 0.57, 2.4, 0.92, 0.91)                            # the platform's edge
+        m.box(-0.5, 0.40, 0.0, -0.05, 0.92, 0.91)                          # posts beside both ends, flush with it
+        m.box(2.75, 0.40, 0.0, 3.2, 0.92, 0.91)
+        m.quad((-0.5, 0.92, 0.91), (3.2, 0.92, 0.91), (3.2, 0.95, 0.91), (-0.5, 0.95, 0.91))   # joins them
+        pts, tris, rep = S.stair_ramps(m.P, m.T)
+        self.assertEqual(len(rep), 1)
+        self.assertEqual(rep[0]["steps"], 2)
+        self.assertEqual((rep[0]["from_z_m"], rep[0]["to_z_m"]), (0.23, 0.91))
+        self.assertLessEqual(rep[0]["slope_deg"], S.MAX_SLOPE)
+        self.assertAlmostEqual(z_at(pts, tris, 1.35, 0.84 - 1e-4), 0.91, places=2)    # up to the platform's edge
+        self.assertEqual(max(p[1] for p in pts), 0.84)
+        self.assertLessEqual(tread_above_ramp(m, pts, tris), 0.001)
+
+    def test_two_low_steps_and_a_landing_stay_as_they_are(self):
+        # Starfield climbs 0.2 m rises unaided (its helper-less flights); only taller two-step pieces get a ramp
+        self.assertEqual(S.stair_ramps(*(lambda m: (m.P, m.T))(stairs(n=2, rise=0.2)))[2], [])
+        tall = stairs(n=2, rise=0.34, run=0.4)
+        self.assertEqual([r["steps"] for r in S.stair_ramps(tall.P, tall.T)[2]], [2])
+        bare = stairs(n=2, rise=0.34, run=0.4, landing=False)                 # no landing: two steps are no flight
+        self.assertEqual(S.stair_ramps(bare.P, bare.T)[2], [])
+
+    def test_a_shelf_over_a_shelf_is_no_landing(self):
+        """Solitude's smdcwalshelf01: a low trim, a board 0.34 m up and another board right above it."""
+        m = Mesh()
+        m.box(0.0, 0.0, 0.0, 3.0, 0.11, 0.115)
+        m.box(0.0, 0.11, 0.0, 3.0, 0.6, 0.458)
+        m.box(0.0, 0.11, 0.8, 3.0, 0.6, 0.855)
+        self.assertEqual(S.stair_ramps(m.P, m.T)[2], [])
+
+    def test_broken_flight_in_slices(self):
+        """Steps missing their left or right part in turn (Bleak Falls' hall stairs): slices across the usual width,
+        each through the steps that reach into it, nowhere under a tread."""
+        m = Mesh()
+        for k in range(6):
+            x0, x1 = (0.0, 4.0) if k % 3 == 0 else (0.0, 3.0) if k % 3 == 1 else (1.0, 4.0)
+            m.box(x0, k * 0.4, 0.0, x1, (k + 1) * 0.4, (k + 1) * 0.3)
+        pts, tris, rep = S.stair_ramps(m.P, m.T)
+        self.assertEqual(len(rep), 1)
+        self.assertEqual(rep[0]["slices"], 4)
+        self.assertAlmostEqual(rep[0]["width_m"], 4.0)
+        self.assertLessEqual(rep[0]["slope_deg"], S.MAX_SLOPE)
+        self.assertLessEqual(tread_above_ramp(m, pts, tris), 0.001)
+        for x in (2.0, 3.8):                                              # up to the top step (right part only)
+            self.assertAlmostEqual(z_at(pts, tris, x, 2.0 - 1e-4), 1.8, places=2)
+        self.assertAlmostEqual(z_at(pts, tris, 0.2, 1.6 - 1e-4), 1.5, places=2)   # the left slice: the last left step
+
     def test_two_flights(self):
         a = stairs(n=4)
         b = stairs(n=5, rise=0.18, run=0.32).rotated(90, 20.0, 0.0)
