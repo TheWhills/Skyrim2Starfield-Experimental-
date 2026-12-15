@@ -502,7 +502,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         tc["clips"].append(p.breath["tag"])
     modes = getattr(a, "own_graph_modes", None) or {}
     if p.rig_graph and a.own_race and p.name not in modes:
-        rig_graph(p, sf_read, put, rep)
+        rig_graph(p, sf_read, put, rep, flight_trees(p, a.skyrim_data) if p.rig_graph.get("states") else None)
     if p.name in modes:
         own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None, modes[p.name],
                    getattr(a, "embed_tag", None) or EMBED_TEST_TAG)
@@ -680,7 +680,35 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
             graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height,
             bound=reps[p.name].get("bound_m"), wild=wild.get(p.name), ranged=ranged.get(p.name)))
-    return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
+    idles = idle_records(profiles, starfield_data, skyrim_data, reps)
+    return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm), extra=idles)
+
+
+def idle_records(profiles, starfield_data: str, skyrim_data: str, reps: dict) -> list:
+    """IDLE records for the creatures whose graph switches flight states (rig_graph, rep["flight_idles"]): Skyrim's
+    flight idle trees (flight_trees) as Starfield IDLEs under the same actions, naming the graph the race plays, only
+    the idles whose events that graph handles, objects IDLE_OBJECTS + form_slot * IDLES_PER_CREATURE upwards; the
+    record header is a vanilla IDLE's. Starfield.esm has no IDLE under the flight actions (docs/spikes/
+    dragon-flight.md, "Why it hovers forever")."""
+    from fo4sf import flight_idles, sfplugin
+    want = [p for p in profiles if reps.get(p.name, {}).get("flight_idles")]
+    if not want:
+        return []
+    header = next(h for _t, h, _s, _f in sfplugin.records(os.path.join(starfield_data, "Starfield.esm"), [b"IDLE"]))
+    out = []
+    for p in want:
+        fi = reps[p.name]["flight_idles"]
+        handled = [e for v in fi["events"].values() for e in v]
+        recs, notes = flight_idles.records(flight_trees(p, skyrim_data), handled, fi["graph"], header,
+                                           sfplugin.new_form_id(CP.IDLE_OBJECTS + p.form_slot * CP.IDLES_PER_CREATURE),
+                                           p.edid_prefix + "_")
+        if len(recs) > CP.IDLES_PER_CREATURE:
+            raise ValueError(f"{p.name}: {len(recs)} flight idles, room for {CP.IDLES_PER_CREATURE}")
+        fi["records"] = {sfplugin.edid(r[2]): f"{r[3]:08X}" for r in recs}
+        if notes:
+            reps[p.name].setdefault("notes", []).extend(notes)
+        out += recs
+    return out
 
 
 def ranged_entries(profiles, starfield_data: str, reps: dict = None) -> dict:
@@ -720,12 +748,30 @@ def ranged_entries(profiles, starfield_data: str, reps: dict = None) -> dict:
     return out
 
 
-def rig_graph(p: CP.Profile, sf_read, put, rep: dict):
+_IDLE_TREES = {}
+
+
+def flight_trees(p: CP.Profile, skyrim_data: str) -> list:
+    """Skyrim's flight idle trees of the creature (flight_idles.read_trees, the ones filed under a graph in its Skyrim
+    actor folder: the model's meshes\\actors\\<folder>\\), Skyrim.esm read once."""
+    from fo4sf import flight_idles, sfplugin
+    esm = os.path.join(skyrim_data, "Skyrim.esm")
+    if esm not in _IDLE_TREES:
+        _IDLE_TREES[esm] = flight_idles.read_trees(sfplugin.records(esm, [b"IDLE"]))
+    parts = p.skyrim.get("model", "").replace("/", "\\").lower().split("\\")
+    if parts and parts[0] == "meshes":
+        parts = parts[1:]
+    return flight_idles.for_folder(_IDLE_TREES[esm], "\\".join(parts[:2])) if len(parts) > 2 else []
+
+
+def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None):
     """The profile's branch behind the template graph's rig switch (dragon-flight spike, steps 1 - 3): the vanilla
     graph (p.rig_graph["graph"]) with one more rig input, the race's animation folder (Actors\\S2S\\<Name>\\Animations,
     as DNAM / SAPT write it), linked to a graph ref naming our copy, and the copy itself, renamed in its header, its
     forward clips replaced by Skyrim's bank / pitch blends (flight_graph). The race keeps the vanilla graphs; every
-    other creature on the vanilla graph keeps its branch. In game the dragon played the copy (supported, step 2)."""
+    other creature on the vanilla graph keeps its branch. In game the dragon played the copy (supported, step 2).
+    spec["states"]: the copy switches hover and flight by the events of Skyrim's flight idles (trees, flight_trees),
+    which plugin_entries writes as IDLE records naming the vanilla graph (rep["flight_idles"])."""
     from fo4sf import flight_graph, graph_fork
     spec = p.rig_graph
     graph = spec["graph"]
@@ -734,8 +780,14 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict):
     rig_name = p.plugin_folder + "\\Animations"
     parent, ref_index = graph_fork.add_rig_input(vanilla, rig_name, child,
                                                  str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{graph}/{child}")))
-    if spec.get("flight") or spec.get("blends"):
-        data, counts = flight_graph.flight_graph(vanilla, child, spec)
+    events = None
+    if spec.get("states"):
+        from fo4sf import flight_idles
+        events = flight_idles.state_events(trees or [])
+        rep["flight_idles"] = {"graph": f"AnimTextData\\Tables\\Graphs\\{graph}.agx", "events": events,
+                               "trees": [t.edid for t in trees or []]}
+    if spec.get("flight") or spec.get("blends") or spec.get("states"):
+        data, counts = flight_graph.flight_graph(vanilla, child, spec, events)
     else:
         data, counts = graph_fork.self_named(vanilla, child), {}
     put(graph_fork.GRAPH_DIR + graph.lower() + ".agx", parent)

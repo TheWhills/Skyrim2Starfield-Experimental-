@@ -35,3 +35,7 @@ bin/
 obj/
 .vs/
 scripts/game/cycle_pid.txt
+
+# xmake build output of the SFSE plugins (native/combat/sfse)
+native/combat/sfse/build/
+native/combat/sfse/.xmake/

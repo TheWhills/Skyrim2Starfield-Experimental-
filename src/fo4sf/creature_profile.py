@@ -24,6 +24,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 RECORDS_PER_CREATURE = 4            # race, skin, skin addon, NPC (creature_race.build_plugin)
 STYLE_OBJECTS = 0x400               # a creature's own combat style is object STYLE_OBJECTS + form_slot, past the slots
+IDLE_OBJECTS = 0x800                # its flight idles (Skyrim's idle trees): IDLE_OBJECTS + form_slot * IDLES_PER_CREATURE ...
+IDLES_PER_CREATURE = 0x40
 # NPC_ AIDT bytes (7 in Starfield): supported hypothesis, the FO4 order read against Starfield.esm (2026-11-30):
 # Traits_Critter_Trilobite 00 00 32 03 00 01 00 (unaggressive), a PCM predator 01 04 32 03 00 01 00 (aggressive,
 # foolhardy), aggro turrets 02 .. (very aggressive); energy 0x32 = 50 and morality 3 everywhere.
@@ -353,6 +355,12 @@ def from_dict(d: Dict) -> Profile:
         for tag, bl in (rig_graph.get("blends") or {}).items():
             if not isinstance(bl, dict) or not bl.get("blend") or not bl.get("tags"):
                 raise ValueError(f"{d.get('name')}: rig_graph blend {tag} is not {{\"blend\": path, \"tags\": [...]}}")
+        st = rig_graph.get("states")
+        if st is not None and (not isinstance(st, dict) or not st.get("switch") or not st.get("inputs")
+                               or st.get("default") not in st["inputs"]
+                               or set(st["inputs"].values()) - {"hover", "flight"}):
+            raise ValueError(f"{d.get('name')}: rig_graph states is not {{\"switch\": path, \"default\": input, "
+                             "\"inputs\": {input: hover / flight}}")
         played = [t for sets in (rig_graph.get("flight") or {}).values() for s in sets for t in s]
         played += [t for bl in (rig_graph.get("blends") or {}).values() for t in bl["tags"]]
         unknown = sorted({t for t in played if t.lower() not in known})

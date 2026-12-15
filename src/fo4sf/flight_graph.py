@@ -206,7 +206,38 @@ def blend_tree(anim: str, blend: str, tags: Sequence[str], name: str, seed: str,
     return G.embed_blend_tree(name, inner, next(gid), nl)
 
 
-def flight_graph(vanilla: bytes, new_stem: str, spec: Dict) -> Tuple[bytes, Dict[str, int]]:
+def blend_inputs(blend: str) -> List[Tuple[str, int]]:
+    """[(input name, linked node index)] of a node's inputs, in order (one link each)."""
+    out = []
+    for m in re.finditer(r"<input>(.*?)</input>", blend, re.S):
+        name = re.search(r"<name>(.*?)</name>", m.group(1), re.S)
+        link = re.search(r"<node>(\d+)</node>", m.group(1))
+        if name is None or link is None:
+            raise ValueError("an input without a name or a link")
+        out.append((name.group(1), int(link.group(1))))
+    return out
+
+
+def state_switch(blend: str, events: Dict[str, Sequence[str]], default: str, guid: str, nl: str = "\n") -> str:
+    """An event switch (graph_fork.event_switch) in place of a blend that picks a state by a variable: the same inputs
+    linked to the same nodes, each picked by its events ({input name: [events]}), `default` active at start, the
+    blend's own Max Blend Time. Skyrim's dragon switches flight and hover by the events its idles send
+    (flight_idles); Creature_Flying's Pathing picks them by Speed, so the hover idle announcing FlightHovering kept
+    the dragon hovering with nothing to end it (2026-12-15)."""
+    ins = blend_inputs(blend)
+    names = [n for n, _k in ins]
+    if default not in names or set(events) - set(names):
+        raise ValueError(f"inputs {names}: default {default!r} / events for {sorted(events)}")
+    empty = [n for n in names if not events.get(n)]
+    if empty:
+        raise ValueError(f"no events select {empty}")
+    t = re.search(r"Max Blend Time</value> </prop>\s*<prop> <type>\d</type> <value>([^<]*)</value>", blend)
+    return G.event_switch("S2S_FlightStates", [(n, k, n == default, ",".join(events[n])) for n, k in ins], guid, nl,
+                          blend=t.group(1) if t else "0")
+
+
+def flight_graph(vanilla: bytes, new_stem: str, spec: Dict, state_events: Dict[str, Sequence[str]] = None
+                 ) -> Tuple[bytes, Dict[str, int]]:
     """(our graph, {tag: animation nodes replaced}): vanilla renamed to new_stem (graph_fork.self_named), then
     * each forward clip named in spec["flight"] ({tag: [[right, centre, left] per pitch input]}) replaced by its
       bank_pitch_tree, the bank and pitch blends copied from the vanilla nodes at spec["bank_blend"] and
@@ -217,7 +248,10 @@ def flight_graph(vanilla: bytes, new_stem: str, spec: Dict) -> Tuple[bytes, Dict
       paths of the vanilla PitchDown / PitchUp clips, their blend and the merge that adds it) is put over its tree;
     * the vanilla pitch blend itself kept on its middle input (spec["middle_only"]): beyond 62 degrees up or 77 down it
       leaves the trees for the walk, so a steep climb never showed the climb clip;
-    * each clip named in spec["blends"] ({tag: {"blend": node path, "tags": [...]}}) replaced by its blend_tree.
+    * each clip named in spec["blends"] ({tag: {"blend": node path, "tags": [...]}}) replaced by its blend_tree;
+    * spec["states"] ({"switch": node path, "default": input, "inputs": {input name: state}}): the node there (the
+      blend picking hover or flight by Speed) becomes a state_switch, each input picked by state_events[state] (the
+      events of Skyrim's idles asking for that state, flight_idles.state_events).
     The flight trees are made first; a tag may be replaced once (a key of both is refused), so a tree's own centre
     clip (RunForward in its flap tree, Idle in the hover-turn tree) is not replaced again. Raises ValueError when a
     tag is found nowhere."""
@@ -267,6 +301,12 @@ def flight_graph(vanilla: bytes, new_stem: str, spec: Dict) -> Tuple[bytes, Dict
         data = edit_at(data, path, lambda _n, tree=tree: tree)
     if walk:
         counts["walk_refs"] = len(walk)
+    st = spec.get("states")
+    if st:
+        ev = {name: list((state_events or {}).get(state) or ()) for name, state in st["inputs"].items()}
+        data = edit_at(data, st["switch"], lambda n: state_switch(
+            n, ev, st["default"], str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{new_stem}/states")), nl))
+        counts["states"] = sum(len(v) for v in ev.values())
     return data, counts
 
 

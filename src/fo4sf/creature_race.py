@@ -14,7 +14,7 @@ ARMA RNAM, NPC RNAM / WNAM): every 4-byte field holding one of the vanilla FormI
 Starfield.esm is localized and this plugin is not: FULL becomes text, DESC is dropped (sfplugin).
 """
 import struct
-from typing import Dict, List, Tuple
+from typing import Sequence, Dict, List, Tuple
 
 from . import sfplugin
 
@@ -346,13 +346,14 @@ def _rebind(subs, sig: bytes, fid: int):
     return out
 
 
-def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
+def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[bytes, Dict]:
     """S2SCreatures.esm bytes with every creature's four records (CreatureRecords), and a report {form_ids, changes}.
     Each creature's copies point at each other only (its own FormID map). The NPC copied may belong to another race
     than the template (Starfield.esm has no plain QuadrupedA NPC): its RNAM / WNAM are set to our race / skin, and its
     ATKR (the race whose attack data it uses) too when it has one: the borrowed trilobite's named CritterRace, whose
     4 attacks (MeleeAttack01 / 02) are not QuadrupedA's 21 (MeleeAttack_Bite01 ...). A creature with a combat style
-    gets a CSTY of its own (<prefix>_CombatStyle) and its NPC's ZNAM points at it."""
+    gets a CSTY of its own (<prefix>_CombatStyle) and its NPC's ZNAM points at it. extra: more records, written
+    after the creatures' (their flight IDLEs); their FormIDs must not be taken."""
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
     for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound, \
@@ -424,6 +425,13 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
             rep["form_ids"][edid] = f"{style_fid:08X}"
             rep["changes"][edid] = [f"copy of {sfplugin.edid(template[2])}, CSFL " + " ".join(
                 f"{v:.2f}" for v in struct.unpack(f"<{len(csfl) // 4}f", csfl))]
+    taken = {r[3] for r in recs}
+    for r in extra:
+        if r[3] in taken:
+            raise ValueError(f"{sfplugin.edid(r[2])}: FormID {r[3]:08X} is taken")
+        taken.add(r[3])
+        recs.append(r)
+        rep["form_ids"][sfplugin.edid(r[2])] = f"{r[3]:08X}"
     return sfplugin.build(recs, info), rep
 
 

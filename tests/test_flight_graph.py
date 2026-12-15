@@ -171,6 +171,28 @@ class FlightGraphTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not 3"):                # an animation node is no bank blend
             F.flight_graph(GRAPH, "X", dict(SPEC, bank_blend=[0, 0]))
 
+    def test_state_switch(self):
+        # Pathing's Speed blend of hover idle and locomotion becomes an event switch on the idles' events
+        spec = dict(SPEC, states={"switch": [0, 1], "default": "Idle", "inputs": {"TurnRight": "hover",
+                                                                                 "Idle": "flight",
+                                                                                 "TurnLeft": "flight"}})
+        with self.assertRaises(ValueError):            # an input no event selects
+            F.flight_graph(GRAPH, "X", spec, {"hover": ["HoverStart"]})
+        data, counts = F.flight_graph(GRAPH, "X", spec, {"hover": ["HoverStart", "FlyStartHover"],
+                                                         "flight": ["HoverStop"]})
+        node = F.node_at(data, [0, 1])
+        self.assertIn("<node_type>NT_SWITCH_NODE</node_type>", node)
+        self.assertEqual(F.blend_inputs(node), [("TurnRight", 1), ("Idle", 1), ("TurnLeft", 1)])
+        rows = re.findall(r"<value>(TurnRight|Idle|TurnLeft)</value> </prop>\s*<prop> <type>3</type> <value>(\w+)"
+                          r"</value>.*?<value>([^<]*)</value> </prop>\s*</row>", node, re.S)
+        self.assertEqual(rows, [("TurnRight", "False", "HoverStart,FlyStartHover"), ("Idle", "True", "HoverStop"),
+                                ("TurnLeft", "False", "HoverStop")])
+        self.assertEqual(counts["states"], 4)
+        ET.fromstring(data.decode("utf-8"))                # still one well-formed graph
+        with self.assertRaises(ValueError):
+            F.flight_graph(GRAPH, "X", dict(spec, states=dict(spec["states"], default="Nope")),
+                           {"hover": ["a"], "flight": ["b"]})
+
 
 if __name__ == "__main__":
     unittest.main()

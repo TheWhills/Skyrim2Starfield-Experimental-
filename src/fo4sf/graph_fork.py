@@ -132,11 +132,11 @@ def set_prop(node: str, prop: str, value: str) -> str:
     return node
 
 
-def event_switch(name: str, inputs, guid: str, nl: str = "\n") -> str:
+def event_switch(name: str, inputs, guid: str, nl: str = "\n", blend: str = "0") -> str:
     """An NT_SWITCH_NODE (text) that picks its input by event, as vanilla's 174 event switches (1stPerson_Movement's
     OnGround / Jumping: Variable Type Event, no variable, Tag Alteration Do Nothing, a second sheet with one row per
     input: name, Def. (the input active at start), SM Evt, Param, Tag, Event List). inputs: [(input name, linked node
-    index, default, comma-separated events that select it)]."""
+    index, default, comma-separated events that select it)]; blend: its Max Blend Time."""
     ins = "".join(f"\t<input> <name>{n}</name> <id>{i + 1}</id> <idx>{i}</idx>{nl}{nl}\t\t<link>{nl}"
                   f"\t\t\t<node>{node}</node> <output>0</output> <hidden>False</hidden>{nl}\t\t</link>{nl} </input>{nl}"
                   for i, (n, node, _d, _e) in enumerate(inputs))
@@ -147,7 +147,7 @@ def event_switch(name: str, inputs, guid: str, nl: str = "\n") -> str:
 
     sheet1 = (row((2, "Name", ""), (2, name, "")) + row((2, "Variable Name", ""), (0, "", ""))
               + row((2, "Variable Type", ""), (2, "Event", " <listindex>0</listindex>"))
-              + row((2, "Max Blend Time", ""), (1, "0", "")) + row((2, "Randomize If Invalid", ""), (3, "False", ""))
+              + row((2, "Max Blend Time", ""), (1, blend, "")) + row((2, "Randomize If Invalid", ""), (3, "False", ""))
               + row((2, "Tag Alteration", ""), (2, "Do Nothing", " <listindex>0</listindex>")))
     cols2 = "".join(f"\t\t<column> <header>{h}</header> <types>{t}</types> </column>{nl}"
                     for h, t in (("", 2), ("Def.", 3), ("SM Evt", 3), ("Param", 0), ("Tag", 2), ("Event List", 2)))

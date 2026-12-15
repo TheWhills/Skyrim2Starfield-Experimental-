@@ -161,6 +161,8 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
             need_kit.append(p.name)
             rep.setdefault("notes", []).append("animation tables: " + ("; ".join(missing) or "no set holds our clips"))
         register.update(events_to_register(clips.values()))
+        # the events Skyrim's flight idles send to the graph (rig_graph's state switch picks hover / flight by them)
+        register.update(e for v in (rep.get("flight_idles") or {}).get("events", {}).values() for e in v)
     if register:
         path = os.path.join(out or mod, *EVENT_FRAGMENT.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)

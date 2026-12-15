@@ -131,6 +131,19 @@ class RaceTests(unittest.TestCase):
                                   R.CreatureRecords(qrace, qskin, qaddon, NPC, "a", "b", "W", "S2S_W", (3, 4, 5, 6))],
                                  info)
 
+    def test_build_plugin_multi_extra(self):
+        info = {"hedr_version": 0.96, "form_version": 555}
+        args = (RACE, SKIN, ADDON, NPC, "Actors\\Critter", "Actors\\S2S\\Chicken", "Chicken", "S2S_Chicken",
+                (0, 1, 2, 3))
+        extra = [(b"IDLE", b"IDLE" + bytes(20), [(b"EDID", b"S2S_Chicken_Hover\0")], 0x01000900)]
+        data, rep = R.build_plugin_multi([R.CreatureRecords(*args)], info, extra=extra)
+        self.assertEqual(rep["form_ids"]["S2S_Chicken_Hover"], "01000900")
+        self.assertIn(b"S2S_Chicken_Hover", data)
+        taken = int(rep["form_ids"]["S2S_Chicken"], 16)
+        with self.assertRaises(ValueError):
+            R.build_plugin_multi([R.CreatureRecords(*args)], info,
+                                 extra=[(b"IDLE", b"IDLE" + bytes(20), [(b"EDID", b"X\0")], taken)])
+
     def test_set_ranged_slot_and_inventory(self):
         # MantaA lists CreatureRangedMouth1 after FlyerA's slots, each QNAM with its ZNAM; melee False drops ATK*
         race = [(b"EDID", z("R")), (b"ATKD", bytes(48)), (b"ATKE", z("MeleeAttack01")), (b"ATKW", u(0x29EAEC)),
