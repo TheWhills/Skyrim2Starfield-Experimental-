@@ -1225,3 +1225,18 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   creature's NPC_ with the S2S_ActorProbe script) that logs to the Papyrus log every 0.25 s its position, distance,
   height, flying, combat state and target, and every animation event of a list (FireSingleStart_Mouth1, WeaponFire ...)
   the graph sends: whether the AI ever asks for the breath, and whether a freeze stops the actor or only its drawing.
+
+### First probe run (2026-12-15, owner: "its on and i started the game")
+Probe on the dragon spawned 25 m from the player on the Whiterun plain (god mode), no input after the spawn; log lines
+`S2SProbe <seconds> ...` in Papyrus.0.log 12:06:12 - 12:07:50. **Verified** (log):
+* All 24 events registered (none refused), so the graph accepts FireSingleStart_Mouth1 / WeaponFire. In 98 s the only
+  animation event was `weaponDraw` (51.3 s). **No FireSingleStart_Mouth1, WeaponFire or any attack event**: the AI never
+  asked for the breath.
+* 0 - 51 s: combat state 0, no target. It flew straight away from the player, climbing, at 9.9 m/s (25 m -> 258 m out,
+  0 -> 64 m up). Not combat: idle flight.
+* **The freeze is the actor, not its drawing:** 11.4 - 21.7 s the position does not change (107 m out) while the reported
+  speed stays 9.3; then it jumps 86 m in one 0.4 s tick (107 -> 193 m). Again 24 - 32 s (196 m), then a 32 m jump.
+  3D stays loaded throughout. From 33 s on it moves smoothly at 230 - 258 m, so distance alone isn't the trigger.
+* 51.1 s: combat state 2 (searching), target the player (00000014), 180 m out, 64 m up; 84.4 s: state 1 (in combat).
+  From 51.7 s to the end (46 s) **position fixed and speed 0**: in combat it doesn't move or attack at all.
+* `IsFlying()` is false the whole time, also 64 m up (no vanilla Starfield race sets the Flies flag; ours doesn't).
