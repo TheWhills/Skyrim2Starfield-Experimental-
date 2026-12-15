@@ -1513,3 +1513,14 @@ Command files / outputs: session scratch agentK\q1-q11 / r1-r11 (al.py / al2.py 
   Floating's).
 * S2SFlightDiag fixed: ProcessLists' high actors are at +0x60 (CommonLibSF's +0x58 holds a zeroed u32 - the "0 flying
   actors"), +0x5c read as a byte, and it now logs the character controller's wanted state and both velocities.
+
+### Fixed S2SFlightDiag in game (2026-12-15 16:55, owner: "Yes")
+Same test, ~70 s. **Verified** (SFSE log): the dragon is found (FF019286, base 1700081B), fly state 3 then 2, movement
+controller mode 2 (AI-driven) and **set 3 - the full flight set** (agent K right, the 0xb theory wrong), flying byte 1.
+Character controller (+0x228 -> +8 -> +0x458): **+0x328 = 6** (not the 4 agent K expected - the state enum or offset is
+off by something; unresolved), +0xb0 constant 1.00 / -0.05 / 0.00 (so not a wanted velocity), and **+0xd0 a real,
+changing velocity of ~10 m/s toward each path goal**: -9.38 / -0.78 / +2.47 while the goal was west and 42 m up,
++9.7 / +1.9 / +1.5 and +9.97 / -0.80 / -0.05 after the combat goals east. The follower ran with a path all along.
+Position: 2565.03 / -806.19 / 116.65 on every line (both logs). So **the whole AI and movement chain works down to a
+velocity on the character controller; that velocity is never integrated into the position** - consistent with the
+flying state's empty step, but the exact missing step (what turns +0xd0 into motion in the other states) is not traced.
