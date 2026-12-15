@@ -1258,3 +1258,18 @@ S2S_DragonRace:Flies`, read back: only that bit differs, 0x2420400108819 -> ...8
 * Never entered combat (state 0 for 90 s), no animation events at all.
 * So far: Flies doesn't switch on flight combat, and the far-out stall is not the race flag. The installed probe
   plugin still carries the flag (the run-1 plugin is in stale\2026-12-15_S2SProbe_before_flies).
+
+### Skyrim's dragon: data, not scripts; Starfield keeps the flight API (2026-12-15, owner: "Are trying to hard to ride on starfields AI instead of coverting over skryims")
+* **Verified (Skyrim Scripts.zip, dragonActorSCRIPT.psc, 258 lines):** the dragon's actor script drives no movement.
+  It plays effects on graph events (DragonLandEffect / ForcefulLandEffect / TakeoffEffect / TailAttackEffect / Wing
+  attacks / PassByEffect / KnockbackEvent: camera shake, impact sets, KnockAreaEffect, the fly-by sound), registers
+  dragon attacks with the WI quest, and on death runs MQKillDragon's deathSequence (soul absorb). Flight, landing,
+  hover, perch and breath are engine code steered by the race, movement types, DragonBehavior graph, csDragon's CSFL
+  and the shout spells (Findings above). DragonPerchScript / defaultDragonSetLandingMarker are 19 / 12 lines.
+* **Verified (Starfield Data\Scripts\Source\Actor.psc):** Starfield keeps Skyrim's flight Papyrus API, all native:
+  CanFlyHere, GetFlyingState (0 not flying, 1 taking off, 2 cruising, 3 hovering, 4 landing), IsAllowedToFly,
+  IsFlying, SetAllowFlying(abAllowed, abAllowCrash, abAllowSearch), Get / SetForcedLandingMarker.
+* Course change: convert DragonRace's own data (movement types, csDragon, DragonBehavior, shouts, perches, the
+  effects script) instead of patching FlyerA's behaviour. A new-named graph is not a blocker (header test, 2026-12-09).
+  Open: what puts an actor into flight state in Starfield (Ghidra trace running). The probe now also logs
+  GetFlyingState / IsAllowedToFly / CanFlyHere.

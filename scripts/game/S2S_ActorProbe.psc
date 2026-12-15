@@ -73,7 +73,7 @@ EndEvent
 Event OnTimer(int aiTimerID)
 	Actor p = Game.GetPlayer()
 	ticks += 1
-	Log("pos " + GetPositionX() + " " + GetPositionY() + " " + GetPositionZ() + " dist " + GetDistance(p) + " up " + (GetPositionZ() - p.GetPositionZ()) + " fly " + IsFlying() + " combat " + GetCombatState() + " target " + GetCombatTarget() + " 3D " + Is3DLoaded() + " speed " + GetAnimationVariableFloat("Speed"))
+	Log("pos " + GetPositionX() + " " + GetPositionY() + " " + GetPositionZ() + " dist " + GetDistance(p) + " up " + (GetPositionZ() - p.GetPositionZ()) + " fly " + IsFlying() + " combat " + GetCombatState() + " target " + GetCombatTarget() + " 3D " + Is3DLoaded() + " speed " + GetAnimationVariableFloat("Speed") + " fstate " + GetFlyingState() + " allowed " + IsAllowedToFly() + " canfly " + CanFlyHere())
 	if ticks % 40 == 0
 		RegisterAll()
 	endif
