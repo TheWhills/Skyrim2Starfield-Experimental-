@@ -1493,3 +1493,23 @@ other agents' work. That fits agent J's "flight set without a handler" (controll
 ProcessLists' high actor handles and reads actor +0xf8; one of those is wrong for this build), so the controller values
 were not read. Next: find what sets controller +0x5c (offline), and fix the scan (log the list sizes, find the actor
 another way).
+
+### Why the paths never become motion (2026-12-15, headless Ghidra, agent K; owner: "Yes")
+Command files / outputs: session scratch agentK\q1-q11 / r1-r11 (al.py / al2.py read the address library).
+* **Verified:** controller +0x5c is a byte, 1 = virtual (detached) controller, 2 = AI-driven (FUN_141922740 /
+  FUN_141922590: a loaded high-process NPC gets 2, so the dragon very likely has the full flight set 3, not 0xb; not
+  yet seen in game). Follower state 1 = normal following (2 / 3 = arrive / done), so state 1 is not the fault.
+* **Verified:** a fly state other than 0 / 5 makes FUN_1419470c0 set the character controller (actor +0x228 -> +8 ->
+  +0x458) wanted state +0x328 = 4, Flying. **bhkCharacterStateFlying's step (vtable 0x144d65978 slot 8, at
+  0x144d659b8) is 0x1402b56d0 = `c2 00 00` (ret 0), an empty function** (checked by Claude in Starfield.exe), while
+  OnGround (0x1423f0bc0), Floating (0x1423f1d90, which turns wanted velocity +0xb0 into output velocity +0xd0) and
+  Spaceship (0x1423b8270) have real steps. The only agent that drives a flying controller, MovementAgentFlightController,
+  is in the player's sets only. **Supported hypothesis:** nothing in Starfield moves a flying NPC; vanilla flyers never
+  enter a fly state (no Flight* events registered) and move on the ground sets with the Standard handler - which is
+  how our dragon moved before its Flight events were registered.
+* Fix options: (1) data only - drop the Flight* events again: the dragon moves like vanilla flyers, but loses Skyrim's
+  flight states (no IsFlying, no 3D flight paths, height only from the graph); (2) faithful - an SFSE step for the Flying
+  state (swap that one vtable slot for a step that turns wanted velocity into output velocity without gravity, like
+  Floating's).
+* S2SFlightDiag fixed: ProcessLists' high actors are at +0x60 (CommonLibSF's +0x58 holds a zeroed u32 - the "0 flying
+  actors"), +0x5c read as a byte, and it now logs the character controller's wanted state and both velocities.

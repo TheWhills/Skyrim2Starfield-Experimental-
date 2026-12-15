@@ -11,6 +11,10 @@
 //   Actor +0xf8: fly state bits 0x1c000 (>> 14: 0 none, 1 takeoff, 2 cruising, 3 hovering, 4 landing, 5 perching, 6
 //   action). Actor +0x240: movement controller; controller +0x5c (2 = the full flight agent set), +0xc0 (3 = full set,
 //   0xb = the set without a handler), +0xc4 (flying flag).
+// Corrections (agent K, 2026-12-15): ProcessLists' high actor handles are at +0x60 (CommonLibSF says +0x58, where a
+// zeroed u32 sits); controller +0x5c is a byte (1 virtual, 2 AI-driven). Physics: actor +0x228 -> +8 -> +0x458 is the
+// character controller: +0x328 the wanted state (4 = flying), +0xb0 the wanted velocity, +0xd0 the output velocity.
+// bhkCharacterStateFlying's step (vtable 0x144d65978 slot 8 = 0x1402b56d0) is `ret 0`, so nothing moves a flying NPC.
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -27,6 +31,8 @@ constexpr std::size_t kUpdateSlot = 2;
 
 constexpr std::ptrdiff_t kActorFlyBits = 0xf8;
 constexpr std::ptrdiff_t kActorController = 0x240;
+constexpr std::ptrdiff_t kHighActors = 0x60;       // ProcessLists: BSTArray<BSPointerHandle<Actor>>
+constexpr std::ptrdiff_t kActorCharProxy = 0x228;   // -> +0x8 -> +0x458 = character controller
 
 struct FollowerSeen {
     std::uint32_t calls = 0;
@@ -41,6 +47,7 @@ struct FollowerSeen {
 std::mutex g_lock;
 std::unordered_map<std::uintptr_t, FollowerSeen> g_followers;   // follower (secondary this) -> this second's calls
 std::atomic<std::uint64_t> g_total_calls{ 0 };
+int g_empty_logs = 0;
 
 using Update_t = void(std::uintptr_t a_this, std::uintptr_t a_out);
 Update_t* g_update = nullptr;
@@ -74,7 +81,9 @@ void LogFlyers() {
     auto* pl = RE::ProcessLists::GetSingleton();
     if (!pl) return;
     int flyers = 0;
-    for (auto& h : pl->highActorHandles) {
+    const auto& high = *reinterpret_cast<const RE::BSTArray<RE::BSPointerHandle<RE::Actor>>*>(
+        reinterpret_cast<std::uintptr_t>(pl) + kHighActors);
+    for (auto& h : high) {
         auto actor = h.get();
         if (!actor) continue;
         const auto a = reinterpret_cast<std::uintptr_t>(actor.get());
@@ -84,15 +93,22 @@ void LogFlyers() {
         const auto ctrl = Read<std::uintptr_t>(a + kActorController);
         const auto pos = actor->GetPosition();
         const auto* base = actor->GetBaseObject().get();
-        if (ctrl)
-            REX::INFO("actor {:08X} (base {:08X}) fly {} pos {:.2f} {:.2f} {:.2f} controller {:X} +5c {} +c0 {} +c4 {}",
-                      actor->GetFormID(), base ? base->GetFormID() : 0, fly, pos.x, pos.y, pos.z, ctrl,
-                      Read<std::int32_t>(ctrl + 0x5c), Read<std::int32_t>(ctrl + 0xc0),
-                      static_cast<int>(Read<std::uint8_t>(ctrl + 0xc4)));
+        std::uintptr_t cc = 0;
+        if (const auto p1 = Read<std::uintptr_t>(a + kActorCharProxy))
+            if (const auto p2 = Read<std::uintptr_t>(p1 + 0x8)) cc = Read<std::uintptr_t>(p2 + 0x458);
+        REX::INFO("actor {:08X} (base {:08X}) fly {} pos {:.2f} {:.2f} {:.2f} controller {:X} mode {} set {} flying {}",
+                  actor->GetFormID(), base ? base->GetFormID() : 0, fly, pos.x, pos.y, pos.z, ctrl,
+                  ctrl ? static_cast<int>(Read<std::uint8_t>(ctrl + 0x5c)) : -1,
+                  ctrl ? Read<std::int32_t>(ctrl + 0xc0) : -1, ctrl ? static_cast<int>(Read<std::uint8_t>(ctrl + 0xc4)) : -1);
+        if (cc)
+            REX::INFO("  char controller {:X}: wanted state {} wanted velocity {:.2f} {:.2f} {:.2f} output velocity "
+                      "{:.2f} {:.2f} {:.2f}", cc, Read<std::uint32_t>(cc + 0x328), Read<float>(cc + 0xb0),
+                      Read<float>(cc + 0xb4), Read<float>(cc + 0xb8), Read<float>(cc + 0xd0), Read<float>(cc + 0xd4),
+                      Read<float>(cc + 0xd8));
         else
-            REX::INFO("actor {:08X} fly {} pos {:.2f} {:.2f} {:.2f}: no movement controller", actor->GetFormID(), fly,
-                      pos.x, pos.y, pos.z);
+            REX::INFO("  no character controller");
     }
+    if (flyers == 0 && ++g_empty_logs <= 5) REX::INFO("{} high actors, none in a fly state", high.size());
     std::unordered_map<std::uintptr_t, FollowerSeen> seen;
     {
         std::lock_guard l{ g_lock };
