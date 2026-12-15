@@ -101,7 +101,7 @@ def creature_tables(p: CP.Profile, sets, clips: dict, read, shipped) -> tuple:
     for graph, folders in sets:
         try:
             out, rep = AT.retarget_set(graph, folders, t.plugin_prefix, p.plugin_folder, clips, read,
-                                       also=p.table_tags(),
+                                       also=p.table_tags(), timed=[p.breath["tag"]] if p.breath else [],
                                        same_graph=AT.graph_stems(graph, shipped, read))
         except ValueError as e:
             missing.append(str(e))

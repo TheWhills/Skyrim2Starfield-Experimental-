@@ -238,9 +238,14 @@ def _split(path: str) -> Tuple[str, str]:
     return folder, name
 
 
+# the flags of a ranged clip's line in AnimationOffsets (SwimmerA / OctopedeA FireSingle_*: 0x400000, verified
+# 2026-12-14; attacks add 0x10 - 0xB0)
+NEW_CLIP_FLAGS = 0x400000
+
+
 def retarget_set(graph: str, folders: Sequence[str], old_prefix: str, new_prefix: str, own: Dict[str, OwnClip],
                  read: Callable[[str], Optional[bytes]], also: Iterable[str] = (),
-                 same_graph: Iterable[str] = ()) -> Tuple[Dict[str, bytes], Dict]:
+                 same_graph: Iterable[str] = (), timed: Iterable[str] = ()) -> Tuple[Dict[str, bytes], Dict]:
     """({relative path: table bytes}, report) for one of our race's sets. graph / folders: its SGNM and SAPT (ours);
     old_prefix / new_prefix: the template's and our folder (Actors\\FlyerA, Actors\\S2S\\Dragon); own: our clips by
     lower-case path without extension; read: a shipped file by its key, None when there is none.
@@ -287,7 +292,7 @@ def retarget_set(graph: str, folders: Sequence[str], old_prefix: str, new_prefix
         rep["skipped"] = "none of our clips"
         return {}, rep
     have = {norm(f) for f in files}
-    added = []
+    added, added_clips = [], []
     for stem in [*also, *sorted(same_graph)]:
         for folder in folders:
             clip = own.get(norm(folder) + "\\" + stem.lower())
@@ -298,6 +303,7 @@ def retarget_set(graph: str, folders: Sequence[str], old_prefix: str, new_prefix
                 have.add(norm(line))
                 files.append(line)
                 added.append(clip.stem)
+                added_clips.append((norm(folder) + "\\" + clip.stem, clip))
             break
     out = {table_key(FILE_DATA, sid): animfiledata.Table(["3", "1"], str(sid), files, "\n").to_bytes()}
     rep.update(clips=len(files), clips_added=added, clips_left_out=dropped)
@@ -317,8 +323,17 @@ def retarget_set(graph: str, folders: Sequence[str], old_prefix: str, new_prefix
                 c = ClipData(path, (clip.frames - 1) / FPS, c.flags, moves, turns,
                              clip_events(clip.events, c.events))
             clips.append(c)
+        timed_added = []
+        listed = {norm(c.path) for c in clips}
+        want = {s.lower() for s in timed}
+        for path, clip in added_clips:              # `timed`: clips of ours the template never listed whose events the
+            if clip.stem.lower() not in want or norm(path) in listed:   # engine must read (the dragon's FireSingle_Mouth1):
+                continue                            # tag and timing, as vanilla lists SwimmerA's (0x400000, WeaponFire)
+            tags.append((clip.stem, path))
+            clips.append(ClipData(path, (clip.frames - 1) / FPS, NEW_CLIP_FLAGS, (), (), clip_events(clip.events)))
+            timed_added.append(clip.stem)
         out[table_key(OFFSETS, sid)] = offsets_bytes(Offsets(t.graph, [x for x in tags if x[1]], clips))
-        rep.update(offset_clips=len(clips), offset_clips_left_out=lost)
+        rep.update(offset_clips=len(clips), offset_clips_left_out=lost, offset_clips_added=timed_added)
     data = read(table_key(IDLES, template))
     if data is not None:
         idles = [p for p in (ours(x)[0] for x in parse_idles(data)) if p]

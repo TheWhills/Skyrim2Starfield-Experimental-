@@ -113,6 +113,21 @@ class AnimTableTests(unittest.TestCase):
         self.assertEqual(shared.seconds, 3.0)                          # a clip outside the template's folder stays
         self.assertEqual((rep["clips_added"], rep["clips_left_out"], rep["offset_clips_left_out"]),
                          (["S2S_Dive", "Death"], ["Dodge.af", "Gone.af"], ["Dodge"]))
+        self.assertEqual(rep["offset_clips_added"], [])                 # S2S_Dive has no events: no timing line
+
+    def test_retarget_set_times_new_event_clips(self):
+        # a clip of ours with events the template never listed (the dragon's FireSingle_Mouth1): tag + timing line,
+        # as vanilla SwimmerA lists its own (flags 0x400000, WeaponFire by time)
+        _sid, files = shipped()
+        clips = own(Bite=T.OwnClip("Bite", 31), FireSingle_Mouth1=T.OwnClip(
+            "FireSingle_Mouth1", 122, [(41, "WeaponFire", "5"), (50, "WeaponFire", "5")]))
+        out, rep = T.retarget_set(GRAPH, [NEW + "\\Animations"], OLD, NEW, clips, files.get, also=["FireSingle_Mouth1"], timed=["FireSingle_Mouth1"])
+        t = T.parse_offsets(out[T.table_key(T.OFFSETS, 6421996091148502555)])
+        self.assertIn(("FireSingle_Mouth1", OURS + "FireSingle_Mouth1"), t.tags)
+        fire = next(c for c in t.clips if c.path.endswith("FireSingle_Mouth1"))
+        self.assertEqual((round(fire.seconds, 4), fire.flags, fire.moves), (round(121 / 30, 4), 0x400000, ()))
+        self.assertEqual([(round(x * 30), n) for x, n in fire.events], [(41, "WeaponFire"), (50, "WeaponFire")])
+        self.assertEqual(rep["offset_clips_added"], ["FireSingle_Mouth1"])
 
     def test_retarget_set_skips_and_refuses(self):
         _sid, files = shipped()
