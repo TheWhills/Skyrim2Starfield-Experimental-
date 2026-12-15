@@ -1461,3 +1461,12 @@ Command files / outputs: session scratch agentJ\q1-q17 / r1-r17 (names.py, race.
   request) and logs the result and position. Moves -> the movement works and the dragon needs flying AI (Skyrim's
   default flight behaviour or Travel / Orbit / Hover procedures); does not move -> the controller side (read
   actor+0x240 +0xc0 / +0x5c with a tiny DLL).
+
+### Path-to-player test in game (2026-12-15 16:01, owner: "yes")
+Probe with the 6 s PathToReference(player, 1.0, 1.0, 10 m). Same spot, no input after the spawn. **Verified** (log):
+`path to player: start, fly state 2` at 7.48 s, `result 1` at 7.55 s - it returned within 0.07 s with the dragon
+still 25.05 m away (target radius 10 m) and **no movement** before or after (2564.98 / -806.19 / 116.65 on every
+line, 92 s; combat 2 at 20 s, 1 at 20.6 s). So even an explicit path request ends at once without moving it: not
+(only) missing AI packages. Per agent J this points at the movement controller side (which agent set is active,
+actor+0x240 +0xc0: 3 full flight set / 0xb no handler; +0x5c), or the request failing at once. Unresolved: what
+PathToReference's 1 means in Starfield (Actor.psc gives no codes).
