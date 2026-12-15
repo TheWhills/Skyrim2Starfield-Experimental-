@@ -1126,3 +1126,13 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
 * **Built (offline):** C:\Modding\work\s2s\creatures_auto5, 43 of 43. Against creatures_auto4 (installed) four files differ: the
   plugin (one value, the dragon's hover time 0.42 -> 0), PitchUp.af, PitchDown.af (COM reads back as FlyerA's) and
   s2s_dragon_flying.agx. Not installed.
+* **In game (2026-12-14 19:51, installed, coc, god mode, Whiterun plain, 25 m, daylight):** it took off at once and climbed
+  nose-up, body near vertical with the climb wings (verified, pictures eb02-eb05); last time it rose level. Then it flew out,
+  came back and hovered facing the player. Owner: "now its stuck orbiting again after moving around, and when it moves it
+  ocassionalyl freezes and reappears further out", "its turning to face me while orbitting but it doesnt move around again".
+  * Why it does not attack from the hover (supported hypothesis): its race has only melee attacks (13 ATKE, bites, head, tail,
+    wing); the hover sits out of melee reach, and Skyrim's dragon attacks from there with its breath (a shout spell), which
+    ours lacks. Ground attack chance is 0 on purpose (csDragonCharGenNoLand: no landing yet).
+  * Why it stays in the hover past the 10 s minimum: **unresolved**.
+  * The freeze and jump: **unresolved**. The flight clips carry no root motion (report: none); a suspect is the full-body
+    turn graph (MantaA's TurnInPlace with SetOrientBegin / End) taking over in flight. Not checked.
