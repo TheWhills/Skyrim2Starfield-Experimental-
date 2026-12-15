@@ -3494,5 +3494,5 @@ models with such patches have steps found and keep their flight ramps). **Altern
 ramps (floats 0.07 m but sits at Starfield's limit; the grid's facets reached 47.8 before the relaxing pass); 42 degrees
 (0.29 m float, untested between 38.9 and 44.7); any lumpy slope regardless of name (rock cliffs and cave ramps have the
 same shape: RockCliff04 matched); periodicity and long-edge tests to tell stairs from rock (no measure separated them);
-looking for steps in the visible mesh (the render mesh has none found either). Facets joined by shared corners took in
+looking for steps in the visible mesh (the render mesh has none found either). **Verified in game** (owner, 2026-12-15: "that worked"): the log stair climbs with the 40-degree ramp. Facets joined by shared corners took in
 the rim at the top of the wall (a 5 m float); joined by edges and facing, the stair is its own region.
