@@ -213,6 +213,9 @@ class Profile:
     # a branch of our own behind the template graph's rig switch (graph_fork.add_rig_input, flight_graph):
     # {"graph": vanilla graph, "name": our copy, "bank_blend" / "pitch_blend": node paths, "flight": {tag: sets}}
     rig_graph: Dict = field(default_factory=dict)
+    # a breath (Skyrim's dragon shout) as Starfield's ranged mouth attack, BREATH_KEYS (creature_build.breath_clip,
+    # creature_race.set_ranged); empty: none
+    breath: Dict = field(default_factory=dict)
     # size: the box of Skyrim's own skeleton (its BSBound) instead of the template's, in the shell and the NPC's OBND
     own_bounds: bool = False
     generated: bool = False          # made by scripts/npc/creature_auto.py: left / right bones paired by position
@@ -246,6 +249,10 @@ class Profile:
         """The object index of this creature's own combat style."""
         return STYLE_OBJECTS + self.form_slot
 
+    def table_tags(self) -> List[str]:
+        """Tags of ours the animation tables must list although no template descriptor names them."""
+        return [t for t, _l, _c in self.own_clips] + ([self.breath["tag"]] if self.breath else [])
+
     def clip_plan_entries(self) -> List[Tuple[str, List[str]]]:
         """(descriptor, [Skyrim clip candidates]) for every descriptor: the profile's own, then the template's for the
         descriptors the profile leaves out (when template_clips)."""
@@ -254,6 +261,43 @@ class Profile:
         if self.template_clips:
             out += [(d, list(c)) for d, c in TEMPLATE_CLIPS.get(self.template, []) if d not in have]
         return out
+
+
+# breath: tag / like (descriptor of a vanilla ranged clip, "<folder>/<stem>") / inhale / exhale / base (Skyrim clips:
+# the shout's two halves, the flight cycle whose mean neck pose the layer replaces) / slot (EQUP) / weapon (WEAP) /
+# ammo (AMMO) required; ranged_style (a Starfield CSTY whose CSRA / CSLR the creature's style takes), fire_event (the
+# exhale's annotation that casts, default Voice_SpellFire_Event), stream_s / every_s (how long the flame lasts and how
+# often the weapon fires in it), melee (false: the race keeps no melee attacks) optional.
+BREATH_KEYS = {"tag", "like", "inhale", "exhale", "base", "slot", "weapon", "ammo", "ranged_style", "fire_event",
+               "stream_s", "every_s", "melee", "notes"}
+BREATH_NEEDS = ("tag", "like", "inhale", "exhale", "base", "slot", "weapon", "ammo")
+
+
+def breath_spec(d: Dict, name: str = "") -> Dict:
+    """The breath entry checked and normalised ({} when absent): FormIDs as ints, defaults filled."""
+    if not d:
+        return {}
+    bad = sorted(set(d) - BREATH_KEYS)
+    missing = [k for k in BREATH_NEEDS if not d.get(k)]
+    if bad or missing:
+        raise ValueError(f"{name}: breath keys unknown {bad} / missing {missing}")
+    if d["like"].count("/") != 1:
+        raise ValueError(f"{name}: breath like {d['like']!r} is not <folder>/<stem>")
+    out = dict(d)
+    for k in ("slot", "weapon", "ammo"):
+        try:
+            out[k] = int(str(d[k]), 16)
+        except ValueError:
+            raise ValueError(f"{name}: breath {k} {d[k]!r} is not a hex FormID") from None
+    for k, dflt in (("stream_s", 0.0), ("every_s", 0.3)):
+        v = d.get(k, dflt)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 or (k == "every_s" and v <= 0):
+            raise ValueError(f"{name}: breath {k} {v!r} is not seconds")
+        out[k] = float(v)
+    out["fire_event"] = d.get("fire_event") or "Voice_SpellFire_Event"
+    out["melee"] = bool(d.get("melee", True))
+    out["like"] = d["like"].lower()
+    return out
 
 
 def _pairs(v, kind=str):
@@ -327,6 +371,7 @@ def from_dict(d: Dict) -> Profile:
                    template_clips=bool(d.get("template_clips", True)), ai=ai,
                    factions=None if factions is None else [str(f) for f in factions], own_clips=own_clips,
                    own_turns=own_turns, combat_style=style, wild=wild, rig_graph=rig_graph,
+                   breath=breath_spec(d.get("breath") or {}, d.get("name", "")),
                    generated=bool(d.get("generated", False)),
                    own_bounds=bool(d.get("own_bounds", d.get("generated", False))),
                    turns={k.lower(): float(v) for k, v in (d.get("turns") or {}).items()},

@@ -3087,3 +3087,12 @@ creature added, and leaves out the dragon's own clips (animinfo_add_clips.py aft
 (kept as the fallback and for --own-graph races: the game ships no tables for a graph of ours); SAM fragments (need a
 list for a race's set to exist already). **Not yet tested in game.** Stances and furniture still use the kit; the set
 numbers are solved for them too (786 of 786).
+
+## 2026-12-14 Claude: the dragon's breath is an additive neck layer in Starfield's ranged mouth slot
+**Decision:** Skyrim's flight breath becomes Starfield's FireSingle_Mouth1 (CreatureRangedMouth1 slot, the creature
+fire weapon), its clip an Additive layer on the neck branch only, played by the vanilla Creature_Flying RangedCombatBlend.
+**Why:** owner: the breath "the Skyrim way"; Skyrim plays it on 16 neck bones while the body flies. Starfield's vanilla
+ranged clips are full body, and its per-bone mask (NT_COPY_BONE_WEIGHTS + a *_BoneWeights .af) needs a graph edit and a
+hand-written .af. The ranged blend already plays head-only additive flinches. **Alternatives:** a full-body clip (the
+wings would stop, as the hover breath on the melee slot froze it); a Copy Bone Weights node in our flight graph (true
+replacement; kept for if the additive neck looks wrong). **Not yet tested in game.**

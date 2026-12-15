@@ -1152,3 +1152,33 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * **Correction:** my proposal that same day, to give the attack Starfield's lunge movement and to consider the pounce
     approach, does not follow Skyrim and is dropped. Skyrim's way: no lunge; the breath on the neck over the flight cycle,
     as a ranged attack (a spell) once the breath work exists.
+
+## Fire breath, the Skyrim way (2026-12-14, owner: "yes" to "start on the fire breath the Skyrim way, offline")
+* **Skyrim (verified, Skyrim.esm and dragonbehavior.hkx; scratch agentC):** each dragon NPC carries two shouts
+  (DragonFireBreathShout01 -> SPEL VoiceDragonFire01: concentration, aimed, 2.4 s, PROJ DragonFireProjectile02 type Flame,
+  range 2000 units = 28.6 m, relaunched every 0.1 s; and a fireball). The AI's ActionVoice starts IDLE DragonVoiceStart
+  (shoutStart), ActionVoiceRelease shoutRelease. The neck state machine plays Shout_FlightInhale (1 s) then
+  Shout_FlightExhaleFlame (3 s, annotation Voice_SpellFire_Event at 0.333 s; that it casts: supported) on bones 57 - 72
+  only (NPC Neck1 - 5, NeckHub, Head, Jaw, Tongue, lips, brows); the body child of BLD_Flight_Default_Cruise / BLD_Hover
+  keeps the other 66 bones flying.
+* **Starfield ranged creatures (verified, Starfield.esm; scratch agentB):** ranged attacks are weapons in the race's
+  CreatureRanged* equip slots, never race attack data. No flying race uses one. CreatureRangedAttack_Mouth1_Fire
+  [WEAP 000297F6] + AmmoCreatureFire [AMMO 000297F4] -> Creature_Flamethrower_Projectile [PROJ 003CC1E9], a cone; NPCs
+  carry them as CNTO (EncOctopedeA_Exocrawler_Small01Template). The race lists QNAM CreatureRangedMouth1 [EQUP 001F680A]
+  (MantaA, OctopedeA; FlyerA does not). Creature_Flying.agx #16 RangedCombatBlend plays Creature_Actions'
+  FireSingle_Mouth1 on FireSingleStart_Mouth1 until WeaponFireEnd; WeaponFire (payload 5) in the clip's descriptor fires.
+  The vanilla clips are full body (MantaA's wings included).
+* **Per-bone layering (verified, graphs and .af bytes; scratch agentA):** NT_COPY_BONE_WEIGHTS (16 graphs, not
+  Creature_Flying) layers by a *_BoneWeights clip whose .af bone table holds the mask (runs of excluded / included bones;
+  CALUMI cannot write one). The same RangedCombatBlend shape (#10 FlinchBlend) plays head-only Additive flinches.
+* **Built (rules, profile `breath`):** the clip is FireSingle_Mouth1, the inhale then the exhale (6-frame blend) as an
+  **additive layer on the neck branch only** (creature.neck_bones, additive_layer: key = mean(flap)^-1 * shout), over
+  whatever the body flies; descriptor = QuadrupedA's FireSingle_Mouth1 without its sound, flag Additive, WeaponFire at
+  frames 41, 50 ... 113 (the cast, then every 0.3 s for 2.4 s). The race gets the CreatureRangedMouth1 slot and loses its
+  13 melee attacks (Skyrim's dragon has none in flight; ours froze 3 s on them). The NPC carries the fire weapon and ammo,
+  the combat style cs_CCT_PrimaryRanged's CSRA / CSLR. The body gets a ProjectileNode under NPC Head MagicNode [Hmag]
+  (FlyerA's sits under C_Head, sgoKeep = sgoKeepBone).
+* **Open, for the game to show:** whether the AI fires from the air; whether the additive neck reads as Skyrim's breath
+  (the additive convention is a supported hypothesis); whether one WeaponFire gives a cone burst so nine make a stream;
+  where the flame leaves and which way it points; damage (Skyrim: 20 per tick at rank 1); fire visuals are Starfield's
+  creature flamethrower, not Skyrim's MAGdragonFire01.nif; no fireball yet.

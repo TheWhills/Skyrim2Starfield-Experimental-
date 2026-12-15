@@ -468,3 +468,11 @@ Offline, from the owner's kit output and Starfield - Animations.ba2; details in 
 - Evidence: docs/spikes/dragon-flight.md, "Climbing, diving and the long hover": the pitch blend switched at 62 / 77 degrees and was
   bypassed there, the lean slots were empty, hover time 0.42 = 9.5 s in Skyrim and 56 s in Starfield (all **verified**).
 - Status: fixed as converter rules, offline tests pass; the look and the attacks in game: **unresolved**, test pending.
+
+## 2026-12-14 Claude: how dragons breathe in Skyrim, and how Starfield creatures shoot
+- Question: owner: "but are these things how it works in skryim"; then the fire breath the Skyrim way.
+- Method: dragonbehavior.hkx and Skyrim.esm (SHOU / SPEL / MGEF / PROJ / IDLE); Starfield.esm races, NPCs, weapons, ammo,
+  projectiles, combat styles; Creature_Flying / Creature_Actions / creature_nonstrafing graphs; .af bone tables. Three
+  research agents, scratch agentA / B / C.
+- Evidence: docs/spikes/dragon-flight.md, "Fire breath, the Skyrim way" (all marked verified / supported there).
+- Status: built as converter rules with tests; in game **unresolved**.

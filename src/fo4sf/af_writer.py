@@ -423,6 +423,41 @@ def ground_flags(afx: bytes) -> bytes:
     return _afx_out(root, afx)
 
 
+def drop_events(afx: bytes, name: str) -> bytes:
+    """The descriptor without its <event>s called name (an empty <events> goes too)."""
+    root = ET.fromstring(afx.decode("utf-8-sig"))
+    evs = root.find("events")
+    if evs is not None:
+        for e in evs.findall("event"):
+            if (e.findtext("name") or "") == name:
+                evs.remove(e)
+        if not evs.findall("event"):
+            root.remove(evs)
+    return _afx_out(root, afx)
+
+
+def add_flags(afx: bytes, names) -> bytes:
+    """The descriptor with these <flag>s too (a <flags> made after <filename> / <rampout> when it has none)."""
+    root = ET.fromstring(afx.decode("utf-8-sig"))
+    flags = root.find("flags")
+    if flags is None:
+        flags = ET.Element("flags")
+        prev = [c for c in root if c.tag in ("is_state", "tag", "filename", "rampout")]
+        flags.tail = prev[-1].tail if prev else "\n\t"
+        root.insert(list(root).index(prev[-1]) + 1 if prev else 0, flags)
+    have = [f.text for f in flags.findall("flag")]
+    for n in names:
+        if n not in have:
+            ET.SubElement(flags, "flag").text = n
+    indent = root.text or "\n\t"
+    kids = flags.findall("flag")
+    flags.text = indent + "\t"
+    for k in kids:
+        k.tail = indent + "\t"
+    kids[-1].tail = indent
+    return _afx_out(root, afx)
+
+
 def event_frame(afx: bytes, name: str) -> Optional[int]:
     """Frame of the first <event> called `name`, or None."""
     root = ET.fromstring(afx.decode("utf-8-sig"))

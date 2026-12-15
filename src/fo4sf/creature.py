@@ -208,7 +208,7 @@ BODY_LODS = 4             # the vanilla trilobite body fills LOD0-3 (owner's mod
 
 
 def build_body_nif(root_name: bytes, shape, cr: CreatureRig, bones: List[str], bsx_flags: int = BODY_BSX,
-                   lods: int = BODY_LODS, ragdoll=None) -> nifmod.NifFile:
+                   lods: int = BODY_LODS, ragdoll=None, extra_nodes=()) -> nifmod.NifFile:
     """A creature body NIF laid out like the vanilla trilobite's (verified layout, owner's model compare 2026-11-17):
     the model carries its own bone nodes (root > COM_Twin > the rig's hierarchy at rest, each with NiStringExtraData
     'sgoKeep'), the skin's BSSkin::Instance points at those nodes (skeleton root = the root node), and its SkinAttach
@@ -223,7 +223,9 @@ def build_body_nif(root_name: bytes, shape, cr: CreatureRig, bones: List[str], b
     owner 2026-11-17 17:52 / 18:12, after the rig LOD fix: supported, the engine drew an empty lower LOD unskinned).
     ragdoll: (Havok tagfile of an hknpRagdollData, [rig bone of body 0, body 1, ...]) adds, as the vanilla trilobite
     body, one bhkRagdollSystem block (u32 size + tagfile) and per body a bhkNPCollisionObject (target node, flags 0x80,
-    system block, body index) on that bone's node (COM's body on COM_Twin) (creature_ragdoll)."""
+    system block, body index) on that bone's node (COM's body on COM_Twin) (creature_ragdoll).
+    extra_nodes: [(name, parent bone)] empty nodes at the parent's origin, each with NiStringExtraData sgoKeep =
+    sgoKeepBone, as the vanilla FlyerA bodies carry their ProjectileNode (child of C_Head, verified 2026-12-14)."""
     from . import sfnif
     f = nifmod.NifFile(endian=1, user_version=12, bs_version=173, author=b"\x00", unknown_int=0,
                        export_script=b"\x00", sf_data=b"\x7a\x00")
@@ -281,6 +283,12 @@ def build_body_nif(root_name: bytes, shape, cr: CreatureRig, bones: List[str], b
         return (struct.pack("<iI", name_idx, len(extra)) + struct.pack(f"<{len(extra)}i", *extra)
                 + struct.pack("<iI", -1, 0xE) + xform + struct.pack("<iI", coll, len(children))
                 + struct.pack(f"<{len(children)}i", *children))
+    for name, parent in extra_nodes:
+        if parent not in cr.names or parent == ROOT:
+            raise ValueError(f"extra node {name}: no node for bone {parent!r}")
+        e = f.add_block("NiStringExtraData", struct.pack("<ii", s_keep, f.string_index(b"sgoKeepBone")))
+        b = f.add_block("NiNode", node(f.string_index(name.encode("latin-1")), [e], ident, []))
+        kids[node_of[cr.names.index(parent)][0]].append(b)
     f.blocks[root] = node(f.string_index(root_name), [bsx], ident, kids[root])
     for i, name in enumerate(cr.names):
         if name == ROOT:
@@ -358,7 +366,7 @@ def skinned_files(shape, material_path: str, out_name: str, com_source: str, cr:
 
 
 def skinned_files_multi(parts, out_name: str, com_source: str, cr: CreatureRig, bsx_flags: int = BODY_BSX,
-                        lods: int = BODY_LODS, ragdoll=None) -> Dict[str, bytes]:
+                        lods: int = BODY_LODS, ragdoll=None, extra_nodes=()) -> Dict[str, bytes]:
     """skinned_files for several shapes in one body: parts = [(SkyShape, material path, tangents or None)], one
     geometry (and .mesh file) each, all hung off the same bone nodes."""
     files, shapes, bone_lists = {}, [], []
@@ -367,7 +375,7 @@ def skinned_files_multi(parts, out_name: str, com_source: str, cr: CreatureRig, 
         files[rel] = data
         shapes.append(sh)
         bone_lists.append(used)
-    n = build_body_nif(b"ExportScene", shapes, cr, bone_lists, bsx_flags, lods, ragdoll)
+    n = build_body_nif(b"ExportScene", shapes, cr, bone_lists, bsx_flags, lods, ragdoll, extra_nodes)
     files[f"meshes/{out_name}.nif"] = nifmod.serialize(n)
     return files
 
@@ -657,6 +665,55 @@ def additive_pitch(cr: "CreatureRig", deg: float, frames: int = 2):
     turned = qmul(np.array([math.sin(h), 0.0, 0.0, math.cos(h)]), q[0, ci])
     q[:, ci] = turned
     return t, q
+
+
+def neck_bones(cr: "CreatureRig") -> List[str]:
+    """The neck and everything it carries (head, jaw, tongue, lips, magic nodes), rig order: the first bone named
+    *neck* whose parent is not, and its descendants. Skyrim's dragon breathes with exactly its neck branch (bone
+    weights of BLD_Flight_Default_Cruise / BLD_Hover: NPC Neck1 - 5, NeckHub, Head, Jaw, Tongue, lips, brows; verified
+    2026-12-14). [] when no bone is named so."""
+    names, parents = list(cr.names), list(cr.parents)
+    top = next((i for i, n in enumerate(names) if "neck" in n.lower()
+                and not (parents[i] >= 0 and "neck" in names[parents[i]].lower())), None)
+    if top is None:
+        return []
+    keep = {top}
+    for i in range(top + 1, len(names)):
+        if parents[i] in keep:
+            keep.add(i)
+    return [names[i] for i in sorted(keep)]
+
+
+def mean_rotation(q) -> np.ndarray:
+    """The mean of unit quaternions (F, 4), signs aligned to the first, normalised."""
+    q = np.asarray(q, float).copy()
+    q[np.sum(q * q[0], -1) < 0] *= -1
+    m = q.mean(0)
+    return m / np.linalg.norm(m)
+
+
+def additive_layer(cr: "CreatureRig", layer_q, base_q, bones: Sequence[str]):
+    """An additive clip (frames of layer_q) that puts layer_q's rotations on `bones` over a base clip: rest everywhere
+    else (additive_neutral), and on each bone rest * mean(base)^-1 * layer, so its stored key (rest^-1 * local,
+    af_writer.rest_relative) is mean(base)^-1 * layer and the base pose times the key gives the layer's pose where the
+    base is near its mean (Skyrim's neck branch replaces the neck; Starfield adds; supported hypothesis)."""
+    layer_q, base_q = np.asarray(layer_q, float), np.asarray(base_q, float)
+    t, q = additive_neutral(cr, layer_q.shape[0])
+    for b in bones:
+        i = cr.names.index(b)
+        m = mean_rotation(base_q[:, i]) * np.array([-1.0, -1.0, -1.0, 1.0])
+        for f in range(layer_q.shape[0]):
+            q[f, i] = qmul(np.asarray(cr.q[i], float), qmul(m, layer_q[f, i]))
+    return t, q
+
+
+def projectile_parent(cr: "CreatureRig") -> Optional[str]:
+    """The bone a ProjectileNode hangs from: Skyrim's head magic node ([Hmag], where the dragon's breath leaves), else
+    the first bone named *head*; None when there is neither."""
+    names = list(cr.names)
+    hit = [n for n in names if "magicnode" in n.lower().replace(" ", "") and "head" in n.lower()]
+    hit = hit or [n for n in names if "head" in n.lower()]
+    return hit[0] if hit else None
 
 
 DEATH_FRAMES, DEATH_ROLL_DEG, DEATH_LIE_M = 21, 85.0, 0.09

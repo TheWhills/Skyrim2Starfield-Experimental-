@@ -17,6 +17,27 @@ u = lambda v: struct.pack("<I", v)  # noqa: E731
 z = lambda s: s.encode("latin-1") + b"\0"  # noqa: E731
 
 
+class BreathTests(unittest.TestCase):
+    def test_breath_spec(self):
+        d = {"tag": "FireSingle_Mouth1", "like": "QuadrupedA/FireSingle_Mouth1", "inhale": "i", "exhale": "e",
+             "base": "b", "slot": "001F680A", "weapon": "297F6", "ammo": "297F4", "stream_s": 2.4, "melee": False}
+        b = CP.breath_spec(d, "dragon")
+        self.assertEqual((b["slot"], b["weapon"], b["ammo"]), (0x1F680A, 0x297F6, 0x297F4))
+        self.assertEqual((b["like"], b["every_s"], b["melee"], b["fire_event"]),
+                         ("quadrupeda/firesingle_mouth1", 0.3, False, "Voice_SpellFire_Event"))
+        self.assertEqual(CP.breath_spec({}), {})
+        for bad in ({**d, "slot": "zz"}, {**d, "like": "x"}, {**d, "colour": 1}, {k: v for k, v in d.items() if k != "ammo"},
+                    {**d, "every_s": 0}, {**d, "stream_s": True}):
+            with self.assertRaises(ValueError):
+                CP.breath_spec(bad, "dragon")
+
+    def test_dragon_breath(self):
+        # the shipped dragon profile: its breath tag is listed for the animation tables after its own clips
+        p = CP.load(os.path.join(os.path.dirname(__file__), "..", "scripts", "npc", "creatures", "dragon.json"))
+        self.assertEqual(p.table_tags()[-1], "FireSingle_Mouth1")
+        self.assertFalse(p.breath["melee"])
+
+
 class ProfileTests(unittest.TestCase):
     def test_repo_profiles(self):
         ps = CP.load_dir(PROFILES)

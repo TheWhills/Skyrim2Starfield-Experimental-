@@ -131,6 +131,32 @@ class RaceTests(unittest.TestCase):
                                   R.CreatureRecords(qrace, qskin, qaddon, NPC, "a", "b", "W", "S2S_W", (3, 4, 5, 6))],
                                  info)
 
+    def test_set_ranged_slot_and_inventory(self):
+        # MantaA lists CreatureRangedMouth1 after FlyerA's slots, each QNAM with its ZNAM; melee False drops ATK*
+        race = [(b"EDID", z("R")), (b"ATKD", bytes(48)), (b"ATKE", z("MeleeAttack01")), (b"ATKW", u(0x29EAEC)),
+                (b"QNAM", u(0x29EAEC)), (b"ZNAM", z("C_Spine3")), (b"QNAM", u(0x2D01C9)), (b"ZNAM", z("C_Spine3")),
+                (b"UNWP", bytes(4))]
+        out, ch = R.set_ranged_slot(race, 0x1F680A, melee=False)
+        self.assertEqual([s for s, _d in out], [b"EDID", b"QNAM", b"ZNAM", b"QNAM", b"ZNAM", b"QNAM", b"ZNAM", b"UNWP"])
+        self.assertEqual(out[5], (b"QNAM", u(0x1F680A)))
+        self.assertEqual(out[6], (b"ZNAM", z("C_Spine3")))
+        self.assertEqual(ch, ["attacks: 1 removed", "QNAM + 001F680A"])
+        again, ch2 = R.set_ranged_slot(out, 0x1F680A)
+        self.assertEqual((again, ch2), (out, []))
+        kept, _c = R.set_ranged_slot(race, 0x1F680A)
+        self.assertIn(b"ATKD", [s for s, _d in kept])
+        with self.assertRaises(ValueError):
+            R.set_ranged_slot([(b"EDID", z("R"))], 1)
+        npc = [(b"EDID", z("N")), (b"PRPS", bytes(8)), (b"AIDT", bytes(20)), (b"CNAM", u(1))]
+        out, ch = R.set_inventory(npc, [(0x297F6, 1), (0x297F4, 1)])
+        self.assertEqual([s for s, _d in out], [b"EDID", b"PRPS", b"COCT", b"CNTO", b"CNTO", b"AIDT", b"CNAM"])
+        self.assertEqual(dict(out)[b"COCT"], u(2))
+        self.assertEqual(out[3][1], struct.pack("<Ii", 0x297F6, 1))
+        self.assertEqual(ch, ["CNTO + 000297F6 x1", "CNTO + 000297F4 x1"])
+        self.assertEqual(R.set_inventory(out, [(0x297F6, 1)])[1], [])
+        with self.assertRaises(ValueError):
+            R.set_inventory(npc[:2], [(1, 1)])
+
     def test_combat_style(self):
         # a flyer without a combat style (as every FlyerA NPC): its own CSTY, Starfield's with Skyrim's CSFL, and ZNAM
         # right before NAM5
@@ -158,6 +184,23 @@ class RaceTests(unittest.TestCase):
         self.assertAlmostEqual(R.hover_time(1.0), 5 / 110)               # 15 s
         self.assertEqual(R.hover_time(0.0), 0.0)
         sigs = [s for s, _d in recs[b"NPC_"][2]]
+        # with a ranged attack: the style takes the ranged style's CSRA / CSLR, the NPC its weapon, the race its slot
+        sf2 = (sf[0], sf[1], sf[2] + [(b"CSRA", struct.pack("<6f", 0.75, 0.2, 1, 1, 1, 0.01))], sf[3])
+        race = (b"RACE", HDR, RACE[2] + [(b"QNAM", u(0x29EAEC)), (b"ZNAM", z("C_Spine3"))], RACE[3])
+        npc2 = (b"NPC_", HDR, npc[2][:1] + [(b"AIDT", bytes(20))] + npc[2][1:], npc[3])
+        ranged = {"slot": 0x1F680A, "items": [(0x297F6, 1)], "melee": True,
+                  "style": {b"CSRA": struct.pack("<6f", 0.8, 0.2, 1, 1, 1, 1.0)}}
+        data2, rep2 = R.build_plugin_multi([R.CreatureRecords(race, SKIN, ADDON, npc2, "a", "b", "Dragon", "S2S_Dragon",
+                                                              (24, 25, 26, 27), style=(sf2, sky, 0x406), ranged=ranged)],
+                                           info)
+        self.assertIn("QNAM + 001F680A", rep2["changes"]["S2S_DragonRace"])
+        self.assertIn("CNTO + 000297F6 x1", rep2["changes"]["S2S_Dragon"])
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "S2SCreatures.esm")
+            open(p, "wb").write(data2)
+            st = next(r for r in sfplugin.records(p, [b"CSTY"]))
+        self.assertEqual(dict(st[2])[b"CSRA"], ranged["style"][b"CSRA"])
+        self.assertEqual(dict(st[2])[b"CSFL"], want)
         self.assertEqual(sigs[-4:], [b"DNAM", b"ZNAM", b"NAM5", b"NAM6"])
         self.assertEqual(dict(recs[b"NPC_"][2])[b"ZNAM"], u(0x01000C06))
         # without one: the same four records as ever, no CSTY

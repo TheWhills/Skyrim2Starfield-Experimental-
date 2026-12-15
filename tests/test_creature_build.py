@@ -477,6 +477,28 @@ class MainTests(unittest.TestCase):
         self.assertEqual(t.wrapper, "Creature_Wrapping_SwimmerA")
 
 
+class BreathTests(unittest.TestCase):
+    def test_fire_frames(self):
+        # Skyrim's breath: the cast 0.333 s into the exhale, after a 31-frame inhale; a 2.4 s flame fired every 0.3 s
+        self.assertEqual(B.fire_frames(31, 0.333, 2.4, 0.3, 122), [41, 50, 59, 68, 77, 86, 95, 104, 113])
+        self.assertEqual(B.fire_frames(31, 0.333, 0.0, 0.3, 122), [41])
+        self.assertEqual(B.fire_frames(31, 0.333, 2.4, 0.3, 100), [41, 50, 59, 68, 77, 86, 95])
+        with self.assertRaises(ValueError):
+            B.fire_frames(31, 2.0, 0, 0.3, 50)
+
+    def test_breath_layer(self):
+        qi = np.zeros((3, 2, 4))
+        qi[..., 3] = 1
+        qe = np.zeros((10, 2, 4))
+        qe[..., 2] = 1                                                  # 180 degrees about z
+        out = B.breath_layer(qi, qe, blend=4)
+        self.assertEqual(out.shape, (13, 2, 4))
+        np.testing.assert_allclose(out[:3], qi)
+        np.testing.assert_allclose(out[7:], qe[4:])
+        np.testing.assert_allclose(np.linalg.norm(out, axis=-1), 1)
+        self.assertTrue(all(abs(out[3 + k, 0, 3]) > abs(out[4 + k, 0, 3]) for k in range(3)))   # eases toward qe
+
+
 class CombatStyleTests(unittest.TestCase):
     def test_combat_styles(self):
         # the Starfield template by EditorID, Skyrim's flight section by EditorID, the creature's own object index

@@ -199,6 +199,56 @@ class FileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             C.skinned_files(sh, "materials\\x.mat", "actors/x/x", "Pelvis", cr, ragdoll=(b"x", ["Tail"]))
 
+    def test_body_projectile_node(self):
+        # vanilla FlyerA bodies: ProjectileNode, an empty node under the head with sgoKeep = sgoKeepBone
+        from fo4sf import gearfit
+        eye = np.eye(4)
+        sh = gearfit.SkyShape(b"d", np.array([[0, 0, 0.1], [0.1, 0, 0.1], [0, 0.1, 0.3]], float),
+                              np.array([[0, 0, 1]] * 3, float), [(0, 0), (1, 0), (0, 1)], [(0, 1, 2)],
+                              ["Pelvis"], [[(0, 1.0)]] * 3, {"Pelvis": eye})
+        U = retarget.SKYRIM_M_PER_UNIT
+        cr = C.creature_rig(retarget.Rig(["NPC Root [Root]", "Pelvis", "NPC Neck1", "NPC Head", "NPC Head MagicNode [Hmag]"],
+                                         [-1, 0, 1, 2, 3], [(0, 0, 0), (0, 0, 0), (0, 0.1 / U, 0), (0, 0.1 / U, 0),
+                                                            (0, 0.05 / U, 0)], [(0, 0, 0, 1)] * 5))
+        self.assertEqual(C.projectile_parent(cr), "NPC Head MagicNode [Hmag]")
+        self.assertEqual(C.neck_bones(cr), ["NPC Neck1", "NPC Head", "NPC Head MagicNode [Hmag]"])
+        files = C.skinned_files_multi([(sh, "materials\\x.mat", None)], "actors/x/x", "Pelvis", cr,
+                                      extra_nodes=[("ProjectileNode", C.projectile_parent(cr))])
+        n = nif.parse(files["meshes/actors/x/x.nif"])
+        nodes = {C._node_name(n, i): i for i in range(len(n.blocks)) if n.type_of(i) == "NiNode"}
+        pn = nodes[b"ProjectileNode"]
+        self.assertEqual(nif.node_children(n, pn), [])
+        self.assertIn(pn, nif.node_children(n, nodes[b"NPC Head MagicNode [Hmag]"]))
+        tr, rot, scale = nif._av_transform(n.blocks[pn])
+        self.assertEqual((tr, rot, scale), ((0, 0, 0), (1, 0, 0, 0, 1, 0, 0, 0, 1), 1.0))
+        _ni, ne = struct.unpack_from("<iI", n.blocks[pn], 0)
+        e, = struct.unpack_from("<i", n.blocks[pn], 8)
+        self.assertEqual([n.strings[x] for x in struct.unpack_from("<ii", n.blocks[e], 0)], [b"sgoKeep", b"sgoKeepBone"])
+        with self.assertRaises(ValueError):
+            C.skinned_files_multi([(sh, "m", None)], "a/x", "Pelvis", cr, extra_nodes=[("ProjectileNode", "Jaw")])
+        self.assertIsNone(C.projectile_parent(C.creature_rig(retarget.Rig(["NPC Root [Root]", "Pelvis"], [-1, 0],
+                                                                          [(0, 0, 0)] * 2, [(0, 0, 0, 1)] * 2))))
+
+    def test_additive_layer(self):
+        # the neck layer: rest everywhere else; on the layer's bones the base's mean undone, then the layer's rotation,
+        # so base * key (key = rest^-1 * local) gives the layer where the base sits at its mean
+        cr = self._legs()
+        h = np.sqrt(0.5)
+        base = np.repeat(np.asarray(cr.q, float)[None], 4, 0)
+        base[:, 2] = (h, 0, 0, h)                                       # the base holds LeftLeg at +90 about x
+        layer = np.repeat(np.asarray(cr.q, float)[None], 2, 0)
+        layer[:, 2] = (0, 0, h, h)                                      # the layer wants +90 about z
+        t, q = C.additive_layer(cr, layer, base, ["LeftLeg"])
+        self.assertEqual(q.shape, (2, 4, 4))
+        np.testing.assert_allclose(t, np.repeat(np.asarray(cr.t)[None], 2, 0))
+        np.testing.assert_allclose(q[:, [0, 1, 3]], np.repeat(np.asarray(cr.q)[None][:, [0, 1, 3]], 2, 0))
+        inv = lambda x: np.asarray(x, float) * [-1, -1, -1, 1]   # noqa: E731
+        key = C.qmul(inv(cr.q[2]), q[0, 2])
+        got = C.qmul(base[0, 2], key)
+        self.assertAlmostEqual(abs(float(np.dot(got, layer[0, 2]))), 1.0, places=9)
+        m = C.mean_rotation([(0, 0, 0, 1.0), (0, 0, 0, -1.0)])         # opposite signs are the same rotation
+        np.testing.assert_allclose(m, (0, 0, 0, 1), atol=1e-12)
+
     def test_body_in_com_space(self):
         from fo4sf import gearfit
         U = retarget.SKYRIM_M_PER_UNIT

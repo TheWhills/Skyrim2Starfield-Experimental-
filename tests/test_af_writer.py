@@ -308,5 +308,22 @@ class CopyPackageTests(unittest.TestCase):
         self.assertIn(("SFBGSRigPackage_SetMannequinC", ("DST", False)), calls)
 
 
+class DescriptorEditTests(unittest.TestCase):
+    def test_breath_descriptor(self):
+        # the vanilla ranged clip's descriptor as the breath's: its WeaponFire and sounds gone, Additive, our fires
+        v = (b"<root>\n\t<is_state>0</is_state>\n\t<tag>FireSingle_Mouth1</tag>\n\t<filename>FireSingle_Mouth1.af</filename>"
+             b"\n\t<events>\n\t\t<event><frame>25</frame><name>WeaponFire</name><payload>5</payload></event>\n\t</events>"
+             b"\n\t<audios>\n\t\t<audio><frame>25</frame><foley>NPC_QuadA_Swing</foley></audio>\n\t</audios>\n</root>")
+        out = AF.add_flags(AF.drop_events(AF.drop_audios(v), "WeaponFire"), ["Additive"])
+        out = AF.add_event(AF.add_event(out, 41, "WeaponFire", "5"), 50, "WeaponFire", "5")
+        root = ET.fromstring(out.decode("utf-8-sig"))
+        self.assertEqual([c.tag for c in root], ["is_state", "tag", "filename", "flags", "events"])
+        self.assertEqual([f.text for f in root.iter("flag")], ["Additive"])
+        self.assertEqual([(e.findtext("frame"), e.findtext("payload")) for e in root.iter("event")], [("41", "5"), ("50", "5")])
+        self.assertEqual(AF.add_flags(out, ["Additive"]).count(b"<flag>Additive</flag>"), 1)
+        kept = AF.drop_events(v, "Other")
+        self.assertIn(b"WeaponFire", kept)
+
+
 if __name__ == "__main__":
     unittest.main()

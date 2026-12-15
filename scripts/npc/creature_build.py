@@ -300,8 +300,15 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         skel_nif = sk_side.get("skeleton_nif")
         ragdoll = build_ragdoll(sky._read(skel_nif) if skel_nif else None, sf_read(tp["model"]), cr, rep, com_src,
                                 p.ragdoll_kg, lambda: sf_read(CP.TEMPLATES["quadrupeda"].model))
+    extra = []
+    if p.breath:                                       # where the ranged weapon's projectile leaves (vanilla FlyerA)
+        mouth = creature.projectile_parent(cr)
+        if mouth is None:
+            raise ValueError(f"{p.name}: breath: no head bone for the ProjectileNode")
+        extra = [("ProjectileNode", mouth)]
+        rep["projectile_node"] = mouth
     files = creature.skinned_files_multi(parts, dest["model"][len("meshes/"):-len(".nif")], com_src, cr,
-                                         lods=a.body_lods, ragdoll=ragdoll)
+                                         lods=a.body_lods, ragdoll=ragdoll, extra_nodes=extra)
     rep["body_lods"] = a.body_lods
     for rel, data in files.items():
         put(rel, data)
@@ -479,6 +486,12 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         # skips them, animinfo_add_clips.py does)
         rep["table_clips"] = {"folder": dest["anims"][len("meshes/"):].strip("/").replace("/", "\\"),
                               "clips": [t for t, _l, _c in p.own_clips]}
+    if p.breath and a.own_race:
+        rep["breath"] = breath_clip(p, cr, sk, sk_desc, sky, clips_by_stem, sf_read, put, dest, anim_out, a.calumi,
+                                    rig_file, rig_name)
+        tc = rep.setdefault("table_clips", {"folder": dest["anims"][len("meshes/"):].strip("/").replace("/", "\\"),
+                                            "clips": []})
+        tc["clips"].append(p.breath["tag"])
     modes = getattr(a, "own_graph_modes", None) or {}
     if p.rig_graph and a.own_race and p.name not in modes:
         rig_graph(p, sf_read, put, rep)
@@ -486,6 +499,80 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None, modes[p.name],
                    getattr(a, "embed_tag", None) or EMBED_TEST_TAG)
     return rep
+
+
+def breath_clip(p: CP.Profile, cr, sk, sk_desc, sky, clips_by_stem, sf_read, put, dest, anim_out, calumi, rig_file,
+                rig_name) -> dict:
+    """Skyrim's breath as Starfield's ranged mouth clip (p.breath, creature_profile.BREATH_KEYS): the inhale then the
+    exhale (a 6-frame blend between them, Skyrim's BTE_Shout_InhaleToExhale is 0.2 s) on the neck branch alone
+    (creature.neck_bones), as an additive layer over the flight cycle (creature.additive_layer), so the wings and body
+    keep flying as in Skyrim, where the neck state machine plays the shout over the cruise / hover blend. Its
+    descriptor is the vanilla ranged clip's (b["like"]), its sounds dropped, flag Additive, and WeaponFire (payload 5,
+    the mouth slot's) at the exhale's cast annotation, then every every_s while the flame lasts (stream_s; Skyrim's
+    VoiceDragonFire01 is a 2.4 s concentration spell). Verified 2026-12-14: the vanilla Creature_Flying graph plays
+    FireSingle_Mouth1 through its RangedCombatBlend (FireSingleStart_Mouth1 .. WeaponFireEnd), which also plays head-only
+    additive flinches; that the weapon fires once per WeaponFire: supported hypothesis."""
+    from fo4sf import af_writer, creature, retarget, skyrimhkx
+    b = p.breath
+    suffixes = [x for x in p.skyrim.get("suffixes", "").split(",") if x]
+
+    def load(stem):
+        src = CP.pick_clip(clips_by_stem, [stem], suffixes)
+        if src is None:
+            raise ValueError(f"{p.name}: breath: Skyrim has no {stem}.hkx")
+        clip = retarget.resample(skyrimhkx.decode_clip(sky._read(src), sk_desc["bones"]))
+        return src, clip, creature.clip_locals(clip, sk, cr)[1]
+
+    (si, _c, qi), (se, ce, qe), (sb, _c2, qb) = load(b["inhale"]), load(b["exhale"]), load(b["base"])
+    bones = creature.neck_bones(cr)
+    if not bones:
+        raise ValueError(f"{p.name}: breath: the rig has no neck")
+    layer = breath_layer(qi, qe)
+    lt, lq = creature.additive_layer(cr, layer, qb, bones)
+    fire = next((x["time"] for x in ce.get("annotations") or () if x["text"].strip().lower() == b["fire_event"].lower()),
+                None)
+    if fire is None:
+        raise ValueError(f"{p.name}: breath: {se} has no {b['fire_event']}")
+    frames = fire_frames(len(qi), fire, b["stream_s"], b["every_s"], len(layer))
+    folder, stem = b["like"].split("/")
+    vafx = sf_read(f"meshes/actors/{folder}/animations/{stem}.afx")
+    afx = af_writer.drop_events(af_writer.drop_audios(af_writer.set_tag(vafx, b["tag"], b["tag"] + ".af")), "WeaponFire")
+    afx = af_writer.add_flags(afx, ["Additive"])
+    for f in frames:
+        afx = af_writer.add_event(afx, f, "WeaponFire", "5")
+    r = af_writer.write(calumi, anim_out, b["tag"], cr.names, cr.parents, cr.t, cr.q, lt, lq, rig_path=rig_file,
+                        rig_name=rig_name, like_afx=afx, like_last=len(layer) - 1, file_name=b["tag"],
+                        omit=(creature.ROOT,))
+    for ext in (".af", ".afx"):
+        with open(os.path.join(anim_out, b["tag"] + ext), "rb") as fh:
+            put(dest["anims"] + b["tag"] + ext, fh.read())
+    return {"tag": b["tag"], "skyrim": [si, se], "base": sb, "frames": r["frames"], "bones": bones,
+            "weapon_fire_frames": frames}
+
+
+def breath_layer(qi, qe, blend: int = 6):
+    """The inhale's rotations then the exhale's, the exhale's first `blend` frames eased in from the inhale's last pose
+    (normalised lerp, signs aligned)."""
+    qi, qe = np.asarray(qi, float), np.asarray(qe, float).copy()
+    n = min(blend, len(qe))
+    for k in range(n):
+        w = (k + 1) / (n + 1)
+        a = qi[-1].copy()
+        a[np.sum(a * qe[k], -1) < 0] *= -1
+        m = (1 - w) * a + w * qe[k]
+        qe[k] = m / np.linalg.norm(m, axis=-1, keepdims=True)
+    return np.concatenate([qi, qe])
+
+
+def fire_frames(inhale_frames: int, fire_s: float, stream_s: float, every_s: float, total: int, fps: float = 30.0):
+    """WeaponFire frames: the cast (inhale_frames + fire_s), then every every_s while stream_s lasts, all inside the
+    clip (frames 0 .. total - 1)."""
+    start = inhale_frames + int(round(fire_s * fps))
+    out = [start + int(round(k * every_s * fps)) for k in range(int(stream_s / every_s + 1e-9) + 1)]
+    out = sorted({f for f in out if f < total})
+    if not out:
+        raise ValueError(f"the cast at frame {start} lies past the clip's {total} frames")
+    return out
 
 
 # Skyrim annotations an attack's descriptor takes from the clip (af_writer.map_events -> HitFrame, PreHitFrame,
@@ -567,6 +654,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     fact = {sfplugin.edid(r[2]).lower(): r[3] for r in by_type.get(b"FACT", [])}
     entries = []
     styles = combat_styles(profiles, starfield_data, skyrim_data)
+    ranged = ranged_entries(profiles, starfield_data)
     wild = wild_fields(profiles, starfield_data)
     for p in profiles:
         t = CP.TEMPLATES[p.template]
@@ -583,8 +671,34 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             ai={CP.AI_FIELDS[k]: v for k, v in p.ai.items()},
             factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
             graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height,
-            bound=reps[p.name].get("bound_m"), wild=wild.get(p.name)))
+            bound=reps[p.name].get("bound_m"), wild=wild.get(p.name), ranged=ranged.get(p.name)))
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
+
+
+def ranged_entries(profiles, starfield_data: str) -> dict:
+    """{creature: creature_race.set_ranged's spec} for the profiles with a breath: its EQUP slot, the weapon and ammo
+    (one each, as EncOctopedeA_Exocrawler_Small01Template carries them), whether melee stays, and the CSRA / CSLR of
+    its ranged_style (cs_CCT_PrimaryRanged differs from the flanking styles only there, verified 2026-12-14)."""
+    from fo4sf import sfplugin
+    want = [p for p in profiles if p.breath]
+    if not want:
+        return {}
+    styles = {}
+    if any(p.breath.get("ranged_style") for p in want):
+        styles = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(
+            os.path.join(starfield_data, "Starfield.esm"), [b"CSTY"])}
+    out = {}
+    for p in want:
+        b = p.breath
+        style = None
+        if b.get("ranged_style"):
+            r = styles.get(b["ranged_style"].lower())
+            if r is None:
+                raise ValueError(f"{p.name}: breath ranged_style {b['ranged_style']} is not in Starfield.esm")
+            style = {s: bytes(d) for s, d in r[2] if s in (b"CSRA", b"CSLR")}
+        out[p.name] = {"slot": b["slot"], "items": [(b["weapon"], 1), (b["ammo"], 1)], "melee": b["melee"],
+                       "style": style}
+    return out
 
 
 def rig_graph(p: CP.Profile, sf_read, put, rep: dict):

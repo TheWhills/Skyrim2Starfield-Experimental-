@@ -84,12 +84,13 @@ class CreatureRecords(tuple):
     graphs ({old NAM6 / SGNM path, lower case: ours}, graph_fork.record_paths; empty keeps the vanilla graphs) and its
     combat style ((Starfield CSTY record, Skyrim's CSFL bytes, object index), combat_style; None: the NPC's own) and the
     race's height factor (set_height), its bounds ((centre), (half size)) in metres for the NPC's OBND (None keeps
-    the copied NPC's) and the wild animal's fields for its NPC (set_wild; None keeps the copied NPC's)."""
+    the copied NPC's) and the wild animal's fields for its NPC (set_wild; None keeps the copied NPC's) and a ranged
+    attack (set_ranged's spec; None: none)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
-                graphs=None, style=None, height=1.0, bound=None, wild=None):
+                graphs=None, style=None, height=1.0, bound=None, wild=None, ranged=None):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
-                                     dict(graphs or {}), style, float(height), bound, wild))
+                                     dict(graphs or {}), style, float(height), bound, wild, ranged))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -285,6 +286,42 @@ def set_wild(subs, wild: Dict):
     return out, ch
 
 
+ATTACK_SIGS = (b"ATKD", b"ATKE", b"ATKW", b"ATKT", b"ATKS")
+
+
+def set_ranged_slot(subs, slot: int, melee: bool = True):
+    """(race subs, changes) with one more equip slot (QNAM slot + ZNAM, the ZNAM copied from the last slot's), as
+    MantaA / OctopedeA list CreatureRangedMouth1 [001F680A] after FlyerA's five (verified 2026-12-14); melee False
+    drops the attack data (ATKD / ATKE / ATKW ...): Skyrim's dragon has no melee in flight (dragonbehavior.hkx)."""
+    ch = []
+    have = [struct.unpack("<I", d)[0] for s, d in subs if s == b"QNAM" and len(d) == 4]
+    out = [(s, d) for s, d in subs if melee or s not in ATTACK_SIGS]
+    if len(out) != len(subs):
+        ch.append(f"attacks: {sum(1 for s, _d in subs if s == b'ATKD')} removed")
+    if slot not in have:
+        last = max((i for i, (s, _d) in enumerate(out) if s == b"QNAM"), default=None)
+        if last is None:
+            raise ValueError("the race has no equip slots (QNAM) to add to")
+        znam = out[last + 1] if last + 1 < len(out) and out[last + 1][0] == b"ZNAM" else None
+        at = last + (2 if znam else 1)
+        out = out[:at] + [(b"QNAM", struct.pack("<I", slot))] + ([znam] if znam else []) + out[at:]
+        ch.append(f"QNAM + {slot:08X}")
+    return out, ch
+
+
+def set_inventory(subs, items):
+    """(NPC subs, changes) carrying items [(FormID, count)] too: COCT + CNTO after PRPS (before AIDT), where the
+    vanilla inventories stand (EncOctopedeA_Exocrawler_Small01Template)."""
+    old = [(struct.unpack_from("<I", d)[0], struct.unpack_from("<i", d, 4)[0]) for s, d in subs if s == b"CNTO"]
+    new = old + [(f, n) for f, n in items if f not in [o for o, _n in old]]
+    body = [(s, d) for s, d in subs if s not in (b"COCT", b"CNTO")]
+    at = next((i for i, (s, _d) in enumerate(body) if s == b"AIDT"), None)
+    if at is None:
+        raise ValueError("the NPC has no AIDT to place its inventory before")
+    inv = [(b"COCT", struct.pack("<I", len(new)))] + [(b"CNTO", struct.pack("<Ii", f, n)) for f, n in new]
+    return body[:at] + inv + body[at:], [f"CNTO + {f:08X} x{n}" for f, n in new[len(old):]]
+
+
 def _rebind(subs, sig: bytes, fid: int):
     """subs with the 4-byte subrecord sig set to fid (inserted after EDID when absent)."""
     out, done = [], False
@@ -307,7 +344,7 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
     for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound, \
-            wild in creatures:
+            wild, ranged in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -332,6 +369,9 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
                 ch += c2
                 s2, c2 = set_height(s2, height)
                 ch += c2
+                if ranged is not None:
+                    s2, c2 = set_ranged_slot(s2, ranged["slot"], ranged["melee"])
+                    ch += c2
             if typ == b"NPC_":
                 rebind = [(b"RNAM", news[0]), (b"WNAM", news[1])]
                 if any(s == b"ATKR" for s, _d in s2):
@@ -354,12 +394,18 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
                 if style_fid is not None:
                     s2, c2 = set_combat_style(s2, style_fid)
                     ch += c2
+                if ranged is not None:
+                    s2, c2 = set_inventory(s2, ranged["items"])
+                    ch += c2
             recs.append((typ, header, s2, new))
             rep["form_ids"][edid] = f"{new:08X}"
             rep["changes"][edid] = ch
         if style_fid is not None:
             edid = f"{prefix}_CombatStyle"
-            recs.append(combat_style(template, csfl, edid, style_fid))
+            rec = combat_style(template, csfl, edid, style_fid)
+            if ranged is not None and ranged.get("style"):     # a ranged fighter's distances (CSRA / CSLR)
+                rec = rec[:2] + ([(s, ranged["style"].get(s, d)) for s, d in rec[2]],) + rec[3:]
+            recs.append(rec)
             rep["form_ids"][edid] = f"{style_fid:08X}"
             rep["changes"][edid] = [f"copy of {sfplugin.edid(template[2])}, CSFL " + " ".join(
                 f"{v:.2f}" for v in struct.unpack(f"<{len(csfl) // 4}f", csfl))]
