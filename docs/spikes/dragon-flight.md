@@ -1246,3 +1246,15 @@ Probe on the dragon spawned 25 m from the player on the Whiterun plain (god mode
   `weaponFireEnd`. Animation side, slot routing and fire timings are fine. Not seen: whether a flame projectile came out
   (the dragon was off-screen, south of the player, at night). The fault is the flying AI never choosing the attack, and
   standing still in combat.
+
+### Probe run 2: race flag Flies (2026-12-15, owner: "yes")
+S2SProbe.esm with a RACE override of S2S_DragonRace setting DAT2 flags bit 7 (Flies; `actor_probe.py --race-flag
+S2S_DragonRace:Flies`, read back: only that bit differs, 0x2420400108819 -> ...899). Same spawn, no input after it,
+12:36:09 - 12:37:40. **Verified** (log): **no change that matters.**
+* `IsFlying()` still false the whole run (so in Starfield it doesn't read the race's Flies flag, or the flag is not bit 7:
+  unresolved which).
+* Flew straight away, climbing, smoothly to 206 m out / 36 m up; at 22.3 s the probe got `unload` then `load 3D=true`
+  (3D reloaded); from 23.8 s to the end (67 s) the position never changed while the reported speed stayed 9.9.
+* Never entered combat (state 0 for 90 s), no animation events at all.
+* So far: Flies doesn't switch on flight combat, and the far-out stall is not the race flag. The installed probe
+  plugin still carries the flag (the run-1 plugin is in stale\2026-12-15_S2SProbe_before_flies).
