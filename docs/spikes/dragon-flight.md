@@ -1593,3 +1593,17 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   now an event switch: Idle (hover idle) on FlyStartHover, HoverStart, HoverStartSafe; Locomotion (default) on
   FlyStartCruise, HoverStop, HoverStopVertical, blend 0.5 s; the six registered in anim_events.xtbl. Every other file
   byte-identical to auto8. Take-off / landing / perch idles left out (no graph states yet). Not tested in game.
+* **In game (2026-12-15 18:25, creatures_auto9 installed, owner: "Yes, install and test"; no input after the spawn):**
+  verified from S2SFlightDiag.log and the probe's Papyrus log. The dragon spawns cruising (fly state 2, the switch's
+  default; before, the hover idle put it in 3 at once), floats (char state 6) and follows flight paths (the follower
+  ran ~120 times a second, every update with a path). It found the player at 18 s, was in combat (1) from 20 s, and
+  flew passes at the player for a minute: 8.7 m, 5.2 m, 14 m away at the player's height, turning back each time,
+  never further than ~100 m. It never hovered in this run, so HoverStart / HoverStop were not exercised; no breath.
+  (The probe's old path-to-player call still ran once at 7.5 s; the passes came from the combat AI after 20 s.)
+* **The freeze, pinned down:** at 66.3 s the probe's OnLoad fired (its "registered" line: the dragon's 3D was loaded
+  again, 59 m from the player), and from that moment the graph sent no more events (FlightCruising every second until
+  65.1 s, none after), the position and the character controller's output velocity stayed exactly the same for the rest
+  of the run (70 s), while the AI went on: combat 1, the follower updating with a path, Speed ~10. So after that 3D
+  reload the dragon's animation graph no longer runs, and nothing moves it. Run 2 (2026-12-15, "flies" test) froze the
+  same way right after a 3D reload at 22 s. A reload at 17.4 s in this run did not freeze it. **Unresolved:** what
+  reloads the 3D of an actor in view, and why the graph does not start again afterwards.
