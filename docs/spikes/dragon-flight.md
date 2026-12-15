@@ -1136,3 +1136,19 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   * Why it stays in the hover past the 10 s minimum: **unresolved**.
   * The freeze and jump: **unresolved**. The flight clips carry no root motion (report: none); a suspect is the full-body
     turn graph (MantaA's TurnInPlace with SetOrientBegin / End) taking over in flight. Not checked.
+* **The freeze, a lead (2026-12-14, owner: "When it flies around sometimes it freezes and reappears further down"):** our
+  MeleeAttackPower01 is Shout_HoverExhaleFlame, 3 s, full body, Animation Driven, no movement (our AnimationOffsets: 0 moves);
+  FlyerA's own lunges 19.8 m in 1.4 s (vanilla table 13288084991208156241, 9 moves; verified). If the flying AI uses it on a
+  pass, the dragon would hang still for 3 s and then snap to its path. **Supported hypothesis**, not seen in a picture.
+  The flight clips are not the cause: FlyerA's RunForward / WalkForward / SoarForward / Idle carry no movement either (verified).
+* **How Skyrim does it (verified, dragonbehavior.hkx; owner: "but are these things how it works in skryim"):**
+  * In flight the breath is a neck branch inside the cruise blend: Shout_FlightInhale / Shout_FlightExhaleFlame under
+    BLD_Flight_Default_Cruise > BHR_Flight_Default_Cruise_Neck > Flight_Default_Cruise_Neck_Shout > BHR_Flight_Shout. The
+    wings and body keep flying; only the neck breathes. Hovering the same: Shout_HoverExhaleFlame under BLD_Hover >
+    BHR_Hover_Idle_Neck. Started by the shout events (shoutStart, shoutRelease, shoutStop): it is a shout spell.
+  * Skyrim's dragon has no melee attack in flight. Its melee (bite, tail, wings) is on the ground after landing.
+  * MTAttack_FlightPounce / FlightPounceApproach are a landing, not an attack: ST_Land_Hasty_Approach and
+    ST_Land_Hasty_TouchDown under ST_Land.
+  * **Correction:** my proposal that same day, to give the attack Starfield's lunge movement and to consider the pounce
+    approach, does not follow Skyrim and is dropped. Skyrim's way: no lunge; the breath on the neck over the flight cycle,
+    as a ranged attack (a spell) once the breath work exists.
