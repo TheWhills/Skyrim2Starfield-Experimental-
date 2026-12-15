@@ -1556,3 +1556,34 @@ S2SFlight.dll + the updated diagnostic, same test, no input after the spawn, ~60
   and stayed there for the rest of the run, combat 2 (searching). No attack events, no breath (232 m is far outside its
   range). Open: why flight combat keeps its distance / loses the target, and the hover point choice (agent J: combat
   hover / orbit points come from cells with a CELL MHDT, possibly in the wrong frame).
+
+### Why it hovers forever, and what the graph translation needs (2026-12-15, agent M + Claude; owner: "Yes")
+Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py, dotab.py, aact.py, skyidle*.py).
+* **Verified:** Starfield's flight code sends no graph event by name (none of Skyrim's dragon event names is a string in
+  the exe). The AI performs **actions** - ActionFlyStart 0003B4E3, ActionFlyStop 0003B4E4, ActionHoverStart 0003B4E5,
+  ActionHoverStop 0003B4E6, the same FormIDs as Skyrim - and the graph event comes from IDLE records under them.
+  **Checked by Claude:** Skyrim.esm has the four dragon trees under those actions (FlyStartRootDragon 3B552,
+  FlyStopRootDragon 3B554, HoverStartRootDragon 3B556, HoverStopRootDragon 3B558); **Starfield.esm has no IDLE under
+  any of them.** Starfield IDLEs: EDID, CTDA (32 bytes), DNAM (graph path, e.g. AnimTextData\Tables\Graphs\
+  Creature_Flying.agx), ENAM (event), ANAM (parent, previous), FNAM - Skyrim's layout. Condition indices carry over
+  (GetFlyingState 633, GetIsInjured 645, crash / hasty land requests 646 / 647).
+* So every flight action the AI performs on our dragon finds no idle. HoverStart falls back to setting fly state 3
+  itself (FUN_141946c80 at 0x141946e2f); **HoverStop has no fallback** (FUN_141946eb0). CombatBehaviorHover
+  (FUN_141d319d0) ends a hover after a CSFL-scaled timer by queuing a take-off request, which in state 3 becomes
+  ActionHoverStop - nothing happens, the dragon hovers forever. That is the bug seen at 17:34.
+* Skyrim's trees (scratch dragon_bhv\skyrim_flight_idles.txt): FlyStart -> TakeOff / TakeOff_Vertical (state 0 or
+  perch 5), FlyStartHover (state 3), FlyStartCruise (state 2); FlyStop -> FlyStopDefault(Safe), FlyStopInjured(Safe),
+  FlyStopCrash, FlyStopHasty(Vertical), FlyStopPerch* (perch furniture); HoverStart -> HoverStart, HoverStartSafe;
+  HoverStop -> HoverStop, HoverStopVertical. DragonBehavior's BHR_Default (scratch dragon_bhv\flight_events_map.txt):
+  ST_Ground, ST_TakeOff, ST_Flight, ST_Hover, ST_Land, ST_Perch, ST_Flight_Kill_Grab, switched by exactly those events
+  (FlyStartCruise / FlyStartHover from anywhere, HoverStart Flight->Hover, HoverStop -> hover exit -> HoverToCruise ->
+  Flight, FlyStop* Flight->Land, TakeOff Ground/Perch->TakeOff, LandEnd Land->Ground).
+* Graph -> game: FlightTakeOff (1), FlightCruising (2), FlightHovering (3), FlightLanding (4), FlightPerching (5),
+  FlightAction (6), and **FlightLand** for touchdown (Skyrim's FlightLanded has no Starfield handler), FlightLandEnd.
+  Starfield pushes Direction, VerticalDirection, Speed, Pitch, Roll, TurnDelta, PitchDelta (+ smoothed) to the graph.
+* Our graph (FlyerA's Creature_Flying copy) has no flight states at all: hover idle vs flight locomotion is picked by
+  Speed in blend trees, so no event could switch them. Translation plan: (1) the converter writes Skyrim's four IDLE
+  trees with DNAM = the dragon's graph and the events kept; (2) the dragon graph gets a top state machine with
+  Skyrim's states - first Hover and Flight (the current hover idle and locomotion trees), switched by FlyStartHover /
+  HoverStart(Safe) and FlyStartCruise / HoverStop(Vertical); then TakeOff, Land, Ground, Perch from Skyrim's clips;
+  (3) every event registered in anim_events.xtbl; the state-entry clips keep announcing Flight*.
