@@ -50,15 +50,55 @@ def probe_records(recs, names):
     return out
 
 
-def build(plugin: str, names, info) -> bytes:
+# RACE DAT2: the flags are a u64 at byte 32 (xEdit wbDefinitionsSF1 layout; agent E's decode of vanilla races matched it)
+RACE_FLAGS_AT = 32
+RACE_FLAGS = {"jumps": 5, "swims": 6, "flies": 7, "walks": 8, "immobile": 9, "not pushable": 10,
+              "always use proxy controller": 24, "floats": 34, "use large actor pathing": 43,
+              "flight - defer kill": 45, "flight - allow procedural crash land": 47}
+
+
+def race_records(recs, specs):
+    """Overrides of RACE records with flags set: specs ["S2S_DragonRace:Flies", ...] (EDID:flag, case ignored;
+    a leading - clears the flag: "S2S_DragonRace:-Walks"). A test of one engine flag at a time, no rebuild."""
+    want = {}
+    for spec in specs:
+        name, _c, flag = spec.partition(":")
+        clear = flag.startswith("-")
+        bit = RACE_FLAGS.get(flag.lstrip("-").strip().lower())
+        if bit is None:
+            raise ValueError(f"unknown race flag in {spec!r}; known: {sorted(RACE_FLAGS)}")
+        want.setdefault(name.lower(), []).append((bit, clear))
+    out = []
+    for typ, header, subs, fid in recs:
+        if typ != b"RACE" or sfplugin.edid(subs).lower() not in want:
+            continue
+        body = []
+        for s, d in subs:
+            if s == b"DAT2":
+                flags, = struct.unpack_from("<Q", d, RACE_FLAGS_AT)
+                for bit, clear in want[sfplugin.edid(subs).lower()]:
+                    flags = flags & ~(1 << bit) if clear else flags | (1 << bit)
+                d = d[:RACE_FLAGS_AT] + struct.pack("<Q", flags) + d[RACE_FLAGS_AT + 8:]
+            body.append((s, d))
+        out.append((typ, header, body, fid))
+    missing = set(want) - {sfplugin.edid(s).lower() for _t, _h, s, _f in out}
+    if missing:
+        raise ValueError(f"no RACE named {sorted(missing)} in the plugin")
+    return out
+
+
+def build(plugin: str, names, info, race_flags=()) -> bytes:
     """S2SProbe.esm: masters Starfield.esm and the plugin, which has Starfield.esm as its only master, so its
-    FormIDs (00 Starfield, 01 its own) mean the same in the probe."""
+    FormIDs (00 Starfield, 01 its own) mean the same in the probe. race_flags: see race_records."""
     with open(plugin, "rb") as fh:
         head = fh.read(4096)
     masters = re.findall(rb"MAST..([^\0]+)\0", head)
     if [m.lower() for m in masters] != [b"starfield.esm"]:
         raise ValueError(f"{plugin}: masters {masters}, the probe expects Starfield.esm only")
-    return sfplugin.build(probe_records(sfplugin.records(plugin, [b"NPC_"]), names), info, author="S2S probe",
+    recs = probe_records(sfplugin.records(plugin, [b"NPC_"]), names)
+    if race_flags:
+        recs = race_records(sfplugin.records(plugin, [b"RACE"]), race_flags) + recs
+    return sfplugin.build(recs, info, author="S2S probe",
                           masters=("Starfield.esm", os.path.basename(plugin)))
 
 
@@ -94,6 +134,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plugin", help="the built creature plugin (S2SCreatures.esm)")
     ap.add_argument("--npc", action="append", default=[], help="EDID of an NPC_ to probe (repeat)")
+    ap.add_argument("--race-flag", action="append", default=[],
+                    help="EDID:flag to set on a RACE in the probe (e.g. S2S_DragonRace:Flies; -flag clears; repeat)")
     ap.add_argument("--starfield", help="the Starfield folder (Tools\\Papyrus Compiler, Data)")
     ap.add_argument("--work")
     ap.add_argument("--out", help="the probe's mod folder")
@@ -106,7 +148,8 @@ def main(argv=None):
     if not (a.plugin and a.npc and a.starfield and a.work and a.out):
         ap.error("--plugin, --npc, --starfield, --work and --out are needed to build")
     os.makedirs(a.out, exist_ok=True)
-    data = build(a.plugin, a.npc, sfplugin.header_info(os.path.join(a.starfield, "Data", "Starfield.esm")))
+    data = build(a.plugin, a.npc, sfplugin.header_info(os.path.join(a.starfield, "Data", "Starfield.esm")),
+                 a.race_flag)
     with open(os.path.join(a.out, "S2SProbe.esm"), "wb") as fh:
         fh.write(data)
     print("wrote", os.path.join(a.out, "S2SProbe.esm"), len(data), "bytes;", compile_script(a.starfield, a.work, a.out))

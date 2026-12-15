@@ -32,6 +32,21 @@ class ActorProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             A.probe_records(recs, ["S2S_Bear"])
 
+    def test_race_records(self):
+        dat2 = bytes(range(32)) + struct.pack("<Q", 1 << 8 | 1 << 2) + b"tail"
+        recs = [(b"RACE", HDR, [(b"EDID", z("S2S_DragonRace")), (b"DAT2", dat2), (b"FULL", b"x")], 0x01000818),
+                (b"RACE", HDR, [(b"EDID", z("S2S_WolfRace")), (b"DAT2", dat2)], 0x01000819)]
+        out = A.race_records(recs, ["s2s_dragonrace:Flies", "S2S_DragonRace:-walks"])
+        self.assertEqual(len(out), 1)
+        d = dict(out[0][2])[b"DAT2"]
+        self.assertEqual(struct.unpack_from("<Q", d, 32)[0], 1 << 7 | 1 << 2)
+        self.assertEqual(d[:32] + d[40:], dat2[:32] + dat2[40:])
+        self.assertEqual([s for s, _d in out[0][2]], [b"EDID", b"DAT2", b"FULL"])
+        with self.assertRaises(ValueError):
+            A.race_records(recs, ["S2S_DragonRace:Wings"])
+        with self.assertRaises(ValueError):
+            A.race_records(recs, ["S2S_BearRace:Flies"])
+
     def test_read_log(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "Papyrus.0.log")
