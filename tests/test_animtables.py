@@ -170,6 +170,19 @@ AFX = ("<animation><tag>{0}</tag><filename>{0}.af</filename><events><event><fram
 
 
 class CreatureTablesTests(unittest.TestCase):
+    def test_event_fragment(self):
+        # the flight events our clips carry, registered as Both (the game drops unregistered clip event names)
+        clips = [T.OwnClip("Idle", 30, [(0, "FlightHovering", ""), (0, "SyncLeftFoot", "")]),
+                 T.OwnClip("Soar", 30, [(0, "flightcruising", "")]), T.OwnClip("Bite", 30, [(5, "HitFrame", "")])]
+        names = tool.events_to_register(clips)
+        self.assertEqual(names, ["FlightCruising", "FlightHovering"])
+        self.assertEqual(tool.event_fragment(names + ["FlightCruising"]).decode(),
+                         "<root>\n<table>\n"
+                         "\t<entry><name0>FlightCruising</name0><name1>Both</name1><name2></name2></entry>\n"
+                         "\t<entry><name0>FlightHovering</name0><name1>Both</name1><name2></name2></entry>\n"
+                         "</table>\n</root>\n")
+        self.assertEqual(tool.EVENT_FRAGMENT, "meshes/animtextdata/fragments/S2SCreatures/tables/anim_events.xtbl")
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

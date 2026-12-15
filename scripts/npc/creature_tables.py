@@ -114,6 +114,27 @@ def creature_tables(p: CP.Profile, sets, clips: dict, read, shipped) -> tuple:
     return files, reports, missing
 
 
+# The game keeps a clip event only if its name is in the animation event registry, which only anim_events.xtbl tables
+# fill (the .afx parser drops unknown names; docs/spikes/dragon-flight.md, agent G). Vanilla's has none of the flight
+# events, so the mod ships a fragment (read through SAM, as S2S Magic Nodes' S2SMagic one) naming the ones our clips
+# carry, as "Both" like WeaponFire. Only names vanilla does not register belong here.
+EVENT_FRAGMENT = AT.TABLE_DIR + "fragments/S2SCreatures/tables/anim_events.xtbl"
+REGISTER_EVENTS = FLIGHT_STATE_EVENTS
+
+
+def event_fragment(names) -> bytes:
+    """anim_events.xtbl naming `names` (sorted, each once) as Both, in the shipped table's layout."""
+    rows = "".join(f"\t<entry><name0>{n}</name0><name1>Both</name1><name2></name2></entry>\n"
+                   for n in sorted(set(names)))
+    return ("<root>\n<table>\n" + rows + "</table>\n</root>\n").encode("utf-8")
+
+
+def events_to_register(clips: dict) -> list:
+    """The REGISTER_EVENTS our clips carry (clips: own_clips' values)."""
+    want = {e.lower(): e for e in REGISTER_EVENTS}
+    return sorted({want[n.lower()] for c in clips for _f, n, _p in c.events if n.lower() in want})
+
+
 def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str = None, plugin: str = None) -> list:
     """Write the tables of every creature in the mod's plugin into out (default: the mod). roots: {creature: {clip
     stem, lower case: (metres, quaternions) or None}} from the build, or {creature: a root_of function}. Adds "tables"
@@ -122,7 +143,7 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
         return sf_read(key) if key in index else None
     races = race_sets(plugin or os.path.join(mod, PLUGIN))
     shipped = shipped_sets(index)
-    need_kit = []
+    need_kit, register = [], set()
     for p in profiles:
         rep = reps.setdefault(p.name, {})
         given = roots.get(p.name) or {}
@@ -139,6 +160,12 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
         if missing or not files:
             need_kit.append(p.name)
             rep.setdefault("notes", []).append("animation tables: " + ("; ".join(missing) or "no set holds our clips"))
+        register.update(events_to_register(clips.values()))
+    if register:
+        path = os.path.join(out or mod, *EVENT_FRAGMENT.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(event_fragment(register))
     return need_kit
 
 

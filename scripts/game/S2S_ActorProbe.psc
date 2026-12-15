@@ -68,7 +68,8 @@ Event OnInit()
 EndEvent
 
 Event OnLoad()
-	Log("load 3D=" + Is3DLoaded())
+	Actor p = Game.GetPlayer()
+	Log("load 3D=" + Is3DLoaded() + " world " + GetWorldSpace() + " cell " + GetParentCell() + " player " + p.GetPositionX() + " " + p.GetPositionY() + " " + p.GetPositionZ() + " player canfly " + p.CanFlyHere())
 	RegisterAll()
 EndEvent
 

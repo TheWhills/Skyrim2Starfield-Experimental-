@@ -1357,3 +1357,24 @@ Command files / outputs: session scratch agentG\q1-q10 / r1-r10, scripts scan.py
   not block take-off. **Supported:** the max-height lookup FUN_140bc1e30 (cell MHDT, else the worldspace's) feeds
   FUN_141d319d0 (builds PathingRequestFly) and the combat aim tracker, so without MHDT flight combat likely gets no
   fly points: a candidate for "stands still in combat" and the stalls. Unresolved: the height unit conversion.
+
+### Both fixes built (2026-12-15, owner: "yes"), offline, not yet in game
+* **Event registration (converter):** creature_tables.write ships `meshes\animtextdata\fragments\S2SCreatures\tables\
+  anim_events.xtbl` naming the flight events our clips carry, as `Both` like WeaponFire (event_fragment /
+  events_to_register; test_animtables). For the dragon (auto8 clips): FlightCruising, FlightHovering, FlightLanding.
+* **Flight heights (scripts/terrain/flight_heights.py, src/fo4sf/flight_heights.py, tests/test_flight_heights.py):**
+  Skyrim's Tamriel MHDT (Dragonborn.esm's; Skyrim reads its bytes **unsigned**, quadrant qx + 2qy with qx 0 = west /
+  qy 0 = south, verified: ceiling >= the quadrant's LAND maximum in 11,185 of 11,186 cells) moved onto SKY_Tamriel:
+  Skyrim units / 70 + the overlay's 385 m, each 50 m quadrant the highest Skyrim ceiling it overlaps, rounded up to
+  Starfield's 256 m steps. Starfield reads the bytes **signed** (MOVSX at 0x140bc20a4) and picks the byte from
+  |x| mod 100 (so halves swap in negative cells; constants 0.01 / 100 / 0.02 read from the exe). Result: cells
+  x -34..36, y -26..30, 16,196 bytes, ceilings 256 - 1,024 m; never below Skyrim's at 20,000 random points (mean
+  131 m above). Written as S2SFlightHeights.esm: the game's winning SKY_Tamriel record (SkyrimBleakFalls.esm's, town
+  plugins copy it) with MHDT added, byte-identical otherwise; masters = that plugin's + it.
+* **Unresolved, logged next run:** the probe's positions at the Whiterun gate test spot read z 116 - 175 m, but the
+  installed terrain (SkyrimTerrainTamriel - Main.ba2) is 470 - 535 m at those x / y and the Whiterun gate is not at
+  Skyrim x 2,652 m in the Skyrim / 70 frame: game positions may not be the plugin frame there, or the actor is in
+  another worldspace. The probe now logs the worldspace, cell and player position on load. CanFlyHere only needs an
+  MHDT on the actor's worldspace; the ceilings' placement depends on that frame.
+* Converter follow-up: the terrain / town builders should carry the MHDT themselves (every town plugin copies the
+  WRLD and would drop an override's MHDT).
