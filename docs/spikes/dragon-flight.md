@@ -1429,3 +1429,12 @@ y -7..3 around the Whiterun test spot: 102 cells, 19 skipped (Markarth / Riften 
 copies, e.g. (0, -2), (1, -1)); the test cell (1, -2) has base 119 m, ceiling 123 - 127 m at the dragon's spawn
 (it stood at 116.6 m). Same file name as before (S2SFlightHeights.esm), so no MO2 change. Fixed on the way: the
 master-list reader skipped a master whose name is 9 characters (size byte 0x0A = newline; re.S).
+
+### Per-cell heights in game (2026-12-15 15:26, owner: "yes")
+S2SFlightHeights.esm with the 102 cell MHDTs installed (the world-only build in stale\2026-12-15_FlightHeights_before_cells).
+Same run, no input after the spawn, 92 s. **Verified** (log): world NirnPlanetWorld (FF013AB0 this time), cell
+Surface 200012B3 (= the overridden cell (1, -2)); FlightHovering at 1.3 s, FlightCruising every second, fly true,
+fly state 2, allowed true, canfly false (expected: CanFlyHere reads only the world's MHDT), combat 1 at 30.7 s.
+**The dragon still never moved** (2565.03 / -806.19 / 116.65 on every line, graph speed 9.9 - 10). So either the
+cell data is not found in the planet world (the grid question agent I left open), or the max heights are not what
+holds a cruising flyer in place. Unresolved; the code path that moves a flying actor decides it.
