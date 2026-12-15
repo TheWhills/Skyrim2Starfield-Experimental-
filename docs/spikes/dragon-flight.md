@@ -1215,3 +1215,13 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   or NPC flag keeps an actor fully updated; FlyerA's and our race flags are identical (Size Large; Skyrim's dragon: Extra
   Large, Flies, Not Pushable, Always Use Proxy Controller; no vanilla Starfield race sets Flies). Telling them apart needs
   one ini line at a time in a test (owner's decision).
+
+### auto7 in game, and a probe instead of screenshots (2026-12-15, owner: "yes")
+* Installed auto7 (only the plugin differs: the slot's ZNAM NPC Head MagicNode [Hmag], CSGD weights 0 0 10 0 0 0). The
+  dragon took off, looped, hovered 30 - 40 m off facing the player; **no breath** in 30 shots over ~40 s.
+* **Correction:** the heat warning (thermometer on the compass) is the area's, not the breath: it shows before the dragon
+  does anything (auto7 shots d9 / d10); the ring turning red ~10 s in is most likely combat starting.
+* Owner: screenshots keep losing the dragon. **scripts/game/actor_probe.py** builds S2SProbe.esm (an override of the
+  creature's NPC_ with the S2S_ActorProbe script) that logs to the Papyrus log every 0.25 s its position, distance,
+  height, flying, combat state and target, and every animation event of a list (FireSingleStart_Mouth1, WeaponFire ...)
+  the graph sends: whether the AI ever asks for the breath, and whether a freeze stops the actor or only its drawing.
