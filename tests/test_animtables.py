@@ -129,6 +129,19 @@ class AnimTableTests(unittest.TestCase):
         self.assertEqual([(round(x * 30), n) for x, n in fire.events], [(41, "WeaponFire"), (50, "WeaponFire")])
         self.assertEqual(rep["offset_clips_added"], ["FireSingle_Mouth1"])
 
+    def test_retarget_set_times_clips_by_event(self):
+        # a clip of ours carrying a flight-state event (Skyrim's state announcements, creature_auto.state_entry_events)
+        # gets its line without being named; one with only other events does not
+        _sid, files = shipped()
+        clips = own(Bite=T.OwnClip("Bite", 31, [(3, "FootLeft", "")]),
+                    HoverTurn=T.OwnClip("HoverTurn", 40, [(0, "FlightHovering", "")]))
+        out, rep = T.retarget_set(GRAPH, [NEW + "\\Animations"], OLD, NEW, clips, files.get, also=["HoverTurn", "Bite"],
+                                  timed_events=["FlightHovering"])
+        t = T.parse_offsets(out[T.table_key(T.OFFSETS, 6421996091148502555)])
+        hover = next(c for c in t.clips if c.path.endswith("HoverTurn"))
+        self.assertEqual([(round(x * 30), n) for x, n in hover.events], [(0, "FlightHovering")])
+        self.assertEqual(rep["offset_clips_added"], ["HoverTurn"])
+
     def test_retarget_set_skips_and_refuses(self):
         _sid, files = shipped()
         out, rep = T.retarget_set(GRAPH, [NEW + "\\Animations"], OLD, NEW, {}, files.get)

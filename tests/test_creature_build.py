@@ -477,6 +477,19 @@ class MainTests(unittest.TestCase):
         self.assertEqual(t.wrapper, "Creature_Wrapping_SwimmerA")
 
 
+class FlightEventTests(unittest.TestCase):
+    def test_with_flight_event(self):
+        afx = (b"<animation><tag>Idle</tag><filename>Idle.af</filename><events><event><frame>5</frame>"
+               b"<name>FootLeft</name><payload></payload></event></events></animation>")
+        rep = {}
+        out = B.with_flight_event(afx, "meshes\\actors\\dragon\\animations\\MTIdle_Hover.hkx",
+                                  {"mtidle_hover": "FlightHovering"}, rep)
+        names = re.findall(rb"<frame>(\d+)</frame><name>(\w+)</name>", out)
+        self.assertEqual(names, [(b"0", b"FlightHovering"), (b"5", b"FootLeft")])
+        self.assertEqual(rep, {"flight_events": {"mtidle_hover": "FlightHovering"}})
+        self.assertEqual(B.with_flight_event(afx, "a\\MTIdle.hkx", {"mtidle_hover": "FlightHovering"}, {}), afx)
+
+
 class BreathTests(unittest.TestCase):
     def test_fire_frames(self):
         # Skyrim's breath: the cast 0.333 s into the exhale, after a 31-frame inhale; a 2.4 s flame fired every 0.3 s

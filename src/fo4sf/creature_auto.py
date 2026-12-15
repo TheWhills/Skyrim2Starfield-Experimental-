@@ -85,6 +85,55 @@ def clip_uses(graphs: Dict[str, Dict], root: str) -> List[Use]:
     return out
 
 
+# Graph events Starfield's flight code reacts to: its animation-event handlers set the actor's flight state on them
+# (docs/spikes/dragon-flight.md, "What puts an actor into flight", verified in Starfield.exe 1.16.244: FlightTakeOff
+# 1, FlightCruising 2, FlightHovering 3, FlightLanding 4, FlightPerching 5, FlightAction 6).
+FLIGHT_STATE_EVENTS = ("FlightTakeOff", "FlightCruising", "FlightHovering", "FlightLanding", "FlightPerching",
+                       "FlightAction")
+
+
+def state_entry_events(graphs: Dict[str, Dict], keep: Sequence[str] = FLIGHT_STATE_EVENTS
+                       ) -> Tuple[Dict[str, str], Dict[str, List[str]]]:
+    """({clip stem, lower case: event}, {clip stem: [events]} for clips left out): the events of `keep` that a Skyrim
+    graph sends when a state is entered (the state's enter notify events; Skyrim's dragon announces ST_Flight with
+    FlightCruising, ST_Hover with FlightHovering ...), given to every clip that state plays. A Starfield graph has no
+    enter events on states, but a clip's descriptor can carry them at frame 0, so the converted clip announces the state
+    instead. The innermost announcing state wins; a clip announced as two different states is left out."""
+    want = {k.lower(): k for k in keep}
+    found: Dict[str, set] = {}
+
+    def walk(g, o, current, seen):
+        nodes, names = g["nodes"], g["events"]
+        n = nodes.get(o)
+        if n is None or (id(g), o) in seen:
+            return
+        seen = seen | {(id(g), o)}
+        c = n["class"]
+        if c == "hkbClipGenerator":
+            if current:
+                found.setdefault(_stem(n.get("animation")), set()).add(current)
+            return
+        if c == "hkbBehaviorReferenceGenerator":
+            ref = graphs.get(_stem(n.get("behavior")))
+            if ref is not None:
+                walk(ref, ref["root"], current, seen)
+            return
+        if c == "hkbStateMachineStateInfo":
+            arr = nodes.get(n.get("enter_events"), {}).get("events") or []
+            mine = [want[names[e["event"]].lower()] for e in arr
+                    if 0 <= e["event"] < len(names) and names[e["event"]].lower() in want]
+            walk(g, n.get("generator"), mine[0] if mine else current, seen)
+            return
+        for k in n["children"]:
+            if nodes.get(k, {}).get("class") not in ("hkbStateMachineEventPropertyArray",
+                                                      "hkbStateMachineTransitionInfoArray"):
+                walk(g, k, current, seen)
+    for g in graphs.values():
+        walk(g, g["root"], None, frozenset())
+    one = {c: next(iter(e)) for c, e in found.items() if len(e) == 1}
+    return one, {c: sorted(e) for c, e in found.items() if len(e) > 1}
+
+
 # ---- roles --------------------------------------------------------------------------------------------------------
 
 # words that Skyrim's file names run together ("1hmfastforwardleft", "mtwalkbackwardl"); longest first

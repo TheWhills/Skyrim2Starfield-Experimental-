@@ -23,6 +23,7 @@ for _p in (os.path.join(REPO, "src"), os.path.join(REPO, "scripts", "armor"), HE
 import numpy as np  # noqa: E402
 
 from fo4sf import af_writer, agx, animfiledata, animtables as AT, creature_profile as CP  # noqa: E402
+from fo4sf.creature_auto import FLIGHT_STATE_EVENTS  # noqa: E402
 
 PLUGIN = "S2SCreatures.esm"
 
@@ -102,6 +103,7 @@ def creature_tables(p: CP.Profile, sets, clips: dict, read, shipped) -> tuple:
         try:
             out, rep = AT.retarget_set(graph, folders, t.plugin_prefix, p.plugin_folder, clips, read,
                                        also=p.table_tags(), timed=[p.breath["tag"]] if p.breath else [],
+                                       timed_events=FLIGHT_STATE_EVENTS,
                                        same_graph=AT.graph_stems(graph, shipped, read))
         except ValueError as e:
             missing.append(str(e))

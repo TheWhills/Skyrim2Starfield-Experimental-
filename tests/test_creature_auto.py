@@ -59,6 +59,41 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(len(A.clip_uses(g, "bearbehavior")), 2)
 
 
+class StateEntryEventTests(unittest.TestCase):
+    def test_flight_states(self):
+        # Skyrim's dragon: ST_Flight announces FlightCruising, its inner ST_Hover FlightHovering (innermost wins), a
+        # ground state nothing; a clip in two announcing states is left out; events outside `keep` are ignored
+        def sm(name, states):
+            return {"class": "hkbStateMachine", "name": name, "states": states, "wildcard": None, "children": states}
+
+        def st(name, i, gen, enter=None):
+            return {"class": "hkbStateMachineStateInfo", "name": name, "state_id": i, "generator": gen,
+                    "transitions": None, "enter_events": enter, "children": [gen] + ([enter] if enter else [])}
+
+        def clip(path):
+            return {"class": "hkbClipGenerator", "name": path, "animation": "Animations\\" + path + ".HKX",
+                    "children": []}
+
+        def notify(*ev):
+            return {"class": "hkbStateMachineEventPropertyArray", "children": [],
+                    "events": [{"event": e, "payload": None} for e in ev]}
+        g = {"events": ["FlightCruising", "FlightHovering", "SoundPlay", "FlightLanded"], "root": 1, "nodes": {
+            1: sm("Root", [2, 3, 4, 13]),
+            2: st("ST_Ground", 0, 10),
+            3: st("ST_Flight", 1, 5, enter=20),
+            4: st("ST_Land", 2, 12, enter=22),
+            13: st("ST_Other", 3, 14, enter=23),
+            5: sm("Flight", [6, 7]), 6: st("Cruise", 0, 11), 7: st("ST_Hover", 1, 8, enter=21),
+            8: {"class": "hkbBlenderGenerator", "children": [9, 15]},
+            9: clip("MTIdle_Hover"), 15: clip("Shared"), 10: clip("MTIdle"), 11: clip("MTForward_Glide"),
+            12: clip("MTLandVertical"), 14: clip("Shared"),
+            20: notify(2, 0), 21: notify(1), 22: notify(3), 23: notify(0)}}
+        one, clash = A.state_entry_events({"dragonbehavior": g}, keep=("FlightCruising", "FlightHovering"))
+        self.assertEqual(one, {"mtidle_hover": "FlightHovering", "mtforward_glide": "FlightCruising"})
+        self.assertEqual(clash, {"shared": ["FlightCruising", "FlightHovering"]})
+        self.assertEqual(A.FLIGHT_STATE_EVENTS[:2], ("FlightTakeOff", "FlightCruising"))
+
+
 class RoleTests(unittest.TestCase):
     def test_words(self):
         self.assertEqual(A._words("TurnCannedL180Flee.hkx"), "turn canned l 180 flee")

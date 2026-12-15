@@ -245,7 +245,8 @@ NEW_CLIP_FLAGS = 0x400000
 
 def retarget_set(graph: str, folders: Sequence[str], old_prefix: str, new_prefix: str, own: Dict[str, OwnClip],
                  read: Callable[[str], Optional[bytes]], also: Iterable[str] = (),
-                 same_graph: Iterable[str] = (), timed: Iterable[str] = ()) -> Tuple[Dict[str, bytes], Dict]:
+                 same_graph: Iterable[str] = (), timed: Iterable[str] = (),
+                 timed_events: Iterable[str] = ()) -> Tuple[Dict[str, bytes], Dict]:
     """({relative path: table bytes}, report) for one of our race's sets. graph / folders: its SGNM and SAPT (ours);
     old_prefix / new_prefix: the template's and our folder (Actors\\FlyerA, Actors\\S2S\\Dragon); own: our clips by
     lower-case path without extension; read: a shipped file by its key, None when there is none.
@@ -326,9 +327,13 @@ def retarget_set(graph: str, folders: Sequence[str], old_prefix: str, new_prefix
         timed_added = []
         listed = {norm(c.path) for c in clips}
         want = {s.lower() for s in timed}
+        by_event = {e.lower() for e in timed_events}
         for path, clip in added_clips:              # `timed`: clips of ours the template never listed whose events the
-            if clip.stem.lower() not in want or norm(path) in listed:   # engine must read (the dragon's FireSingle_Mouth1):
-                continue                            # tag and timing, as vanilla lists SwimmerA's (0x400000, WeaponFire)
+            # engine must read (the dragon's FireSingle_Mouth1): tag and timing, as vanilla lists SwimmerA's (0x400000,
+            # WeaponFire); `timed_events`: also any such clip carrying one of these events (the flight-state events)
+            named = clip.stem.lower() in want or any(n.lower() in by_event for _f, n, _p in clip.events)
+            if not named or norm(path) in listed:
+                continue
             tags.append((clip.stem, path))
             clips.append(ClipData(path, (clip.frames - 1) / FPS, NEW_CLIP_FLAGS, (), (), clip_events(clip.events)))
             timed_added.append(clip.stem)

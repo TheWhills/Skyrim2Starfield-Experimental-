@@ -319,6 +319,10 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                                                           and n.endswith(".hkx"))
     clips_by_stem = CP.clip_index(clip_paths)
     motion = motion_blocks(sky, folder, sk_side["project"], rep, sk_side.get("behaviors"))
+    from fo4sf import creature_auto
+    entry, entry_clash = creature_auto.state_entry_events(project_graphs(sky, folder, sk_side.get("behaviors")))
+    if entry_clash:
+        rep["flight_events_left_out"] = entry_clash
     sf_names = set(index)
     anims = tp["anims"]
     plan, missing = CP.plan_clips(p, clips_by_stem, sf_names, anims)
@@ -423,6 +427,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         vaf_key = posixpath.dirname(key) + "/" + vaf.lower() if vaf else None
         vaf = sf_read(vaf_key) if vaf_key in index else None
         vframes = af_writer.af_frames(vaf)
+        if src_clip and not src_clip.startswith(DEATH_SRC) and "Additive" not in agx.read_descriptor(vafx)["flags"]:
+            vafx = with_flight_event(vafx, src_clip, entry, rep)
         r = af_writer.write(a.calumi, anim_out, stem, cr.names, cr.parents, cr.t, cr.q, lt, lq, rig_path=rig_file,
                             rig_name=rig_name, like_afx=vafx, like_last=None if vframes is None else vframes - 1,
                             file_name=stem,
@@ -469,6 +475,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             vaf = agx.read_descriptor(vafx)["filename"]
             vaf_key = posixpath.dirname(key) + "/" + vaf.lower() if vaf else None
             vframes = af_writer.af_frames(sf_read(vaf_key) if vaf_key in index else None)
+            own_afx = with_flight_event(own_afx, src_clip, entry, rep)
             r = af_writer.write(a.calumi, anim_out, tag, cr.names, cr.parents, cr.t, cr.q, lt, lq, rig_path=rig_file,
                                 rig_name=rig_name, like_afx=own_afx,
                                 like_last=None if vframes is None else vframes - 1, file_name=tag,
@@ -1045,7 +1052,7 @@ def motion_blocks(sky, folder: str, project: str, rep: dict, behaviors=None) -> 
     `behaviors` (the character file's, creature_profile.resolve_skyrim), else in every folder under `folder` whose name
     starts with "behaviors" (the wolf's are in "behaviors wolf", next to the dog's "behaviors"). {} when the file is
     not in the archives."""
-    from fo4sf import animdata, bsa, skyrimbehavior
+    from fo4sf import animdata
     try:
         text = sky._read("meshes\\animationdatasinglefile.txt")
     except Exception:                                    # noqa: BLE001
@@ -1058,6 +1065,27 @@ def motion_blocks(sky, folder: str, project: str, rep: dict, behaviors=None) -> 
     if proj is None:
         rep["notes"].append(f"motion: project {project} not found")
         return {}
+    out = list(project_graphs(sky, folder, behaviors).values())
+    rep["motion_behaviors"] = len(out)
+    return animdata.clip_motion(proj, animdata.clip_generators(out))
+
+
+def project_graphs(sky, folder: str, behaviors=None) -> dict:
+    """{behaviour file stem, lower case: skyrimbehavior.read(...)} of a Skyrim creature project: every .hkx in the
+    folders of `behaviors` (the character file's, creature_profile.resolve_skyrim), else in every folder under `folder`
+    whose name starts with "behaviors" (the wolf's are in "behaviors wolf", next to the dog's "behaviors"). Read once
+    per folder (motion_blocks and the flight events both use them)."""
+    from fo4sf import bsa, skyrimbehavior
+    cache = getattr(sky, "_s2s_graphs", None)
+    if cache is None:
+        cache = {}
+        try:
+            sky._s2s_graphs = cache
+        except AttributeError:
+            pass
+    key = (folder, tuple(sorted(behaviors or ())))
+    if key in cache:
+        return cache[key]
     dirs = {b.lower().rsplit("\\", 1)[0] + "\\" for b in (behaviors or [])}
     found = []
     for ar in sky.archives:
@@ -1068,14 +1096,26 @@ def motion_blocks(sky, folder: str, project: str, rep: dict, behaviors=None) -> 
             parent = k.rsplit("\\", 1)[0] + "\\"
             if (parent in dirs) if dirs else parent[len(folder):].split("\\", 1)[0].startswith("behaviors"):
                 found.append(k)
-    out = []
+    out = {}
     for k in sorted(set(found)):
         try:
-            out.append(skyrimbehavior.read(sky._read(k)))
+            out[k.rsplit("\\", 1)[-1][:-len(".hkx")]] = skyrimbehavior.read(sky._read(k))
         except Exception:                                # noqa: BLE001
             pass
-    rep["motion_behaviors"] = len(out)
-    return animdata.clip_motion(proj, animdata.clip_generators(out))
+    cache[key] = out
+    return out
+
+
+def with_flight_event(afx: bytes, src_clip: str, entry: dict, rep: dict) -> bytes:
+    """The descriptor with the flight-state event Skyrim's graph sends on entering the state that plays src_clip
+    (creature_auto.state_entry_events), at frame 0; unchanged when the clip's state announces none."""
+    stem = posixpath.basename(src_clip.replace("\\", "/"))[:-len(".hkx")].lower()
+    ev = entry.get(stem)
+    if not ev:
+        return afx
+    from fo4sf import af_writer
+    rep.setdefault("flight_events", {})[stem] = ev
+    return af_writer.add_event(afx, 0, ev)
 
 
 def solid_shapes(src, shapes):
