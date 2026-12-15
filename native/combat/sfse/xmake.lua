@@ -97,3 +97,18 @@ target("S2SFlightDiag")
     add_files("flightdiag/**.cpp")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")
+
+-- S2SFlight: lets flying NPCs move - gives Starfield's empty Flying character-state step the pending-state commit every
+-- other state has, so the engine's own Floating request goes through (docs/spikes/dragon-flight.md). Not built by a
+-- plain `xmake`: `xmake build S2SFlight`.
+target("S2SFlight")
+    set_default(false)
+    add_rules("commonlibsf.plugin", {
+        name = "S2SFlight",
+        author = "Skyrim2Starfield",
+        description = "Flying NPCs (converted Skyrim dragons) move: commit pending character states in the Flying state"
+    })
+
+    add_files("flight/**.cpp")
+    add_includedirs("src")
+    set_pcxxheader("src/pch.h")

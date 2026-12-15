@@ -1524,3 +1524,22 @@ changing velocity of ~10 m/s toward each path goal**: -9.38 / -0.78 / +2.47 whil
 Position: 2565.03 / -806.19 / 116.65 on every line (both logs). So **the whole AI and movement chain works down to a
 velocity on the character controller; that velocity is never integrated into the position** - consistent with the
 flying state's empty step, but the exact missing step (what turns +0xd0 into motion in the other states) is not traced.
+
+### Why the velocity is never applied, and the fix (2026-12-15, headless Ghidra, agent L; owner: "Yes")
+Command files / outputs: session scratch agentL\q1-q8 / r1-r8 (scan.py: every write to +0x328).
+* **Verified** (byte checks by Claude in Starfield.exe): character states 0 OnGround, 1 Jumping, 2 InAir, 3 Climbing,
+  **4 Flying** (vtable 0x144d65978, step = 0x1402b56d0 `c2 00 00`), 5 Swimming, **6 Floating** (0x144d69800, step
+  0x1423f1d90), 7 Spaceship; 0xb = nothing pending. ctrl +0x2e8 = current state, **+0x328 = pending state**, committed
+  only by FUN_1423ad7b0 (`40 53 48 83 ec 40 83 b9 28 03 00 00 0b ...`), which every state's step calls - Climbing's whole
+  step is `cmp [rdx+0x328], 0xb; je; mov rcx, rdx; jmp commit`.
+* The logged 6 is the engine's own request: FUN_1418f2f40 at 0x1418f3be5 (`41 c7 85 28 03 00 00 06 00 00 00`) asks for
+  Floating every frame for a weightless actor (actor vfunc 0x3c0 = FUN_141960ab0). Flying's empty step never commits
+  it, so the controller stays Flying, where FUN_1423ad990 takes a kinematic branch (sets +0xd0 = disp / dt - our logged
+  10 m/s - but no input velocity, no collision move); why that branch's transform set doesn't move the actor is
+  unresolved and does not matter for the fix.
+* **Fix built: S2SFlight.dll** (native/combat/sfse/flight, `xmake build S2SFlight`): Flying's step slot becomes
+  Climbing's commit, so the engine's Floating request goes through and the normal branch moves the NPC with Floating's
+  physics (vertical input kept, no gravity while weightless) and collision. It refuses to patch unless the Flying slot,
+  the empty step, the commit function, Floating's step slot and the request write all match 1.16.244.
+* Open: what makes the dragon weightless (actor +0x4b0 bit 34 or gravity x 0); landing via FUN_1419470c0(0) skips
+  FUN_14179a2d0 (run only when the previous state was 4). S2SFlightDiag now also logs the current state and +0x110.

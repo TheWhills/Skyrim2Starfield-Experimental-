@@ -101,8 +101,8 @@ void LogFlyers() {
                   ctrl ? static_cast<int>(Read<std::uint8_t>(ctrl + 0x5c)) : -1,
                   ctrl ? Read<std::int32_t>(ctrl + 0xc0) : -1, ctrl ? static_cast<int>(Read<std::uint8_t>(ctrl + 0xc4)) : -1);
         if (cc)
-            REX::INFO("  char controller {:X}: wanted state {} wanted velocity {:.2f} {:.2f} {:.2f} output velocity "
-                      "{:.2f} {:.2f} {:.2f}", cc, Read<std::uint32_t>(cc + 0x328), Read<float>(cc + 0xb0),
+            REX::INFO("  char controller {:X}: state {} pending {} +110 {:.2f} forward {:.2f} {:.2f} {:.2f} output velocity "
+                      "{:.2f} {:.2f} {:.2f}", cc, Read<std::uint32_t>(cc + 0x2e8), Read<std::uint32_t>(cc + 0x328), Read<float>(cc + 0x110), Read<float>(cc + 0xb0),
                       Read<float>(cc + 0xb4), Read<float>(cc + 0xb8), Read<float>(cc + 0xd0), Read<float>(cc + 0xd4),
                       Read<float>(cc + 0xd8));
         else
