@@ -1321,3 +1321,18 @@ Starfiled 44 / Starfield.exe.1 (1.16.244); command files and outputs in the sess
   descriptors carry Sync events), so the 19 added own clips got lines and the template clips (Idle, SoarForward ...)
   did not. **Supported hypothesis:** runtime events come from the descriptor and the table is the AI's timing; the probe
   now registers the Flight* events, so the run shows which clips' events arrive (listed vs not).
+
+### Stage A in game (2026-12-15 14:04, owner: "yes")
+auto8's 37 dragon files installed (auto7's in stale\2026-12-15_S2SCreatures_before_auto8), probe script with flight
+state / allowed / can-fly and the six Flight* events, probe plugin with the race's Flies flag. Same spawn, no input after
+it, 100 s logged. **Verified** (log):
+* `IsAllowedToFly()` **true** every line: the race's Flies flag reaches the actor (Ghidra's reading confirmed in game).
+* `CanFlyHere()` **false** every line (245 of 245). Starfield reads it from the cell / worldspace (agent F:
+  FUN_1418db280, `+0x380 != 0`), not the actor: our converted Tamriel worldspace says no flying here. Unresolved: which
+  WRLD / CELL field that is, and whether take-off and flight combat check it.
+* `GetFlyingState()` 0 throughout; **no Flight* event arrived** (none of the six, all registered), although the hover
+  idle (FlightHovering at frame 0, not in AnimationOffsets) played at spawn. Same course as before otherwise: flew off
+  climbing, stalled at 103 m (12 - 20 s), jumped to 183 m, combat state 2 at 27 s with weaponDraw, state 1 at 60 s,
+  then still for 70 s at 178 m.
+* Open: whether descriptor events reach the actor only through AnimationOffsets (the breath's WeaponFire did, with its
+  line), or whether the table-listed clips (banks, climbs, turns) simply never played.
