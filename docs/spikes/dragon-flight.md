@@ -1378,3 +1378,23 @@ Command files / outputs: session scratch agentG\q1-q10 / r1-r10, scripts scan.py
   MHDT on the actor's worldspace; the ceilings' placement depends on that frame.
 * Converter follow-up: the terrain / town builders should carry the MHDT themselves (every town plugin copies the
   WRLD and would drop an override's MHDT).
+
+### Event registration in game (2026-12-15 14:51, owner: "ticked and started")
+Installed: the anim_events fragment (S2S Creatures), the probe script logging world / cell / player, S2SFlightHeights.esm
+(ticked by the owner, after SkyrimBleakFalls.esm). Same spot, spawn, no input after it, 100 s. **Verified** (log):
+* **The flight events arrive now:** FlightHovering at 1.3 - 2.5 s, then FlightCruising every second for the whole
+  run. `IsFlying()` **true** and `GetFlyingState()` 3 (hovering) then **2 (cruising)** from 3 s on: registering the
+  names was the missing piece; the dragon is in Starfield's flight state for the first time.
+* **But it never moved:** position 2565.03 / -806.19 / 116.65 on all 245 lines (spawn point, 25 m from the player,
+  same height), graph Speed 6.8 - 10 throughout. Combat 2 then 1 at 30 s; no attack events.
+* **The worldspace is the planet's:** `NirnPlanetWorld157133510438593312 (FF01396A)`, cell `Surface (200012B3)` -
+  a runtime world (FF FormID), not SKY_Tamriel. So S2SFlightHeights.esm (on SKY_Tamriel) does not apply: CanFlyHere
+  false on every line, for the player too.
+* **Game positions are the plugin frame shifted:** at Riverwood (spawn marker 263.3 / -674.7 / 384.8 in the plugin)
+  `getpos` read 2663.31 / -1374.74 / 182.93: +2,400 m x, -700 m y, about -202 m z. With that shift the test spot
+  (2,652 / -807.5) is Skyrim cell (4, -2): Whiterun, as named; the earlier "terrain 470 m vs z 116" mismatch was the
+  frame, not the terrain.
+* Supported hypothesis: once flying, the dragon moves only along flight paths, and those need the world's max-height
+  data (PathingRequestFly reads it; agent G), which the runtime planet world lacks - before, not flying, FlyerA's
+  ground-style movement still moved it. Next: how a runtime planet world gets +0x380 (copied from a WRLD record such
+  as the overlay's or a template, or never), else the combat DLL sets it.
