@@ -280,6 +280,22 @@ five towns' lists, outfits, one face_fit run for 340 NPCs with 994 greeting line
 NPCs and 33 guards updated, afterwards 0 stale). The same repair by rebuilding: the six towns' builds on top of the
 face run (today's per-town runs 23-80 min each).
 
+### 2026-12-10 Claude: stair-ramp code checked per model, not in the global model signature
+Owner, before rebuilding for the new stair ramps: "will this rebuild ANYTHING else ... I don't want to get stuck in a
+hours long process". stairramp.py was in make_skyrim_objects' checkpoint signature, so any stair change reconverted
+every model of every build. Now it is out (STAIR_MODULES, like the flame modules); each native-collision model's
+checkpoint keeps the digest of its ramps (stair_key + stairramp.ramp_digest), and on a stair change only models whose
+ramps differ are reconverted (the check reads the model's collision and builds its ramps: no conversion).
+scripts/terrain/checkpoint_migrations.json keeps the checkpoints made before this change (checkpoints.signature_matches).
+Measured (owner's PC, same command as riverwood_doors.ps1 -AssetsOnly's convert step, same input: two copies of
+darkwatercrossing_interiors' work folder as built 2026-12-09): main (2c4ce190) 81.0 s, 0 of 190 reused; this branch
+12.6 s, 188 reused (157 after the stair check), 1 reconverted for its ramps; run again 11.9 s, no stair checks.
+Same result: all 929 .nif / .mesh / .mat files byte-identical between the two copies.
+Dry run over every installed build's checkpoints (no writes, 10 s for 3115 models): the 26 town interior builds
+reconvert 0-19 models each (65 in all) instead of all ~11,300; the five cities and the open-world exterior were built
+from older converter code (skyrimconvert / skyrimnif changed since) and reconvert fully either way.
+Tests: tests/test_stair_key.py.
+
 ### 2026-12-14 Claude: light rays through an index of the room (lightmodel.ray_hits)
 Bleak Falls' first build spent 1,340 of 1,591 s in step 1: every light ray was tested against every collision triangle
 (9,000 in a Dawnstar house, 173,265 and 317,447 in Bleak Falls' two levels). Now the room's triangles are sorted into

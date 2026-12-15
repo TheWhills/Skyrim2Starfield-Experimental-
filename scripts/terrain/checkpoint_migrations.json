@@ -1,0 +1,23 @@
+[
+ {
+  "date": "2026-12-10",
+  "why": "stairramp.py out of the signature (per-model stair key); skyrimconvert.native_collision's stair input moved to stair_ramps_for (same ramps); checkpoints.signature_matches / update; cmd_convert's stair check",
+  "dropped": [
+   "src/fo4sf/stairramp.py"
+  ],
+  "changed": {
+   "src/fo4sf/checkpoints.py": [
+    "59ad2d1f67747899d05cddf800fdd5b39341ca5065f8912dbb90aaf536570e0a",
+    "44943682af3370c33b8525250a572ddef7b4a32895197449d6864cf11e90ceb5"
+   ],
+   "src/fo4sf/skyrimconvert.py": [
+    "f0cc73fa5b9ad767ecc4116b436429d3d7c608be064c4ad0df0d6eedeac8fde2",
+    "00a99db669bd482f0c7f6b0e652ffcc40c8bbbf2883a67867d2fed7b3ec073db"
+   ],
+   "make_skyrim_objects convert": [
+    "376085f1976e82fa2f0a46d1c9f5b6fe830fc6a5190eea1e447c543c27b60279",
+    "d2b119c0a66bca693f946ffe18eba8c91ba58614a596ab2ba5944be12bccd6db"
+   ]
+  }
+ }
+]
