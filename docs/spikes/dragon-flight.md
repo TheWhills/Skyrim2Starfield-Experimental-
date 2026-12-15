@@ -1398,3 +1398,22 @@ Installed: the anim_events fragment (S2S Creatures), the probe script logging wo
   data (PathingRequestFly reads it; agent G), which the runtime planet world lacks - before, not flying, FlyerA's
   ground-style movement still moved it. Next: how a runtime planet world gets +0x380 (copied from a WRLD record such
   as the overlay's or a template, or never), else the combat DLL sets it.
+
+### Where the planet world could get flight heights (2026-12-15, headless Ghidra, agent I; owner: "yes")
+Command files / outputs: session scratch agentI\q1-q7 / r1-r7 (cellmhdt.py, findcell.py, riprefs.py).
+* **The planet world is a runtime copy (verified):** instanced from a template WRLD (FUN_140ad0400 ->
+  FUN_140bb8c20 -> FUN_14132b870 -> FUN_14132dea0, DisposableInstancedFormDB); a planet's PNDT CNAM entries (lat, lon,
+  WRLD; Nirn's names SKY_Tamriel, Jemison's NewAtlantis) each make one. Its constructor FUN_140bb3cd0 zeroes +0x380,
+  and the reload FUN_140bc1c90 scans only the world's own file records (none for an FF form; supported). So no
+  plugin record gives the planet world an MHDT; CanFlyHere stayed false with SKY_Tamriel's in place (observed).
+* The overlay's CELL forms are reused in the planet world (supported: game cell 200012B3 = SkyrimTerrainTamriel.esm
+  CELL 0x12B3 at (1, -2); the dragon's position minus the 2400 / -700 m shift lies in it).
+* **Per-cell MHDT exists (verified):** the CELL loader FUN_140ae6830 reads a CELL `MHDT` (float base + 50 x 50 bytes,
+  2 m grid, height = base + 2 x byte) and the lookup FUN_140bc1e30 checks it before the world's; 4 NewAtlantis cells
+  in Starfield.esm carry one. Unresolved: whether the cell's stored grid coordinates match the planet frame, which
+  the lookup needs.
+* **DLL route (verified hook):** the one call to the reload is at 0x14057fd4b in SetWorldSpace (`49 8B CD E8`, call
+  -> 0x140bc1c90, checked by Claude from the exe bytes). A wrapper calls it, then, if the new world's +0x380 is 0 and
+  it is a converted planet world, stores a buffer allocated with the game's MemoryManager (FUN_1422c7ad0 on
+  DAT_145e603c0, freed by FUN_1422c7560 on leaving). The data must be in the planet frame: cells +24 x / -7 y, bytes
+  re-picked where a cell changes sign, heights -202 m. Unresolved: whether that offset is the same on every landing.
