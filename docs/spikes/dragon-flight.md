@@ -1313,3 +1313,11 @@ Starfiled 44 / Starfield.exe.1 (1.16.244); command files and outputs in the sess
   animtables.retarget_set(timed_events=...) gives an added clip carrying one its AnimationOffsets line.
 * Next: build (auto8), check the descriptors and tables, install with the owner's OK, probe run with the race's
   Flies flag (probe override) and the flight state logged.
+* **auto8 built (43/43), verified:** only the dragon's files differ from auto7 (36 descriptors + its AnimationOffsets;
+  S2SCreatures.esm byte-identical). 22 Skyrim clips carry an event: FlightCruising (glide / flap / climb / dive / banks,
+  flight hits and roar), FlightHovering (hover idle, hover turns, hover staggers, the hover exhale), and
+  MTLand_CrashLongGetUp FlightLanding (it ends Skyrim's crash landing; here the get-ups after a knock-down use it).
+  AnimationOffsets: FlyerA's lists only the attacks and the breath (vanilla: Idle / Soar / Walk are not listed, yet their
+  descriptors carry Sync events), so the 19 added own clips got lines and the template clips (Idle, SoarForward ...)
+  did not. **Supported hypothesis:** runtime events come from the descriptor and the table is the AI's timing; the probe
+  now registers the Flight* events, so the run shows which clips' events arrive (listed vs not).

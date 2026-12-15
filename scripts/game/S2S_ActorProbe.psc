@@ -7,7 +7,7 @@ float t0
 int ticks
 
 string[] Function Events()
-	string[] e = new string[24]
+	string[] e = new string[30]
 	e[0] = "FireSingleStart_Mouth1"
 	e[1] = "WeaponFire"
 	e[2] = "WeaponFireEnd"
@@ -32,6 +32,12 @@ string[] Function Events()
 	e[21] = "WeaponDraw"
 	e[22] = "weaponDraw"
 	e[23] = "Unequip"
+	e[24] = "FlightTakeOff"
+	e[25] = "FlightCruising"
+	e[26] = "FlightHovering"
+	e[27] = "FlightLanding"
+	e[28] = "FlightPerching"
+	e[29] = "FlightAction"
 	return e
 EndFunction
 
