@@ -3478,3 +3478,21 @@ at the end also doesnt let you exit"; then "ok do them".
   to walk into and nothing to press. The outside half already was AutoloadDoor_Cave (2026-12-08, Dawnstar's mines).
   **Alternative:** the Automatic flag on our own DOOR copy (unverified that Starfield honours it on a new base; the
   vanilla walk-in door is known to work).
+
+## 2026-12-14: stairs whose collision is a slope get a 40-degree ramp (Claude)
+**Decision:** a model named as stairs (`stair` / `step` in its file name) whose collision has no steps found gets a
+stair-helper ramp over each lumpy slope in it (stairramp.slope_ramps): regions of 25 - 62 degree facets joined over shared
+edges facing within 60 degrees of each other, rising 0.9 m, 15 % of them over 45 degrees. The ramp is a 0.15 m grid, the
+highest of the slope and every slope point lowered by 40 degrees over its distance, then relaxed so no grid facet is
+steeper than 40; it runs out up to 2 m straight downhill over the floor the slope comes down to. **Why:** owner stuck on
+the log stair in BleakFallsBarrow02 (ref 038EB5, `NorPitWallFrontStairs01`, in game "STAT 42001C6C"): its collision is
+one slope, 43.6 degrees along the flight (5.0 m over 5.25 m), a third of it over 45, steps up to 56; Starfield's player
+stops at about 45 (JOURNAL 2026-10-08: a 44.7-degree helper stuck, 38.9 walked). On this model: every ramp facet 40.0 or
+less, none above the stair's collision, floats at most 0.60 m (mean 0.11) over the lower stair, runs out 0.64 m.
+Over the 3,681 models of every build, 50 are named as stairs and this is the only one changed (the other stair-named
+models with such patches have steps found and keep their flight ramps). **Alternatives:** the 44-degree cap of the flight
+ramps (floats 0.07 m but sits at Starfield's limit; the grid's facets reached 47.8 before the relaxing pass); 42 degrees
+(0.29 m float, untested between 38.9 and 44.7); any lumpy slope regardless of name (rock cliffs and cave ramps have the
+same shape: RockCliff04 matched); periodicity and long-edge tests to tell stairs from rock (no measure separated them);
+looking for steps in the visible mesh (the render mesh has none found either). Facets joined by shared corners took in
+the rim at the top of the wall (a 5 m float); joined by edges and facing, the stair is its own region.

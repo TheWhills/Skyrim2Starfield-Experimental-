@@ -18,6 +18,7 @@ layer-31 helper parallel to the steps (median 0.4 degrees off the step angle), t
 never steeper than 45 degrees; the 41 flights without one have 0.2 m rises.
 """
 import math
+import re
 
 UP = 0.97                       # |normal z| for a flat, up-facing triangle
 SAME_Z = 0.012                  # metres: one tread
@@ -374,6 +375,193 @@ def _strip_ramp(ts, r, d, w, lo, hi, fronts0, zs0, rise, run, out_p, out_t, slic
         out_t += [(a, b, c), (a, c, e)] if crossz > 0 else [(a, c, b), (a, e, c)]
     lift = max(_height(profile, f) - z for f, z in zip(fronts, zs))
     return {"from": profile[0][1], "to": profile[-1][1], "slope": max(slopes), "segments": len(slopes), "lift": lift}
+
+
+# ---- stairs whose collision is a slope ---------------------------------------------------------------------------
+# Some Skyrim stairs carry no steps in their collision: a lumpy slope instead, gentle overall with steep faces where
+# each step's edge is (Bleak Falls' NorPitWallFrontStairs01, 2026-12-14: 37 degrees overall, a third of it over 45, up
+# to 56; the owner stuck on it). Starfield's player stops on those faces. The same shape is a rock's, so only models
+# named as stairs get this (over every build's models it is that one; the other stair-named models with such patches
+# have steps found, and keep those ramps).
+STAIR_NAME = re.compile(r"stair|step", re.I)
+SLOPE_FACETS = (25.0, 62.0)     # degrees: the facets of a stair slope (treads leaning back, step edges)
+SLOPE_STEEP = 45.0              # facets steeper than this stop the player
+SLOPE_MIN_STEEP = 0.15          # share of the slope's area over SLOPE_STEEP
+SLOPE_MIN_RISE = 0.9            # metres
+SLOPE_MIN_AREA = 1.5            # square metres
+SLOPE_GRID = 0.15               # metres between the ramp's grid points
+SLOPE_TURN = 60.0               # degrees: neighbouring facets facing further apart are not one slope
+SLOPE_MAX = 40.0                # degrees: the ramp (Starfield's player stops at about 45: a 44.7-degree FO4 helper
+                                # stuck, 38.9 walked, JOURNAL 2026-10-08; the FO4 path's cap)
+SLOPE_MAX_OVERALL = 50.0        # a steeper "slope" is a wall
+SLOPE_RUNOUT = 2.0              # metres: how far the ramp may run out over the floor below
+
+
+def _slope_regions(points, triangles):
+    """Connected regions of facets between SLOPE_FACETS degrees: [[(tri points, area, slope, (nx, ny) horizontal
+    normal...)]]. Facets join over a shared edge (1 mm) when they face within SLOPE_TURN of each other: a stair's facets
+    all face down it, a rim or a wall top beside it faces elsewhere."""
+    lo, hi = (math.cos(math.radians(v)) for v in SLOPE_FACETS)
+    tri = []
+    for t in triangles:
+        a, b, c = (points[i] for i in t)
+        n = _cross(_sub(b, a), _sub(c, a))
+        ln = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
+        if ln < 2e-4 or not hi <= n[2] / ln <= lo:
+            continue
+        tri.append(((a, b, c), ln / 2, math.degrees(math.acos(n[2] / ln)), (n[0] / ln, n[1] / ln)))
+    parent = list(range(len(tri)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    cos_turn = math.cos(math.radians(SLOPE_TURN))
+    owner = {}
+    for i, (ps, _a, _s, n) in enumerate(tri):
+        keys = [(round(p[0], 3), round(p[1], 3), round(p[2], 3)) for p in ps]
+        hn = math.hypot(*n)
+        for e in range(3):
+            edge = tuple(sorted((keys[e], keys[(e + 1) % 3])))
+            for j in owner.setdefault(edge, []):
+                m = tri[j][3]
+                hm = math.hypot(*m)
+                if hn > 1e-9 and hm > 1e-9 and (n[0] * m[0] + n[1] * m[1]) / (hn * hm) >= cos_turn:
+                    parent[find(i)] = find(j)
+            owner[edge].append(i)
+    groups = {}
+    for i, x in enumerate(tri):
+        groups.setdefault(find(i), []).append(x)
+    return list(groups.values())
+
+
+def _z_in(tri, x, y):
+    """Height of triangle tri ((x, y, z) x3) at (x, y) seen from above, or None outside it."""
+    (ax, ay, az), (bx, by, bz), (cx, cy, cz) = tri
+    d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+    if abs(d) < 1e-12:
+        return None
+    l1 = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d
+    l2 = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d
+    l3 = 1 - l1 - l2
+    if min(l1, l2, l3) < -1e-6:
+        return None
+    return l1 * az + l2 * bz + l3 * cz
+
+
+def slope_ramps(points, triangles, max_slope=None, grid=SLOPE_GRID):
+    """(ramp points, ramp triangles, report list) over the stair slopes in this collision mesh: regions of SLOPE_FACETS
+    facets rising SLOPE_MIN_RISE, SLOPE_MIN_STEEP of them over SLOPE_STEEP. The ramp is a grid: at each point the
+    highest of the slope there and every slope point lowered by max_slope's rise over its distance, so it is nowhere
+    under the slope and nowhere steeper than max_slope (SLOPE_MAX: these slopes run at 40 - 44 degrees, where
+    Starfield's player stops, so the ramp is laid back and runs out over the model's own floor straight downhill, up
+    to SLOPE_RUNOUT)."""
+    cap = SLOPE_MAX if max_slope is None else max_slope
+    m = math.tan(math.radians(cap))
+    floor_cos = math.cos(math.radians(SLOPE_FACETS[0]))
+    floors = []
+    for t in triangles:
+        a, b, c = (points[i] for i in t)
+        n = _cross(_sub(b, a), _sub(c, a))
+        ln = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
+        if ln >= 2e-4 and n[2] / ln >= floor_cos:
+            floors.append((a, b, c))
+    out_p, out_t, report = [], [], []
+    for reg in _slope_regions(points, triangles):
+        area = sum(a for _p, a, _s, _n in reg)
+        verts = list({(round(p[0], 4), round(p[1], 4), round(p[2], 4)) for ps, *_r in reg for p in ps})
+        zs = [v[2] for v in verts]
+        if area < SLOPE_MIN_AREA or max(zs) - min(zs) < SLOPE_MIN_RISE:
+            continue
+        steep = sum(a for _p, a, s, _n in reg if s > SLOPE_STEEP)
+        if steep < SLOPE_MIN_STEEP * area:
+            continue
+        nx = sum(n[0] * a for _p, a, _s, n in reg)
+        ny = sum(n[1] * a for _p, a, _s, n in reg)
+        ln = math.hypot(nx, ny)
+        if ln < 1e-9:
+            continue
+        d = (-nx / ln, -ny / ln)                               # uphill
+        w = (d[1], -d[0])
+        ds = [v[0] * d[0] + v[1] * d[1] for v in verts]
+        ws = [v[0] * w[0] + v[1] * w[1] for v in verts]
+        overall = math.degrees(math.atan2(max(zs) - min(zs), max(ds) - min(ds)))
+        if overall > SLOPE_MAX_OVERALL:
+            continue
+        x0 = min(v[0] for v in verts) - SLOPE_RUNOUT
+        y0 = min(v[1] for v in verts) - SLOPE_RUNOUT
+        nxg = int((max(v[0] for v in verts) + SLOPE_RUNOUT - x0) / grid) + 2
+        nyg = int((max(v[1] for v in verts) + SLOPE_RUNOUT - y0) / grid) + 2
+        node, on_slope = {}, set()                             # (i, j) -> the surface's height there
+        for i in range(nxg):
+            for j in range(nyg):
+                x, y = x0 + i * grid, y0 + j * grid
+                hs = [h for ps, *_r in reg for h in (_z_in(ps, x, y),) if h is not None]
+                if hs:
+                    node[(i, j)] = max(hs)
+                    on_slope.add((i, j))
+                    continue
+                pd, pw = x * d[0] + y * d[1], x * w[0] + y * w[1]
+                if not (min(ds) - SLOPE_RUNOUT <= pd <= min(ds) + grid and min(ws) <= pw <= max(ws)):
+                    continue                                   # run-out: straight downhill of the slope only
+                hf = [h for f in floors for h in (_z_in(f, x, y),) if h is not None and abs(h - min(zs)) <= 0.3]
+                if hf:                                         # the floor the stair comes down to, nothing else
+                    node[(i, j)] = max(hf)
+        if len(on_slope) < 4:
+            continue
+        cons = verts + [(x0 + i * grid, y0 + j * grid, node[(i, j)]) for (i, j) in on_slope]
+        h = {}
+        for (i, j), z in node.items():
+            x, y = x0 + i * grid, y0 + j * grid
+            h[(i, j)] = max(z, max(cz - m * math.hypot(cx - x, cy - y) for cx, cy, cz in cons))
+        keep = set(on_slope) | {k for k in node if k not in on_slope and h[k] - node[k] > 0.01}
+        keep |= {(i + di, j + dj) for i, j in keep for di in (-1, 0, 1) for dj in (-1, 0, 1)
+                 if (i + di, j + dj) in node}                  # one ring more: the ramp meets the floor
+        for _pass in range(200):                               # grid facets stay within the cap too
+            raised = False
+            for i, j in keep:
+                p00, p10, p11, p01 = (i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)
+                for tri, (xa, xb), (ya, yb) in (((p00, p10, p11), (p00, p10), (p10, p11)),
+                                                ((p00, p11, p01), (p01, p11), (p00, p01))):
+                    if not all(k in keep for k in tri):
+                        continue
+                    g = math.hypot(h[xb] - h[xa], h[yb] - h[ya]) / grid
+                    if g > m * 1.001:
+                        lo, mid = sorted(tri, key=lambda k: h[k])[:2]
+                        step = min((g - m) * grid * 0.5, h[mid] - h[lo])
+                        if step > 1e-5:
+                            h[lo] += step
+                            raised = True
+            if not raised:
+                break
+        index = {}
+        for k in sorted(keep):
+            index[k] = len(out_p)
+            out_p.append((x0 + k[0] * grid, y0 + k[1] * grid, h[k]))
+        for i, j in keep:
+            a, b, c, e = (i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)      # counter-clockwise seen from above
+            have = [k for k in (a, b, c, e) if k in index]
+            if len(have) == 4:
+                out_t += [(index[a], index[b], index[c]), (index[a], index[c], index[e])]
+            elif len(have) == 3:
+                out_t.append(tuple(index[k] for k in have))
+        lift = max(h[k] - node[k] for k in on_slope)
+        runout = max([min(ds) - ((x0 + i * grid) * d[0] + (y0 + j * grid) * d[1])
+                      for i, j in keep if (i, j) not in on_slope] or [0.0])
+        report.append({"slope": True, "rise_m": round(max(zs) - min(zs), 3), "overall_deg": round(overall, 1),
+                       "steep_share": round(steep / area, 2), "area_m2": round(area, 1), "slope_deg": round(cap, 1),
+                       "max_lift_m": round(lift, 3), "runout_m": round(max(0.0, runout), 2)})
+    return out_p, out_t, report
+
+
+def model_ramps(points, triangles, name: str = ""):
+    """The ramps a model's collision gets: its stair flights' (stair_ramps); for a model named as stairs with none, its
+    stair slopes' (slope_ramps)."""
+    got = stair_ramps(points, triangles)
+    if got[1] or not STAIR_NAME.search(name.replace("/", "\\").rsplit("\\", 1)[-1]):
+        return got
+    return slope_ramps(points, triangles)
 
 
 def ramp_digest(points, triangles) -> str:

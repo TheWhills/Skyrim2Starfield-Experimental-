@@ -271,6 +271,77 @@ class RampTests(unittest.TestCase):
         self.assertAlmostEqual(centre[0], 1.0)
 
 
+def lumpy_stair(steps=8, width=2.0, floor=True):
+    """A stair whose collision is a slope (NorPitWallFrontStairs01): per step a 59-degree face rising 0.2 m over
+    0.12 m, then a tread leaning back 26.6 degrees (0.1 m over 0.2 m); 43.2 degrees overall, up +y; floor below (y < 0)
+    and a landing above."""
+    m = Mesh()
+    if floor:
+        m.quad((-1.0, -2.0, 0.0), (width + 1.0, -2.0, 0.0), (width + 1.0, 0.0, 0.0), (-1.0, 0.0, 0.0))
+    y = z = 0.0
+    for _k in range(steps):
+        m.quad((0.0, y, z), (width, y, z), (width, y + 0.12, z + 0.2), (0.0, y + 0.12, z + 0.2))
+        m.quad((0.0, y + 0.12, z + 0.2), (width, y + 0.12, z + 0.2), (width, y + 0.32, z + 0.3), (0.0, y + 0.32, z + 0.3))
+        y, z = y + 0.32, z + 0.3
+    m.quad((-0.5, y, z), (width + 0.5, y, z), (width + 0.5, y + 2.0, z), (-0.5, y + 2.0, z))
+    return m
+
+
+class SlopeStairTests(unittest.TestCase):
+    def test_a_stair_slope_gets_a_ramp_within_the_cap(self):
+        m = lumpy_stair()
+        pts, tris, rep = S.model_ramps(m.P, m.T, r"Dungeons\Nordic\Pits\NorPitWallFrontStairs01.nif")
+        self.assertEqual(len(rep), 1)
+        self.assertTrue(rep[0]["slope"])
+        self.assertEqual(rep[0]["slope_deg"], S.SLOPE_MAX)
+        self.assertAlmostEqual(rep[0]["rise_m"], 2.4, places=3)
+        self.assertGreater(rep[0]["runout_m"], 0.2)
+        for t in tris:
+            a, b, c = (pts[i] for i in t)
+            n = S._cross(S._sub(b, a), S._sub(c, a))
+            self.assertGreater(n[2], 0.0)                                   # faces up
+            slope = math.degrees(math.acos(n[2] / math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)))
+            self.assertLessEqual(slope, S.SLOPE_MAX + 0.05)
+        for x, y, z in m.P:                                                  # nothing pokes through it
+            h = z_at(pts, tris, x, y)
+            if h is not None and 0.0 < x < 2.0:
+                self.assertGreaterEqual(h, z - 1e-3)
+        top = max(z_at(pts, tris, 1.0, y / 100) or -9 for y in range(0, 257))
+        self.assertGreater(top, 2.35)                                        # reaches the landing (grid: a lip of cm)
+        foot = z_at(pts, tris, 1.0, -rep[0]["runout_m"] + 0.01)
+        self.assertIsNotNone(foot)
+        self.assertLess(foot, 0.05)                                         # and comes down to the floor
+
+    def test_only_models_named_as_stairs(self):
+        m = lumpy_stair()
+        self.assertEqual(S.model_ramps(m.P, m.T, r"Landscape\Rocks\RockCliff04.nif")[2], [])
+        self.assertEqual(S.model_ramps(m.P, m.T)[2], [])
+
+    def test_a_smooth_slope_is_left_alone(self):
+        m = Mesh()
+        m.quad((0.0, 0.0, 0.0), (2.0, 0.0, 0.0), (2.0, 3.0, 1.7), (0.0, 3.0, 1.7))   # 29.5 degrees, no steep faces
+        self.assertEqual(S.model_ramps(m.P, m.T, "CaveStairs01.nif")[2], [])
+
+    def test_a_stair_with_steps_keeps_its_flight_ramp(self):
+        m = stairs(n=6)
+        rep = S.model_ramps(m.P, m.T, "NorHallStairs01.nif")[2]
+        self.assertEqual(rep[0]["steps"], 6)
+        self.assertNotIn("slope", rep[0])
+
+    def test_a_rim_beside_the_slope_is_not_part_of_it(self):
+        m = lumpy_stair()
+        # a rim facing sideways, sharing the stair's edge corners at x = 0
+        y = z = 0.0
+        for _k in range(8):
+            m.quad((0.0, y, z), (0.0, y + 0.32, z + 0.3), (-0.4, y + 0.32, z + 0.6), (-0.4, y, z + 0.3))
+            y, z = y + 0.32, z + 0.3
+        rep = S.model_ramps(m.P, m.T, "NorPitWallFrontStairs01.nif")[2]
+        self.assertEqual(len(rep), 1)
+        self.assertAlmostEqual(rep[0]["max_lift_m"], S.model_ramps(*lumpy_stair().__dict__.values(),
+                                                                   "NorPitWallFrontStairs01.nif")[2][0]["max_lift_m"],
+                               places=3)
+
+
 class WiringTests(unittest.TestCase):
     def run_native(self, bodies, **kw):
         from fo4sf import meshcollision, skyrimconvert, skyrimnif
@@ -296,6 +367,14 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(len(blobs), 2)
         self.assertEqual(report["stair_ramps"][0]["steps"], 5)
         self.assertEqual(report["bodies"], 2)
+
+    def test_the_model_name_reaches_the_slope_ramps(self):
+        pts, tris = self.skyrim_units(lumpy_stair())
+        _b, calls, report = self.run_native([(1, pts, tris)], name=r"Dungeons\Nordic\Pits\NorPitWallFrontStairs01.nif")
+        self.assertEqual(calls[-1][0], 31)
+        self.assertTrue(report["stair_ramps"][0]["slope"])
+        _b, calls, _r = self.run_native([(1, pts, tris)], name=r"Landscape\Rocks\RockCliff04.nif")
+        self.assertEqual([c[0] for c in calls], [1])
 
     def test_layer_option_and_off(self):
         pts, tris = self.skyrim_units(stairs(n=5))
