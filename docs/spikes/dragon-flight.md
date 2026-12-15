@@ -1182,3 +1182,13 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   (the additive convention is a supported hypothesis); whether one WeaponFire gives a cone burst so nine make a stream;
   where the flame leaves and which way it points; damage (Skyrim: 20 per tick at rank 1); fire visuals are Starfield's
   creature flamethrower, not Skyrim's MAGdragonFire01.nif; no fireball yet.
+
+## In game, auto6 (2026-12-14, owner: "install it and test when the build finishes")
+* Installed the six dragon files (only they differ from auto5); launched through MO2, god mode, plain by Whiterun, dragon at
+  25 m. Took off, flew out, came back and hovered over the player facing them, wings flapping (shots gtest/auto6).
+* **Correction:** the freeze is not the 3 s hover-bite clip. With all 13 race attacks gone it still froze twice in place,
+  far out (owner's photos: about 100 m away, mid-flap), then reappeared elsewhere and hovered for the rest of the run
+  (owner: "Froze in these two positions and then reappeared and started hovering"). Both freezes were far from the player
+  (supported hypothesis: distance-related, e.g. reduced updates for distant actors; unresolved).
+* **No breath seen:** in 34 shots the head stays level and no flame shows. A heat warning (thermometer, red ring) showed
+  on the compass after the player moved; that it came from the dragon is unresolved.
