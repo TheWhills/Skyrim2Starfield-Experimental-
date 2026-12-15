@@ -108,6 +108,71 @@ class InteriorTests(unittest.TestCase):
         json.dumps(cell)                                                   # the writer reads it as JSON
         self.assertEqual(skyriminterior.export_interior(self.esm, "TestHouse")["navmeshes"], [])
 
+    def test_obstacles_and_activation_links(self):
+        """2026-12-14 (Bleak Falls): a gate's Obstacle mark and the pull chain that opens it reach the build."""
+        def acti(fid, edid, flags=0):
+            r = rec(b"ACTI", fid, [(b"EDID", z(edid)), (b"MODL", z(f"Traps\\{edid}.nif"))])
+            return r[:8] + struct.pack("<I", flags) + r[12:]
+        gate, chain, trigger = 0x200, 0x201, 0x202
+        esm = rec(b"TES4", 0, [(b"HEDR", struct.pack("<fII", 1.71, 0, 0x800))]) + grup(b"ACTI", 0, [
+            acti(gate, "NorPortcullis", 0x02000000), acti(chain, "NorPullChain01"), acti(trigger, "TrapTriggerBox")])
+        wired = [(b"XAPD", b"\x01"), (b"XAPR", struct.pack("<If", 0x2302, 1.5)), (b"XAPR", struct.pack("<If", 0x2303, 0.0)),
+                 (b"XAPR", struct.pack("<If", 0x9999, 0.0))]
+        esm += grup(b"CELL", 0, [grup(0, 2, [grup(0, 3, interior(0x2300, "Barrow", [
+            ref(0x2301, gate, (0.0, 0.0, 0.0), extra=wired), ref(0x2302, chain, (1.0, 0.0, 0.0)),
+            ref(0x2303, trigger, (2.0, 0.0, 0.0))]))])])
+        path = os.path.join(self.tmp.name, "Barrow.esm")
+        with open(path, "wb") as f:
+            f.write(esm)
+        exp = skyriminterior.export_interior(path, "Barrow")
+        self.assertEqual([r.get("obstacle", False) for r in exp["refs"]], [True, False, False])
+        placed = exp["refs"][:2]
+        cell = skyriminterior.plugin_cell(exp, placed)
+        self.assertEqual({r["base_editor_id"]: r.get("obstacle") for r in cell["refs"]},
+                         {"NorPortcullis": True, "NorPullChain01": None})
+        links = skyriminterior.activation_links([exp], {r["formkey"] for r in placed})
+        self.assertEqual([(x["parent_base"], x["child_base"], x["delay_s"], x["parent_activate_only"], x["missing"])
+                          for x in links],
+                         [("NorPullChain01", "NorPortcullis", 1.5, True, []),
+                          ("TrapTriggerBox", "NorPortcullis", 0.0, True, ["parent"]),
+                          (None, "NorPortcullis", 0.0, True, ["parent unknown"])])
+
+    def test_gates(self):
+        """2026-12-14 (Bleak Falls): gates no lever opens yet are marked, so the build can leave the way open."""
+        def r(model, typ="Activator"):
+            return skyriminterior.is_gate({"type": typ, "model": model})
+        for m in ("Dungeons\\Nordic\\Doors\\Animated\\Portcullis\\NorPortcullisGate01.nif",
+                  "Dungeons\\Nordic\\Doors\\Animated\\PuzzleDoor\\PuzzleDoorLargeWheel02.nif",
+                  "Dungeons\\Imperial\\Portcullis\\PortGatePole01.nif",
+                  "Dungeons/Nordic/SecretPass/Animated/RmSmDoor01/NorSecRmSmDoorSm01.nif"):
+            self.assertTrue(r(m), m)
+        for m in ("Dungeons\\Imperial\\Door\\ImpButton01.nif", "Dungeons\\Nordic\\Levers\\RuinsLever01\\NorLever01.nif",
+                  "Dungeons\\Nordic\\Clutter\\RetractableBridge\\NorRetractableBridge01.nif", "", None):
+            self.assertFalse(r(m), m)
+        self.assertFalse(r("Dungeons\\Nordic\\Doors\\Frame01.nif", "Static"))      # a frame stays
+        exp = {"cell": "Barrow", "refs": [
+            {"formkey": f"00000{i}:Skyrim.esm", "type": "Activator", "base_editor_id": n, "model": m, "pos": [0, 0, 0],
+             "rot": [0, 0, 0], "scale": 1.0, "disabled": 0}
+            for i, (n, m) in enumerate([("NorPortcullis", "Doors\\NorPortcullisGate01.nif"),
+                                        ("NorLever01", "Levers\\NorLever01.nif")], 1)]}
+        cell = skyriminterior.plugin_cell(exp, exp["refs"])
+        self.assertEqual({x["base_editor_id"]: x.get("gate") for x in cell["refs"]},
+                         {"NorPortcullis": True, "NorLever01": None})
+
+    def test_walk_in_doors(self):
+        """2026-12-14 (Bleak Falls' back exit): a door whose base is a walk-in (Automatic) door is marked, so the build
+        places Starfield's walk-in door; other load doors and other types are not."""
+        tele = {"door": "02893F:Skyrim.esm", "cell": "exterior", "pos": [0, 0, 0], "rot": [0, 0, 0], "flags": 0}
+        def ref(fk, typ, base):
+            return {"formkey": fk, "type": typ, "base_editor_id": "B" + fk[:6], "base_formkey": base, "model": "m.nif",
+                    "pos": [0, 0, 0], "rot": [0, 0, 0], "scale": 1.0, "disabled": 0, "teleport": tele}
+        exp = {"cell": "Barrow02", "refs": [ref("031898:Skyrim.esm", "Door", "031897:Skyrim.esm"),
+                                            ref("037B0C:Skyrim.esm", "Door", "03C30A:Skyrim.esm"),
+                                            ref("000001:Skyrim.esm", "Static", "031897:Skyrim.esm")]}
+        self.assertEqual(skyriminterior.mark_auto_doors([exp], {0x031897}), 1)
+        cell = skyriminterior.plugin_cell(exp, exp["refs"])
+        self.assertEqual([x.get("auto_door") for x in cell["refs"]], [True, None, None])
+
     def test_list(self):
         cells = {c["edid"]: c for c in skyriminterior.list_interiors(self.esm)}
         self.assertEqual(sorted(cells), ["EmptyRoom", "SleepingGiantInn", "TestHouse"])

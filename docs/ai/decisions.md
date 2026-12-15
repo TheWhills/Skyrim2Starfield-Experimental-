@@ -3453,3 +3453,46 @@ signature, so without a migration every checkpoint was lost once more.
 **Alternatives:** keep stairramp in the signature (every stair tweak a full rebuild); a "stair relevant" flag like
 flame_relevant (a model can gain a ramp it never had, so every native-collision model is relevant: the digest check is
 what makes it cheap); restamping the owner's checkpoint files by hand (not repeatable, nothing tests it).
+
+## 2026-12-14: stair ramps for two-step pieces, deeper treads and broken flights; Skyrim's walk-in doors inside too (Claude)
+Owner, walking Bleak Falls: "cant go up this ramp" (the log stairs), "or these strairs" (the stone hall stairs), "cave
+at the end also doesnt let you exit"; then "ok do them".
+- **Decision (stairramp.py):** (1) two steps and a landing make a flight when the rise is over 0.25 m (SHORT_RISE) and
+  the landing's own front edge, across the middle half of the strip, is 0.5 - 2 runs past the last step's
+  (_landing_front); (2) treads up to 1.05 m deep count as steps (was 0.95); (3) a flight whose steps share under 80 %
+  of their usual width (BROKEN_SHARE) is ramped in side-by-side slices of about 1 m (SLICE), each through the steps that
+  reach into it. **Why:** NorPlatWallStair01/02 are 2 logs (0.34 m rises) and the platform's edge, placed side by side
+  (verified: the 16 references sit at one height, 3.66 m apart), so no model had 3 steps; NorHallBg1wayStairs256's
+  chevron treads measure 0.96 - 1.05 m deep and broke the flight after 4 steps (ramp 0.52 - 2.09 m of a 3.36 m climb);
+  its steps miss their left or right part in turn, so one straight strip was 1.5 - 2.3 m of 6.4 m. **Measured** over
+  every build's convert_input (3681 models, old vs new code): 21 models change - 4 gain ramps (Nordic / Dwemer platform
+  stairs), the rest get wider or longer ones (hall, catacomb, Windhelm wooden stairs, Solitude spiral top, Imperial
+  hall stairs, ore veins); at most 0.29 m above a step, none over 44 degrees. **Alternatives:** a tread's mean depth
+  (area / length) for chevrons (also turned landings into steps: NorHallSm1wayStairs128 lost its top, the catacomb
+  ramp narrowed 6.0 -> 2.3 m); the old landing probe for two-step pieces (made a ramp up Solitude's smdcwalshelf01:
+  trim, board, board right above); a ramp over lumpy stair slopes (NorPitWallFrontStairs01: 39 - 42 degrees overall,
+  33 % of it over 45) - not taken, the same test matched rock cliffs (RockCliff04).
+- **Decision (doors):** a Skyrim load door whose base is a walk-in door (DOOR FNAM Automatic: AutoLoadDoor01) becomes
+  Starfield's AutoloadDoor_Cave inside the interior as well (skyriminterior.mark_auto_doors -> "auto_door";
+  PluginSpike). **Why:** Bleak Falls' back exit (031898) was a plain DOOR with Skyrim's invisible marker model: nothing
+  to walk into and nothing to press. The outside half already was AutoloadDoor_Cave (2026-12-08, Dawnstar's mines).
+  **Alternative:** the Automatic flag on our own DOOR copy (unverified that Starfield honours it on a new base; the
+  vanilla walk-in door is known to work).
+
+## 2026-12-14: stairs whose collision is a slope get a 40-degree ramp (Claude)
+**Decision:** a model named as stairs (`stair` / `step` in its file name) whose collision has no steps found gets a
+stair-helper ramp over each lumpy slope in it (stairramp.slope_ramps): regions of 25 - 62 degree facets joined over shared
+edges facing within 60 degrees of each other, rising 0.9 m, 15 % of them over 45 degrees. The ramp is a 0.15 m grid, the
+highest of the slope and every slope point lowered by 40 degrees over its distance, then relaxed so no grid facet is
+steeper than 40; it runs out up to 2 m straight downhill over the floor the slope comes down to. **Why:** owner stuck on
+the log stair in BleakFallsBarrow02 (ref 038EB5, `NorPitWallFrontStairs01`, in game "STAT 42001C6C"): its collision is
+one slope, 43.6 degrees along the flight (5.0 m over 5.25 m), a third of it over 45, steps up to 56; Starfield's player
+stops at about 45 (JOURNAL 2026-10-08: a 44.7-degree helper stuck, 38.9 walked). On this model: every ramp facet 40.0 or
+less, none above the stair's collision, floats at most 0.60 m (mean 0.11) over the lower stair, runs out 0.64 m.
+Over the 3,681 models of every build, 50 are named as stairs and this is the only one changed (the other stair-named
+models with such patches have steps found and keep their flight ramps). **Alternatives:** the 44-degree cap of the flight
+ramps (floats 0.07 m but sits at Starfield's limit; the grid's facets reached 47.8 before the relaxing pass); 42 degrees
+(0.29 m float, untested between 38.9 and 44.7); any lumpy slope regardless of name (rock cliffs and cave ramps have the
+same shape: RockCliff04 matched); periodicity and long-edge tests to tell stairs from rock (no measure separated them);
+looking for steps in the visible mesh (the render mesh has none found either). **Verified in game** (owner, 2026-12-15: "that worked"): the log stair climbs with the 40-degree ramp. Facets joined by shared corners took in
+the rim at the top of the wall (a 5 m float); joined by edges and facing, the stair is its own region.

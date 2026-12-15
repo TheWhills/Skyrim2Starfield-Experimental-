@@ -28,6 +28,9 @@ from fo4sf import fo4land, skyrimrefs
 
 INTERIOR = 0x1                     # CELL DATA flag
 COC_MARKER = "COCMarkerHeading"
+# an activator that is a gate (is_gate); ImpButton01 only lies in a folder named Door
+GATE_MODEL = re.compile(r"door|portcullis|gate", re.I)
+NOT_GATE_FILE = re.compile(r"button|lever", re.I)
 # A light reference's XRDS is an offset to its base's radius (2026-11-29, supported hypothesis: 124 of the 346 light
 # references in the Riverwood and Whiterun batches carry a negative XRDS, which no radius can be; per base the values
 # centre on 0, not on the base radius (WRFireLightShadow01, base 768: -460 .. -47; WRCandleFlickerNS, base 128:
@@ -283,6 +286,7 @@ class Source:
         self._strings, self.language = strings, language    # strings: {id: text} (tests), else read on first use
         self._locations = None
         self.bases = skyrimrefs.read_bases(p)
+        self.obstacles = skyrimrefs.obstacle_bases(p)
         self.lights = read_lights(p)
         self.cells, self.names = {}, {}           # lower EditorID -> (fid, fields, children range); fid -> EditorID
         for fid, fields, rng in _cells(p):
@@ -561,6 +565,12 @@ class Source:
                      "persistent": bool(pers or flags & skyrimrefs.PERSISTENT),
                      "enable_parent": None if r["xesp"] is None else
                      {"reference": skyrimrefs.formkey(r["xesp"][0], plugin_name), "flags": r["xesp"][1]}}
+            if r["base"] in self.obstacles:
+                entry["obstacle"] = True
+            if r["xapr"]:
+                entry["activate_parents"] = [{"reference": skyrimrefs.formkey(f, plugin_name), "delay": round(s, 3)}
+                                             for f, s in r["xapr"]]
+                entry["parent_activate_only"] = bool(r["xapd"] & 1)
             if btype == "Light" and r["base"] in lights:
                 light = dict(lights[r["base"]])
                 xr = _xrds(data)
@@ -737,6 +747,30 @@ def exterior_doors(src, exports: list, world: str = "") -> list:
     return out
 
 
+def mark_auto_doors(exports: list, auto_bases: set, plugin: str = "Skyrim.esm") -> int:
+    """Mark the batch's walk-in load doors (a DOOR base with the Automatic flag, Source.auto_door_bases: Skyrim's
+    AutoLoadDoor01, an invisible marker that loads when walked into) "auto_door": True; PluginSpike places Starfield's
+    own walk-in door there (2026-12-14, Bleak Falls' back exit: as a plain door with the invisible marker it could
+    neither be walked into nor pressed). Returns how many."""
+    keys = {skyrimrefs.formkey(fid, plugin) for fid in auto_bases}
+    n = 0
+    for e in exports:
+        for r in e["refs"]:
+            if r.get("type") == "Door" and r.get("base_formkey") in keys:
+                r["auto_door"] = True
+                n += 1
+    return n
+
+
+def is_gate(r) -> bool:
+    """A reference that shuts a way and that Skyrim opens by script: an activator with a door's, gate's or portcullis's
+    model (portcullises, the claw door's parts, rotating and secret doors; docs/interior/skyrim-interiors.md "Gates").
+    Nothing opens it here yet, so PluginSpike leaves it out like a room door (INNER_DOORS)."""
+    model = r.get("model") or ""
+    return (r.get("type") == "Activator" and bool(GATE_MODEL.search(model))
+            and not NOT_GATE_FILE.search(model.replace("/", "\\").rsplit("\\", 1)[-1]))
+
+
 def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometry=None, light_rig=False,
                rig_light_scale=None, rig_fill=False, rig_shadow_clear_m=0.0,
                rig_tone_exp=None, rig_fill_without_daylight=False) -> dict:
@@ -755,6 +789,12 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
                 refs[-1]["light"] = r["light"]
             if "teleport" in r:
                 refs[-1]["teleport"] = r["teleport"]
+            if r.get("obstacle"):
+                refs[-1]["obstacle"] = True
+            if is_gate(r):
+                refs[-1]["gate"] = True
+            if r.get("auto_door"):
+                refs[-1]["auto_door"] = True
     arr = export.get("arrival")
     if arr and not any(r["base_editor_id"] == COC_MARKER for r in refs):
         z_up = [arr["pos"][0], arr["pos"][1], arr["pos"][2] + 10.0]     # 10 units up: spawn above the floor, not in it
@@ -849,6 +889,30 @@ def plugin_cell(export: dict, selected_refs: list, batch_navmeshes=None, geometr
     if mean is not None:
         out["skyrim_mean_light"] = round(mean, 4)
         out["light_scale"] = round(lightmodel.adaptation_scale(mean), 4)
+    return out
+
+
+def activation_links(exports: list, placed) -> list:
+    """Skyrim's activate parents (XAPR) of a batch, one entry per link: what wires a pull chain to its gate and blades, a
+    pressure plate to its trap, a trigger box to the draugr it wakes. placed: formkeys the build places. "missing" names
+    the ends it does not ("parent", "child"; "parent unknown": in no cell of the batch).
+
+    Starfield has no such field (2026-12-14: none of Starfield.esm's 3,291,860 references has an XAPR, nor does Mutagen's
+    PlacedObject): there the parent carries the script DefaultActivateLinkedRefOnActivate and links to the child (XLKR).
+    That needs both ends to be activators, and the build still places them as statics, so the links are kept as data."""
+    entries = {r["formkey"]: r for e in exports for r in e["refs"] + e["deferred_refs"]}
+    out = []
+    for e in exports:
+        for r in e["refs"] + e["deferred_refs"]:
+            for link in r.get("activate_parents") or ():
+                parent = entries.get(link["reference"])
+                missing = ["parent unknown"] if parent is None else [] if link["reference"] in placed else ["parent"]
+                missing += [] if r["formkey"] in placed else ["child"]
+                out.append({"cell": e["cell"], "parent": link["reference"],
+                            "parent_base": parent["base_editor_id"] if parent else None,
+                            "parent_type": parent["type"] if parent else None, "child": r["formkey"],
+                            "child_base": r["base_editor_id"], "child_type": r["type"], "delay_s": link["delay"],
+                            "parent_activate_only": r["parent_activate_only"], "missing": missing})
     return out
 
 
