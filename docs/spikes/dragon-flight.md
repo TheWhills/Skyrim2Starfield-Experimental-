@@ -1336,3 +1336,24 @@ it, 100 s logged. **Verified** (log):
   then still for 70 s at 178 m.
 * Open: whether descriptor events reach the actor only through AnimationOffsets (the breath's WeaponFire did, with its
   line), or whether the table-listed clips (banks, climbs, turns) simply never played.
+
+### Why no Flight event arrived, and what "can fly here" reads (2026-12-15, headless Ghidra, agent G; owner: "yes")
+Command files / outputs: session scratch agentG\q1-q10 / r1-r10, scripts scan.py, wrld.py, skywrld.py, ctda.py.
+* **Clip events need a registered name (verified).** The .afx parser FUN_142230530 looks every `<event>` name up in
+  the animation event registry (FUN_1422173d0 on DAT_1461dd750) and keeps it only if found. The registry is filled
+  only from `anim_events.xtbl` (loader FUN_14220fd40 -> FUN_1422149e0; name1 Graph Event / Game Event / Both /
+  Special). The vanilla table (889 entries, checked by Claude) has WeaponFire as `Both` and **no Flight* name at
+  all** (nor TakeOffInitiateComplete, FlightLandEnd ...): exactly the probe's result (WeaponFire arrived, no Flight*).
+  The AnimationOffsets loaders never consult the registry (supported: the table line is not what delivered
+  WeaponFire). Fix: register the names in an anim_events fragment, as the installed S2S Magic Nodes mod does
+  (`meshes\animtextdata\fragments\S2SMagic\tables\anim_events.xtbl`, read through SAM).
+* **CanFlyHere (verified):** FUN_1418db280 = exterior cell (`cell+0x48 & 1` clear) and its worldspace's +0x380 set;
+  +0x380 is the WRLD's **MHDT** (max height data) subrecord, loaded by FUN_140bb5f60 / reloaded on worldspace change
+  (FUN_140bc1c90). None of Starfield.esm's 433 WRLD records has MHDT (CanFlyHere is false everywhere in vanilla), nor
+  do ours (SKY_Tamriel in SkyrimTerrainTamriel(_Mars).esm / SkyrimWorlds_Register.esm, the city worlds). Skyrim's
+  Tamriel MHDT is in Update.esm / Dawnguard / Dragonborn: 45608 bytes = int16 minX -57, minY -43, maxX 62, maxY 51,
+  then 4 bytes per cell (2 x 2 quadrants), the layout Starfield reads.
+* CanFlyHere itself is called only by the Papyrus native and the condition functions (no data uses it), so false does
+  not block take-off. **Supported:** the max-height lookup FUN_140bc1e30 (cell MHDT, else the worldspace's) feeds
+  FUN_141d319d0 (builds PathingRequestFly) and the combat aim tracker, so without MHDT flight combat likely gets no
+  fly points: a candidate for "stands still in combat" and the stalls. Unresolved: the height unit conversion.
