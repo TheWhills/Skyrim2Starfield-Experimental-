@@ -1543,3 +1543,16 @@ Command files / outputs: session scratch agentL\q1-q8 / r1-r8 (scan.py: every wr
   the empty step, the commit function, Floating's step slot and the request write all match 1.16.244.
 * Open: what makes the dragon weightless (actor +0x4b0 bit 34 or gravity x 0); landing via FUN_1419470c0(0) skips
   FUN_14179a2d0 (run only when the previous state was 4). S2SFlightDiag now also logs the current state and +0x110.
+
+### S2SFlight in game: the dragon flies (2026-12-15 17:34, owner: "Yes")
+S2SFlight.dll + the updated diagnostic, same test, no input after the spawn, ~60 s, 26 screenshots. **Verified:**
+* S2SFlight's checks all passed at load ("flying character state step installed"). From the first second the character
+  controller's current state is **6 (Floating)**, nothing pending (0xb), +0x110 = 0 (no gravity).
+* **The dragon moves** (both logs): it took off and flew at ~10 m/s toward its wander goals, climbing from 116.6 to
+  158.6 m in game z (42 m up, the planner's flight height), turning as the goals changed (2565 -> 2513 / -764 / 155.7 ->
+  2391.8 / -696.0 / 163.2). Screenshots show it taking off, flapping and flying across the sky.
+* It spotted the player at ~11 s (combat 2, then 1 at 16 s) but kept flying away; at ~30 s, 232 m out and 46.6 m up,
+  it switched to **hovering** (fly state 3, agent set 4, speed 0, FlightHovering events every second, slowly turning)
+  and stayed there for the rest of the run, combat 2 (searching). No attack events, no breath (232 m is far outside its
+  range). Open: why flight combat keeps its distance / loses the target, and the hover point choice (agent J: combat
+  hover / orbit points come from cells with a CELL MHDT, possibly in the wrong frame).
