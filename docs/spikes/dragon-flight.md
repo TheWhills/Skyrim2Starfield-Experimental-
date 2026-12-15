@@ -1240,3 +1240,9 @@ Probe on the dragon spawned 25 m from the player on the Whiterun plain (god mode
 * 51.1 s: combat state 2 (searching), target the player (00000014), 180 m out, 64 m up; 84.4 s: state 1 (in combat).
   From 51.7 s to the end (46 s) **position fixed and speed 0**: in combat it doesn't move or attack at all.
 * `IsFlying()` is false the whole time, also 64 m up (no vanilla Starfield race sets the Flies flag; ours doesn't).
+* **The breath works when asked (verified, owner: "yes"):** `prid FF01A341` (the ref id from the probe's init line, no
+  clicking) + `sae FireSingleStart_Mouth1` at 12:25, dragon still frozen 180 m out in combat: once the console closed the
+  graph sent 9 `WeaponFire` (1190.9 - 1193.5 s, ~0.3 s apart, the 9 fire moments of FireSingle_Mouth1) and then
+  `weaponFireEnd`. Animation side, slot routing and fire timings are fine. Not seen: whether a flame projectile came out
+  (the dragon was off-screen, south of the player, at night). The fault is the flying AI never choosing the attack, and
+  standing still in combat.
