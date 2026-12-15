@@ -1273,3 +1273,26 @@ S2S_DragonRace:Flies`, read back: only that bit differs, 0x2420400108819 -> ...8
   effects script) instead of patching FlyerA's behaviour. A new-named graph is not a blocker (header test, 2026-12-09).
   Open: what puts an actor into flight state in Starfield (Ghidra trace running). The probe now also logs
   GetFlyingState / IsAllowedToFly / CanFlyHere.
+
+### What puts an actor into flight in Starfield (2026-12-15, headless Ghidra, agent F; owner: "Yes")
+Starfiled 44 / Starfield.exe.1 (1.16.244); command files and outputs in the session scratch agentF\q1-q16 / r1-r16.
+* **Fly state (verified):** 3 bits at actor+0xf8 (mask 0x1c000): 0 none, 1 taking off, 2 cruising, 3 hovering,
+  4 landing, 5 perching, 6 action. Papyrus IsFlying (0x141fd1280) = state not 0 and not 5; GetFlyingState
+  (0x141fd10f0) returns it.
+* **Only graph events and AI procedures set it (verified):** the single writer FUN_141944c20 is called by the
+  animation-event handlers FlightTakeOff -> 1, FlightCruising -> 2, FlightHovering -> 3, FlightLanding -> 4,
+  FlightPerching -> 5, FlightAction -> 6, (FlightLand, supported) -> 0; by the package procedures Travel / FlightGrab /
+  two others (-> 2, perch -> 5, gated by IsAllowedToFly); by the path requests FlyHover (-> 3 if its action fails),
+  FlyLand (-> 4), FlyAction (-> 6). A FlyTakeOff path request only performs the take-off action and **waits for the
+  graph** to send FlightTakeOff / FlightCruising. No race flag, movement type or character-controller code writes it.
+* **Allowed to fly (verified):** IsAllowedToFly = actor+0x4b0 bit 0x80 (the race flags, copied from race+0x730 = RACE
+  DAT2 u64 at byte 32, through an NPC-level mask; so **Flies = DAT2 byte 32 bit 7 is correct**), graph bool Injured
+  false, actor+0xfc bit 7 set (every actor at init; SetAllowFlying toggles it) and bit 4 clear (set by an actor-value
+  callback, which value unresolved), Health > 0. Combat's Flight Link (supported) = IsAllowedToFly paired with fly
+  state != 0.
+* **Verdict:** IsFlying false was expected: FlyerA's graph never sends the Flight* events (supported: vanilla flyers
+  read false too). Skyrim's DragonBehavior is exactly what sends them (its take-off / cruise / hover / land states),
+  so the faithful route is data: Skyrim's race flags (Flies) + Skyrim's graph with its Flight* events + the
+  take-off / land actions (AACT ActionTakeOff / ActionLand ... exist in Starfield.esm; which default-object slots
+  +0x2b8 / +0x2c0 hold unresolved). No script; SetAllowFlying(true) adds nothing (already set). Fallback only: an SFSE
+  call to FUN_141944c20.
