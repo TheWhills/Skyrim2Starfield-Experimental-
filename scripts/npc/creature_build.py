@@ -27,6 +27,7 @@ import posixpath
 import re
 import shutil
 import sys
+import struct
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -654,7 +655,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     fact = {sfplugin.edid(r[2]).lower(): r[3] for r in by_type.get(b"FACT", [])}
     entries = []
     styles = combat_styles(profiles, starfield_data, skyrim_data)
-    ranged = ranged_entries(profiles, starfield_data)
+    ranged = ranged_entries(profiles, starfield_data, reps)
     wild = wild_fields(profiles, starfield_data)
     for p in profiles:
         t = CP.TEMPLATES[p.template]
@@ -675,16 +676,21 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm))
 
 
-def ranged_entries(profiles, starfield_data: str) -> dict:
+def ranged_entries(profiles, starfield_data: str, reps: dict = None) -> dict:
     """{creature: creature_race.set_ranged's spec} for the profiles with a breath: its EQUP slot, the weapon and ammo
     (one each, as EncOctopedeA_Exocrawler_Small01Template carries them), whether melee stays, and the CSRA / CSLR of
-    its ranged_style (cs_CCT_PrimaryRanged differs from the flanking styles only there, verified 2026-12-14)."""
+    its ranged_style (cs_CCT_PrimaryRanged differs from the flanking styles only there, verified 2026-12-14), the weapon
+    weights of its weights_style (CSGD floats 3 - 8: melee, magic, ranged, shout, unarmed, staff; the flanking and
+    PrimaryRanged styles weigh ranged 0.2 against melee / unarmed 1, cs_CCT_Dueling_Balanced_Ranged_Only 0 0 10 0 0 0:
+    with no melee attack data a melee-weighted creature closes in and never attacks, auto6 in game), and the slot's
+    bone (ZNAM): the bone its ProjectileNode hangs on (reps[name]["projectile_node"]); the template's (FlyerA:
+    C_Spine3) is not in a Skyrim rig."""
     from fo4sf import sfplugin
     want = [p for p in profiles if p.breath]
     if not want:
         return {}
     styles = {}
-    if any(p.breath.get("ranged_style") for p in want):
+    if any(p.breath.get("ranged_style") or p.breath.get("weights_style") for p in want):
         styles = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(
             os.path.join(starfield_data, "Starfield.esm"), [b"CSTY"])}
     out = {}
@@ -696,8 +702,14 @@ def ranged_entries(profiles, starfield_data: str) -> dict:
             if r is None:
                 raise ValueError(f"{p.name}: breath ranged_style {b['ranged_style']} is not in Starfield.esm")
             style = {s: bytes(d) for s, d in r[2] if s in (b"CSRA", b"CSLR")}
+        weights = None
+        if b.get("weights_style"):
+            r = styles.get(b["weights_style"].lower())
+            if r is None:
+                raise ValueError(f"{p.name}: breath weights_style {b['weights_style']} is not in Starfield.esm")
+            weights = struct.unpack_from("<6f", dict(r[2])[b"CSGD"], 12)
         out[p.name] = {"slot": b["slot"], "items": [(b["weapon"], 1), (b["ammo"], 1)], "melee": b["melee"],
-                       "style": style}
+                       "style": style, "weights": weights, "bone": (reps or {}).get(p.name, {}).get("projectile_node")}
     return out
 
 

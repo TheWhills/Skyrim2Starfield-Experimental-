@@ -289,10 +289,12 @@ def set_wild(subs, wild: Dict):
 ATTACK_SIGS = (b"ATKD", b"ATKE", b"ATKW", b"ATKT", b"ATKS")
 
 
-def set_ranged_slot(subs, slot: int, melee: bool = True):
+def set_ranged_slot(subs, slot: int, melee: bool = True, bone: str = None):
     """(race subs, changes) with one more equip slot (QNAM slot + ZNAM, the ZNAM copied from the last slot's), as
     MantaA / OctopedeA list CreatureRangedMouth1 [001F680A] after FlyerA's five (verified 2026-12-14); melee False
-    drops the attack data (ATKD / ATKE / ATKW ...): Skyrim's dragon has no melee in flight (dragonbehavior.hkx)."""
+    drops the attack data (ATKD / ATKE / ATKW ...): Skyrim's dragon has no melee in flight (dragonbehavior.hkx).
+    bone: the slot's ZNAM (a bone of the creature's rig; vanilla names a real one per slot: SwimmerA C_Neck, MantaA
+    C_spine4), else the last slot's is copied."""
     ch = []
     have = [struct.unpack("<I", d)[0] for s, d in subs if s == b"QNAM" and len(d) == 4]
     out = [(s, d) for s, d in subs if melee or s not in ATTACK_SIGS]
@@ -304,9 +306,19 @@ def set_ranged_slot(subs, slot: int, melee: bool = True):
             raise ValueError("the race has no equip slots (QNAM) to add to")
         znam = out[last + 1] if last + 1 < len(out) and out[last + 1][0] == b"ZNAM" else None
         at = last + (2 if znam else 1)
+        if bone:
+            znam = (b"ZNAM", bone.encode("latin-1") + b"\0")
         out = out[:at] + [(b"QNAM", struct.pack("<I", slot))] + ([znam] if znam else []) + out[at:]
-        ch.append(f"QNAM + {slot:08X}")
+        ch.append(f"QNAM + {slot:08X}" + (f" on {bone}" if bone else ""))
     return out, ch
+
+
+def set_weights(csgd: bytes, weights) -> bytes:
+    """CSGD with its weapon weights (floats 3 - 8: melee, magic, ranged, shout, unarmed, staff; read against
+    cs_CCT_Dueling_Balanced_Ranged_Only 0 0 10 0 0 0, csHuman_Ranged 0.2 0 1 0 0.1 0) replaced."""
+    if len(csgd) < 36 or len(weights) != 6:
+        raise ValueError(f"CSGD of {len(csgd)} bytes / {len(weights)} weights")
+    return csgd[:12] + struct.pack("<6f", *weights) + csgd[36:]
 
 
 def set_inventory(subs, items):
@@ -370,7 +382,7 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
                 s2, c2 = set_height(s2, height)
                 ch += c2
                 if ranged is not None:
-                    s2, c2 = set_ranged_slot(s2, ranged["slot"], ranged["melee"])
+                    s2, c2 = set_ranged_slot(s2, ranged["slot"], ranged["melee"], ranged.get("bone"))
                     ch += c2
             if typ == b"NPC_":
                 rebind = [(b"RNAM", news[0]), (b"WNAM", news[1])]
@@ -405,6 +417,9 @@ def build_plugin_multi(creatures, info: Dict) -> Tuple[bytes, Dict]:
             rec = combat_style(template, csfl, edid, style_fid)
             if ranged is not None and ranged.get("style"):     # a ranged fighter's distances (CSRA / CSLR)
                 rec = rec[:2] + ([(s, ranged["style"].get(s, d)) for s, d in rec[2]],) + rec[3:]
+            if ranged is not None and ranged.get("weights"):   # its weapon weights (CSGD floats 3 - 8)
+                rec = rec[:2] + ([(s, set_weights(d, ranged["weights"]) if s == b"CSGD" else d)
+                                  for s, d in rec[2]],) + rec[3:]
             recs.append(rec)
             rep["form_ids"][edid] = f"{style_fid:08X}"
             rep["changes"][edid] = [f"copy of {sfplugin.edid(template[2])}, CSFL " + " ".join(

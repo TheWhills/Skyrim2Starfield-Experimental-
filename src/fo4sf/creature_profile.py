@@ -269,7 +269,7 @@ class Profile:
 # exhale's annotation that casts, default Voice_SpellFire_Event), stream_s / every_s (how long the flame lasts and how
 # often the weapon fires in it), melee (false: the race keeps no melee attacks) optional.
 BREATH_KEYS = {"tag", "like", "inhale", "exhale", "base", "slot", "weapon", "ammo", "ranged_style", "fire_event",
-               "stream_s", "every_s", "melee", "notes"}
+               "stream_s", "every_s", "melee", "weights_style", "notes"}
 BREATH_NEEDS = ("tag", "like", "inhale", "exhale", "base", "slot", "weapon", "ammo")
 
 

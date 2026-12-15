@@ -1192,3 +1192,26 @@ DragonBehavior.hkx (behavior_dump.py, scratch dragon_bhv\). All **verified** fro
   (supported hypothesis: distance-related, e.g. reduced updates for distant actors; unresolved).
 * **No breath seen:** in 34 shots the head stays level and no flame shows. A heat warning (thermometer, red ring) showed
   on the compass after the player moved; that it came from the dragon is unresolved.
+
+### Why it never breathed, and the freeze far out (offline, 2026-12-14; owner: "yes"; scratch agentD / agentE)
+* **Combat weights (verified values, supported cause):** our style's CSGD weapon weights (floats 3 - 8: melee, magic,
+  ranged, shout, unarmed, staff) were 1 1 0.2 1 1 1, as in cs_CCT_PrimaryRanged and the flanking styles;
+  cs_CCT_Dueling_Balanced_Ranged_Only has 0 0 10 0 0 0. The race keeps its unarmed weapon (UNWP 001E4235) but has no
+  attack data, so a melee-weighted dragon closes in and never attacks: what the game showed. **Fix (rule):** breath
+  `weights_style` -> CSGD floats 3 - 8 from that style (creature_race.set_weights).
+* **Slot bone (verified):** the new slot's ZNAM was copied from FlyerA's last (C_Spine3); the dragon's rig, skeleton
+  and body have no such bone (bones: NPC Spine3, NPC Head, NPC Jaw, NPC Head MagicNode [Hmag]). Vanilla names a real bone
+  per slot (SwimmerA C_Neck, MantaA C_spine4). **Fix (rule):** the slot's ZNAM is the ProjectileNode's bone. FlyerA's other
+  slots (C_Spine3 / C_Tail) and the quadrupeds' (C_Spine5 / C_Tail1) name bones Skyrim rigs lack too (unresolved
+  whether that matters; their melee hits in game).
+* Ruled out (verified): the NPC has no template and carries the weapon + ammo; keywords match the vanilla ranged races;
+  the graph routes FireSingleStart_Mouth1 (vanilla animeventinfo for Creature_Flying lists it). Still open: whether the
+  flight combat tree (CombatBehaviorTreeFlight in Starfield.exe: Hover, Orbit, DiveBomb, FlyingAttack ...) ever runs
+  the gun tree; Creature_Flying has no aim (DirectAt) node, the ground creature graphs have one.
+* **Freeze far out (supported hypotheses, ranked):** (1) the flight controller detaches and flight pathing waits
+  fDetachedFlightPathingStartDelay:Pathfinding = 2 s / fDetachedFlightPathingDelay:Pathfinding = 4 s (verified: read by
+  the function logging "Flight Controller Detached"; new in Starfield, not in SkyrimSE.exe); (2) movement / update LOD by
+  screen size and distance ([Actor] bUseMovementLOD, [General] bUseHighProcessDynamicRates, bone LOD past ~88 m). No race
+  or NPC flag keeps an actor fully updated; FlyerA's and our race flags are identical (Size Large; Skyrim's dragon: Extra
+  Large, Flies, Not Pushable, Always Use Proxy Controller; no vanilla Starfield race sets Flies). Telling them apart needs
+  one ini line at a time in a test (owner's decision).

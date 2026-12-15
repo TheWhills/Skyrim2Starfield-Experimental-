@@ -141,6 +141,13 @@ class RaceTests(unittest.TestCase):
         self.assertEqual(out[5], (b"QNAM", u(0x1F680A)))
         self.assertEqual(out[6], (b"ZNAM", z("C_Spine3")))
         self.assertEqual(ch, ["attacks: 1 removed", "QNAM + 001F680A"])
+        on, _c = R.set_ranged_slot(race, 0x1F680A, bone="NPC Head MagicNode [Hmag]")   # a bone of the creature's rig
+        self.assertEqual(on[-2], (b"ZNAM", z("NPC Head MagicNode [Hmag]")))
+        csgd = struct.pack("<15f", *range(15))
+        self.assertEqual(struct.unpack("<15f", R.set_weights(csgd, (0, 0, 10, 0, 0, 0))),
+                         (0, 1, 2, 0, 0, 10, 0, 0, 0, 9, 10, 11, 12, 13, 14))
+        with self.assertRaises(ValueError):
+            R.set_weights(csgd[:20], (0,) * 6)
         again, ch2 = R.set_ranged_slot(out, 0x1F680A)
         self.assertEqual((again, ch2), (out, []))
         kept, _c = R.set_ranged_slot(race, 0x1F680A)
@@ -189,7 +196,7 @@ class RaceTests(unittest.TestCase):
         race = (b"RACE", HDR, RACE[2] + [(b"QNAM", u(0x29EAEC)), (b"ZNAM", z("C_Spine3"))], RACE[3])
         npc2 = (b"NPC_", HDR, npc[2][:1] + [(b"AIDT", bytes(20))] + npc[2][1:], npc[3])
         ranged = {"slot": 0x1F680A, "items": [(0x297F6, 1)], "melee": True,
-                  "style": {b"CSRA": struct.pack("<6f", 0.8, 0.2, 1, 1, 1, 1.0)}}
+                  "style": {b"CSRA": struct.pack("<6f", 0.8, 0.2, 1, 1, 1, 1.0)}, "weights": (0, 0, 10, 0, 0, 0)}
         data2, rep2 = R.build_plugin_multi([R.CreatureRecords(race, SKIN, ADDON, npc2, "a", "b", "Dragon", "S2S_Dragon",
                                                               (24, 25, 26, 27), style=(sf2, sky, 0x406), ranged=ranged)],
                                            info)
@@ -200,6 +207,8 @@ class RaceTests(unittest.TestCase):
             open(p, "wb").write(data2)
             st = next(r for r in sfplugin.records(p, [b"CSTY"]))
         self.assertEqual(dict(st[2])[b"CSRA"], ranged["style"][b"CSRA"])
+        if b"CSGD" in dict(st[2]):
+            self.assertEqual(struct.unpack_from("<6f", dict(st[2])[b"CSGD"], 12), (0, 0, 10, 0, 0, 0))
         self.assertEqual(dict(st[2])[b"CSFL"], want)
         self.assertEqual(sigs[-4:], [b"DNAM", b"ZNAM", b"NAM5", b"NAM6"])
         self.assertEqual(dict(recs[b"NPC_"][2])[b"ZNAM"], u(0x01000C06))
