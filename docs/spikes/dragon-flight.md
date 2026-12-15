@@ -1470,3 +1470,12 @@ line, 92 s; combat 2 at 20 s, 1 at 20.6 s). So even an explicit path request end
 (only) missing AI packages. Per agent J this points at the movement controller side (which agent set is active,
 actor+0x240 +0xc0: 3 full flight set / 0xb no handler; +0x5c), or the request failing at once. Unresolved: what
 PathToReference's 1 means in Starfield (Actor.psc gives no codes).
+
+### S2SFlightDiag: a read-only SFSE diagnostic (2026-12-15, owner: "yes build it")
+native/combat/sfse/flightdiag (target S2SFlightDiag, not built by a plain `xmake`), kept out of S2SCombat.dll on purpose
+(the installed one is from the unmerged casting line). It swaps one vtable slot - MovementAgentPathFollowerFlight's speed
+update (secondary vtable 0x144d986f0 slot 2 = FUN_142771e80; slot content checked in Starfield.exe 1.16.244 and again at
+load) - for a function that calls the original and counts, and once a second logs every high-process actor in a fly
+state: fly state, position, movement controller +0x5c / +0xc0 / +0xc4, and for each follower that ran: updates, how many
+had a path (+0x20), its state (+0x18), the path's +0x98 and goal. Log: Documents\My Games\Starfield\SFSE\Logs. Reads
+only; no game data changes.

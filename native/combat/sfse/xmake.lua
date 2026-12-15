@@ -82,3 +82,18 @@ target("test_grass_covers")
     set_kind("binary")
     add_files("../tests/test_grass_covers.cpp")
     add_includedirs("../include")
+
+-- S2SFlightDiag: a read-only diagnostic for flying creatures (docs/spikes/dragon-flight.md): logs each flying actor's
+-- fly state and movement controller once a second, and whether the flight path follower ran with a path. Not built by
+-- a plain `xmake`: `xmake build S2SFlightDiag`.
+target("S2SFlightDiag")
+    set_default(false)
+    add_rules("commonlibsf.plugin", {
+        name = "S2SFlightDiag",
+        author = "Skyrim2Starfield",
+        description = "Flying-creature diagnostic log (fly state, movement controller, flight path follower)"
+    })
+
+    add_files("flightdiag/**.cpp")
+    add_includedirs("src")
+    set_pcxxheader("src/pch.h")
