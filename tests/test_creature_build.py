@@ -477,6 +477,37 @@ class MainTests(unittest.TestCase):
         self.assertEqual(t.wrapper, "Creature_Wrapping_SwimmerA")
 
 
+class ReuseTests(unittest.TestCase):
+    """creature_build --reuse: the creatures not rebuilt come from an earlier build's reports, and that build's event
+    fragment stays registered."""
+    def test_reused_reports(self):
+        import json
+        import tempfile
+        from types import SimpleNamespace as N
+        with tempfile.TemporaryDirectory() as d:
+            for name, rep in (("wolf", {"graph_paths": ["a"]}), ("bear", {"bound_m": [1, 2, 3]})):
+                with open(os.path.join(d, f"creature_build.{name}.json"), "w") as fh:
+                    json.dump(rep, fh)
+            got = B.reused_reports(d, [N(name="wolf"), N(name="bear"), N(name="troll")])
+            self.assertEqual(got, {"wolf": {"graph_paths": ["a"]}, "bear": {"bound_m": [1, 2, 3]}})   # troll: none
+
+    def test_keep_events_from(self):
+        import tempfile
+        import creature_tables as T
+        with tempfile.TemporaryDirectory() as old, tempfile.TemporaryDirectory() as mod:
+            path = os.path.join(old, *T.EVENT_FRAGMENT.split("/"))
+            os.makedirs(os.path.dirname(path))
+            with open(path, "wb") as fh:
+                fh.write(T.event_fragment(["FlightCruising"]))
+            with open(os.path.join(mod, T.PLUGIN), "wb") as fh:
+                fh.write(b"")
+            from unittest import mock
+            with mock.patch.object(T, "race_sets", lambda _p: {}), mock.patch.object(T, "shipped_sets", lambda _i: {}):
+                T.write(mod, [], None, {}, {}, {}, keep_events_from=old)
+            with open(os.path.join(mod, *T.EVENT_FRAGMENT.split("/")), "rb") as fh:
+                self.assertIn(b"<name0>FlightCruising</name0>", fh.read())
+
+
 class FlightEventTests(unittest.TestCase):
     def test_with_flight_event(self):
         afx = (b"<animation><tag>Idle</tag><filename>Idle.af</filename><events><event><frame>5</frame>"

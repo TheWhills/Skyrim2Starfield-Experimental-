@@ -12,6 +12,7 @@ A race whose subgraph names a graph of our own (--own-graph) has no shipped set 
 import argparse
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -135,10 +136,13 @@ def events_to_register(clips: dict) -> list:
     return sorted({want[n.lower()] for c in clips for _f, n, _p in c.events if n.lower() in want})
 
 
-def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str = None, plugin: str = None) -> list:
+def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str = None, plugin: str = None,
+          keep_events_from: str = None) -> list:
     """Write the tables of every creature in the mod's plugin into out (default: the mod). roots: {creature: {clip
     stem, lower case: (metres, quaternions) or None}} from the build, or {creature: a root_of function}. Adds "tables"
-    (and notes) to each creature's report; returns the creatures that still need the Creation Kit."""
+    (and notes) to each creature's report; returns the creatures that still need the Creation Kit. keep_events_from:
+    an earlier build of the whole mod (creature_build --reuse): its event fragment's names stay registered, since the
+    creatures not rebuilt here carry them too."""
     def read(key):
         return sf_read(key) if key in index else None
     races = race_sets(plugin or os.path.join(mod, PLUGIN))
@@ -163,6 +167,11 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
         register.update(events_to_register(clips.values()))
         # the events Skyrim's flight idles send to the graph (rig_graph's state switch picks hover / flight by them)
         register.update(e for v in (rep.get("flight_idles") or {}).get("events", {}).values() for e in v)
+    if keep_events_from:
+        old = os.path.join(keep_events_from, *EVENT_FRAGMENT.split("/"))
+        if os.path.isfile(old):
+            with open(old, "rb") as fh:
+                register.update(re.findall(r"<name0>([^<]+)</name0>", fh.read().decode("utf-8")))
     if register:
         path = os.path.join(out or mod, *EVENT_FRAGMENT.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -1587,3 +1587,9 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   Skyrim's states - first Hover and Flight (the current hover idle and locomotion trees), switched by FlyStartHover /
   HoverStart(Safe) and FlyStartCruise / HoverStop(Vertical); then TakeOff, Land, Ground, Perch from Skyrim's clips;
   (3) every event registered in anim_events.xtbl; the state-entry clips keep announcing Flight*.
+* **Built (2026-12-15, offline, creatures_auto9 via the new --reuse):** S2SCreatures.esm = auto8's records + 9 IDLEs
+  (S2S_Dragon_FlyStartRootDragon 01001180 ... HoverStopVertical 01001188; under ActionFlyStart / HoverStart /
+  HoverStop, DNAM AnimTextData\Tables\Graphs\Creature_Flying.agx, Skyrim's CTDAs); s2s_dragon_flying.agx [20, 18] is
+  now an event switch: Idle (hover idle) on FlyStartHover, HoverStart, HoverStartSafe; Locomotion (default) on
+  FlyStartCruise, HoverStop, HoverStopVertical, blend 0.5 s; the six registered in anim_events.xtbl. Every other file
+  byte-identical to auto8. Take-off / landing / perch idles left out (no graph states yet). Not tested in game.

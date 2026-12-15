@@ -651,6 +651,23 @@ def wild_fields(profiles, starfield_data: str) -> dict:
     return {p.name: dict(out[p.wild], style=None) if p.combat_style else out[p.wild] for p in want}
 
 
+def reused_reports(folder: str, profiles) -> dict:
+    """{creature: its report} from an earlier build in `folder` (creature_build.<name>.json, or creature_build.json
+    for a one-creature build), for the profiles given; a creature that build left out is left out here too."""
+    out = {}
+    for p in profiles:
+        for fn in (f"creature_build.{p.name}.json", "creature_build.json"):
+            path = os.path.join(folder, fn)
+            if os.path.isfile(path):
+                with open(path) as fh:
+                    r = json.load(fh)
+                if fn == "creature_build.json" and r.get("creature", p.name) != p.name:
+                    continue
+                out[p.name] = r
+                break
+    return out
+
+
 def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str = ""):
     """S2SCreatures.esm bytes and report for the built creatures (creature_race.build_plugin_multi)."""
     from fo4sf import creature_race, sfplugin
@@ -916,6 +933,11 @@ def main(argv=None):
     ap.add_argument("--creature", action="append", default=[],
                     help="a profile name (scripts/npc/creatures/<name>.json; repeatable; default chicken)")
     ap.add_argument("--all", action="store_true", help="every profile (with --own-race: all in one plugin)")
+    ap.add_argument("--reuse", default="", metavar="DIR",
+                    help="with --own-race: build only the --creature ones (none: only the plugin) and take every other "
+                         "profile's report from DIR (an earlier build's creature_build.<name>.json); the plugin holds "
+                         "them all, as a full build's would. The out folder then holds the built creatures' files and "
+                         "the plugin: copy them over that build's")
     ap.add_argument("--keep-going", action="store_true",
                     help="a creature that fails is left out (named at the end) instead of stopping the build")
     ap.add_argument("--list", action="store_true", help="list the profiles and templates and stop")
@@ -962,7 +984,9 @@ def main(argv=None):
     for need in ("skyrim_data", "starfield_data", "calumi", "out"):
         if not getattr(a, need):
             ap.error(f"--{need.replace('_', '-')} is required")
-    names = sorted(profiles) if a.all else (a.creature or ["chicken"])
+    if a.reuse and not a.own_race:
+        ap.error("--reuse needs --own-race (it is about the one plugin of all creatures)")
+    names = sorted(profiles) if a.all and not a.reuse else (a.creature or ([] if a.reuse else ["chicken"]))
     unknown = [n for n in names if n.lower() not in profiles]
     if unknown:
         ap.error(f"no profile {unknown} (have {sorted(profiles)})")
@@ -1026,17 +1050,24 @@ def main(argv=None):
             continue
         print(f"{p.name}: built", flush=True)
     chosen = [p for p in chosen if p.name not in failed]
-    if not chosen:
+    in_plugin = chosen
+    if a.reuse:
+        reused = reused_reports(a.reuse, [p for n, p in sorted(profiles.items()) if p not in chosen])
+        reps.update(reused)
+        in_plugin = [p for _n, p in sorted(profiles.items()) if p in chosen or p.name in reused]
+        print(f"reused from {a.reuse}: {len(reused)} creatures", flush=True)
+    if not in_plugin:
         sys.exit("no creature was built")
     if a.own_race:
-        data, prep = plugin_entries(chosen, a.starfield_data, reps, a.skyrim_data)
+        data, prep = plugin_entries(in_plugin, a.starfield_data, reps, a.skyrim_data)
         with open(os.path.join(out, PLUGIN), "wb") as fh:
             fh.write(data)
         for p in chosen:
             reps[p.name]["written"].append(PLUGIN)
             reps[p.name]["plugin"] = {k: {e: v for e, v in prep[k].items() if e.startswith(p.edid_prefix)}
                                       for k in ("form_ids", "changes")}
-        need_kit = creature_tables.write(out, chosen, sf_read, index, g["roots"], reps)
+        need_kit = creature_tables.write(out, chosen, sf_read, index, g.get("roots", {}), reps,
+                                         keep_events_from=a.reuse or None)
     shutil.rmtree(work, ignore_errors=True)
     for p in chosen:
         fn = "creature_build.json" if len(chosen) == 1 else f"creature_build.{p.name}.json"

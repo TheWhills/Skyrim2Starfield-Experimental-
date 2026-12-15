@@ -151,3 +151,13 @@ moving it would change textures.py again and cost one more full reconvert.
 - Before / after (S2SCreatures.esm): a GenerateAnimInfo run 372 s (timed 2026-12-09), then the robocopy lines and
   animinfo_add_clips.py by hand -> **0.8 s** inside the build (chicken, wolf, dragon; archives already open).
 - For a mod already built: creature_tables.py, 15 s for 7 races, most of it opening the archives.
+
+## 2026-12-15 Claude: rebuild one creature, keep the rest (creature_build --reuse)
+- What: `creature_build.py --own-race --reuse <earlier build> --creature dragon` builds only the named creatures and
+  takes every other creature's report from the earlier build's creature_build.<name>.json, so the plugin
+  (S2SCreatures.esm) and the event fragment still hold all 43; `--reuse` with no `--creature` writes only those.
+- Evidence it changes nothing: `--reuse creatures_auto8` with auto8's own profiles and no creature wrote a plugin and
+  event fragment **byte-identical** to creatures_auto8's (cmp), in 4 s.
+- Before / after (a dragon change, same machine): full `--all` build 27.5 min (creatures_auto8: first file 13:21:47,
+  plugin 13:49; auto7 30 min) -> **16 s** (dragon alone + the whole plugin, creatures_auto9). The dragon's 120 files
+  came out byte-identical to the full build's except the three the change touches.
