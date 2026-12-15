@@ -1479,3 +1479,17 @@ load) - for a function that calls the original and counts, and once a second log
 state: fly state, position, movement controller +0x5c / +0xc0 / +0xc4, and for each follower that ran: updates, how many
 had a path (+0x20), its state (+0x18), the path's +0x98 and goal. Log: Documents\My Games\Starfield\SFSE\Logs. Reads
 only; no game data changes.
+
+### S2SFlightDiag in game (2026-12-15 16:26, owner: "yes")
+Same test (probe + S2SFlightDiag, no input after the spawn, ~55 s logged). **Verified** (SFSE log): the flight path
+follower runs for one agent the whole time, 120 updates a second, **every one with a path**, follower state 1, path
++0x98 = 1.0. The AI keeps making flight paths: wander goals around the spawn 42 m up (2478.86 / -801.68 / 158.69,
+2510 / -820, 2505 / -839, 2497 / -873, 2545 / -842), then at the combat start goals at the player (2590 / -807.5 /
+117.8) and near him (2653.9 / -810.9 / 131.3). The probe log shows the dragon at 2565.03 / -806.19 / 116.65 the whole
+time, fly state 2, combat at 40 s. So **the AI and the path side work; the paths are never turned into motion.**
+With state 1 (and +0x98 != 0) FUN_142771e80 takes its first branch, which only tweens a speed; steering and moving are
+other agents' work. That fits agent J's "flight set without a handler" (controller +0xc0 = 0xb, chosen when controller
++0x5c != 2) - supported hypothesis: the diagnostic's own actor scan logged "0 flying actors" every second (it walks
+ProcessLists' high actor handles and reads actor +0xf8; one of those is wrong for this build), so the controller values
+were not read. Next: find what sets controller +0x5c (offline), and fix the scan (log the list sizes, find the actor
+another way).
