@@ -1607,3 +1607,17 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   reload the dragon's animation graph no longer runs, and nothing moves it. Run 2 (2026-12-15, "flies" test) froze the
   same way right after a 3D reload at 22 s. A reload at 17.4 s in this run did not freeze it. **Unresolved:** what
   reloads the 3D of an actor in view, and why the graph does not start again afterwards.
+* **Why a 3D reload (agent N, 2026-12-15; scratch agentN q1-q13 / r1-r13):** OnLoad / OnUnload come from one event,
+  TESObjectLoadedEvent (sink FUN_1420e8640). It is sent by the base Set3D FUN_140b40430 when the new root is set and the
+  parent cell (actor +0xB0) has state +0x4f == 10 (**checked by Claude** in the decompile: `param_1[0x16]` / `+ 0x4f ==
+  '\n'`), and by the cell change on a move FUN_140b48ca0 (cells found from X / Y only, 100 m), which detaches havok
+  (vfunc +0x518) and re-attaches it (vfunc +0x520 = FUN_141939630) only while the process level (process +0xe7) is
+  below 2. The re-attach reuses the controller at process data +0x458, re-adds it to the world only when its +0x10
+  differs, and skips actors whose life state (+0x290) is 2 or 4 (**checked**: `((int)param_1[0x52] - 2U &
+  0xfffffffd) == 0`). The sky-cell distance unload is fSkyCellRefProcessDistanceMult x 100 = 1000 m, so not at 59 m.
+  Supported: the 59 m OnLoad was a cell crossing or a cell-state change; the graph manager (process data +0x250)
+  belongs to the process, not to the 3D. Unresolved: why the graph stopped and why the 17 s reload did not freeze it.
+* **S2SFlightDiag v3 (built, not installed):** a "load:" line per flying actor each second: parent cell (FormID, state,
+  sky-cell flag), loaded data / 3D root / its no-animation bit, form flags, the process-list skip bit, life state,
+  process level, graph manager (graphs, active), the controller's physics world and owner, and CHANGED: which of 3D /
+  controller / world / graph / cell differ from the second before.

@@ -15,10 +15,18 @@
 // zeroed u32 sits); controller +0x5c is a byte (1 virtual, 2 AI-driven). Physics: actor +0x228 -> +8 -> +0x458 is the
 // character controller: +0x328 the wanted state (4 = flying), +0xb0 the wanted velocity, +0xd0 the output velocity.
 // bhkCharacterStateFlying's step (vtable 0x144d65978 slot 8 = 0x1402b56d0) is `ret 0`, so nothing moves a flying NPC.
+// 3D reloads (agent N, 2026-12-15; verified: actor +0xB0 parent cell, cell +0x4f state 10 = attached in the base Set3D
+// FUN_140b40430 that sends OnLoad; actor +0x228 -> +8 -> +0x458 reused by the havok re-attach FUN_141939630, which
+// skips actors whose +0x290 life state is 2 or 4). Supported: actor +0xB8 loaded data (+8 the 3D root, +0x20 flags,
+// bit 0x200 = no animation update), process +0xe7 process level, process data +0x250 the animation graph manager
+// (+0x30 graphs, +0x78 active graph), controller +0x10 its physics world (null / changed = out of the world), +0x440
+// its owner. The dragon froze for good right after an OnLoad at 59 m (2026-12-15 18:26): this line shows which of
+// these changed when it did.
 #include <atomic>
 #include <chrono>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <unordered_map>
 
@@ -43,6 +51,12 @@ struct FollowerSeen {
     float goal[3]{};
     std::uint32_t goal_space = 0;
 };
+
+struct LoadSeen {
+    std::uintptr_t root = 0, cc = 0, graph = 0, world = 0, cell = 0;
+    std::uint32_t cell_state = 0;
+};
+std::unordered_map<std::uint32_t, LoadSeen> g_loads;   // actor FormID -> last second's 3D / physics / graph pointers
 
 std::mutex g_lock;
 std::unordered_map<std::uintptr_t, FollowerSeen> g_followers;   // follower (secondary this) -> this second's calls
@@ -77,6 +91,56 @@ void FollowerUpdate(std::uintptr_t a_this, std::uintptr_t a_out) {
     }
 }
 
+void LogLoad(std::uint32_t a_id, std::uintptr_t a, std::uintptr_t a_cc) {
+    LoadSeen now;
+    now.cell = Read<std::uintptr_t>(a + 0xb0);
+    std::uint32_t cell_id = 0, cell_flags = 0;
+    if (now.cell) {
+        now.cell_state = Read<std::uint8_t>(now.cell + 0x4f);
+        cell_flags = Read<std::uint32_t>(now.cell + 0x20);
+        cell_id = reinterpret_cast<RE::TESForm*>(now.cell)->GetFormID();
+    }
+    const auto loaded = Read<std::uintptr_t>(a + 0xb8);
+    std::uint32_t loaded_flags = 0;
+    if (loaded) {
+        now.root = Read<std::uintptr_t>(loaded + 0x8);
+        loaded_flags = Read<std::uint32_t>(loaded + 0x20);
+    }
+    int level = -1, graphs = -1, active = -1;
+    std::uintptr_t data = 0;
+    if (const auto proc = Read<std::uintptr_t>(a + 0x228)) {
+        level = Read<std::uint8_t>(proc + 0xe7);
+        data = Read<std::uintptr_t>(proc + 0x8);
+    }
+    if (data) {
+        now.graph = Read<std::uintptr_t>(data + 0x250);
+        if (now.graph) {
+            graphs = Read<std::int32_t>(now.graph + 0x30);
+            active = Read<std::int32_t>(now.graph + 0x78);
+        }
+    }
+    now.cc = a_cc;
+    std::uintptr_t owner = 0;
+    if (a_cc) {
+        now.world = Read<std::uintptr_t>(a_cc + 0x10);
+        owner = Read<std::uintptr_t>(a_cc + 0x440);
+    }
+    auto& was = g_loads[a_id];
+    std::string changed;
+    if (was.root != now.root) changed += " 3D";
+    if (was.cc != now.cc) changed += " controller";
+    if (was.world != now.world) changed += " world";
+    if (was.graph != now.graph) changed += " graph";
+    if (was.cell != now.cell || was.cell_state != now.cell_state) changed += " cell";
+    REX::INFO("  load: cell {:08X} state {} sky {} | loaded {:X} 3D {:X} flags {:X} noanim {} | form flags {:X} skip {} "
+              "life {} | process level {} | graph {:X} graphs {} active {} | world {:X} owner ok {}{}{}",
+              cell_id, now.cell_state, (cell_flags & 0x2000) ? 1 : 0, loaded, now.root, loaded_flags,
+              (loaded_flags & 0x200) ? 1 : 0, Read<std::uint32_t>(a + 0x20), (Read<std::uint32_t>(a + 0x37c) >> 21) & 1,
+              Read<std::uint32_t>(a + 0x290), level, now.graph, graphs, active, now.world, owner == a ? 1 : 0,
+              changed.empty() ? "" : " CHANGED:", changed);
+    was = now;
+}
+
 void LogFlyers() {
     auto* pl = RE::ProcessLists::GetSingleton();
     if (!pl) return;
@@ -107,6 +171,7 @@ void LogFlyers() {
                       Read<float>(cc + 0xd8));
         else
             REX::INFO("  no character controller");
+        LogLoad(actor->GetFormID(), a, cc);
     }
     if (flyers == 0 && ++g_empty_logs <= 5) REX::INFO("{} high actors, none in a fly state", high.size());
     std::unordered_map<std::uintptr_t, FollowerSeen> seen;
