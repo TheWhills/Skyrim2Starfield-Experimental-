@@ -1417,3 +1417,15 @@ Command files / outputs: session scratch agentI\q1-q7 / r1-r7 (cellmhdt.py, find
   it is a converted planet world, stores a buffer allocated with the game's MemoryManager (FUN_1422c7ad0 on
   DAT_145e603c0, freed by FUN_1422c7560 on leaving). The data must be in the planet frame: cells +24 x / -7 y, bytes
   re-picked where a cell changes sign, heights -202 m. Unresolved: whether that offset is the same on every landing.
+
+### Per-cell flight heights test plugin (2026-12-15, owner: "yes"), offline
+flight_heights.py `--cells X0 X1 Y0 Y1 --z-shift -200 --load-order <plugins.txt> --plugin-dir ...` also overrides
+those SKY_Tamriel cells with a CELL MHDT (after XCLC, 2,504 bytes as vanilla): Skyrim's ceiling over each 2 m square
+(its 4 corners and centre), in the planet world's height frame (overlay heights - 200 m, measured at Riverwood:
+ground 382.8 m in the plugin, getpos z 182.93), base = the lowest ceiling (lowered so the highest fits 255 steps;
+nothing is ever lowered below Skyrim's). Each cell is the load order's winning copy, byte-identical apart from the
+MHDT; cells whose winning plugin has another master list are skipped (no FormID remapping). Built for x -4..6,
+y -7..3 around the Whiterun test spot: 102 cells, 19 skipped (Markarth / Riften / Windhelm / Solitude / FO4Port
+copies, e.g. (0, -2), (1, -1)); the test cell (1, -2) has base 119 m, ceiling 123 - 127 m at the dragon's spawn
+(it stood at 116.6 m). Same file name as before (S2SFlightHeights.esm), so no MO2 change. Fixed on the way: the
+master-list reader skipped a master whose name is 9 characters (size byte 0x0A = newline; re.S).

@@ -92,7 +92,7 @@ def build(plugin: str, names, info, race_flags=()) -> bytes:
     FormIDs (00 Starfield, 01 its own) mean the same in the probe. race_flags: see race_records."""
     with open(plugin, "rb") as fh:
         head = fh.read(4096)
-    masters = re.findall(rb"MAST..([^\0]+)\0", head)
+    masters = re.findall(rb"MAST..([^\0]+)\0", head, re.S)
     if [m.lower() for m in masters] != [b"starfield.esm"]:
         raise ValueError(f"{plugin}: masters {masters}, the probe expects Starfield.esm only")
     recs = probe_records(sfplugin.records(plugin, [b"NPC_"]), names)

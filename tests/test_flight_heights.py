@@ -1,12 +1,18 @@
 """fo4sf.flight_heights on a synthetic Skyrim MHDT (no game files)."""
 import os
+import os
 import struct
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from fo4sf import flight_heights as FH  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "scripts", "terrain"))
+from fo4sf import flight_heights as FH, sfplugin  # noqa: E402
+import flight_heights as tool  # noqa: E402
+
+INFO = {"hedr_version": 0.96, "form_version": 555}
 
 
 def sky_mhdt(x0, y0, x1, y1, fn):
@@ -65,6 +71,61 @@ class FlightHeightTests(unittest.TestCase):
                          [(b"EDID", b"W\0"), (b"RNAM", b"a"), (b"MHDT", b"new"), (b"FULL", b"x"), (b"OFST", b"o")])
         self.assertEqual(FH.with_mhdt([(b"EDID", b"W\0"), (b"DNAM", b"d")], b"m"),
                          [(b"EDID", b"W\0"), (b"MHDT", b"m"), (b"DNAM", b"d")])
+
+    def test_cell_mhdt(self):
+        # a ramp in x plus a 600 m spike: the base drops so the spike fits 255 steps, lower values are raised
+        def ceiling(x, y):
+            return 900.0 if (x - 300 >= 90 and y - 100 >= 90) else 100.0 + (x - 300)
+        data = FH.cell_mhdt(ceiling, 3, 1)
+        self.assertEqual(len(data), 4 + 50 * 50)                       # vanilla CELL MHDT: 2,504 bytes
+        base, = struct.unpack_from("<f", data, 0)
+        self.assertEqual(base, 900 - 510)
+        self.assertEqual(FH.cell_ceiling_at(data, 3, 1, 395, 195), 900)
+        self.assertEqual(FH.cell_ceiling_at(data, 3, 1, 301, 101), 390)  # 102 m wanted: raised to the base
+        flat = FH.cell_mhdt(lambda x, y: 100.0 + (x - 300), 3, 1)
+        for x, y in ((300.5, 100.5), (351, 150), (380.2, 199.9)):
+            got = FH.cell_ceiling_at(flat, 3, 1, x, y)
+            self.assertGreaterEqual(got, 100.0 + (x - 300))            # never below the source
+            self.assertLess(got, 100.0 + (x - 300) + 2 + 2)             # within one 2 m square and one step
+        # x-major: moving in x changes the row (50 bytes), in y the column
+        self.assertEqual(flat[4 + 50], flat[4] + 1)
+        self.assertEqual(flat[4 + 1], flat[4])
+
+    def test_with_cell_mhdt(self):
+        subs = [(b"EDID", b"C\0"), (b"DATA", b"d"), (b"XCLC", b"xy"), (b"LTMP", b"l")]
+        self.assertEqual([s for s, _ in FH.with_cell_mhdt(subs, b"m")], [b"EDID", b"DATA", b"XCLC", b"MHDT", b"LTMP"])
+        self.assertEqual(FH.with_cell_mhdt(subs + [(b"MHDT", b"old")], b"m")[3], (b"MHDT", b"m"))
+
+    def test_plugin_round_trip(self):
+        # a world plugin (one WRLD), then the override plugin with the world's MHDT and two cells carrying their own
+        with tempfile.TemporaryDirectory() as tmp:
+            world = os.path.join(tmp, "World.esm")
+            head = struct.pack("<4sIII", b"WRLD", 0, 0, 0x01000803) + bytes(8)
+            with open(world, "wb") as fh:
+                fh.write(sfplugin.build([(b"WRLD", head, [(b"EDID", b"SKY_W\0"), (b"DNAM", b"d")], 0x01000803)],
+                                        INFO, masters=("Starfield.esm",)))
+            chead = struct.pack("<4sIII", b"CELL", 0, 0, 0) + bytes(8)
+
+            def cell(fid, x, y):
+                subs = [(b"DATA", b"\0\0"), (b"XCLC", struct.pack("<iiI", x, y, 0))]
+                return (chead, FH.with_cell_mhdt(subs, FH.cell_mhdt(lambda a, b: 500.0, x, y)), fid,
+                        struct.pack("<hh", y >> 5, x >> 5), struct.pack("<hh", y >> 3, x >> 3))
+            out = os.path.join(tmp, "Out.esm")
+            with open(out, "wb") as fh:
+                fh.write(tool.build(world, "SKY_W", b"\x01\0\x01\0\x01\0\x01\0ABCD", INFO,
+                                    [cell(0x01000900, 1, -2), cell(0x01000901, 2, -2)]))
+            self.assertEqual(tool.plugin_masters(out), ["Starfield.esm", "World.esm"])
+            wrld = sfplugin.records(out, [b"WRLD"])
+            self.assertEqual([s for s, _ in wrld[0][2]], [b"EDID", b"MHDT", b"DNAM"])
+            got = tool.world_cells(out, 0x01000803, {(1, -2), (2, -2), (3, -2)})
+            self.assertEqual(sorted(got), [(1, -2), (2, -2)])
+            _h, subs, fid, block, sub = got[(1, -2)]
+            self.assertEqual(fid, 0x01000900)
+            self.assertEqual([s for s, _ in subs], [b"DATA", b"XCLC", b"MHDT"])
+            self.assertEqual(FH.cell_ceiling_at(dict(subs)[b"MHDT"], 1, -2, 150, -150), 500.0)
+            self.assertEqual((block, sub), (struct.pack("<hh", -1, 0), struct.pack("<hh", -1, 0)))
+            self.assertTrue(tool.usable(world, ["Starfield.esm", "World.esm", "Later.esm"]))
+            self.assertFalse(tool.usable(world, ["Starfield.esm", "Other.esm", "World.esm"]))
 
 
 if __name__ == "__main__":

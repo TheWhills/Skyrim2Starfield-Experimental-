@@ -111,3 +111,53 @@ def with_mhdt(subs, data: bytes):
     out = [(s, d) for s, d in subs if s != b"MHDT"]
     at = max([i for i, (s, _d) in enumerate(out) if s in (b"EDID", b"RNAM")] or [-1]) + 1
     return out[:at] + [(b"MHDT", data)] + out[at:]
+
+
+# ---------------------------------------------------------------------------------------------------------- per cell
+# A CELL's own MHDT (verified, agent I: CELL loader FUN_140ae6830; vanilla NewAtlantis cells, right after XCLC,
+# 2,504 bytes): float base, then 50 x 50 bytes on a 2 m grid, x-major: byte (lx // 2) * 50 + ly // 2 for a point lx, ly
+# metres into the cell; ceiling base + 2 x byte. FUN_140bc1e30 reads it before the world's, so it reaches a planet
+# world that copies no world MHDT. A base of FLT_MAX (vanilla) means no data.
+CELL_GRID = 50
+CELL_STEP_M = 2.0
+
+
+def cell_mhdt(ceiling, cx: int, cy: int, cell_m: float = SF_CELL_M) -> bytes:
+    """A cell's MHDT from ceiling(x, y) (metres, the cell's frame) sampled over each 2 m square (its 4 corners and
+    centre, the highest). The base is the lowest ceiling, or lower so the highest fits in 255 steps; a value that
+    cannot fit is raised, never lowered."""
+    hs = np.empty((CELL_GRID, CELL_GRID))
+    for i in range(CELL_GRID):
+        for j in range(CELL_GRID):
+            x0, y0 = cx * cell_m + i * CELL_STEP_M, cy * cell_m + j * CELL_STEP_M
+            hs[i, j] = max(ceiling(x0 + dx, y0 + dy) for dx, dy in
+                           ((0, 0), (CELL_STEP_M - 1e-3, 0), (0, CELL_STEP_M - 1e-3),
+                            (CELL_STEP_M - 1e-3, CELL_STEP_M - 1e-3), (CELL_STEP_M / 2, CELL_STEP_M / 2)))
+    base = math.floor(max(hs.min(), hs.max() - 255 * CELL_STEP_M))
+    steps = np.clip(np.ceil((hs - base) / CELL_STEP_M), 0, 255).astype(np.uint8)
+    return struct.pack("<f", base) + steps.tobytes()        # row i = x, so x-major as the game reads
+
+
+def cell_ceiling_at(data: bytes, cx: int, cy: int, x: float, y: float, cell_m: float = SF_CELL_M) -> float:
+    """The game's reading of a cell MHDT at (x, y) metres: base + 2 x byte at ((x - cx*100) // 2) * 50 + ..."""
+    lx, ly = int(x - cx * cell_m), int(y - cy * cell_m)
+    base, = struct.unpack_from("<f", data, 0)
+    return base + 2 * data[4 + (lx >> 1) * CELL_GRID + (ly >> 1)]
+
+
+def with_cell_mhdt(subs, data: bytes):
+    """A CELL's subrecords with its MHDT replaced, or added right after XCLC (where vanilla keeps it)."""
+    out = [(s, d) for s, d in subs if s != b"MHDT"]
+    at = next((i + 1 for i, (s, _d) in enumerate(out) if s == b"XCLC"), len(out))
+    return out[:at] + [(b"MHDT", data)] + out[at:]
+
+
+def skyrim_point_ceiling(mhdt, offset_m: float, origin_m=(0.0, 0.0), z_shift_m: float = 0.0):
+    """ceiling(x, y) in the overlay's frame (metres) from Skyrim's MHDT: units / 70 + offset + z_shift (the planet
+    world's height shift), or None outside Skyrim's cells."""
+    ox, oy = origin_m
+
+    def at(x, y):
+        h = skyrim_ceiling(mhdt, (x + ox) * UNITS_PER_METRE, (y + oy) * UNITS_PER_METRE)
+        return None if h is None else h / UNITS_PER_METRE + offset_m + z_shift_m
+    return at
