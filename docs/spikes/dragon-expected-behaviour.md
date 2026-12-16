@@ -78,3 +78,26 @@ own graph, so a difference can be put on our conversion or on the dormant engine
 
 Stage B replaces the borrowed graph with Skyrim's DragonBehavior translated (src/fo4sf/behavior_to_agx.py): items
 1, 4, 6, 7, 9 and 11 depend on it. Then the breath spell (5), the full combat style csDragon (6), perches (8).
+
+## Stage B: what translating Skyrim's graph takes (checked 2026-12-16)
+
+* **The translator works on the whole graph** (verified, offline): `scripts/armor/behavior_to_agx.py` on
+  DragonBehavior.hkx in 0.8 s: 61 graph files, 66 machines, 218 states (217 with a clip, 2 pose-matching states
+  empty), 404 transitions (188 from wildcards), 29 blends, 6 switches. Not carried over: 118 modifiers (expressions
+  that set variables, look-at, foot IK, events sent on leaving a state). Never loaded in game.
+* **Where it plugs in:** Skyrim's root (BHR_Master) only adds death / ragdoll, which Starfield's Creature_Root does
+  itself. Its main machine BHR_Default (ground, take-off, flight, hover, land, perch, kill grab) takes the place of
+  our S2S_Dragon_Flying, the graph behind the dragon's input on Creature_Flying's rig switch
+  (creature_build.rig_graph). The race, plugin records and AnimInfo graph name stay. BHR_Default starts on the ground.
+* **Clips:** the translated graph names its 212 clips by Skyrim's clip generators (CLIP_Hover_Exit_Default ...);
+  none of our 61 converted dragon clips carry those names (ours use FlyerA's tags). The build's own_clips step
+  (tag, a Starfield descriptor to copy, a Skyrim clip) converts them, generated from the translation instead of
+  listed by hand. Paired kill moves live in SharedKillMoves and are left out.
+* **Idles:** flight_idles.records writes the Skyrim idles whose events the graph handles; with the full graph that is
+  take-off and landing too. Open: the landing / perch idles test condition functions 72, 372 and 613, which
+  KNOWN_CONDITIONS does not list; they are left out until their Starfield indices are checked.
+* **Events from Starfield's engine** (attack, stagger, death, flinch) must reach Skyrim's names (staggerStart,
+  injureStart ...); the names the engine sends are not yet listed.
+
+B1, the first in-game gate: the dragon on the translated BHR_Default with its own clips, flight / hover / take-off
+idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 above.
