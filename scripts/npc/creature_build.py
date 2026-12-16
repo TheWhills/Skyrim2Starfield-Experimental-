@@ -506,7 +506,63 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
     if p.name in modes:
         own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None, modes[p.name],
                    getattr(a, "embed_tag", None) or EMBED_TEST_TAG)
+    if a.own_race:
+        stand_in_clips(p, t, out, dest, sf_read, sf_names, put, rep, roots)
     return rep
+
+
+def stand_in_clips(p: CP.Profile, t, out: str, dest: dict, sf_read, sf_names, put, rep: dict, roots: dict):
+    """Every clip tag the creature's graphs can reach (fo4sf.graph_tags) answers to a clip: a tag the creature has no
+    clip for gets the creature's nearest clip of the same kind under its name (a copy of that clip's .af, its .afx with
+    the new tag). A branch whose tag has no clip plays nothing and never sends its way out: the dragon froze in the
+    air in Creature_Flinches, whose Flinch_* tags FlyerA has no clips for (verified 2026-12-15, `sae FlinchEnd` freed
+    it). Reports "stand_in_clips" {tag: tag it borrows} and "tags_without_clip" (no clip of that kind either)."""
+    import xml.etree.ElementTree as ET
+    from fo4sf import af_writer, agx, graph_fork, graph_tags
+
+    def ours(rel):
+        return os.path.join(out, *rel.replace("\\", "/").split("/"))
+
+    def read_graph(name):
+        rel = graph_fork.key_of(name)
+        if rel in rep["written"] and os.path.isfile(ours(rel)):
+            with open(ours(rel), "rb") as fh:
+                return fh.read()
+        return sf_read(rel) if rel in sf_names else None
+    written = [posixpath.splitext(posixpath.basename(r))[0] for r in rep["written"]
+               if r.lower().startswith(graph_fork.GRAPH_DIR) and r.lower().endswith(".agx")]
+    tags, enum, seen = graph_tags.reachable(list(t.graph_chain) + written, read_graph)
+    folder = dest["anims"]
+    have = {}
+    for rel in rep["written"]:
+        if rel.startswith(folder) and rel.lower().endswith(".afx") and "/" not in rel[len(folder):]:
+            with open(ours(rel), "rb") as fh:
+                try:
+                    tag = agx.read_descriptor(fh.read())["tag"]
+                except ET.ParseError:                # not a descriptor (a test's stand-in bytes): no tag
+                    continue
+            if tag:
+                have[tag] = posixpath.splitext(rel[len(folder):])[0]
+    picks, none = graph_tags.stand_ins(tags, enum, have)
+    stems = {v.lower() for v in have.values()}
+    files = {}
+    for tag, like in sorted(picks.items()):
+        stem = have[like]
+        # a clip is found by its tag, not its file name: a file the creature has under that name (FlyerA's
+        # CriticalHit_Head.afx says <tag>CriticalHit</tag>) stays, the stand-in gets a name of its own
+        name = tag if tag.lower() not in stems else "S2S_" + tag
+        with open(ours(folder + stem + ".afx"), "rb") as fh:
+            afx = af_writer.set_tag(fh.read(), tag, name + ".af")
+        with open(ours(folder + stem + ".af"), "rb") as fh:
+            af = fh.read()
+        put(folder + name + ".af", af)
+        put(folder + name + ".afx", afx)
+        roots[name.lower()] = roots.get(stem.lower())
+        files[tag] = name
+    rep["stand_in_clips"] = dict(sorted(picks.items()))
+    rep["stand_in_files"] = {t: n for t, n in sorted(files.items()) if t != n}
+    rep["tags_without_clip"] = none
+    rep["graphs_scanned"] = seen
 
 
 def breath_clip(p: CP.Profile, cr, sk, sk_desc, sky, clips_by_stem, sf_read, put, dest, anim_out, calumi, rig_file,

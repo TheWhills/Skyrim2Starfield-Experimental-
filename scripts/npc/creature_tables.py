@@ -96,14 +96,15 @@ def shipped_sets(names) -> list:
     return [int(n[len(head):-4]) for n in names if n.startswith(head) and n[len(head):-4].isdigit()]
 
 
-def creature_tables(p: CP.Profile, sets, clips: dict, read, shipped) -> tuple:
-    """({relative path: bytes}, [set reports], [graphs with no shipped set]) for one creature's sets."""
+def creature_tables(p: CP.Profile, sets, clips: dict, read, shipped, stand_ins=()) -> tuple:
+    """({relative path: bytes}, [set reports], [graphs with no shipped set]) for one creature's sets. stand_ins: tags
+    the build gave a stand-in clip (creature_build.stand_in_clips), listed like our own tags."""
     t = CP.TEMPLATES[p.template]
     files, reports, missing = {}, [], []
     for graph, folders in sets:
         try:
             out, rep = AT.retarget_set(graph, folders, t.plugin_prefix, p.plugin_folder, clips, read,
-                                       also=p.table_tags(), timed=[p.breath["tag"]] if p.breath else [],
+                                       also=p.table_tags() + sorted(stand_ins), timed=[p.breath["tag"]] if p.breath else [],
                                        timed_events=FLIGHT_STATE_EVENTS,
                                        same_graph=AT.graph_stems(graph, shipped, read))
         except ValueError as e:
@@ -154,7 +155,9 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
         root_of = given if callable(given) else lambda path, r=given: (
             lambda v: None if v is None else lambda: v)(r.get(os.path.splitext(os.path.basename(path))[0].lower()))
         clips = own_clips(mod, p.plugin_folder, root_of)
-        files, rep["tables"], missing = creature_tables(p, races.get(p.edid_prefix + "Race", []), clips, read, shipped)
+        files, rep["tables"], missing = creature_tables(p, races.get(p.edid_prefix + "Race", []), clips, read, shipped,
+                                                        [(rep.get("stand_in_files") or {}).get(t, t)
+                                                         for t in rep.get("stand_in_clips") or {}])
         for rel, data in files.items():
             path = os.path.join(out or mod, *rel.split("/"))
             os.makedirs(os.path.dirname(path), exist_ok=True)
