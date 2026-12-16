@@ -1774,3 +1774,9 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   Also missing: 21 of Creature_Melee's 24 tags (exit AttackEnd), FireSingle_Mouth2 / FireSingle_Tail, and 15 run /
   stop tags of the Pathing tree. **Supported hypothesis**, not verified: that the freezes are dodges. Unexplained by
   it: the one short (7 s) freeze out of combat.
+* **In game with diagnostic v9 (2026-12-15 22:43, owner: "Yes"; no input after the spawn):** three freezes (22:44:09,
+  7 s; 22:45:03, 58 s; 22:47:18, still frozen at the end). ActionEnd, then AttackEnd, then FlyStartCruise, now sent
+  with the notify call's third argument set: all returned 0 and none freed the dragon. **Unresolved:** whether this
+  call delivers events at all - it has returned 0 every time and was never tried on a moving dragon, while the
+  console's `sae` did deliver FireSingleStart_Mouth1 to this dragon earlier (verified). So the dodge hypothesis is
+  neither confirmed nor ruled out by this run.
