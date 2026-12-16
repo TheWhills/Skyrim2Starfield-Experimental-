@@ -206,3 +206,13 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   within 3 s of the spawn. Verified: Link_Style was not (or not the only) cause** (the fix stays: it matches every
   shipped graph). No writer state machine has played in game yet: bisect 3's one-state Idle machine was tested only
   behind the unpruned slot, where even Test_Fins played nothing.
+- **Run 1 (18:25): our writer's one-state machine playing the old Idle tag, behind the pruned slot: plays and flies
+  (FlightHovering every second, climbs to 40 m), no crash. Verified: the writer's state machines work in game.**
+- **Run 2 (18:32): the same machine playing the new CLIP_Flight_Default_Flap_Default: no crash, but the bind pose
+  (fly false). Verified: the newly converted Skyrim clips do not play, though the clip is listed in the dragon's
+  AnimationFileData and AnimationOffsets (1.0 s, events FlightCruising/Sync*), and its .af/.afx exist next to
+  Idle.af.** Offline: the dragon's offsets table does not list "Idle" at all (neither does the old S2S Creature
+  AnimInfo copy, 3 tags), so offsets do not decide whether a tag plays; no mod ships animationfiles.txt. How the game
+  maps a tag to a clip file, and why Idle resolves while the CLIP_ names do not, is **unresolved**. The crash is a
+  separate fault (the clip alone gives the bind pose, not a crash). Run 3 not used: with no new clip playing, the
+  flap blend tree on its own could not tell the two faults apart.
