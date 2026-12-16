@@ -1780,3 +1780,9 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   call delivers events at all - it has returned 0 every time and was never tried on a moving dragon, while the
   console's `sae` did deliver FireSingleStart_Mouth1 to this dragon earlier (verified). So the dodge hypothesis is
   neither confirmed nor ruled out by this run.
+* **Console test on a frozen dragon (2026-12-15 22:51, owner: "Do it"):** froze 22:50:45 at a pull-out point;
+  `prid FF0185E6`, `sae ActionEnd` -> the console printed "The anim event 'ActionEnd' was not processed by the graph";
+  `sae AttackEnd` -> no such message (processed), but the dragon stayed frozen (deltas 0 four seconds later). The
+  console's sae reports per event whether the graph took it. **Supported: the freeze is not a dodge** - in the dodge
+  branch the DodgesAndEvades switch listens for ActionEnd. The diagnostic's own sends (always "0") were not a reliable
+  signal.
