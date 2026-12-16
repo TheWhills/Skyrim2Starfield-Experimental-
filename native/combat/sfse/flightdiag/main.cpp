@@ -31,6 +31,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstring>
+#include <format>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -286,6 +287,46 @@ void LogGround(std::uintptr_t a, std::uintptr_t cc) {
               Read<std::uint32_t>(a + 0x4b0));
 }
 
+// v8: every event sent to a flyer's graph through the Actor's graph holder (IAnimationGraphManagerHolder at Actor+0x60,
+// vtable 0x144cb8d18, slot 1 = 0x140f09f60, checked in the exe: it takes (holder, name, r8 byte) - the third argument
+// is logged too, since v6 called it with one). Logged as it happens, repeats of the same event folded into a count.
+using Notify_t = std::uintptr_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+Notify_t* g_notify = nullptr;
+std::mutex g_notifyLock;
+std::string g_lastEvent;
+std::uint32_t g_lastRepeats = 0;
+
+std::uintptr_t NotifyHook(std::uintptr_t a_holder, std::uintptr_t a_name, std::uintptr_t a_arg, std::uintptr_t a_d) {
+    const auto r = g_notify(a_holder, a_name, a_arg, a_d);
+    const auto actor = a_holder - 0x60;
+    if (((Read<std::uint32_t>(actor + kActorFlyBits) >> 14) & 7) == 0 || !a_name) return r;
+    const char* name = reinterpret_cast<const RE::BSFixedString*>(a_name)->c_str();
+    std::string ev = std::format("{:08X} {} arg {} -> {}", reinterpret_cast<RE::Actor*>(actor)->GetFormID(), name ? name : "(null)",
+                                 a_arg & 0xFF, r & 0xFF);
+    std::lock_guard l{ g_notifyLock };
+    if (ev == g_lastEvent) {
+        ++g_lastRepeats;
+        return r;
+    }
+    if (g_lastRepeats) REX::INFO("  event: (previous repeated {} more times)", g_lastRepeats);
+    REX::INFO("  event: {}", ev);
+    g_lastEvent = ev;
+    g_lastRepeats = 0;
+    return r;
+}
+
+void HookNotify() {
+    const auto slot = REL::Offset(0x144cb8d18 + 8 - kImageBase).address();
+    const auto want = REL::Offset(0x140f09f60 - kImageBase).address();
+    if (Read<std::uintptr_t>(slot) != want) {
+        REX::ERROR("graph notify slot holds {:X}, not {:X}; events not logged", Read<std::uintptr_t>(slot), want);
+        return;
+    }
+    REL::Relocation<std::uintptr_t> at{ REL::Offset(0x144cb8d18 + 8 - kImageBase) };
+    g_notify = reinterpret_cast<Notify_t*>(at.write_vfunc(0, NotifyHook));
+    REX::INFO("graph events of flyers logged (slot {:X})", slot);
+}
+
 // v6 freeze check (owner: "Yes", 2026-12-15): a flyer that has not moved for 3 logging ticks (3 s) gets the graph event
 // AttackEnd, 5 s later FlyStartCruise if still stuck, through the graph holder's notify call (what the console's sae
 // does; the holder is Actor+0x60, IAnimationGraphManagerHolder in the game's RTTI, checked). Logs what the graph
@@ -341,6 +382,7 @@ void LogFlyers() {
         HookSlot(g_anim, AnimHook);
         HookSlot(g_graph, GraphHook);
         HookSlot(g_delta, DeltaHook);
+        HookNotify();
     }
     g_float_now = Take(g_float);
     g_proxy_now = Take(g_proxy);

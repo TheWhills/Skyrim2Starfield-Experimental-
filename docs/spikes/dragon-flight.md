@@ -1750,3 +1750,8 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   early-return conditions holds (+0x280 / +0x2a8 set, +0x2dc -1, +0x2e8 = +0x2f8 = 84 as when flying). So the graph is
   updated normally and simply produces nothing. Supported hypothesis: it has moved into a node with nothing to play and
   no way out (a dead end in the graph), entered by an event sent to it just before the freeze.
+* **S2SFlightDiag v8 (built 2026-12-15, owner: "Yes"):** logs every event sent to a flyer's graph through the Actor's
+  graph holder (Actor+0x60 vtable 0x144cb8d18 slot 1 = 0x140f09f60, checked in the exe), with its name, the call's
+  third argument and the result, repeats folded. **Caveat on the v6 / v7 "refused" results:** that function takes a
+  third argument (it reads r8 as a byte: `movzx edi, r8b`), which CommonLibSF's one-argument declaration does not pass,
+  so the freeze check sent it a random byte - the "accepted 0" results may not mean the graph refused the events.
