@@ -327,8 +327,8 @@ void HookNotify() {
     REX::INFO("graph events of flyers logged (slot {:X})", slot);
 }
 
-// v6 freeze check (owner: "Yes", 2026-12-15): a flyer that has not moved for 3 logging ticks (3 s) gets the graph event
-// AttackEnd, 5 s later FlyStartCruise if still stuck, through the graph holder's notify call (what the console's sae
+// v6 freeze check (owner: "Yes", 2026-12-15; v9 order): a flyer that has not moved for 3 logging ticks (3 s) gets the
+// graph event ActionEnd (the dodge exit), 5 s later AttackEnd, 5 s later FlyStartCruise if still stuck, through the graph holder's notify call (what the console's sae
 // does; the holder is Actor+0x60, IAnimationGraphManagerHolder in the game's RTTI, checked). Logs what the graph
 // accepted and when the flyer moves again. Papyrus PlayIdle of a parentless IDLE was refused by the game.
 struct Stuck {
@@ -340,7 +340,12 @@ std::unordered_map<std::uint32_t, Stuck> g_stuck;
 
 void SendEvent(RE::Actor* a_actor, const char* a_name, int a_still) {
     auto* holder = static_cast<RE::IAnimationGraphManagerHolder*>(a_actor);
-    const bool ok = holder->NotifyAnimationGraphImpl(RE::BSFixedString(a_name));
+    RE::BSFixedString name(a_name);
+    // v9: call the original with its third argument set (0x140f09f60 reads r8 as a byte; CommonLibSF's declaration
+    // leaves it unset)
+    const bool ok = g_notify ? (g_notify(reinterpret_cast<std::uintptr_t>(holder), reinterpret_cast<std::uintptr_t>(&name),
+                                         0, 0) & 0xFF) != 0
+                             : holder->NotifyAnimationGraphImpl(name);
     REX::INFO("  freeze check: {} s still, sent {} - graph accepted {}", a_still, a_name, ok ? 1 : 0);
 }
 
@@ -360,12 +365,15 @@ void FreezeCheck(RE::Actor* a_actor, const RE::NiPoint3& a_pos) {
     if (s.still == 3) {
         s.stage = 1;
         REX::INFO("  freeze check: frozen at {:.2f} {:.2f} {:.2f}", a_pos.x, a_pos.y, a_pos.z);
-        SendEvent(a_actor, "AttackEnd", s.still);
+        SendEvent(a_actor, "ActionEnd", s.still);
     } else if (s.still == 8 && s.stage == 1) {
         s.stage = 2;
-        SendEvent(a_actor, "FlyStartCruise", s.still);
+        SendEvent(a_actor, "AttackEnd", s.still);
     } else if (s.still == 13 && s.stage == 2) {
         s.stage = 3;
+        SendEvent(a_actor, "FlyStartCruise", s.still);
+    } else if (s.still == 18 && s.stage == 3) {
+        s.stage = 4;
         REX::INFO("  freeze check: still stuck 5 s after FlyStartCruise");
     }
 }
