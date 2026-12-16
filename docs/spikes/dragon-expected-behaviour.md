@@ -152,3 +152,10 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   speed 0 in combat. **Verified: the sheet layout is not the cause.** Next: a minimal in-game bisect (one state machine
   from our writer with one flap clip behind the same input), to tell a writer / graph-ref problem from one inside
   the translated graph.
+- **Bisect 1 (15:35): S2S_Dragon_BHR_Default replaced by a one-state machine from our writer playing
+  CLIP_Flight_Default_Flap_Default: still the bind pose.** So the translated graph's content is not (alone) the cause.
+  Checked offline after it: the clip's .af / .afx match a working clip's layout (Idle); the new graph-ref node in the
+  parent matches a vanilla one (Creature_Flying's Creature_EquipUnequip ref) row for row; repeated input / output ids
+  are normal (vanilla has them); the offsets table (one set, Creature_Flying) holds all 148 CLIP_ tags. **Unresolved:**
+  whether the parent's changed slot, our state machines, the new clips or the changed tables / plugin stop the set.
+  Next split: put back only the pre-B1 parent graph (stale 2026-12-16_before_b1) with every other B1 file kept.
