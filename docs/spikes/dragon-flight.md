@@ -1826,3 +1826,8 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   any input, consistent with the stand-in flinch clip (3 s) now finishing (supported hypothesis). The 57 s freeze at
   07:29:48 remains unexplained. Rule for next runs: one input sender at a time; the watcher only acts on a stop of
   5 s or more, so a flinch that ends by itself is not counted.
+* **No long freeze in 10 min of combat, but no attack runs either (2026-12-16 08:37-08:48).** After `startcombat player`
+  the dragon FF01C3F6 stayed in combat (Papyrus combat state 1) the whole time but held 490-740 m straight above the
+  player (x/y within about 20 m) and never came down; the graph produced motion every second except one 1 s blip at
+  the command. So the pull-out freeze could not happen and the FlinchEnd check was not sent. Unresolved: why a dragon
+  in combat stays hundreds of metres above its target (it got there after the 07:32 freeze ended).
