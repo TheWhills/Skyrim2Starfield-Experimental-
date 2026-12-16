@@ -1813,3 +1813,9 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   so the in-combat flinch freeze is still untested.
   Supported hypothesis: the low-detail movement of an unloaded flying actor keeps adding height (40 m per step), so
   any dragon that flies out of the loaded area drifts upward without limit. Unresolved: which code adds the 40 m.
+* **Stand-in clips did not stop the in-combat freeze (verified, probe22 logs, 2026-12-16 07:28-07:32).**
+  Fresh dragon FF01C3F6 spawned by the player (07:28:43), `startcombat player` at 07:29:01, no other input.
+  Graph motion deltas dropped to 0 for 57 s (07:29:48-07:30:45, combat 1/2, ended when combat went to 0) and again
+  from 07:32:00 (still frozen at 07:32:33). Both at the same point, 2550.1 -757.9 122.0 and 2551.5 -758.6 121.9,
+  5 m above the player, the usual pull-out point. Shorter stops: 12 s right after the spawn, 9 s at 07:29:06.
+  So either the flinch stand-ins are not being picked by the graph, or this freeze is a different branch. Unresolved.
