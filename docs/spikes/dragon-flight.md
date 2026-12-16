@@ -1684,3 +1684,15 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   S2SFlightDiag v5 adds a "gate:" line per flyer: animation updates this second (Actor slot 228 counter), the minimal bit
   actor+0x378 bit 21 (the v4 "skip" field read +0x37c, corrected), the occlusion bits +0x4d8, the line-of-sight timer
   +0x2bc, byte +0xd2, form flags 0x20 / 0x800, +0x208 bits 0 / 26 and the setting byte.
+* **In game with the minimal-update guard and diagnostic v5 (2026-12-15 20:25, owner: "Yes, install and test"; no
+  input after the spawn):** the dragon flew passes for 1 min 41 s and froze at 20:26:51 at 2578.04 / -765.15 / 120.96,
+  again one second after the AI switched from the pull-out goal (2593.30 / -740.86 / 123.12) to a path toward the
+  player's feet. Verified from the logs: **the minimal-update gate never fired** (minimal bit 0 throughout, the occlusion
+  bits only ever 0 or 0x1 "3D not visible", never 0x4; S2SFlight logged no override), and **the animation update kept
+  running 109-119 times a second through the freeze**, +0xd2 = 2, form flags clear. Yet the move and the Floating step
+  dropped to 49 then 0 calls / s and the graph's FlightCruising stopped, exactly as before. So agent P's gate is
+  **ruled out**: the animation update runs but the graph produces no motion (no transform-delta event, so no move) and
+  no clip events - supported hypothesis: the graph has switched into a state that plays nothing (for example FlyerA's
+  attack branch with no attack clip, the AI starting an attack as it turns back toward the player). Also at the freeze:
+  the controller's +0x320 bit 0x40000 cleared (0x46240009 -> 0x46200009). The guard stays harmless (it changes nothing
+  unless the gate fires) but is not the fix.
