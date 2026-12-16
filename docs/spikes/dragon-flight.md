@@ -1621,3 +1621,13 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   sky-cell flag), loaded data / 3D root / its no-animation bit, form flags, the process-list skip bit, life state,
   process level, graph manager (graphs, active), the controller's physics world and owner, and CHANGED: which of 3D /
   controller / world / graph / cell differ from the second before.
+* **In game with S2SFlightDiag v3 (2026-12-15 19:02, owner: "yes"; no input after the spawn):** the dragon cruised and
+  made passes at the player again for 1 min 50 s, then froze at 19:04:44 at 2564.57 / -751.78 / 121.73 - **within 3 m
+  of the 18:26 freeze (2562.11 / -754.54 / 122.47)**, about 55 m north of the player and ~5 m above his height. Verified
+  from the log: in the second it stopped, nothing in the "load:" line changed (same parent cell FF0139E4, the world's
+  persistent sky cell, state 10; same loaded data, 3D root, graph manager, controller; no-animation bit clear; process
+  level 0; life state 0). The graph's FlightCruising stopped (last at 19:04:43), the position and the controller's output
+  velocity froze, the follower kept updating with a path. The probe's OnLoad came 3 s **after** the freeze (19:04:47)
+  with the 3D unchanged, so the reload is a consequence, not the cause. **Supported hypothesis:** something at that spot
+  (the ground or a converted object ~5 m above the player's footing) stops the dragon when it flies into it; unresolved
+  why the animation graph stops too.
