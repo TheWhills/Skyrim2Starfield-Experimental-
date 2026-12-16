@@ -204,12 +204,14 @@ class SkyrimGraphStageBTests(unittest.TestCase):
              "category": "Creatures", "nodes": [{"kind": "anim", "tag": "Out"}], "links": []}
         out = agx_write.write(g).decode()
         self.assertTrue(out.startswith("<root>\r\n<Name>Data\\Meshes\\AnimTextData\\Tables\\Graphs\\D_Shared.agx</Name>"
-                                       "\r\n<Category>Creatures</Category>\r\n<Link_Style>1</Link_Style>"))
+                                       "\r\n<Category>Creatures</Category>\r\n<Link_Style>0</Link_Style>"))
         sheets = ET.fromstring(out).findall("property_sheet")
         self.assertEqual([[c.findtext("header") for c in sh.findall("column")] for sh in sheets],
                          [["Property", "Value"], ["", "Swap Graph Events", "Blend Time"]])
         self.assertEqual(sheets[0].find("row").findall("prop")[1].findtext("value"), "D_Shared")
         self.assertNotIn("<Category>", agx_write.write(dict(g, category=None)).decode())
+        sm = agx_write.write({"name": "S.agx", "nodes": [{"kind": "anim", "tag": "A"}], "links": []}).decode()
+        self.assertIn("<Link_Style>1</Link_Style>", sm)                  # state machines keep 1
 
     def test_states_carry_enter_and_exit_event_sheets(self):
         g = {"name": "X.agx", "nodes": [{"kind": "anim", "tag": "A", "enter_events": ["AttackStart"]},

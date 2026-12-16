@@ -196,3 +196,9 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   flies (fly true, fstate 3) and climbs; no crash.** **Verified: pruning the nodes the swap left unlinked fixed the
   slot** (the same Test_Fins played nothing behind the unpruned graph, bisects 4 and 5). **So the spawn crash is in
   the translated Skyrim graph** (S2S_Dragon_BHR_Default and the 56 graphs under it). Next: halve it.
+- **Bisect 6 (17:59): the slot pointing straight at the translated flight branch (S2S_Dragon_BHR_Default_BHR_Flight)
+  closed the game within 4 s of the spawn too. Verified: the crash is in the flight branch.** Offline: every shipped
+  blend tree has Link_Style 0 (183 files, 586 embedded) and every shipped state machine 1 (163 of 164, 445 embedded);
+  agx_write gave every graph 1, so 19 of our 20 blend trees (the flight branch's Flap, Glide and Feather among them)
+  were off. **Supported hypothesis:** that is the crash. Fix: the writer gives blend trees 0 (creatures_auto19, 21
+  files change; every graph's Link_Style now matches its kind).

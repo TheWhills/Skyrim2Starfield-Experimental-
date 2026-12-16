@@ -104,7 +104,9 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
         consumed = {a for a, _b, _p in links}
         if 0 in consumed:
             raise ValueError("a blend tree's node 0 is its output and must not feed another node")
-    lines = [f"{ind}<Link_Style>1</Link_Style>"]
+    # shipped graphs: every blend tree has Link_Style 0 (183 files, 586 embedded), every state machine but one 1;
+    # a blend tree written with 1 closed the game when the dragon's translated flight graph loaded (B1, 2026-12-16)
+    lines = [f"{ind}<Link_Style>{0 if g.get('type') == 'blendtree' else 1}</Link_Style>"]
     default = None if g.get("type") == "blendtree" else g.get("default", 0)
     if default is not None and nodes and not 0 <= default < len(nodes):
         raise ValueError(f"default state {default} outside the graph")
