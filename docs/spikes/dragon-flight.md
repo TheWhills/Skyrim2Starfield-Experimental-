@@ -1742,3 +1742,11 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   an address inside the game image, not a graph (its "+0x280 / +0x2a8" read the strings "Twist" / "C_Waist"), so the
   "steps" count (keyed by that) and the skip fields of this run mean nothing. Fix: take the graph from the motion event
   itself (its source is the graph's event source, graph +0x78 per agent P) and log the step count for that graph.
+* **In game with diagnostic v7b (2026-12-15 22:01, owner: "Yes"; no input after the spawn):** the graph read now works
+  (the graph that sends the dragon's motion events, 0x2A09CA97E60; its update counted 111-120 / s). One freeze,
+  22:03:32 - 22:04:32 (59 s, at a pull-out point 5 m above the player, in combat), ended again one second after the
+  dragon lost the player (combat 0 at 22:04:30). **Verified: during the freeze the graph keeps stepping (112-117 / s)
+  but sends no motion event (deltas 0) and no clip event, and refuses AttackEnd / FlyStartCruise**; none of its update's
+  early-return conditions holds (+0x280 / +0x2a8 set, +0x2dc -1, +0x2e8 = +0x2f8 = 84 as when flying). So the graph is
+  updated normally and simply produces nothing. Supported hypothesis: it has moved into a node with nothing to play and
+  no way out (a dead end in the graph), entered by an event sent to it just before the freeze.
