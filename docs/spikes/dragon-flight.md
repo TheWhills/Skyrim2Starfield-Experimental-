@@ -1819,3 +1819,10 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   from 07:32:00 (still frozen at 07:32:33). Both at the same point, 2550.1 -757.9 122.0 and 2551.5 -758.6 121.9,
   5 m above the player, the usual pull-out point. Shorter stops: 12 s right after the spawn, 9 s at 07:29:06.
   So either the flinch stand-ins are not being picked by the graph, or this freeze is a different branch. Unresolved.
+* **FlinchEnd retest spoiled by my own input (2026-12-16 08:35).** The freeze watcher (deltas 0 for 2 s, then console
+  `prid` + `sae FlinchEnd`) fired at 08:35:39 while a separate `startcombat` console sequence was being typed; the two
+  key streams mixed, the console received `hEnd` ("Script command not found") and stray keys opened outpost placement
+  mode (nothing placed: "Area is restricted"). Usable reading: a 3 s stop at 08:35:38-40 that ended on its own before
+  any input, consistent with the stand-in flinch clip (3 s) now finishing (supported hypothesis). The 57 s freeze at
+  07:29:48 remains unexplained. Rule for next runs: one input sender at a time; the watcher only acts on a stop of
+  5 s or more, so a flinch that ends by itself is not counted.
