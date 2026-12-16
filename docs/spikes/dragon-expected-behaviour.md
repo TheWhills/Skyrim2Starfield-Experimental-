@@ -202,3 +202,7 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   agx_write gave every graph 1, so 19 of our 20 blend trees (the flight branch's Flap, Glide and Feather among them)
   were off. **Supported hypothesis:** that is the crash. Fix: the writer gives blend trees 0 (creatures_auto19, 21
   files change; every graph's Link_Style now matches its kind).
+- **Link_Style fix in game (creatures_auto19, 18:13), whole translated graph behind the slot: Starfield still closed
+  within 3 s of the spawn. Verified: Link_Style was not (or not the only) cause** (the fix stays: it matches every
+  shipped graph). No writer state machine has played in game yet: bisect 3's one-state Idle machine was tested only
+  behind the unpruned slot, where even Test_Fins played nothing.
