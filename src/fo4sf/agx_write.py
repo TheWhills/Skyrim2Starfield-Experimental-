@@ -182,6 +182,12 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
                     ("Max Blend Time", 1, "0"), ("Randomize If Invalid", 3, "False"),
                     ("Tag Alteration", 2, ta, TAG_ALTERATIONS.index(ta))]
             lines += _sheet(rows, {"Name": n.get("name", ""), "Variable Name": n.get("variable", "")}, ind + "\t")
+        if g.get("type") != "blendtree":
+            # a state carries Enter Events and Exit Events sheets (2052 of the 2055 states in the shipped graphs,
+            # verified 2026-12-16; Creature_Melee's MeleeAttack01 sends AttackStart / AttackStop from them)
+            ev = lambda key: [["False", e, ""] for e in n.get(key, [])]
+            lines += _table(["Non Instanced", "Enter Events", "Payload"], [3, 2, 2], ev("enter_events"), ind + "\t")
+            lines += _table(["Non Instanced", "Exit Events", "Payload"], [3, 2, 2], ev("exit_events"), ind + "\t")
         lines.append(f"{ind}</node>")
     # graph-level sheets, one tab in from the nodes, as the shipped files have them (verified 2026-12-16 on
     # Creature_Staggers / Creature_Melee / GunActions / Furniture / Creature_Flying, top-level and nested): a blend

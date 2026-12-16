@@ -211,5 +211,18 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         self.assertEqual(sheets[0].find("row").findall("prop")[1].findtext("value"), "D_Shared")
         self.assertNotIn("<Category>", agx_write.write(dict(g, category=None)).decode())
 
+    def test_states_carry_enter_and_exit_event_sheets(self):
+        g = {"name": "X.agx", "nodes": [{"kind": "anim", "tag": "A", "enter_events": ["AttackStart"]},
+                                        {"kind": "ref", "graph_ref": "Y"}], "links": [(0, 1, {})]}
+        root = ET.fromstring(agx_write.write(g).decode())
+        for node in root.findall("node"):
+            heads = [[c.findtext("header") for c in sh.findall("column")] for sh in node.findall("property_sheet")]
+            self.assertEqual(heads[-2:], [["", "Non Instanced", "Enter Events", "Payload"],
+                                          ["", "Non Instanced", "Exit Events", "Payload"]])
+        enter = root.findall("node")[0].findall("property_sheet")[-2]
+        self.assertEqual([p.findtext("value") for p in enter.find("row").findall("prop")], ["", "False", "AttackStart", ""])
+        tree = {"name": "T.agx", "type": "blendtree", "nodes": [{"kind": "anim", "tag": "Out"}], "links": []}
+        self.assertNotIn("Enter Events</header>", agx_write.write(tree).decode().split("</node>")[0])
+
 if __name__ == "__main__":
     unittest.main()

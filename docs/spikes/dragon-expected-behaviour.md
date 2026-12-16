@@ -140,3 +140,11 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   naming every state**, and empty Enter Events, Exit Events and Swap Graph Events sheets; it also has a
   `<Category>` line. agx_write writes only the first sheet and no category. The state-name table is the first suspect
   for a machine that plays nothing.
+- **Second B1 run (15:07, creatures_auto16: the five graph sheets and Category added): still the bind pose**, never
+  moves, combat 2 from `startcombat player` with speed 0. So the graph sheets were not the (only) cause.
+- **Offline after it (verified 2026-12-16):** the start chain resolves (BHR_Default -> BHR_Flight -> Flight_Default ->
+  Cruise -> BLD_Flight_Default_Flap, all 9 flap clips present as .afx). The remaining layout gap: in the shipped
+  graphs 2052 of 2055 states carry their own **Enter Events and Exit Events sheets** (Creature_Melee's MeleeAttack01
+  sends AttackStart / AttackStop from them); none of our 211 states had them. The writer now writes them, and every
+  state of the rebuilt dragon (creatures_auto17) has a layout seen in the shipped files (122 animation, 66 graph-ref,
+  20 embedded-machine, 3 embedded-tree states). Not yet run in game.
