@@ -1761,3 +1761,16 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   AttackEnd / FlyStartCruise (both returned 0, sent with the right third argument 0). So the game's AI does not send
   events through that function; its actions reach the graph by another path, which this hook cannot see. The freeze's
   trigger is still unresolved; ruled out: an event sent through the Actor's graph holder.
+* **Static check of the dragon's graph (2026-12-15, owner: "Yes check the graph"; offline):** the graph
+  (s2s_dragon_flying.agx, from FlyerA's) stacks override switches above the flight/Pathing tree: Death, Cripple
+  (exit CriticalHitEnd), Stagger (StaggerEnd), Flinch blend, MeleeAttackSwitch (exit AttackEnd), DodgesAndEvades (exit
+  **ActionEnd**), RangedCombatBlend. While a switch is on its override side, the dragon's motion comes only from that
+  branch. Checked every tag reachable through the graph and its vanilla sub-graphs against the dragon's 53 clips:
+  **Creature_Dodges has 5 states and the dragon has a clip for none** (DodgeLeft/Right/Back, EvadeLeft/Right). Each
+  dodge state leaves only when its clip ends, and ActionEnd is sent only on reaching the sub-graph's end state - so a
+  dodge event puts the graph into a state with nothing to play and no way out: no motion, no events, which is the
+  freeze as logged. The freeze check never sent ActionEnd (it sent AttackEnd / FlyStartCruise), consistent with it not
+  freeing the dragon. Starfield.esm has the five dodge idles (Creature_DodgeLeft 0x19267 etc., DNAM Creature_Root.agx).
+  Also missing: 21 of Creature_Melee's 24 tags (exit AttackEnd), FireSingle_Mouth2 / FireSingle_Tail, and 15 run /
+  stop tags of the Pathing tree. **Supported hypothesis**, not verified: that the freezes are dodges. Unexplained by
+  it: the one short (7 s) freeze out of combat.
