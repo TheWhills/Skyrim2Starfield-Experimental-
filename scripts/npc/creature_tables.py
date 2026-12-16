@@ -139,6 +139,45 @@ def events_to_register(clips: dict) -> list:
     return sorted({want[n.lower()] for c in clips for _f, n, _p in c.events if n.lower() in want})
 
 
+# A graph's animation node plays a TagName only if the game's tag registry holds it; the game fills the registry from
+# its archive's anim_actions / anim_states.xtbl only, so a new name plays nothing (B1 run 2, 2026-12-16: Skyrim's
+# CLIP_Flight_Default_Flap_Default gave the bind pose where Idle played; SAM test 2026-11-23). SAM declares the names a
+# fragment's tables\anim_actions.xtbl lists before the first graph loads.
+TAG_FRAGMENT = AT.TABLE_DIR + "fragments/S2SCreatures/tables/anim_actions.xtbl"
+SHIPPED_TAG_TABLES = (AT.TABLE_DIR + "tables/anim_actions.xtbl", AT.TABLE_DIR + "tables/anim_states.xtbl")
+_TAG = re.compile(r"<value>TagName</value> </prop>\s*<prop> <type>\d+</type> <value>([^<]+)</value>")
+
+
+def graph_tags(data: bytes) -> set:
+    """The TagNames of a graph file's animation nodes (embedded graphs included)."""
+    return set(_TAG.findall(data.decode("utf-8", "replace")))
+
+
+def shipped_tags(read) -> set:
+    """Lower-case names in the game's own tag tables (read: archive key -> bytes or None)."""
+    names = set()
+    for key in SHIPPED_TAG_TABLES:
+        data = read(key)
+        if data:
+            names.update(n.lower() for n in re.findall(r"<name>([^<]+)</name>", data.decode("utf-8", "replace")))
+    return names
+
+
+def tag_fragment(names) -> bytes:
+    """anim_actions.xtbl naming `names` (sorted, each once), in the layout SAM's own fragments use."""
+    rows = "".join(f"\t<entry><name>{n}</name></entry>\r\n" for n in sorted(set(names)))
+    return ("<root>\r\n<table>\r\n" + rows + "</table>\r\n</root>\r\n").encode("ascii")
+
+
+def tags_to_declare(graphs, shipped: set) -> list:
+    """The TagNames in `graphs` (an iterable of graph file bytes) the game does not register itself."""
+    found = {}                                            # the registry ignores letter case: one spelling each
+    for data in graphs:
+        for t in sorted(graph_tags(data)):
+            found.setdefault(t.lower(), t)
+    return sorted(t for k, t in found.items() if k not in shipped and k != "none")   # "None": a node with no clip
+
+
 def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str = None, plugin: str = None,
           keep_events_from: str = None) -> list:
     """Write the tables of every creature in the mod's plugin into out (default: the mod). roots: {creature: {clip
@@ -183,6 +222,26 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as fh:
             fh.write(event_fragment(register))
+    gdir = os.path.join(out or mod, *(AT.TABLE_DIR + "tables/graphs").split("/"))
+    graphs = []
+    if os.path.isdir(gdir):
+        for fn in sorted(os.listdir(gdir)):
+            if fn.lower().endswith(".agx"):
+                with open(os.path.join(gdir, fn), "rb") as fh:
+                    graphs.append(fh.read())
+    declare = set(tags_to_declare(graphs, shipped_tags(read)))
+    if keep_events_from:
+        old = os.path.join(keep_events_from, *TAG_FRAGMENT.split("/"))
+        if os.path.isfile(old):
+            with open(old, "rb") as fh:
+                declare.update(re.findall(r"<name>([^<]+)</name>", fh.read().decode("utf-8")))
+    if declare:
+        path = os.path.join(out or mod, *TAG_FRAGMENT.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(tag_fragment(declare))
+        for p in profiles:
+            reps.setdefault(p.name, {})["declared_tags"] = len(declare)
     return need_kit
 
 

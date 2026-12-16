@@ -216,3 +216,12 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   maps a tag to a clip file, and why Idle resolves while the CLIP_ names do not, is **unresolved**. The crash is a
   separate fault (the clip alone gives the bind pose, not a crash). Run 3 not used: with no new clip playing, the
   flap blend tree on its own could not tell the two faults apart.
+- **Why the new clips play nothing (verified offline 2026-12-16):** the flap clip decodes like Idle (83 bones,
+  31 frames, about 50 moving; .afx differs only in tag, events and foley). A graph animation node plays a TagName only
+  if the game's tag registry has it, and the game fills it only from its archive's anim_actions / anim_states.xtbl
+  (SAM test 2026-11-23, docs/armor/animation-port.md). "Idle" is a shipped name; none of our 148 CLIP_ names is.
+  SAM's log for the 18:26 run: it declared S2S Magic's 10 tags and none for S2SCreatures (the fragment held only
+  anim_events.xtbl). Fix: creature_tables writes fragments\S2SCreatures\tables\anim_actions.xtbl naming every
+  TagName in the mod's graphs that the shipped tables lack (case ignored; "None" left out; an earlier build's names
+  kept on --reuse). Dragon build creatures_auto20: 201 names (195 CLIP_ plus the 5 paired kill moves); that file is
+  the only change.

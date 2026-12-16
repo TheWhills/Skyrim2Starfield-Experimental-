@@ -170,6 +170,22 @@ AFX = ("<animation><tag>{0}</tag><filename>{0}.af</filename><events><event><fram
 
 
 class CreatureTablesTests(unittest.TestCase):
+    def test_tag_fragment_declares_only_new_names(self):
+        # a graph plays a TagName only if the game's registry has it: names its own tables lack go in SAM's fragment
+        def node(tag):
+            return ("<row>\r\n\t\t\t<prop> <type>2</type> <value>TagName</value> </prop>\r\n"
+                    f"\t\t\t<prop> <type>2</type> <value>{tag}</value> </prop>\r\n\t\t</row>")
+        graphs = [("<root>" + node("Idle") + node("CLIP_Flap") + node("None") + "</root>").encode(),
+                  ("<root><graph>" + node("clip_flap") + node("CLIP_Glide") + "</graph></root>").encode()]
+        shipped = tool.shipped_tags(lambda key: b"<root><table><entry><name>IDLE</name></entry></table></root>"
+                                    if key.endswith("anim_actions.xtbl") else None)
+        self.assertEqual(shipped, {"idle"})
+        self.assertEqual(tool.tags_to_declare(graphs, shipped), ["CLIP_Flap", "CLIP_Glide"])
+        out = tool.tag_fragment(["CLIP_Glide", "CLIP_Flap", "CLIP_Flap"]).decode()
+        self.assertEqual(out, "<root>\r\n<table>\r\n\t<entry><name>CLIP_Flap</name></entry>\r\n"
+                              "\t<entry><name>CLIP_Glide</name></entry>\r\n</table>\r\n</root>\r\n")
+        self.assertTrue(tool.TAG_FRAGMENT.endswith("fragments/S2SCreatures/tables/anim_actions.xtbl"))
+
     def test_event_fragment(self):
         # the flight events our clips carry, registered as Both (the game drops unregistered clip event names)
         clips = [T.OwnClip("Idle", 30, [(0, "FlightHovering", ""), (0, "SyncLeftFoot", "")]),
