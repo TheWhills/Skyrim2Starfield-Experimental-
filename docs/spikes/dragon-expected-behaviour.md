@@ -148,3 +148,7 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   sends AttackStart / AttackStop from them); none of our 211 states had them. The writer now writes them, and every
   state of the rebuilt dragon (creatures_auto17) has a layout seen in the shipped files (122 animation, 66 graph-ref,
   20 embedded-machine, 3 embedded-tree states). Not yet run in game.
+- **Third B1 run (15:26, creatures_auto17, every state with its Enter / Exit Events sheets): still the bind pose**,
+  speed 0 in combat. **Verified: the sheet layout is not the cause.** Next: a minimal in-game bisect (one state machine
+  from our writer with one flap clip behind the same input), to tell a writer / graph-ref problem from one inside
+  the translated graph.
