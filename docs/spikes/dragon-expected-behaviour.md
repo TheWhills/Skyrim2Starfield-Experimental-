@@ -135,3 +135,8 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
 - Not known yet why: the writer's state-machine graphs have never run in game (behavior_to_agx's "not yet tested").
   Next: compare agx_write's output with vanilla state-machine graphs reached by a graph ref, and an in-game bisect with
   one translated machine of one clip behind the same input.
+- **Format gap found (verified 2026-12-16, Creature_Melee / GunActions / Creature_Staggers .agx):** a vanilla
+  state-machine graph ends with five graph-level property sheets: Property / Value, a **State Name / Node ID table
+  naming every state**, and empty Enter Events, Exit Events and Swap Graph Events sheets; it also has a
+  `<Category>` line. agx_write writes only the first sheet and no category. The state-name table is the first suspect
+  for a machine that plays nothing.
