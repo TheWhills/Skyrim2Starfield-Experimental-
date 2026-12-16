@@ -1795,3 +1795,12 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   direction; the dragon has no Flinch_* clip, so nothing plays and FlinchEnd (sent only on reaching the end state after
   the clip) never comes. My offline tag scan missed this because it did not read NT_ANIMATION_IMPACT_SELECTOR tables.
   Still unknown: what sends FlinchStart at the pull-out points (the player in god mode does not attack).
+* **Stand-in clips in game (2026-12-16 03:45, creatures_auto10, commit 74be53cb; no input after the spawn, 4 min):**
+  the converter now gives every clip tag the dragon's graphs can reach a clip (fo4sf.graph_tags; 69 stand-ins, the
+  10 Flinch_* tags borrow its CriticalHit clips = MTFlight_Hit, 91 frames, in place). Result: the dragon flew the whole
+  4 minutes (motion reports 113-121/s every second) except **one 5 s stop at 03:45:38-43** (motion reports 0, then it
+  flew on by itself, freeze check stage 1, its sent events did nothing as before). A 3 s in-place hit clip with no
+  root motion plus blends fits a flinch that now ends (**supported hypothesis**: what started it is not logged).
+  **Not settled:** the dragon never went into combat this run (combat 0 on all 610 probe lines; it wandered 25-424 m
+  away and never saw the player), and every long freeze (56-155 s) was in combat at a pull-out point. The out-of-combat
+  freezes before were short too (7 s on 12-15 21:06). So the long-freeze fix still needs a run in combat.
