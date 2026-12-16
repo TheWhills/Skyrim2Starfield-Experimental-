@@ -1804,3 +1804,12 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   **Not settled:** the dragon never went into combat this run (combat 0 on all 610 probe lines; it wandered 25-424 m
   away and never saw the player), and every long freeze (56-155 s) was in combat at a pull-out point. The out-of-combat
   freezes before were short too (7 s on 12-15 21:06). So the long-freeze fix still needs a run in combat.
+* **Forced-combat test did not happen; unloaded flyer climbs (verified, S2SProbe Papyrus log, 2026-12-16).**
+  At 04:36:32 the dragon (FF019D4D) wandered 938 m from the player and was unloaded (probe: `unload`, `3D false`).
+  From then on its position stayed fixed in x/y but rose in 40 m steps, about 1.3 m/s, for 2 h 40 min while the
+  game ran: 190 m at 04:36:32, 11 950 m at 07:16, 12 390 m at 07:19. The diagnostic stops logging an unloaded flyer,
+  so S2SFlightDiag.log has no lines after 04:36:32. `prid FF019D4D` + `startcombat player` at 07:16:17 put it in
+  combat with the player for about 10 s (probe `combat 2` at 07:16:20, `combat 0` at 07:16:30), 12 km away and unloaded,
+  so the in-combat flinch freeze is still untested.
+  Supported hypothesis: the low-detail movement of an unloaded flying actor keeps adding height (40 m per step), so
+  any dragon that flies out of the loaded area drifts upward without limit. Unresolved: which code adds the 40 m.
