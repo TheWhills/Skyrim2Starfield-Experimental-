@@ -183,3 +183,8 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   the swap). Fix: graph_fork.keep_reachable drops every node the output does not reach and renumbers the links;
   creature_build runs it after the swap (refuses a copy without exactly one output) and reports the dropped nodes.
   Rebuilt dragon (creatures_auto18): S2S_Dragon_Flying keeps 10 nodes, one output.
+- **Pruned main graph + Skyrim's translated graph (creatures_auto18, 16:44): Starfield closed within a second of
+  the spawn**, no crash log, no Windows error event; the probe logged only its init (no 3D load line). Every earlier
+  B1 run loaded the dragon fine (bind pose). **Supported hypothesis:** the pruned slot now reaches the graph behind
+  it, and something in the translated Skyrim graph crashes the engine when it starts. Next split: Test_Fins behind
+  the pruned main graph (plays Idle = the slot is fixed and the crash is in the translated graph).
