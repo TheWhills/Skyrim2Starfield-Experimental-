@@ -188,3 +188,7 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   B1 run loaded the dragon fine (bind pose). **Supported hypothesis:** the pruned slot now reaches the graph behind
   it, and something in the translated Skyrim graph crashes the engine when it starts. Next split: Test_Fins behind
   the pruned main graph (plays Idle = the slot is fixed and the crash is in the translated graph).
+- **Repeat (17:29): same, Starfield closed within 3 s of the spawn** (probe init only). **Verified reproducible.**
+  Offline: the 57 translated graphs use only node types and property names shipped graphs use; every graph ref
+  resolves (loose or archive); no graph-ref cycles or self refs. Still unchecked: values (empty blend Variable
+  Names on 8 nodes, an "Event" variable type, the 9 paired kill-move tags with no clip).
