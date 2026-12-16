@@ -121,9 +121,17 @@ std::uintptr_t GraphHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, s
     Count(g_graph, a);
     return r;
 }
+// v7b: ProcessEvent(this = actor+0x38, event, source); the source is the sending graph's event source, graph +0x78
+// (agent P: FUN_14221e870 sends through graph +0x78), so the graph is source - 0x78. Kept per actor (last seen).
+std::mutex g_graphOfLock;
+std::unordered_map<std::uintptr_t, std::uintptr_t> g_graphOf;
 std::uintptr_t DeltaHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
     const auto r = g_delta.orig(a, b, c, d);
     Count(g_delta, a - 0x38);
+    if (c) {
+        std::lock_guard l{ g_graphOfLock };
+        g_graphOf[a - 0x38] = c - 0x78;
+    }
     return r;
 }
 std::uintptr_t MoveHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
@@ -222,8 +230,8 @@ void LogLoad(std::uint32_t a_id, std::uintptr_t a, std::uintptr_t a_cc) {
 std::unordered_map<std::uintptr_t, std::uint32_t> g_float_now, g_proxy_now, g_move_now, g_anim_now, g_graph_now,
     g_delta_now;
 
-// v7: the active graph of the actor's graph manager (process data +0x250; +0x40 the graphs, +0x30 their count, +0x78
-// the active index) and the fields AnimationManager::Update FUN_14221f6e0 returns early on (agent P r4: +0x280 / +0x2a8
+// v7b: the graph that last sent the actor a motion event (see DeltaHook; v7 read process data +0x250 -> +0x40[active],
+// which gave an address inside the game image - wrong) and the fields AnimationManager::Update FUN_14221f6e0 returns early on (agent P r4: +0x280 / +0x2a8
 // null; 0 <= +0x2dc, +0x2e0 < +0x2dc and +0x2e8 == +0x2f8), with its own call count and the transform-delta count.
 void LogGraph(std::uintptr_t a) {
     auto n = [](const std::unordered_map<std::uintptr_t, std::uint32_t>& m, std::uintptr_t k) {
@@ -231,16 +239,12 @@ void LogGraph(std::uintptr_t a) {
         return it == m.end() ? 0u : it->second;
     };
     std::uintptr_t g = 0;
-    if (const auto proc = Read<std::uintptr_t>(a + 0x228))
-        if (const auto data = Read<std::uintptr_t>(proc + 0x8))
-            if (const auto gm = Read<std::uintptr_t>(data + 0x250)) {
-                const auto count = Read<std::int32_t>(gm + 0x30);
-                const auto active = Read<std::int32_t>(gm + 0x78);
-                if (active >= 0 && active < count)
-                    if (const auto arr = Read<std::uintptr_t>(gm + 0x40)) g = Read<std::uintptr_t>(arr + 8 * active);
-            }
+    {
+        std::lock_guard l{ g_graphOfLock };
+        if (const auto it = g_graphOf.find(a); it != g_graphOf.end()) g = it->second;
+    }
     if (!g) {
-        REX::INFO("  graph: none found");
+        REX::INFO("  graph: none seen yet (no motion event so far)");
         return;
     }
     REX::INFO("  graph {:X}: steps {} deltas {} | 280 {:X} 2a8 {:X} | 2dc {:.3f} 2e0 {:.3f} 2e4 {:.3f} 2e8 {} 2f8 {} | "
