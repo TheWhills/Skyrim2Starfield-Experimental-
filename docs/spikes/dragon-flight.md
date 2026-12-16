@@ -1654,3 +1654,14 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   move, the controller update and the Floating step (vtable counters, hooked on the first logging tick, after
   S2SFlight's load check of the Floating slot; the three slots **checked** in the exe), the controller's vtable and
   +0x320 flags (supported / gravity / keyframed), +0x324, ground normal, +0x4b4 / +0x4b5, actor +0x37c and +0x4b0.
+* **In game with S2SFlightDiag v4 (2026-12-15 19:45, owner: "yes"; no input after the spawn):** the dragon flew passes
+  for 67 s and froze at 19:46:12 at 2563.58 / -769.13 / 121.64. Verified from the log: **in the frozen seconds the
+  actor's per-frame move (Actor vtable slot 212) is not called at all (0 calls / s, 109-120 before) and neither is the
+  controller's Floating step (0, 109-120 before)**, while the flight path follower keeps running 113-120 times a second
+  with a path; the graph's FlightCruising stopped at the same moment. **It was not touching the ground**: supported 0
+  in every frozen second, ground normal up, no keyframe bit, +0x4b4 0, gravity 0, nothing in the load / cell / 3D /
+  graph line changed. **Correction:** the earlier "dives into the ground" hypothesis was wrong. The freeze heights
+  (121.5 - 122.5) are the AI's pull-out / orbit points (this path's goal 2563.64 / -748.52 / 122.11), and each freeze
+  came the moment the dragon reached one and the AI switched to the next path (here at 19:46:11, toward the player's
+  feet). The "registered" probe lines every ~16 s are the probe's own re-registration, not reloads. Unresolved: what
+  stops calling the actor's move and graph update for this actor (the caller of slot 212 decides it).
