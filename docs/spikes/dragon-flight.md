@@ -1720,3 +1720,12 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   slot 1). Checked in the game's RTTI: Actor's base IAnimationGraphManagerHolder sits at +0x60 (base class 16, vtable
   0x144cb8d18), as CommonLibSF's layout has it. A flyer whose position has not changed for 3 logging ticks (3 s) gets
   AttackEnd, 5 s later FlyStartCruise; each logs whether the graph accepted it, and "moving again" logs the stage.
+* **In game with diagnostic v6 (2026-12-15 21:06, owner: "Yes"; no input after the spawn):** two freezes. **The graph
+  refused every event sent to a frozen dragon** (NotifyAnimationGraphImpl returned 0 for AttackEnd and FlyStartCruise),
+  and **the first freeze came out of combat** (21:06:57 - 21:07:04, 15 s after the spawn, at a wander point 36 m above
+  the player; combat began only at 21:07:31). So the **stuck-attack idea is ruled out**: freezes happen without any
+  attack. The second (21:08:18, at a pull-out point in combat) lasted 67 s and ended one second after the dragon lost
+  the player (combat 0 at 21:09:24, moving 21:09:25, a 290 m jump up) - as at 19:07:45 / 19:07:47. Each time: the
+  animation update keeps running ~120 / s, the graph sends nothing, refuses events and produces no motion; the
+  controller's +0x320 bit 0x40000 goes off. Supported hypothesis: the graph itself is not being stepped (agent P:
+  AnimationManager::Update returns early when graph +0x280 or +0x2a8 is 0), though the actor's animation update calls it.
