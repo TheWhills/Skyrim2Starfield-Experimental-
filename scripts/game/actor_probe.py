@@ -87,7 +87,27 @@ def race_records(recs, specs):
     return out
 
 
-def build(plugin: str, names, info, race_flags=()) -> bytes:
+IDLE_FIRST = 0x800  # the probe's own IDLEs: <master count>:000800 upwards, in --idle-event order
+
+
+def idle_records(recs, events, own_index: int):
+    """Standalone IDLEs (no parent, no conditions) sending each event to the graph the plugin's own IDLEs name, so the
+    script can send a graph event with PlayIdle (Starfield's Papyrus has no SendAnimationEvent). Header and DNAM from
+    the plugin's first IDLE; FormIDs own_index:000800 upwards in the order given."""
+    first = next(((h, s) for t, h, s, _f in recs if t == b"IDLE" and any(n == b"DNAM" for n, _d in s)), None)
+    if first is None:
+        raise ValueError("the plugin has no IDLE with a graph (DNAM) to copy")
+    header, subs = first
+    graph = next(d for n, d in subs if n == b"DNAM")
+    out = []
+    for i, ev in enumerate(events):
+        out.append((b"IDLE", header, [(b"EDID", f"S2SProbe_Send{ev}".encode("latin-1") + b"\0"), (b"DNAM", graph),
+                                      (b"ENAM", ev.encode("latin-1") + b"\0"), (b"ANAM", struct.pack("<II", 0, 0)),
+                                      (b"FNAM", b"\0")], (own_index << 24) | (IDLE_FIRST + i)))
+    return out
+
+
+def build(plugin: str, names, info, race_flags=(), idle_events=()) -> bytes:
     """S2SProbe.esm: masters Starfield.esm and the plugin, which has Starfield.esm as its only master, so its
     FormIDs (00 Starfield, 01 its own) mean the same in the probe. race_flags: see race_records."""
     with open(plugin, "rb") as fh:
@@ -98,6 +118,8 @@ def build(plugin: str, names, info, race_flags=()) -> bytes:
     recs = probe_records(sfplugin.records(plugin, [b"NPC_"]), names)
     if race_flags:
         recs = race_records(sfplugin.records(plugin, [b"RACE"]), race_flags) + recs
+    if idle_events:
+        recs = recs + idle_records(sfplugin.records(plugin, [b"IDLE"]), idle_events, 2)
     return sfplugin.build(recs, info, author="S2S probe",
                           masters=("Starfield.esm", os.path.basename(plugin)))
 
@@ -136,6 +158,9 @@ def main(argv=None):
     ap.add_argument("--npc", action="append", default=[], help="EDID of an NPC_ to probe (repeat)")
     ap.add_argument("--race-flag", action="append", default=[],
                     help="EDID:flag to set on a RACE in the probe (e.g. S2S_DragonRace:Flies; -flag clears; repeat)")
+    ap.add_argument("--idle-event", action="append", default=[],
+                    help="a graph event the script can send with PlayIdle (an IDLE in the probe; order matters: "
+                         "S2SProbe.esm 000800 upwards; the script sends AttackEnd = 800, FlyStartCruise = 801)")
     ap.add_argument("--starfield", help="the Starfield folder (Tools\\Papyrus Compiler, Data)")
     ap.add_argument("--work")
     ap.add_argument("--out", help="the probe's mod folder")
@@ -149,7 +174,7 @@ def main(argv=None):
         ap.error("--plugin, --npc, --starfield, --work and --out are needed to build")
     os.makedirs(a.out, exist_ok=True)
     data = build(a.plugin, a.npc, sfplugin.header_info(os.path.join(a.starfield, "Data", "Starfield.esm")),
-                 a.race_flag)
+                 a.race_flag, a.idle_event)
     with open(os.path.join(a.out, "S2SProbe.esm"), "wb") as fh:
         fh.write(data)
     print("wrote", os.path.join(a.out, "S2SProbe.esm"), len(data), "bytes;", compile_script(a.starfield, a.work, a.out))

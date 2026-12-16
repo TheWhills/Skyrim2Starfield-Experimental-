@@ -1700,3 +1700,11 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   the console was ready the dragon had freed itself (20:29:27, after 155 s, with a 230 m jump; the controller's +0x320
   bit 0x40000 came back on at the release as it had gone off at the freeze). Watched 4 more minutes to send the events
   at the next freeze; none came (it flew high, 800-1000 m). Nothing was sent.
+* **Automatic freeze check in the probe (built 2026-12-15, owner: "Yes, build it"; not installed):** Starfield's
+  Papyrus has no SendAnimationEvent (only Actor.PlayIdle / PlaySubGraphAnimation, checked in Actor.psc), so
+  actor_probe.py --idle-event writes standalone IDLEs into S2SProbe.esm (no parent, no conditions, DNAM the creature
+  plugin's own IDLE graph - Creature_Flying.agx, ENAM the event): 02000800 AttackEnd, 02000801 FlyStartCruise. The
+  probe script watches its creature every 0.25 s: in a fly state and not moved for 3 s it PlayIdles AttackEnd and logs
+  the result, 5 s later FlyStartCruise if still stuck, and logs "moving again" with the stage when it moves. The old
+  path-to-player request at 6 s is removed. The probe's RACE and NPC_ overrides are identical to the installed probe's.
+  Untested: whether PlayIdle of a parentless IDLE reaches the graph.

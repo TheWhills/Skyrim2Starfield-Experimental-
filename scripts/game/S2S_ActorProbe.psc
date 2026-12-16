@@ -1,10 +1,59 @@
 Scriptname S2S_ActorProbe extends Actor
 {In-game test probe (scripts/game/actor_probe.py): logs what a creature does to the Papyrus log, lines "S2SProbe ...".
 Every 0.25 s: real time, position, distance and height to the player, flying, combat state and target, 3D loaded.
-Every animation event in EVENTS the graph sends (re-registered after each one), and combat state changes.}
+Every animation event in EVENTS the graph sends (re-registered after each one), and combat state changes.
+Freeze check: when the creature is in a fly state and has not moved for 3 s, it sends the graph AttackEnd (the probe
+plugin's IDLE 000800, via PlayIdle), then FlyStartCruise (000801) 5 s later if it is still stuck, logging whether it
+moves again - the dragon's freezes (docs/spikes/dragon-flight.md, 2026-12-15).}
 
 float t0
 int ticks
+float lastX
+float lastY
+float lastZ
+int still      ; ticks without moving while flying
+int stage      ; 0 watching, 1 AttackEnd sent, 2 FlyStartCruise sent, 3 both sent
+int freezes
+
+Function SendEvent(int offset, string name)
+	Idle i = Game.GetFormFromFile(0x800 + offset, "S2SProbe.esm") as Idle
+	if !i
+		Log("freeze check: no IDLE " + name + " in S2SProbe.esm")
+		return
+	endif
+	Log("freeze check: send " + name + " after " + (still / 4.0) + " s still, PlayIdle " + PlayIdle(i))
+EndFunction
+
+Function FreezeCheck()
+	float nx = GetPositionX()
+	float ny = GetPositionY()
+	float nz = GetPositionZ()
+	bool moved = Math.Abs(nx - lastX) + Math.Abs(ny - lastY) + Math.Abs(nz - lastZ) > 0.01
+	lastX = nx
+	lastY = ny
+	lastZ = nz
+	if moved || GetFlyingState() == 0
+		if stage > 0 && moved
+			Log("freeze check: moving again after " + (still / 4.0) + " s still (stage " + stage + ")")
+		endif
+		still = 0
+		stage = 0
+		return
+	endif
+	still += 1
+	if still == 12
+		freezes += 1
+		Log("freeze check: freeze " + freezes + " at " + nx + " " + ny + " " + nz + " combat " + GetCombatState())
+		stage = 1
+		SendEvent(0, "AttackEnd")
+	elseif still == 32 && stage == 1
+		stage = 2
+		SendEvent(1, "FlyStartCruise")
+	elseif still == 52 && stage == 2
+		stage = 3
+		Log("freeze check: still stuck 5 s after FlyStartCruise")
+	endif
+EndFunction
 
 string[] Function Events()
 	string[] e = new string[30]
@@ -65,7 +114,6 @@ Event OnInit()
 	t0 = Utility.GetCurrentRealTime()
 	Log("init " + self)
 	StartTimer(0.25, 1)
-	StartTimer(6.0, 2)
 EndEvent
 
 Event OnLoad()
@@ -80,19 +128,12 @@ EndEvent
 
 Event OnTimer(int aiTimerID)
 	Actor p = Game.GetPlayer()
-	if aiTimerID == 2
-		; 6 s in: ask the creature to move to the player itself (the same path request its AI would make), so a creature
-		; that stands still shows whether it cannot move or is never asked to (docs/spikes/dragon-flight.md, agent J)
-		Log("path to player: start, fly state " + GetFlyingState())
-		int r = PathToReference(p, 1.0, 1.0, 10.0)
-		Log("path to player: result " + r + " at " + GetPositionX() + " " + GetPositionY() + " " + GetPositionZ() + " dist " + GetDistance(p))
-		return
-	endif
 	ticks += 1
 	Log("pos " + GetPositionX() + " " + GetPositionY() + " " + GetPositionZ() + " dist " + GetDistance(p) + " up " + (GetPositionZ() - p.GetPositionZ()) + " fly " + IsFlying() + " combat " + GetCombatState() + " target " + GetCombatTarget() + " 3D " + Is3DLoaded() + " speed " + GetAnimationVariableFloat("Speed") + " fstate " + GetFlyingState() + " allowed " + IsAllowedToFly() + " canfly " + CanFlyHere())
 	if ticks % 40 == 0
 		RegisterAll()
 	endif
+	FreezeCheck()
 	if !IsDead()
 		StartTimer(0.25, 1)
 	endif

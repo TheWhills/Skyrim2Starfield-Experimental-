@@ -47,6 +47,19 @@ class ActorProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             A.race_records(recs, ["S2S_BearRace:Flies"])
 
+    def test_idle_records(self):
+        hdr = b"IDLE" + bytes(20)
+        recs = [(b"IDLE", hdr, [(b"EDID", b"X\0"), (b"DNAM", b"Graphs\\Flyer.agx\0"), (b"ENAM", b"HoverStart\0")], 0x01000900)]
+        out = A.idle_records(recs, ["AttackEnd", "FlyStartCruise"], 2)
+        self.assertEqual([f for _t, _h, _s, f in out], [0x02000800, 0x02000801])
+        subs = dict(out[1][2])
+        self.assertEqual(subs[b"ENAM"], b"FlyStartCruise\0")
+        self.assertEqual(subs[b"DNAM"], b"Graphs\\Flyer.agx\0")
+        self.assertEqual(subs[b"ANAM"], bytes(8))
+        self.assertEqual(sfplugin.edid(out[0][2]), "S2SProbe_SendAttackEnd")
+        with self.assertRaises(ValueError):
+            A.idle_records([], ["AttackEnd"], 2)
+
     def test_read_log(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "Papyrus.0.log")
