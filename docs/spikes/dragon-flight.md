@@ -1755,3 +1755,9 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   third argument and the result, repeats folded. **Caveat on the v6 / v7 "refused" results:** that function takes a
   third argument (it reads r8 as a byte: `movzx edi, r8b`), which CommonLibSF's one-argument declaration does not pass,
   so the freeze check sent it a random byte - the "accepted 0" results may not mean the graph refused the events.
+* **In game with diagnostic v8 (2026-12-15 22:23, owner: "Yes"; no input after the spawn):** three freezes (22:23:45,
+  65 s; 22:25:22, 3 s; 22:26:22, still frozen at the end), each at a pull-out point ~5 m above the player. **The graph
+  holder's notify (Actor+0x60 slot 1) carried no event from the game at all in 4 minutes** - only the diagnostic's own
+  AttackEnd / FlyStartCruise (both returned 0, sent with the right third argument 0). So the game's AI does not send
+  events through that function; its actions reach the graph by another path, which this hook cannot see. The freeze's
+  trigger is still unresolved; ruled out: an event sent through the Actor's graph holder.
