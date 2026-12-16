@@ -1,0 +1,80 @@
+# What our dragon should do: Skyrim's dragon, item by item (Claude, 2026-12-16)
+
+**Why (owner, 2026-12-16):** "are u actually comparing what the dragon is doing to how it should behave based on its
+ai it has rn". Until now the in-game runs were judged against "it shouldn't freeze" and Skyrim from memory. This list
+is the yardstick: what Skyrim's dragon does, the numbers behind it, and which part of our dragon provides it. Every
+test is judged against it. Labels per docs/ai/research-log.md.
+
+## The three parts of a dragon's AI
+
+* **Engine code** (both games): `CombatBehaviorTreeFlight`, the flight path requests (orbit, hover, dive, land,
+  take-off), the Flight* animation-event handlers. 37 of Skyrim's 41 flight classes are in Starfield.exe under the
+  same names (verified, dragon-flight.md); no Starfield content uses them, so they are dormant and untested there.
+* **Data that steers the code:** the race (Flies flag, movement types), the combat style's flight section (CSFL),
+  game settings (fCombat*), idle records (FlyStart / FlyStop / HoverStart / HoverStop trees), perch furniture.
+* **The animation graph:** DragonBehavior.hkx in Skyrim. The engine sends it events (TakeOff, HoverStart,
+  FlyStopDefault ...) and it answers with Flight* events (FlightTakeOff, FlightHovering, FlightLand, FlightLandEnd ...)
+  that move the engine to its next state. Ours is Starfield's flyer graph (creature_flying.agx) with Skyrim's clips,
+  plus a Hover / Flight switch (2026-12-15). It has no take-off, landing, perch or ground-combat states.
+
+## The numbers (verified 2026-12-16)
+
+| | Skyrim (csDragon) | Skyrim (csDragonCharGenNoLand) | ours (S2S_Dragon_CombatStyle) |
+|---|---|---|---|
+| hover chance | 0.52 | 0.52 | 0.52 |
+| dive-bomb chance | 0.36 | 0.36 | 0.36 |
+| ground-attack chance | 0.85 | **0** | **0** (no landing graph yet) |
+| hover time | 0.42 (9.5 s) | 0.42 | 0 (= Starfield's minimum 10 s, the same seconds; creature_race.hover_time) |
+| ground-attack time | 1.0 | 0 | 0 |
+| perch-attack chance / time | 0.5 / 0.5 | 0.5 / 0.5 | 0.5 / 0.5 (no perches exist) |
+| flying-attack chance | 0.75 | 0.75 | 0.75 |
+
+Read from Skyrim.esm / S2SCreatures.esm CSTY records. The chances pick between each setting's Min and Max (names
+fCombat<X>ChanceMin / Max: supported hypothesis, the readers were not traced).
+
+Game settings that bound them (Starfield.exe built-in defaults, read from the setting initialisers 2026-12-16;
+Starfield.esm overrides none of them; Skyrim.esm overrides three):
+
+| setting | Starfield (m, s) | Skyrim.esm |
+|---|---|---|
+| fCombatOrbitDistance | 64 m | 4000 units = 57 m |
+| fCombatOrbitTimeMin / Max | 3 / 12 s | |
+| fCombatHoverTimeMin / Max | 10 / 120 s | 5.5 s / (exe 15 s) |
+| fCombatHoverHeightMin / Max | 0 / 24 m | |
+| fCombatHoverLOSLostTimeLimit | 5 s | |
+| fCombatGroundAttackTimeMin / Max | 7.5 / 15 s | |
+| fCombatPerchAttackTimeMin / Max | 4 / 15 s | 4 s |
+| fCombatLandingSearchDistance / ZoneDistance | 96 / 96 m | |
+| fCombatDiveBombSlowDownDistance | 16 m | |
+| fCombatFlightMinimumRange | 24 m | |
+| fCombatFlyingAttackTargetDistanceThreshold | 4 m | |
+
+## Expected behaviour, item by item
+
+Status: **works** (seen in game), **untested**, **broken** (seen wrong), **missing** (nothing provides it).
+
+| # | Skyrim's dragon does | driven by | ours | status |
+|---|---|---|---|---|
+| 1 | Starts on the ground or a perch and **takes off** when it enters combat | engine take-off request -> graph TakeOff -> FlightTakeOff | spawns already flying; graph has no TakeOff state | missing |
+| 2 | **Circles** the target about 57 m out, 3-12 s at a time | engine orbit path, fCombatOrbit* | engine present | untested (seen: passes at 5 m, and 9 min held 500-740 m straight above the player, 2026-12-16) |
+| 3 | **Dive passes** at the target (36 % of attack choices) | engine dive path, CSFL dive bomb | engine present | partly seen: dives to the player's feet and pull-outs 5 m up (2026-12-15), the pull-out freezes |
+| 4 | **Hovers** near the target (52 %), about 10 s, turning to face it | engine hover request -> graph HoverStart / HoverStop -> FlightHovering | Hover state added 2026-12-15, idles HoverStart / HoverStop written | untested (no hover seen since the fix) |
+| 5 | **Breathes fire or frost** while hovering, and on fly-bys (75 % flying attack) | shout spell on the NPC, graph Shout_Hover* / flight shout states | breath clip and event work from the console (2026-12-14); no spell the AI uses in combat | missing in combat |
+| 6 | **Lands** in a clear spot near the target (85 %) and **fights on the ground** 7.5-15 s: bite, tail, wing, breath | engine landing request -> FlyStop* idles -> graph Land -> FlightLand / FlightLandEnd | style set to no landing; no Land / Ground states | missing |
+| 7 | **Takes off again** after the ground time | as 1 | as 1 | missing |
+| 8 | **Perches** on towers, word walls, rocks and attacks from there (50 %, 4-15 s) | perch furniture + FlyStopPerch* idles + graph Perch states | no perches converted | missing |
+| 9 | **Crash-lands when badly hurt**, fights on the ground, dies there (MTDeathIntro), soul absorb | FlyStopInjured / FlyStopCrash idles, graph Land injured / crash, dragonActorScript | none | missing |
+| 10 | **Grabs and kills** a victim in flight | Flight kill grab states + FlightActionGrab handlers | handlers absent from Starfield.exe | not possible without engine work |
+| 11 | Plays a hit reaction and carries on (**never freezes**) | graph flinch / stagger states | borrowed flyer branches; stand-in clips 2026-12-16 | broken (57 s freeze in combat at a pull-out point, 2026-12-16 07:29) |
+| 12 | Stays **near its fight**; if it loses the target, searches then returns to its spot | engine combat search | engine present | broken (out of range it climbs 40 m per step without limit, 2026-12-16) |
+
+## How each test is judged from now on
+
+A run reports, for each item it touches: what the list says should happen, what the logs show, and the verdict.
+A baseline run of a vanilla Starfield flyer (same spot, same logging) shows what Starfield's own AI does with its
+own graph, so a difference can be put on our conversion or on the dormant engine code.
+
+## Plan
+
+Stage B replaces the borrowed graph with Skyrim's DragonBehavior translated (src/fo4sf/behavior_to_agx.py): items
+1, 4, 6, 7, 9 and 11 depend on it. Then the breath spell (5), the full combat style csDragon (6), perches (8).
