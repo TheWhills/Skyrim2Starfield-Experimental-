@@ -1715,3 +1715,8 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   and the 20:26 one: at the freeze the controller's +0x320 bit 0x40000 and the actor's +0x4d8 bit 0x1 go off, at the
   release both come back on, while the animation update keeps running 117-120 / s; the graph sends no FlightCruising
   for the whole freeze. Next: send the events from SFSE (the graph holder's notify call) instead of PlayIdle.
+* **S2SFlightDiag v6 (built 2026-12-15, owner: "Yes"; not installed):** the freeze check moves into the diagnostic,
+  which sends graph events the way the console's sae does: the graph holder's NotifyAnimationGraphImpl (holder vtable
+  slot 1). Checked in the game's RTTI: Actor's base IAnimationGraphManagerHolder sits at +0x60 (base class 16, vtable
+  0x144cb8d18), as CommonLibSF's layout has it. A flyer whose position has not changed for 3 logging ticks (3 s) gets
+  AttackEnd, 5 s later FlyStartCruise; each logs whether the graph accepted it, and "moving again" logs the stage.

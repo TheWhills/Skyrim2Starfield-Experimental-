@@ -28,6 +28,7 @@
 // only with gravity, so a weightless dragon touching ground keeps floating. Three call counters show whether the actor's
 // move, the controller's update and its Floating step still run when it freezes at ground height.
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <cstring>
 #include <mutex>
@@ -239,6 +240,49 @@ void LogGround(std::uintptr_t a, std::uintptr_t cc) {
               Read<std::uint32_t>(a + 0x4b0));
 }
 
+// v6 freeze check (owner: "Yes", 2026-12-15): a flyer that has not moved for 3 logging ticks (3 s) gets the graph event
+// AttackEnd, 5 s later FlyStartCruise if still stuck, through the graph holder's notify call (what the console's sae
+// does; the holder is Actor+0x60, IAnimationGraphManagerHolder in the game's RTTI, checked). Logs what the graph
+// accepted and when the flyer moves again. Papyrus PlayIdle of a parentless IDLE was refused by the game.
+struct Stuck {
+    float x = 0, y = 0, z = 0;
+    int still = 0;
+    int stage = 0;
+};
+std::unordered_map<std::uint32_t, Stuck> g_stuck;
+
+void SendEvent(RE::Actor* a_actor, const char* a_name, int a_still) {
+    auto* holder = static_cast<RE::IAnimationGraphManagerHolder*>(a_actor);
+    const bool ok = holder->NotifyAnimationGraphImpl(RE::BSFixedString(a_name));
+    REX::INFO("  freeze check: {} s still, sent {} - graph accepted {}", a_still, a_name, ok ? 1 : 0);
+}
+
+void FreezeCheck(RE::Actor* a_actor, const RE::NiPoint3& a_pos) {
+    auto& s = g_stuck[a_actor->GetFormID()];
+    const bool moved = std::abs(a_pos.x - s.x) + std::abs(a_pos.y - s.y) + std::abs(a_pos.z - s.z) > 0.01f;
+    s.x = a_pos.x;
+    s.y = a_pos.y;
+    s.z = a_pos.z;
+    if (moved) {
+        if (s.stage > 0) REX::INFO("  freeze check: moving again after {} s still (stage {})", s.still, s.stage);
+        s.still = 0;
+        s.stage = 0;
+        return;
+    }
+    ++s.still;
+    if (s.still == 3) {
+        s.stage = 1;
+        REX::INFO("  freeze check: frozen at {:.2f} {:.2f} {:.2f}", a_pos.x, a_pos.y, a_pos.z);
+        SendEvent(a_actor, "AttackEnd", s.still);
+    } else if (s.still == 8 && s.stage == 1) {
+        s.stage = 2;
+        SendEvent(a_actor, "FlyStartCruise", s.still);
+    } else if (s.still == 13 && s.stage == 2) {
+        s.stage = 3;
+        REX::INFO("  freeze check: still stuck 5 s after FlyStartCruise");
+    }
+}
+
 void LogFlyers() {
     auto* pl = RE::ProcessLists::GetSingleton();
     if (!pl) return;
@@ -284,6 +328,7 @@ void LogFlyers() {
         LogLoad(actor->GetFormID(), a, cc);
         LogGround(a, cc);
         LogGate(a);
+        FreezeCheck(actor.get(), pos);
     }
     if (flyers == 0 && ++g_empty_logs <= 5) REX::INFO("{} high actors, none in a fly state", high.size());
     std::unordered_map<std::uintptr_t, FollowerSeen> seen;
