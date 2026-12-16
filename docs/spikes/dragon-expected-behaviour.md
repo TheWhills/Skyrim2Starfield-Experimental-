@@ -159,3 +159,8 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   are normal (vanilla has them); the offsets table (one set, Creature_Flying) holds all 148 CLIP_ tags. **Unresolved:**
   whether the parent's changed slot, our state machines, the new clips or the changed tables / plugin stop the set.
   Next split: put back only the pre-B1 parent graph (stale 2026-12-16_before_b1) with every other B1 file kept.
+- **Bisect 2 (15:45): the pre-B1 parent S2S_Dragon_Flying with every other B1 file kept (tables with 314 clips,
+  event list, plugin, the 57 graphs on disk): the dragon flies as before** (FlightCruising every second, climbs to
+  40 m, engages the player). **Verified: B1's tables, event list and plugin are fine; the bind pose comes from the
+  re-pointed Alive slot or what is behind it** (our state machines or the new CLIP_ clips). Next: the B1 parent with
+  a one-state machine playing the old, working Idle tag behind the slot.
