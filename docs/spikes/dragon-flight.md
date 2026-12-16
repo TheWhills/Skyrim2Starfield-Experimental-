@@ -1696,3 +1696,7 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   attack branch with no attack clip, the AI starting an attack as it turns back toward the player). Also at the freeze:
   the controller's +0x320 bit 0x40000 cleared (0x46240009 -> 0x46200009). The guard stays harmless (it changes nothing
   unless the gate fires) but is not the fix.
+* **Same run, after the freeze (owner: "Yes, send them" for prid / sae AttackEnd / sae FlyStartCruise):** by the time
+  the console was ready the dragon had freed itself (20:29:27, after 155 s, with a 230 m jump; the controller's +0x320
+  bit 0x40000 came back on at the release as it had gone off at the freeze). Watched 4 more minutes to send the events
+  at the next freeze; none came (it flew high, 800-1000 m). Nothing was sent.
