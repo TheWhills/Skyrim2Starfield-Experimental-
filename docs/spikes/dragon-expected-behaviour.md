@@ -126,3 +126,12 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   Speed 0..8, TurnDeltaSmoothed -90..90 both use 0..1 points); the translator wrote raw weights, which only matched for
   0..1 blends.
 - **In-game gate:** items 2 (cruise), 4 (hover), 11 (no freeze); item 1 (take-off) needs B2's landing first.
+
+### B1 in game (2026-12-16 14:43, creatures_auto15 installed; owner: "Yes")
+- Spawned 25 m from the player (FF018FCE): it stands on the ground in its bind pose (wings flat out, neck straight up)
+  and never moves: position the same for 2 minutes, fly state 0, not flying; the probe re-registers its animation
+  events every ~17 s. `startcombat player` put it in combat 2 for 11 s, then 0; nothing moved. **Verified: the
+  translated graph plays nothing** (the old copy's Alive chain played; only that input changed).
+- Not known yet why: the writer's state-machine graphs have never run in game (behavior_to_agx's "not yet tested").
+  Next: compare agx_write's output with vanilla state-machine graphs reached by a graph ref, and an in-game bisect with
+  one translated machine of one clip behind the same input.
