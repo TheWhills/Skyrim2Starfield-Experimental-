@@ -1729,3 +1729,8 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   animation update keeps running ~120 / s, the graph sends nothing, refuses events and produces no motion; the
   controller's +0x320 bit 0x40000 goes off. Supported hypothesis: the graph itself is not being stepped (agent P:
   AnimationManager::Update returns early when graph +0x280 or +0x2a8 is 0), though the actor's animation update calls it.
+* **S2SFlightDiag v7 (built 2026-12-15, owner: "Yes"; not installed):** a "graph" line per flyer each second: how
+  often AnimationManager::Update (0x14221f6e0, vtable slot 0x144d4e6b0) ran for the actor's active graph (process data
+  +0x250 -> +0x40[+0x78]), how often the actor's transform-delta sink (0x1412b0170, slot 0x144cb9f60, keyed this -
+  0x38) got a motion event, and the fields the graph update returns early on (agent P's decompile r4.txt lines
+  293-303: +0x280 / +0x2a8 null; 0 <= +0x2dc, +0x2e0 < +0x2dc, +0x2e8 == +0x2f8), plus +0x2e4, +0x270, +0x3bc.

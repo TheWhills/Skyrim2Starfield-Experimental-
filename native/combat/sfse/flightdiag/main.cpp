@@ -93,6 +93,9 @@ Counter g_proxy{ "controller update", 0x144d66060, 0x1423beb70 }; // (controller
 Counter g_move{ "actor move", 0x144cb98e8, 0x1418eae50 };         // (actor, ...)
 // v5 (agent P, checked by Claude): the move only runs from the actor's animation update, Actor slot 228
 Counter g_anim{ "animation update", 0x144cb9968, 0x1418f1920 };   // (actor, ...)
+// v7: the graph's own step and its motion output (agent P; both slots checked by Claude in the exe)
+Counter g_graph{ "graph update", 0x144d4e6b0, 0x14221f6e0 };      // AnimationManager::Update (graph, ...)
+Counter g_delta{ "transform delta", 0x144cb9f60, 0x1412b0170 };   // Actor's BSTransformDeltaEvent sink (actor+0x38)
 
 void Count(Counter& c, std::uintptr_t key) {
     std::lock_guard l{ c.lock };
@@ -111,6 +114,16 @@ std::uintptr_t ProxyHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, s
 std::uintptr_t AnimHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
     const auto r = g_anim.orig(a, b, c, d);
     Count(g_anim, a);
+    return r;
+}
+std::uintptr_t GraphHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const auto r = g_graph.orig(a, b, c, d);
+    Count(g_graph, a);
+    return r;
+}
+std::uintptr_t DeltaHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const auto r = g_delta.orig(a, b, c, d);
+    Count(g_delta, a - 0x38);
     return r;
 }
 std::uintptr_t MoveHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
@@ -206,7 +219,36 @@ void LogLoad(std::uint32_t a_id, std::uintptr_t a, std::uintptr_t a_cc) {
     was = now;
 }
 
-std::unordered_map<std::uintptr_t, std::uint32_t> g_float_now, g_proxy_now, g_move_now, g_anim_now;
+std::unordered_map<std::uintptr_t, std::uint32_t> g_float_now, g_proxy_now, g_move_now, g_anim_now, g_graph_now,
+    g_delta_now;
+
+// v7: the active graph of the actor's graph manager (process data +0x250; +0x40 the graphs, +0x30 their count, +0x78
+// the active index) and the fields AnimationManager::Update FUN_14221f6e0 returns early on (agent P r4: +0x280 / +0x2a8
+// null; 0 <= +0x2dc, +0x2e0 < +0x2dc and +0x2e8 == +0x2f8), with its own call count and the transform-delta count.
+void LogGraph(std::uintptr_t a) {
+    auto n = [](const std::unordered_map<std::uintptr_t, std::uint32_t>& m, std::uintptr_t k) {
+        const auto it = m.find(k);
+        return it == m.end() ? 0u : it->second;
+    };
+    std::uintptr_t g = 0;
+    if (const auto proc = Read<std::uintptr_t>(a + 0x228))
+        if (const auto data = Read<std::uintptr_t>(proc + 0x8))
+            if (const auto gm = Read<std::uintptr_t>(data + 0x250)) {
+                const auto count = Read<std::int32_t>(gm + 0x30);
+                const auto active = Read<std::int32_t>(gm + 0x78);
+                if (active >= 0 && active < count)
+                    if (const auto arr = Read<std::uintptr_t>(gm + 0x40)) g = Read<std::uintptr_t>(arr + 8 * active);
+            }
+    if (!g) {
+        REX::INFO("  graph: none found");
+        return;
+    }
+    REX::INFO("  graph {:X}: steps {} deltas {} | 280 {:X} 2a8 {:X} | 2dc {:.3f} 2e0 {:.3f} 2e4 {:.3f} 2e8 {} 2f8 {} | "
+              "270 {} 3bc {}",
+              g, n(g_graph_now, g), n(g_delta_now, a), Read<std::uintptr_t>(g + 0x280), Read<std::uintptr_t>(g + 0x2a8),
+              Read<float>(g + 0x2dc), Read<float>(g + 0x2e0), Read<float>(g + 0x2e4), Read<std::int32_t>(g + 0x2e8),
+              Read<std::int32_t>(g + 0x2f8), Read<std::int32_t>(g + 0x270), Read<std::uint8_t>(g + 0x3bc));
+}
 
 // v5: the minimal-update gate FUN_141a850a0 checks (agent P): actor+0x378 bit 21 set = no animation update this frame,
 // written from bMinimalUpdateOnFullOcclusion:AI (byte 0x145f44530) && actor+0x4d8 bit 0x4 (fully occluded; 0x1 3D not
@@ -293,11 +335,15 @@ void LogFlyers() {
         HookSlot(g_proxy, ProxyHook);
         HookSlot(g_move, MoveHook);
         HookSlot(g_anim, AnimHook);
+        HookSlot(g_graph, GraphHook);
+        HookSlot(g_delta, DeltaHook);
     }
     g_float_now = Take(g_float);
     g_proxy_now = Take(g_proxy);
     g_move_now = Take(g_move);
     g_anim_now = Take(g_anim);
+    g_graph_now = Take(g_graph);
+    g_delta_now = Take(g_delta);
     int flyers = 0;
     const auto& high = *reinterpret_cast<const RE::BSTArray<RE::BSPointerHandle<RE::Actor>>*>(
         reinterpret_cast<std::uintptr_t>(pl) + kHighActors);
@@ -328,6 +374,7 @@ void LogFlyers() {
         LogLoad(actor->GetFormID(), a, cc);
         LogGround(a, cc);
         LogGate(a);
+        LogGraph(a);
         FreezeCheck(actor.get(), pos);
     }
     if (flyers == 0 && ++g_empty_logs <= 5) REX::INFO("{} high actors, none in a fly state", high.size());
