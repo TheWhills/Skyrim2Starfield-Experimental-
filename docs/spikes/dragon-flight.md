@@ -1708,3 +1708,10 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   the result, 5 s later FlyStartCruise if still stuck, and logs "moving again" with the stage when it moves. The old
   path-to-player request at 6 s is removed. The probe's RACE and NPC_ overrides are identical to the installed probe's.
   Untested: whether PlayIdle of a parentless IDLE reaches the graph.
+* **In game with the probe's freeze check (2026-12-15 20:52, owner: "Yes"; no input after the spawn):** one freeze,
+  20:53:17 - 20:54:16 (about 59 s, freed by itself with a 230 m jump, then out of combat). The check fired 3 s in, but
+  **PlayIdle returned false for both idles** (AttackEnd, FlyStartCruise): the game refused the parentless IDLEs, so
+  nothing reached the graph and the stuck-attack test is still open. Seen again in the diagnostic, both at this freeze
+  and the 20:26 one: at the freeze the controller's +0x320 bit 0x40000 and the actor's +0x4d8 bit 0x1 go off, at the
+  release both come back on, while the animation update keeps running 117-120 / s; the graph sends no FlightCruising
+  for the whole freeze. Next: send the events from SFSE (the graph holder's notify call) instead of PlayIdle.
