@@ -1786,3 +1786,12 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   console's sae reports per event whether the graph took it. **Supported: the freeze is not a dodge** - in the dodge
   branch the DodgesAndEvades switch listens for ActionEnd. The diagnostic's own sends (always "0") were not a reliable
   signal.
+* **Freeze cause found (verified, console test 2026-12-15 22:58, owner: "Yes"):** dragon frozen at a pull-out point
+  22:58:08; `sae StaggerEnd` and `sae CriticalHitEnd`: "not processed by the graph", still frozen; **`sae FlinchEnd`:
+  processed, and the dragon moved within the same second** (deltas 0 -> 113). **Correction:** my previous entry said
+  AttackEnd was processed - wrong; the console's "not processed" message for it had not printed yet when I took the
+  screenshot (it shows in the next one). So the dragon freezes in the **flinch** branch: FlinchBlend (Enable FlinchStart,
+  Disable FlinchEnd) hands the body to Creature_Flinches, whose impact selector picks a Flinch_* clip by body part and
+  direction; the dragon has no Flinch_* clip, so nothing plays and FlinchEnd (sent only on reaching the end state after
+  the clip) never comes. My offline tag scan missed this because it did not read NT_ANIMATION_IMPACT_SELECTOR tables.
+  Still unknown: what sends FlinchStart at the pull-out points (the player in god mode does not attack).
