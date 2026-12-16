@@ -1640,3 +1640,17 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   body (about 5 m from centre to belly) into the ground and it sticks; the jumps look like the engine's stuck-actor
   recovery. The stuck-attack idea (AttackEnd never sent) is less likely and was not tested (the dragon was flying again
   when checked).
+* **Ground contact (agent O, 2026-12-15; scratch agentO q1-q11 / r1-r11):** the controller's +0x320 bit 0x100 is
+  "supported" (set from the support query each frame), +0x170 the ground normal; the Floating step 0x1423f1d90 commits
+  OnGround only when **both** 0x100 and 0x8000 ("has gravity") are set (**checked by Claude**: its first bytes are
+  `mov ecx,[rdx+0x320] ... and eax,0x8100; cmp eax,0x8100; jne`). A weightless flyer (0x8000 clear, the engine asks for
+  Floating every frame) touching ground therefore keeps floating and keeps writing its output velocity - so ground
+  contact alone should not stop the step (supported). What does stop it: +0x320 bit 0x20000 "keyframed" (set by the
+  graph's DisableCollision event), a no-collision byte +0x4b4, the actor move FUN_1418eae50 (Actor vtable slot 212,
+  **checked**) not running. No stuck-actor recovery exists in the code (unresolved what moved the dragon 150 / 330 m;
+  candidate: the detached flight controller, which jumps a flyer along its path after 2 + 4 s). Unresolved: what stops
+  the graph.
+* **S2SFlightDiag v4 (built, not installed):** a "ground:" line per flyer each second: calls this second of the actor's
+  move, the controller update and the Floating step (vtable counters, hooked on the first logging tick, after
+  S2SFlight's load check of the Floating slot; the three slots **checked** in the exe), the controller's vtable and
+  +0x320 flags (supported / gravity / keyframed), +0x324, ground normal, +0x4b4 / +0x4b5, actor +0x37c and +0x4b0.

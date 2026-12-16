@@ -22,6 +22,11 @@
 // (+0x30 graphs, +0x78 active graph), controller +0x10 its physics world (null / changed = out of the world), +0x440
 // its owner. The dragon froze for good right after an OnLoad at 59 m (2026-12-15 18:26): this line shows which of
 // these changed when it did.
+// Ground contact (agent O, 2026-12-15; checked by Claude against Starfield.exe: the three vtable slots below hold the
+// named functions, and the Floating step begins `and eax, 0x8100 / cmp eax, 0x8100 / jne`): controller +0x320 bit 0x100
+// supported, 0x8000 gravity, 0x20000 keyframed (no step); +0x170 the ground normal; the Floating step commits OnGround
+// only with gravity, so a weightless dragon touching ground keeps floating. Three call counters show whether the actor's
+// move, the controller's update and its Floating step still run when it freezes at ground height.
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -71,6 +76,58 @@ T Read(std::uintptr_t a_addr) {
     T v{};
     std::memcpy(&v, reinterpret_cast<const void*>(a_addr), sizeof(T));
     return v;
+}
+
+// pass-through hooks: call the original first, then count by the first argument
+using Pass_t = std::uintptr_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+struct Counter {
+    const char* name;
+    std::uintptr_t slot, want;
+    Pass_t* orig = nullptr;
+    std::mutex lock;
+    std::unordered_map<std::uintptr_t, std::uint32_t> calls;
+};
+Counter g_float{ "floating step", 0x144d69840, 0x1423f1d90 };    // (state, controller)
+Counter g_proxy{ "controller update", 0x144d66060, 0x1423beb70 }; // (controller, ...)
+Counter g_move{ "actor move", 0x144cb98e8, 0x1418eae50 };         // (actor, ...)
+
+void Count(Counter& c, std::uintptr_t key) {
+    std::lock_guard l{ c.lock };
+    ++c.calls[key];
+}
+std::uintptr_t FloatHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const auto r = g_float.orig(a, b, c, d);
+    Count(g_float, b);
+    return r;
+}
+std::uintptr_t ProxyHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const auto r = g_proxy.orig(a, b, c, d);
+    Count(g_proxy, a);
+    return r;
+}
+std::uintptr_t MoveHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const auto r = g_move.orig(a, b, c, d);
+    Count(g_move, a);
+    return r;
+}
+bool HookSlot(Counter& c, Pass_t* fn) {
+    const auto slot = REL::Offset(c.slot - kImageBase).address();
+    const auto have = Read<std::uintptr_t>(slot);
+    const auto want = REL::Offset(c.want - kImageBase).address();
+    if (have != want) {
+        REX::ERROR("{}: slot holds {:X}, not {:X}; not counted", c.name, have, want);
+        return false;
+    }
+    REL::Relocation<std::uintptr_t> at{ REL::Offset(c.slot - kImageBase) };
+    c.orig = reinterpret_cast<Pass_t*>(at.write_vfunc(0, fn));
+    REX::INFO("{} counted at {:X}", c.name, slot);
+    return true;
+}
+std::unordered_map<std::uintptr_t, std::uint32_t> Take(Counter& c) {
+    std::unordered_map<std::uintptr_t, std::uint32_t> out;
+    std::lock_guard l{ c.lock };
+    out.swap(c.calls);
+    return out;
 }
 
 void FollowerUpdate(std::uintptr_t a_this, std::uintptr_t a_out) {
@@ -141,9 +198,37 @@ void LogLoad(std::uint32_t a_id, std::uintptr_t a, std::uintptr_t a_cc) {
     was = now;
 }
 
+std::unordered_map<std::uintptr_t, std::uint32_t> g_float_now, g_proxy_now, g_move_now;
+
+void LogGround(std::uintptr_t a, std::uintptr_t cc) {
+    auto n = [](const std::unordered_map<std::uintptr_t, std::uint32_t>& m, std::uintptr_t k) {
+        const auto it = m.find(k);
+        return it == m.end() ? 0u : it->second;
+    };
+    if (!cc) return;
+    const auto flags = Read<std::uint32_t>(cc + 0x320);
+    REX::INFO("  ground: calls move {} update {} floating {} | cc vtable {:X} flags {:X} supported {} gravity {} "
+              "keyframed {} req {:X} | normal {:.2f} {:.2f} {:.2f} | 4b4 {} 4b5 {} | actor 37c {:X} 4b0 {:X}",
+              n(g_move_now, a), n(g_proxy_now, cc), n(g_float_now, cc), Read<std::uintptr_t>(cc), flags,
+              (flags >> 8) & 1, (flags >> 15) & 1, (flags >> 17) & 1, Read<std::uint32_t>(cc + 0x324),
+              Read<float>(cc + 0x170), Read<float>(cc + 0x174), Read<float>(cc + 0x178),
+              Read<std::uint8_t>(cc + 0x4b4), Read<std::uint8_t>(cc + 0x4b5), Read<std::uint32_t>(a + 0x37c),
+              Read<std::uint32_t>(a + 0x4b0));
+}
+
 void LogFlyers() {
     auto* pl = RE::ProcessLists::GetSingleton();
     if (!pl) return;
+    static bool counters = false;
+    if (!counters) {   // after every plugin's load checks: S2SFlight checks the Floating slot at kPostDataLoad
+        counters = true;
+        HookSlot(g_float, FloatHook);
+        HookSlot(g_proxy, ProxyHook);
+        HookSlot(g_move, MoveHook);
+    }
+    g_float_now = Take(g_float);
+    g_proxy_now = Take(g_proxy);
+    g_move_now = Take(g_move);
     int flyers = 0;
     const auto& high = *reinterpret_cast<const RE::BSTArray<RE::BSPointerHandle<RE::Actor>>*>(
         reinterpret_cast<std::uintptr_t>(pl) + kHighActors);
@@ -172,6 +257,7 @@ void LogFlyers() {
         else
             REX::INFO("  no character controller");
         LogLoad(actor->GetFormID(), a, cc);
+        LogGround(a, cc);
     }
     if (flyers == 0 && ++g_empty_logs <= 5) REX::INFO("{} high actors, none in a fly state", high.size());
     std::unordered_map<std::uintptr_t, FollowerSeen> seen;
@@ -199,6 +285,7 @@ bool InstallHook() {
     }
     g_update = reinterpret_cast<Update_t*>(vtbl.write_vfunc(kUpdateSlot, FollowerUpdate));
     REX::INFO("flight path follower update hooked at {:X}", vtbl.address() + sizeof(void*) * kUpdateSlot);
+
     return true;
 }
 
