@@ -398,6 +398,72 @@ def replace_node(data: bytes, index: int, new: str) -> bytes:
     return (text[:s] + new + text[e:]).encode("utf-8")
 
 
+def _own_parts(block: str):
+    """(head, nested, tail) of a top-level node block: its embedded graph (from its <graph> line to the matching
+    </graph> line) apart from the node's own lines, whose links name this graph's nodes."""
+    lines = block.splitlines(keepends=True)
+    opens = [i for i, l in enumerate(lines) if l.strip() == "<graph>"]
+    if not opens:
+        return block, "", ""
+    closes = [i for i, l in enumerate(lines) if l.strip() == "</graph>"]
+    a, b = opens[0], closes[-1] + 1
+    return "".join(lines[:a]), "".join(lines[a:b]), "".join(lines[b:])
+
+
+_LINK = re.compile(r"<node>(\d+)</node>( <output>)")
+
+
+def links_from(block: str):
+    """0-based indices of the sibling nodes a top-level node block's inputs link to (its embedded graph's skipped)."""
+    head, _nested, tail = _own_parts(block)
+    return [int(m.group(1)) - 1 for m in _LINK.finditer(head + tail)]
+
+
+def sinks(data: bytes):
+    """0-based indices of the top-level nodes no sibling links to. A shipped blend tree has exactly one: its output
+    (Creature_Flying: node 24, its Rig Switch)."""
+    text = data.decode("utf-8")
+    blocks = [text[s:e] for s, e in top_nodes(text)]
+    used = {j for b in blocks for j in links_from(b)}
+    return [i for i in range(len(blocks)) if i not in used]
+
+
+def keep_reachable(data: bytes, output: int) -> Tuple[bytes, list]:
+    """The graph with only the top-level nodes `output` reaches through its inputs, links renumbered; and the dropped
+    indices. replace_node leaves the replaced node's inputs unlinked; the game then plays nothing for the whole graph
+    (B1 bisect 2026-12-16: S2S_Dragon_Flying with EquipMerge swapped for a graph ref kept three nodes no one links to
+    and stood in its bind pose with any graph, even Starfield's own Test_Fins, behind the ref)."""
+    text = data.decode("utf-8")
+    spans = top_nodes(text)
+    blocks = [text[s:e] for s, e in spans]
+    for (_s0, e0), (s1, _e1) in zip(spans, spans[1:]):
+        if text[e0:s1].strip():
+            raise ValueError("text between top-level nodes")
+    seen, todo = set(), [output]
+    while todo:
+        i = todo.pop()
+        if i in seen:
+            continue
+        if not 0 <= i < len(blocks):
+            raise ValueError(f"link to node {i + 1} outside the graph")
+        seen.add(i)
+        todo += links_from(blocks[i])
+    keep = sorted(seen)
+    new_index = {old: k for k, old in enumerate(keep)}
+
+    def relink(part):
+        return _LINK.sub(lambda m: f"<node>{new_index[int(m.group(1)) - 1] + 1}</node>{m.group(2)}", part)
+
+    out = []
+    for i in keep:
+        head, nested, tail = _own_parts(blocks[i])
+        out.append(relink(head) + nested + relink(tail))
+    gaps = [text[e0:s1] for (_s0, e0), (s1, _e1) in zip(spans, spans[1:])]
+    body = (gaps[0] if gaps else "").join(out)
+    dropped = [i for i in range(len(blocks)) if i not in seen]
+    return (text[:spans[0][0]] + body + text[spans[-1][1]:]).encode("utf-8"), dropped
+
+
 def self_named(data: bytes, new_stem: str) -> bytes:
     """The graph with its <Name> header naming new_stem's file. A new-named graph whose header still names the vanilla
     file froze in game; with its own name it loaded (dragon-flight spike, header test, 2026-12-09, verified)."""

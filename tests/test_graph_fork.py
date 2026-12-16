@@ -197,6 +197,32 @@ class RigBranchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no top-level NT_RIG_SWITCH"):
             G.add_rig_input(GRAPHS["Critter_Root"], RIG, "X", "g")
 
+    def test_keep_reachable_drops_what_nothing_links_to(self):
+        def node(name, links=()):
+            ins = "".join(f"\t<input> <name>i{k}</name> <id>{k}</id> <idx>{k}</idx>\n\n\t\t<link>\n"
+                          f"\t\t\t<node>{j}</node> <output>0</output> <hidden>False</hidden>\n\t\t</link>\n </input>\n"
+                          for k, j in enumerate(links))
+            return f"<node>\n\t<node_type>NT_X</node_type>\n\t<name>{name}</name>\n{ins}</node>\n"
+        nested = ("<node>\n\t<node_type>NT_STATE_MACHINE_EMBEDDED</node_type>\n\t<name>sm</name>\n<graph>\n"
+                  "<node>\n\t<node_type>NT_A</node_type>\n\t<input> <name></name>\n\t\t<link>\n"
+                  "\t\t\t<node>7</node> <output>0</output> <hidden>False</hidden>\n\t\t</link>\n </input>\n</node>\n"
+                  "</graph>\n</node>\n")
+        # 1: switch -> 2 (ref) and 4 (sm); 3: orphan feeding nothing; 5: output -> 1
+        text = "<root>\n<Link_Style>0</Link_Style>\n" + node("switch", [2, 4]) + node("ref") + node("orphan", [2]) + \
+            nested + node("out", [1]) + "</root>\n"
+        data = text.encode()
+        self.assertEqual(G.sinks(data), [2, 4])
+        kept, dropped = G.keep_reachable(data, 4)
+        self.assertEqual(dropped, [2])
+        self.assertEqual(G.sinks(kept), [3])
+        t = kept.decode()
+        names = [re.search(r"<name>(\w+)</name>", t[a:b]).group(1) for a, b in G.top_nodes(t)]
+        self.assertEqual(names, ["switch", "ref", "sm", "out"])
+        blocks = [t[a:b] for a, b in G.top_nodes(t)]
+        self.assertEqual(G.links_from(blocks[0]), [1, 2])      # 4 -> 3 after the drop
+        self.assertEqual(G.links_from(blocks[3]), [0])
+        self.assertIn("<node>7</node>", blocks[2])                      # the embedded graph's own links untouched
+
     def test_input_source_and_replace_node(self):
         # the rig switch's default input links node 1 (1-based), the FlyerA one node 2
         self.assertEqual(G.input_source(FLYING, 3, ""), 0)

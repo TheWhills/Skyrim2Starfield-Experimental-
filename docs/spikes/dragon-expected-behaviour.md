@@ -176,3 +176,10 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   machine is vanilla (MeleeAttackSwitch's Melee input -> Creature_Melee in this very graph). Differences left: our
   targets are new, loose, state-machine graphs one level down; S2S_Dragon_Flying is a new loose blend tree. Next
   split: the slot pointing at the archive's own Test_Fins by name (no loose file).
+- **Bisect 5 (16:29): the slot pointing at the archive's own Test_Fins by name: still the bind pose.** So nothing
+  plays from that slot whatever is behind it. **Cause found offline (supported hypothesis, not yet run):** shipped
+  Creature_Flying has exactly one node no other node links to (node 25, its Rig Switch: the output); B1's copy had
+  three (the old EquipMerge's inputs, node 2 Creature_EquipUnequip and node 14 CrippleSwitch, were left unlinked by
+  the swap). Fix: graph_fork.keep_reachable drops every node the output does not reach and renumbers the links;
+  creature_build runs it after the swap (refuses a copy without exactly one output) and reports the dropped nodes.
+  Rebuilt dragon (creatures_auto18): S2S_Dragon_Flying keeps 10 nodes, one output.

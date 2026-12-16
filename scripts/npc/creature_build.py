@@ -921,8 +921,13 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: di
         node, name = spec["skyrim_graph"].get("replace", [0, "Alive"])
         src = graph_fork.input_source(data, node, name)
         nl = "\r\n" if b"\r\n" in data else "\n"
+        out_nodes = graph_fork.sinks(data)          # a shipped blend tree has one node no other links to: its output
+        if len(out_nodes) != 1:
+            raise ValueError(f"{child}: {len(out_nodes)} output nodes in the copied graph")
         data = graph_fork.replace_node(data, src, graph_fork.graph_ref_node(
             sg["main"], str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{child}/{sg['main']}")), nl))
+        # the replaced node's old inputs are linked to by nothing now; left in, the game plays nothing for the graph
+        data, dropped = graph_fork.keep_reachable(data, out_nodes[0])
         put(graph_fork.GRAPH_DIR + graph.lower() + ".agx", parent)
         put(graph_fork.GRAPH_DIR + child.lower() + ".agx", data)
         for name_, model in sg["graphs"].items():
@@ -934,6 +939,7 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: di
                                "events": {"skyrim_graph": sent}, "trees": [t.edid for t in trees or []]}
         rep["graphs"] = {"mode": "rig", "graph": graph, "rig_input": rig_name, "graph_ref_node": ref_index,
                          "copy": child, "skyrim_graph": sg["main"], "replaced_node": src + 1,
+                         "dropped_nodes": [i + 1 for i in dropped],
                          "graph_files": len(sg["graphs"])}
         return
     events = None
