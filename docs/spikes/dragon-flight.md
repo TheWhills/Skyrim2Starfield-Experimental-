@@ -1665,3 +1665,15 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   came the moment the dragon reached one and the AI switched to the next path (here at 19:46:11, toward the player's
   feet). The "registered" probe lines every ~16 s are the probe's own re-registration, not reloads. Unresolved: what
   stops calling the actor's move and graph update for this actor (the caller of slot 212 decides it).
+* **What stops the update (agent P, 2026-12-15; scratch agentP q1-q25 / r1-r25):** the actor's move (slot 212) has one
+  caller, the actor's transform-delta event sink (Actor+0x38, vtable 0x144cb9f58 slot 1 = 0x1412b0170), fed by
+  AnimationManager::Update (0x14221f6e0, vtable 0x144d4e678 slot 7) from the graph update, which Actor::UpdateAnimation
+  (0x1418f1920, Actor vtable slot 228) runs. So the move and the Floating step only run downstream of the animation
+  update: no graph update, no move, no clip events - matching the v4 log. The per-actor job FUN_141a850a0 skips
+  UpdateAnimation when actor+0x378 bit 21 is set, which it writes every frame through FUN_14195acd0(actor,
+  `bMinimalUpdateOnFullOcclusion:AI` && actor+0x4d8 bit 0x4 "fully occluded"). **Checked by Claude in Starfield.exe:**
+  the call site bytes at 0x141a85408 (`cmp byte [0x145f44530],dil; ... call 0x14195acd0`), the setting's name, the
+  target's first bytes and the three vtable slots. Supported hypothesis: the dragon's pull-out point lies inside an
+  occlusion / room volume the player's list holds, so it is put on minimal update and can never fly out. Not in the
+  owner's inis (default on). Unresolved: whether this is the gate that fires (the v4 "skip" field read +0x37c, the
+  wrong dword), and the 66-96 s jump.
