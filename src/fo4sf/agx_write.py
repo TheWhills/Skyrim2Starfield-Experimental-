@@ -183,18 +183,60 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
                     ("Tag Alteration", 2, ta, TAG_ALTERATIONS.index(ta))]
             lines += _sheet(rows, {"Name": n.get("name", ""), "Variable Name": n.get("variable", "")}, ind + "\t")
         lines.append(f"{ind}</node>")
+    # graph-level sheets, one tab in from the nodes, as the shipped files have them (verified 2026-12-16 on
+    # Creature_Staggers / Creature_Melee / GunActions / Furniture / Creature_Flying, top-level and nested): a blend
+    # tree has its Blend Tree Name sheet and a Swap Graph Events sheet; a state machine its Property / Value sheet, a
+    # State Name / Node ID table naming every state (node order; Node ID = its user_id), and Enter Events, Exit Events
+    # and Swap Graph Events sheets (empty here). Graphs written without the last four played nothing in game (the
+    # dragon's translated BHR_Default stood in its bind pose, 2026-12-16).
+    gi = ind + "\t"
     if g.get("type") == "blendtree":
-        lines += _sheet(BLENDTREE_GRAPH_ROWS, {}, ind)
+        lines += _sheet(BLENDTREE_GRAPH_ROWS, {"Blend Tree Name": g.get("tree_name", "")}, gi)
+        lines += _table(["Swap Graph Events", "Blend Time"], [2, 1], [], gi)
         return lines
     sv = g.get("start_variable", "")
     method = g.get("start_method") or ("Variable" if sv else "Default")
     rows = [r if r[0] != "Start Selection Method" else (r[0], r[1], method, START_METHODS.index(method))
             for r in GRAPH_ROWS]
-    lines += _sheet(rows, {"Start Selection Variable": sv}, ind)
+    lines += _sheet(rows, {"Start Selection Variable": sv}, gi)
+    lines += _table(["State Name", "Node ID"], [2, 0], [[state_name(n), str(i)] for i, n in enumerate(nodes)], gi)
+    lines += _table(["Non Instanced", "Enter Events", "Payload"], [3, 2, 2], [], gi)
+    lines += _table(["Non Instanced", "Exit Events", "Payload"], [3, 2, 2], [], gi)
+    lines += _table(["Swap Graph Events", "Blend Time"], [2, 1], [], gi)
     return lines
+
+
+def state_name(n: Dict) -> str:
+    """A state's name in its machine's State Name table: an animation node's tag (None without one, as the shipped
+    files write it), else the node's own name (a graph ref: the graph it names)."""
+    kind = n["kind"]
+    if kind in ("anim", "empty"):
+        return n.get("tag") or "None"
+    if kind == "ref":
+        return n.get("graph_ref") or NODE_NAMES[kind]
+    return n.get("name") or NODE_NAMES[kind]
+
+
+def _table(headers: List[str], types: List[int], rows: List[List[str]], ind: str) -> List[str]:
+    """A sheet whose first column is unnamed (string) and the rest headers / types, one row per entry."""
+    out = [f"{ind}<property_sheet>", f"{ind}\t<num_columns>{len(headers) + 1}</num_columns>",
+           f"{ind}\t<column> <header></header> <types>2</types> </column>"]
+    out += [f"{ind}\t<column> <header>{_esc(h)}</header> <types>{t}</types> </column>" for h, t in zip(headers, types)]
+    for row in rows:
+        out.append(f"{ind}\t<row>")
+        out.append(f"{ind}\t\t<prop> <type>2</type> <value></value> </prop>")
+        out += [f"{ind}\t\t<prop> <type>{t}</type> <value>{_esc(v)}</value> </prop>" for v, t in zip(row, types)]
+        out.append(f"{ind}\t</row>")
+    out.append(f"{ind}</property_sheet>")
+    return out
 
 
 def write(g: Dict) -> bytes:
     ids = _Ids(g.get("name", "graph"))
-    lines = ["<root>", f"<Name>{_esc(g['name'])}</Name>"] + _graph_body(g, ids, "") + ["</root>", ""]
+    head = ["<root>", f"<Name>{_esc(g['name'])}</Name>"]
+    if g.get("category"):
+        head.append(f"<Category>{_esc(g['category'])}</Category>")
+    if g.get("type") == "blendtree" and "tree_name" not in g:   # a blend tree file names itself (Creature_Flying)
+        g = dict(g, tree_name=g["name"].replace("/", "\\").rsplit("\\", 1)[-1].rsplit(".", 1)[0])
+    lines = head + _graph_body(g, ids, "") + ["</root>", ""]
     return "\r\n".join(lines).encode("ascii", "replace")

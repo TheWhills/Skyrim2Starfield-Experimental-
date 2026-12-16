@@ -107,7 +107,16 @@ class BehaviorToAgxTests(unittest.TestCase):
         self.assertEqual(b.findtext("default_state"), "True")
         self.assertIsNone(a.find("flags"))                                   # vanilla omits empty flags
         self.assertEqual(b.find("flags").findtext("flag"), "Animation Driven")
-        sheet = root.findall("property_sheet")[-1]
+        sheets = root.findall("property_sheet")             # the graph's own five, after its nodes
+        self.assertEqual([[c.findtext("header") for c in sh.findall("column")] for sh in sheets],
+                         [["Property", "Value"], ["", "State Name", "Node ID"],
+                          ["", "Non Instanced", "Enter Events", "Payload"],
+                          ["", "Non Instanced", "Exit Events", "Payload"], ["", "Swap Graph Events", "Blend Time"]])
+        self.assertEqual([[p.findtext("value") for p in r.findall("prop")] for r in sheets[1].findall("row")],
+                         [["", n.findtext("property_sheet/row/prop[2]/value") or "", str(i)]
+                          for i, n in enumerate(root.findall("node"))])
+        self.assertIn("</node>\r\n\t<property_sheet>", out)       # one tab in, as the shipped files
+        sheet = sheets[0]
         rows = {r.findall("prop")[0].findtext("value"): r.findall("prop")[1] for r in sheet.findall("row")}
         self.assertEqual((rows["Start Selection Method"].findtext("value"),
                           rows["Start Selection Method"].findtext("listindex")), ("Sync", "1"))
@@ -189,6 +198,18 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         self.assertIn(b"<value>VerticalDirection</value>", out)
         self.assertNotIn(b"FlightPitchBlend", out)
 
+
+    def test_blend_tree_file_sheets_and_category(self):
+        g = {"name": "Data\\Meshes\\AnimTextData\\Tables\\Graphs\\D_Shared.agx", "type": "blendtree",
+             "category": "Creatures", "nodes": [{"kind": "anim", "tag": "Out"}], "links": []}
+        out = agx_write.write(g).decode()
+        self.assertTrue(out.startswith("<root>\r\n<Name>Data\\Meshes\\AnimTextData\\Tables\\Graphs\\D_Shared.agx</Name>"
+                                       "\r\n<Category>Creatures</Category>\r\n<Link_Style>1</Link_Style>"))
+        sheets = ET.fromstring(out).findall("property_sheet")
+        self.assertEqual([[c.findtext("header") for c in sh.findall("column")] for sh in sheets],
+                         [["Property", "Value"], ["", "Swap Graph Events", "Blend Time"]])
+        self.assertEqual(sheets[0].find("row").findall("prop")[1].findtext("value"), "D_Shared")
+        self.assertNotIn("<Category>", agx_write.write(dict(g, category=None)).decode())
 
 if __name__ == "__main__":
     unittest.main()

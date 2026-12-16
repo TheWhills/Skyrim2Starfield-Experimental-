@@ -873,6 +873,7 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     renamed = Counter()
     for model in graphs.values():
         renamed.update(T.retarget(model, spec.get("variables") or {}))
+        model["category"] = "Creatures"                 # as Creature_Flying / Creature_Melee's headers
     gens = {n.get("name"): n for n in b["nodes"].values() if n["class"] == "hkbClipGenerator"}
     skip = [x.lower().replace("/", "\\") for x in spec.get("skip", [])]
     suffixes = [x for x in p.skyrim.get("suffixes", "").split(",") if x]
