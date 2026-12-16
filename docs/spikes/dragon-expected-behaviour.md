@@ -164,3 +164,8 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   40 m, engages the player). **Verified: B1's tables, event list and plugin are fine; the bind pose comes from the
   re-pointed Alive slot or what is behind it** (our state machines or the new CLIP_ clips). Next: the B1 parent with
   a one-state machine playing the old, working Idle tag behind the slot.
+- **Bisect 3 (15:57): the B1 parent with a one-state machine from our writer playing the old, working Idle tag:
+  still the bind pose.** So the new CLIP_ clips are not the cause; left: the re-pointed slot or our writer's state
+  machines. Offline: Starfield ships Test_Fins.agx, a one-state machine playing Idle; ours differs only in name,
+  category, positions, guid, an unlinked input, and four rows every other shipped animation state has. Next: Test_Fins
+  itself, renamed S2S_Dragon_BHR_Default, behind the slot (staged in C:\Modding\work\s2s\b1_bisect4).
