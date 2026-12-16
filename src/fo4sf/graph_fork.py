@@ -348,7 +348,17 @@ def add_rig_input(data: bytes, rig_name: str, graph_ref: str, guid: str) -> Tupl
         raise ValueError("the rig switch has no Rig Name sheet")
     row = (f"\t\t<row>{nl}\t\t\t<prop> <type>2</type> <value>{rig_name}</value> </prop>{nl}\t\t</row>{nl}")
     node = node[:m.start(1)] + row + node[m.start(1):]
-    ref = nl.join([
+    ref = graph_ref_node(graph_ref, guid, nl)
+    last_end = spans[-1][1]
+    text = text[:s] + node + text[e:last_end] + ref + text[last_end:] if (s, e) != spans[-1] else \
+        text[:s] + node + ref + text[e:]
+    return text.encode("utf-8"), new_index
+
+
+def graph_ref_node(graph_ref: str, guid: str, nl: str = "\r\n") -> str:
+    """A top-level NT_GRAPH_REF node naming graph_ref (add_rig_input's layout: two outputs, Graph Ref and Wrapped
+    Graph rows), with a trailing newline."""
+    return nl.join([
         "<node>", "\t<node_type>NT_GRAPH_REF</node_type>", "\t<noninstanced>False</noninstanced>",
         f"\t<name>{graph_ref}</name>", "\t<pos_x>0</pos_x>", "\t<pos_y>0</pos_y>", "\t<expanded_pos_x>0</expanded_pos_x>",
         "\t<expanded_pos_y>0</expanded_pos_y>", "\t<use_color_2>False</use_color_2>", "\t<user_id>0</user_id>",
@@ -363,10 +373,29 @@ def add_rig_input(data: bytes, rig_name: str, graph_ref: str, guid: str) -> Tupl
         "\t\t<row>", "\t\t\t<prop> <type>2</type> <value>Wrapped Graph</value> </prop>",
         "\t\t\t<prop> <type>3</type> <value>False</value> </prop>", "\t\t</row>",
         "\t</property_sheet>", "</node>", ""])
-    last_end = spans[-1][1]
-    text = text[:s] + node + text[e:last_end] + ref + text[last_end:] if (s, e) != spans[-1] else \
-        text[:s] + node + ref + text[e:]
-    return text.encode("utf-8"), new_index
+
+
+def input_source(data: bytes, node: int, input_name: str) -> int:
+    """The 0-based index of the top-level node linked into the input input_name of top-level node `node` (links name
+    1-based sibling indices, agx_write's note). Raises ValueError when the input is missing or unlinked."""
+    text = data.decode("utf-8")
+    spans = top_nodes(text)
+    block = text[spans[node][0]:spans[node][1]]
+    m = re.search(r"<input> <name>" + re.escape(input_name) + r"</name>.*?</input>", block, re.S)
+    if not m:
+        raise ValueError(f"node {node} has no input {input_name}")
+    link = re.search(r"<node>(\d+)</node>", m.group(0))
+    if not link:
+        raise ValueError(f"node {node}'s input {input_name} is not linked")
+    return int(link.group(1)) - 1
+
+
+def replace_node(data: bytes, index: int, new: str) -> bytes:
+    """The graph with top-level node `index` (0-based) replaced by the node text `new`; every index stays, so every
+    link stays valid. The replaced node's own inputs go with it."""
+    text = data.decode("utf-8")
+    s, e = top_nodes(text)[index]
+    return (text[:s] + new + text[e:]).encode("utf-8")
 
 
 def self_named(data: bytes, new_stem: str) -> bytes:

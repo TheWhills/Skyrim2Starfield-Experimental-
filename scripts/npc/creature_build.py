@@ -29,6 +29,7 @@ import shutil
 import sys
 import struct
 import uuid
+from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -446,10 +447,18 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                              "events": sorted({(int(round(e["time"] * 30)), e["text"]) for e in events}) or None,
                              "root_motion_m_deg": None if not moving else
                              [round(float(v), 3) for v in rt[-1]] + [round(rootmotion.yaw_degrees(rq[-1]), 1)]})
-    # clips under tags of our own (p.own_clips): the vanilla descriptor's .afx under the new tag, for the rig graph
-    if p.own_clips and a.own_race:
+    # clips under tags of our own (p.own_clips): the vanilla descriptor's .afx under the new tag, for the rig graph;
+    # with a Skyrim graph (rig_graph "skyrim_graph"), every clip it plays under its own tag too (skyrim_graph)
+    sg = None
+    if p.rig_graph and p.rig_graph.get("skyrim_graph") and a.own_race:
+        sg = skyrim_graph(p, sky, sky_names, folder, clips_by_stem, set(sf_names) | set(index),
+                          {posixpath.basename(k)[:-len(".afx")].lower() for k, _s in plan}
+                          | {t.lower() for t, _l, _c in p.own_clips})
+        rep["skyrim_graph"] = sg["report"]
+    own = list(p.own_clips) + (sg["clips"] if sg else [])
+    if own and a.own_race:
         rep["own_clips"] = []
-        for tag, like, sky_clip in p.own_clips:
+        for tag, like, sky_clip in own:
             other = "/" in like                          # another creature's descriptor: "<folder>/<stem>"
             key = "meshes/actors/{}/animations/{}.afx".format(*like.split("/")) if other else anims + like + ".afx"
             if key not in sf_names:
@@ -493,7 +502,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         # tags only a graph behind a rig input plays: creature_tables adds their lines (after a Creation Kit run, which
         # skips them, animinfo_add_clips.py does)
         rep["table_clips"] = {"folder": dest["anims"][len("meshes/"):].strip("/").replace("/", "\\"),
-                              "clips": [t for t, _l, _c in p.own_clips]}
+                              "clips": [t for t, _l, _c in own]}
     if p.breath and a.own_race:
         rep["breath"] = breath_clip(p, cr, sk, sk_desc, sky, clips_by_stem, sf_read, put, dest, anim_out, a.calumi,
                                     rig_file, rig_name)
@@ -502,7 +511,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         tc["clips"].append(p.breath["tag"])
     modes = getattr(a, "own_graph_modes", None) or {}
     if p.rig_graph and a.own_race and p.name not in modes:
-        rig_graph(p, sf_read, put, rep, flight_trees(p, a.skyrim_data) if p.rig_graph.get("states") else None)
+        rig_graph(p, sf_read, put, rep, flight_trees(p, a.skyrim_data)
+                  if p.rig_graph.get("states") or sg else None, sg)
     if p.name in modes:
         own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None, modes[p.name],
                    getattr(a, "embed_tag", None) or EMBED_TEST_TAG)
@@ -837,7 +847,58 @@ def flight_trees(p: CP.Profile, skyrim_data: str) -> list:
     return flight_idles.for_folder(_IDLE_TREES[esm], "\\".join(parts[:2])) if len(parts) > 2 else []
 
 
-def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None):
+def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict, sf_names, taken) -> dict:
+    """Skyrim's own behaviour for the rig graph (dragon stage B, docs/spikes/dragon-expected-behaviour.md): the state
+    machine spec["machine"] of the creature's behaviour file spec["hkx"] (under its Skyrim folder), translated
+    (behavior_to_agx.translate, starting where spec["starts"] says), its variables renamed to Starfield's
+    (behavior_to_agx.retarget, spec["variables"]), and the clips it plays: each clip generator's name is its node's tag,
+    so each becomes an own clip (tag, like, Skyrim clip stem), like = spec["like_loop"] for a looping generator
+    (mode 1) else spec["like_once"]. Clips in a folder spec["skip"] names (paired kill moves) or that the creature does
+    not have are left out and reported; a tag that names a descriptor the build already writes (taken) is an error.
+    {"main": name, "graphs": {name: model}, "clips": [...], "events": [...], "report": {...}}."""
+    from fo4sf import behavior_to_agx as T, skyrimbehavior as SB
+    spec = p.rig_graph["skyrim_graph"]
+    path = folder + spec["hkx"].lower().replace("/", "\\")
+    if path not in sky_names:
+        raise ValueError(f"{p.name}: Skyrim has no {path}")
+    data = sky._read(path)
+    b = SB.read(data)
+    m = T.find_machine(b, spec["machine"])
+    if m is None:
+        raise ValueError(f"{p.name}: {spec['hkx']} has no state machine {spec['machine']}")
+    main = spec.get("name") or f"{p.edid_prefix}_{spec['machine']}"
+    g, rep = T.translate(b, m, main + ".agx", SB._Reader(data), starts=spec.get("starts"))
+    graphs = {main: g}
+    graphs.update(rep.pop("extra_graphs"))
+    renamed = Counter()
+    for model in graphs.values():
+        renamed.update(T.retarget(model, spec.get("variables") or {}))
+    gens = {n.get("name"): n for n in b["nodes"].values() if n["class"] == "hkbClipGenerator"}
+    skip = [x.lower().replace("/", "\\") for x in spec.get("skip", [])]
+    suffixes = [x for x in p.skyrim.get("suffixes", "").split(",") if x]
+    clips, left_out = [], {}
+    for tag, anim in sorted(rep["tags"].items()):
+        anim_l = (anim or "").lower().replace("/", "\\")
+        if any(x in anim_l for x in skip):
+            left_out[tag] = f"skipped ({anim})"
+            continue
+        if tag.lower() in taken:
+            raise ValueError(f"{p.name}: Skyrim graph tag {tag} is already a descriptor this build writes")
+        stem = anim_l.rsplit("\\", 1)[-1][:-len(".hkx")] if anim_l.endswith(".hkx") else anim_l
+        if CP.pick_clip(clips_by_stem, [stem], suffixes) is None:
+            left_out[tag] = f"Skyrim has no {anim}"
+            continue
+        like = spec.get("like_loop", "runforward") if gens.get(tag, {}).get("mode") == 1 else \
+            spec.get("like_once", "idle_flavor01")
+        clips.append((tag, like, stem))
+    events = sorted(rep["events"])
+    report = {k: v for k, v in rep.items() if k not in ("tags", "events")}
+    report.update(main=main, graphs=sorted(graphs), clips=len(clips), left_out=left_out, events=events,
+                  variables_renamed=dict(renamed))
+    return {"main": main, "graphs": graphs, "clips": clips, "events": events, "report": report}
+
+
+def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: dict = None):
     """The profile's branch behind the template graph's rig switch (dragon-flight spike, steps 1 - 3): the vanilla
     graph (p.rig_graph["graph"]) with one more rig input, the race's animation folder (Actors\\S2S\\<Name>\\Animations,
     as DNAM / SAPT write it), linked to a graph ref naming our copy, and the copy itself, renamed in its header, its
@@ -853,6 +914,27 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None):
     rig_name = p.plugin_folder + "\\Animations"
     parent, ref_index = graph_fork.add_rig_input(vanilla, rig_name, child,
                                                  str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{graph}/{child}")))
+    if sg is not None:                       # Skyrim's graph behind the vanilla copy's spec["replace"] input
+        from fo4sf import agx_write, flight_idles
+        data = graph_fork.self_named(vanilla, child)
+        node, name = spec["skyrim_graph"].get("replace", [0, "Alive"])
+        src = graph_fork.input_source(data, node, name)
+        nl = "\r\n" if b"\r\n" in data else "\n"
+        data = graph_fork.replace_node(data, src, graph_fork.graph_ref_node(
+            sg["main"], str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{child}/{sg['main']}")), nl))
+        put(graph_fork.GRAPH_DIR + graph.lower() + ".agx", parent)
+        put(graph_fork.GRAPH_DIR + child.lower() + ".agx", data)
+        for name_, model in sg["graphs"].items():
+            put(graph_fork.GRAPH_DIR + name_.lower() + ".agx", agx_write.write(model))
+        # the flight idles' events the graph handles: idle_records writes those idles, creature_tables registers
+        # the names (not every event of the graph: the rest are not Starfield's to send)
+        sent = sorted({i.event for i in flight_idles.walk(trees or []) if i.event and i.event in set(sg["events"])})
+        rep["flight_idles"] = {"graph": f"AnimTextData\\Tables\\Graphs\\{graph}.agx",
+                               "events": {"skyrim_graph": sent}, "trees": [t.edid for t in trees or []]}
+        rep["graphs"] = {"mode": "rig", "graph": graph, "rig_input": rig_name, "graph_ref_node": ref_index,
+                         "copy": child, "skyrim_graph": sg["main"], "replaced_node": src + 1,
+                         "graph_files": len(sg["graphs"])}
+        return
     events = None
     if spec.get("states"):
         from fo4sf import flight_idles

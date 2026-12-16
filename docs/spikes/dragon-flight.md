@@ -1831,3 +1831,6 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   player (x/y within about 20 m) and never came down; the graph produced motion every second except one 1 s blip at
   the command. So the pull-out freeze could not happen and the FlinchEnd check was not sent. Unresolved: why a dragon
   in combat stays hundreds of metres above its target (it got there after the 07:32 freeze ended).
+
+* **Stage B1 built (2026-12-16, creatures_auto15, offline):** Skyrim's BHR_Default translated behind the copy's Alive
+  input; 192 clips under Skyrim's names; details and gate in dragon-expected-behaviour.md, "Stage B1 built".

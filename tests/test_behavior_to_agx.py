@@ -119,5 +119,76 @@ class BehaviorToAgxTests(unittest.TestCase):
             agx_write.write({"name": "Z.agx", "default": 4, "nodes": [{"kind": "empty"}], "links": []})
 
 
+
+
+def _machine_graph():
+    """BHR-like: a root machine whose own start is Ground, a Flight state whose blend runs on a -45..45 variable,
+    a pitch blend on 0..1, and a condition naming a Skyrim variable."""
+    def node(c, name=None, children=(), **kw):
+        return dict({"class": c, "name": name, "children": list(children)}, **kw)
+    N = {
+        1: node("hkbStateMachine", "Root", [10, 11], states=[10, 11], start_state=3, wildcard=None),
+        10: node("hkbStateMachineStateInfo", "ST_Flight", [20], state_id=1, generator=20, transitions=None),
+        11: node("hkbStateMachineStateInfo", "ST_Ground", [50], state_id=3, generator=50, transitions=12),
+        12: node("hkbStateMachineTransitionInfoArray", None, [], transitions=[
+            {"to_state": 1, "event": 0, "condition_expr": "iInjured == 0 && TurnDeltaDamped > 5", "effect": None}]),
+        20: node("hkbBlenderGenerator", "Pitch", [21, 22], blend_children=[21, 22],
+                 bindings=[{"member": "blendParameter", "variable": 1, "kind": "variable"}]),
+        21: node("hkbBlenderGeneratorChild", None, [30], generator=30, weight=0.0),
+        22: node("hkbBlenderGeneratorChild", None, [51], generator=51, weight=1.0),
+        30: node("hkbBlenderGenerator", "Bank", [31, 32, 33], blend_children=[31, 32, 33],
+                 bindings=[{"member": "blendParameter", "variable": 0, "kind": "variable"}]),
+        31: node("hkbBlenderGeneratorChild", None, [52], generator=52, weight=-45.0),
+        32: node("hkbBlenderGeneratorChild", None, [53], generator=53, weight=0.0),
+        33: node("hkbBlenderGeneratorChild", None, [54], generator=54, weight=45.0),
+        50: node("hkbClipGenerator", "GroundIdle", [], animation="Animations\\Idle.hkx"),
+        51: node("hkbClipGenerator", "Climb", [], animation="Animations\\Climb.hkx"),
+        52: node("hkbClipGenerator", "BankL", [], animation="Animations\\BankL.hkx"),
+        53: node("hkbClipGenerator", "Flap", [], animation="Animations\\Flap.hkx"),
+        54: node("hkbClipGenerator", "BankR", [], animation="Animations\\BankR.hkx"),
+    }
+    return {"nodes": N, "events": ["TakeOff"], "variables": ["TurnDeltaDamped", "FlightPitchBlend"], "root": 1}
+
+
+class SkyrimGraphStageBTests(unittest.TestCase):
+    def test_start_state_by_name(self):
+        g, _r = T.translate(_machine_graph(), name="D.agx")
+        self.assertEqual(g["nodes"][0]["kind"], "anim")                  # Skyrim's own start: ST_Ground first
+        g, _r = T.translate(_machine_graph(), name="D.agx", starts={"Root": "ST_Flight"})
+        self.assertEqual(g["nodes"][0]["kind"], "blendtree")             # ST_Flight first, the default state
+        self.assertEqual(g["links"], [(1, 0, {"event": "TakeOff", "blend": 0.2,
+                                              "condition": "iInjured = 0 !ampersand! TurnDeltaDamped !greaterthan! 5"})])
+        with self.assertRaisesRegex(ValueError, "no state ST_Hover"):
+            T.translate(_machine_graph(), name="D.agx", starts={"Root": "ST_Hover"})
+
+    def test_curves_on_the_unit_range(self):
+        g, _r = T.translate(_machine_graph(), name="D.agx")
+        bank = g["nodes"][1]["graph"]["nodes"][1]
+        self.assertEqual((bank["variable"], bank["range"]), ("TurnDeltaDamped", (-45.0, 45.0)))
+        self.assertEqual(bank["curves"], [[(0.0, 1.0), (0.5, 0.0)], [(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)],
+                                          [(0.5, 0.0), (1.0, 1.0)]])
+
+    def test_retarget(self):
+        g, _r = T.translate(_machine_graph(), name="D.agx")
+        counts = T.retarget(g, {"TurnDeltaDamped": "TurnDeltaSmoothed",
+                                "FlightPitchBlend": {"variable": "VerticalDirection", "range": [-1, 1],
+                                                     "curve": "abs_sine"}})
+        self.assertEqual(dict(counts), {"TurnDeltaDamped": 2, "FlightPitchBlend": 1})
+        tree = g["nodes"][1]["graph"]["nodes"]
+        pitch, bank = tree[0], tree[1]
+        self.assertEqual((bank["variable"], bank["range"]), ("TurnDeltaSmoothed", (-45.0, 45.0)))
+        self.assertEqual((pitch["variable"], pitch["range"]), ("VerticalDirection", (-1.0, 1.0)))
+        level, climb = pitch["curves"]
+        self.assertEqual(len(level), 17)
+        self.assertEqual((level[0], level[8], level[16]), ((0.0, 0.0), (0.5, 1.0), (1.0, 0.0)))   # level at 0
+        self.assertEqual((climb[0], climb[8], climb[16]), ((0.0, 1.0), (0.5, 0.0), (1.0, 1.0)))   # |sine| both ways
+        self.assertAlmostEqual(climb[12][1], round(abs(__import__("math").sin(__import__("math").pi / 4)), 6))
+        self.assertEqual(g["links"][0][2]["condition"],
+                         "iInjured = 0 !ampersand! TurnDeltaSmoothed !greaterthan! 5")
+        out = agx_write.write(dict(g, name="Data\\Meshes\\AnimTextData\\Tables\\Graphs\\D.agx"))
+        self.assertIn(b"<value>VerticalDirection</value>", out)
+        self.assertNotIn(b"FlightPitchBlend", out)
+
+
 if __name__ == "__main__":
     unittest.main()

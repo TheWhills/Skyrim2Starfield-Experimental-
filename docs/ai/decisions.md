@@ -3096,3 +3096,12 @@ ranged clips are full body, and its per-bone mask (NT_COPY_BONE_WEIGHTS + a *_Bo
 hand-written .af. The ranged blend already plays head-only additive flinches. **Alternatives:** a full-body clip (the
 wings would stop, as the hover breath on the melee slot froze it); a Copy Bone Weights node in our flight graph (true
 replacement; kept for if the additive neck looks wrong). **Not yet tested in game.**
+
+## 2026-12-16 Claude: the dragon runs Skyrim's translated graph behind Starfield's alive / dead switch
+**Decision:** S2S_Dragon_Flying (the copy behind the dragon's rig-switch input) keeps its top Alive / Dead switch and
+death branch; the Alive input becomes a graph ref to Skyrim's translated BHR_Default (creature_build.skyrim_graph).
+**Why:** owner: convert Skyrim's dragon AI instead of riding on Starfield's; every freeze sat in the borrowed flyer
+graph's flinch branch. Starfield's own blend trees reference state-machine graphs this way (87 vanilla graph refs to
+state-machine graphs, 2026-12-16), and death / ragdoll is the part Skyrim's BHR_Master adds that Starfield already has.
+**Alternatives:** replace only Pathing (keeps Starfield's flinch / stagger / melee layers, the freeze source); replace
+the whole copy with BHR_Master (loses Starfield's death branch). **Not yet tested in game.**

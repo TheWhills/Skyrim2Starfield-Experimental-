@@ -30,6 +30,11 @@
  ],
  "own_turns": {"TurnInPlace_Left30": 30, "TurnInPlace_Left180": 180, "TurnInPlace_Right30": -30, "TurnInPlace_Right180": -180},
  "rig_graph": {
+  "skyrim_graph": {"hkx": "behaviors\\dragonbehavior.hkx", "machine": "BHR_Default", "name": "S2S_Dragon_BHR_Default",
+   "starts": {"BHR_Default": "ST_Flight"}, "replace": [0, "Alive"],
+   "variables": {"TurnDeltaDamped": "TurnDeltaSmoothed", "DirectionDamped": "Direction",
+                 "FlightPitchBlend": {"variable": "VerticalDirection", "range": [-1, 1], "curve": "abs_sine"}},
+   "like_loop": "runforward", "like_once": "idle_flavor01", "skip": ["SharedKillMoves"]},
   "graph": "Creature_Flying", "name": "S2S_Dragon_Flying", "bank_blend": [20, 24], "pitch_blend": [20, 25, 17],
   "states": {"switch": [20, 18], "default": "Locomotion", "inputs": {"Idle": "hover", "Locomotion": "flight"}},
   "middle_only": true, "walk_refs": {"RunForward": [[20, 19], [20, 25, 11]]},

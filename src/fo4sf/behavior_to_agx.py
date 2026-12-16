@@ -31,6 +31,7 @@ Condition spelling verified on vanilla graphs (2026-10-19): `=`, `!=`, `!greater
 `!lessthan!`, `!lessthan!=`, `!ampersand!`, `|`, parentheses. Supported hypothesis until a translated graph runs in
 game: the event / variable names (Skyrim's are kept; docs/armor/animation-port.md maps them to Starfield's).
 """
+import math
 import re
 from collections import Counter
 from typing import Dict, Optional
@@ -54,9 +55,10 @@ def condition(expr: Optional[str]) -> str:
 
 
 class Translator:
-    def __init__(self, b: Dict, reader=None, prefix: str = "Graph"):
+    def __init__(self, b: Dict, reader=None, prefix: str = "Graph", starts: Optional[Dict[str, str]] = None):
         self.b, self.N, self.E = b, b["nodes"], b["events"]
         self.r = reader
+        self.starts = dict(starts or {})                 # {state machine name: state to start in instead}
         self.prefix = re.sub(r"[^A-Za-z0-9_]", "", prefix) or "Graph"
         uses = Counter()
         for n in self.N.values():                        # how often each (unwrapped) generator is used
@@ -164,9 +166,12 @@ class Translator:
             if not var:
                 self.report["blends_without_variable"] += 1
             lo, hi = (min(params), max(params)) if params and max(params) > min(params) else (0.0, 1.0)
+            # curve points are on the 0..1 scale of the node's range (Starfield's own: Speed 0..8, NPCHeadingOffset
+            # -2..2 and TurnDeltaSmoothed -90..90 all have points 0..1; verified 2026-12-16, Creature_Flying.agx)
+            norm = [(p - lo) / (hi - lo) for p in params]
             nodes.append({"kind": "blend", "name": n.get("name") or "", "variable": var, "range": (lo, hi),
                           "inputs": [f"input{i}" for i in range(len(kids))],
-                          "curves": self._hats(params) if len(set(params)) == len(params) else None})
+                          "curves": self._hats(norm) if len(set(params)) == len(params) else None})
             self.report["blends"] += 1
             for i, k in enumerate(kids):
                 child = self._tree_node(k.get("generator"), nodes, links)
@@ -198,6 +203,12 @@ class Translator:
         self.report["machines"] += 1
         states = [s for s in n["states"] if s in self.N]
         start = n["start_state"]
+        want = self.starts.get(n.get("name"))
+        if want:
+            by_name = {self.N[s].get("name"): self.N[s]["state_id"] for s in states}
+            if want not in by_name:
+                raise ValueError(f"{n.get('name')}: no state {want} (has {sorted(by_name)})")
+            start = by_name[want]
         states.sort(key=lambda s: self.N[s]["state_id"] != start)           # start state first
         index = {self.N[s]["state_id"]: i for i, s in enumerate(states)}
         nodes, links = [], []
@@ -253,10 +264,11 @@ class Translator:
 GRAPH_DIR = "Data\\Meshes\\AnimTextData\\Tables\\Graphs\\"
 
 
-def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None):
+def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, starts: Optional[Dict[str, str]] = None):
     """(.agx model, report) for the state machine object `machine` (default: the graph's root, unwrapped).
-    report["extra_graphs"] = {graph name: model} holds the shared parts, each its own .agx (<name>.agx)."""
-    t = Translator(b, reader, prefix=name.rsplit(".", 1)[0])
+    report["extra_graphs"] = {graph name: model} holds the shared parts, each its own .agx (<name>.agx).
+    starts: {state machine name: state name} to start in instead of the machine's own start state."""
+    t = Translator(b, reader, prefix=name.rsplit(".", 1)[0], starts=starts)
     root = machine
     if root is None:
         root, _ = t._unwrap(b["root"])
@@ -288,3 +300,62 @@ def find_machine(b: Dict, name: str):
         if n["class"] == "hkbStateMachine" and n.get("name") == name:
             return o
     return None
+
+
+def _at(points, v: float) -> float:
+    """A blend input's weight at v (0..1 of its range): linear between its curve points, the end weights outside."""
+    pts = sorted(points)
+    if not pts:
+        return 0.0
+    if v <= pts[0][0]:
+        return pts[0][1]
+    for (x0, w0), (x1, w1) in zip(pts, pts[1:]):
+        if v <= x1:
+            return w0 if x1 == x0 else w0 + (w1 - w0) * (v - x0) / (x1 - x0)
+    return pts[-1][1]
+
+
+def abs_sine_curves(curves, steps: int = 8):
+    """A blend's curves moved onto a signed variable whose sine's size is the old variable: new point x (0..1 of
+    -1..1) gives the old value |sin(90 deg * (2x - 1))|. Skyrim's FlightPitchBlend is fabs(MoveDirZ), the sine of the
+    path's angle; Starfield's VerticalDirection is the angle over 90 degrees, -1..1 (flight_graph.pitch_curves)."""
+    xs = [k / (2 * steps) for k in range(2 * steps + 1)]
+    old = [abs(math.sin(math.pi / 2 * (2 * x - 1))) for x in xs]
+    return [[(round(x, 6), round(_at(c, v), 6)) for x, v in zip(xs, old)] for c in curves]
+
+
+def retarget(g: Dict, variables: Dict) -> Counter:
+    """Rename the graph's variables (blends, switches, conditions; nested graphs too) in place to the ones Starfield
+    sets: variables = {Skyrim name: Starfield name, or {"variable", "range", "curve": "abs_sine"}}. Skyrim computes
+    its damped / blended variables in modifiers this translator leaves out (TurnDeltaDamped, FlightPitchBlend), so
+    without this a blend sits at its default forever. Returns how often each name was replaced."""
+    counts = Counter()
+    names = {k: (v if isinstance(v, str) else v["variable"]) for k, v in variables.items()}
+
+    def walk(graph):
+        for n in graph.get("nodes", []):
+            if isinstance(n.get("graph"), dict):
+                walk(n["graph"])
+            v = n.get("variable")
+            if v not in variables:
+                continue
+            spec = variables[v]
+            n["variable"] = names[v]
+            if isinstance(spec, dict) and n.get("kind") == "blend":
+                if spec.get("curve") == "abs_sine" and n.get("curves"):
+                    n["curves"] = abs_sine_curves(n["curves"])
+                if spec.get("range"):
+                    n["range"] = tuple(float(x) for x in spec["range"])
+            counts[v] += 1
+        links = []
+        for frm, to, props in graph.get("links", []):
+            c = props.get("condition")
+            if c:
+                new = re.sub(r"[A-Za-z_][A-Za-z0-9_]*", lambda m: names.get(m.group(0), m.group(0)), c)
+                if new != c:
+                    counts.update(w for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", c) if w in names)
+                    props = dict(props, condition=new)
+            links.append((frm, to, props))
+        graph["links"] = links
+    walk(g)
+    return counts

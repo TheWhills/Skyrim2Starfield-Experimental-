@@ -101,3 +101,28 @@ Stage B replaces the borrowed graph with Skyrim's DragonBehavior translated (src
 
 B1, the first in-game gate: the dragon on the translated BHR_Default with its own clips, flight / hover / take-off
 idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 above.
+
+## Stage B1 built (2026-12-16, owner: "yes"; creatures_auto15, not installed, not tested in game)
+
+- **What:** the dragon profile's `rig_graph.skyrim_graph` translates BHR_Default (DragonBehavior.hkx, Skyrim's whole
+  ground / take-off / flight / hover / land / perch machine) into 57 graphs (S2S_Dragon_BHR_Default and its shared
+  parts). S2S_Dragon_Flying keeps Starfield's Alive / Dead switch; its Alive input (node 3, Starfield's equip / cripple
+  / stagger / flinch / melee / dodge / ranged / pathing chain) is now a graph ref to S2S_Dragon_BHR_Default. Death stays
+  Starfield's. Skyrim's own stagger and injure states (ST_Flight_Stagger / ST_Flight_Injure) take the place of
+  Starfield's flinch branch, the one the freezes sat in.
+- **Clips:** every clip generator of the machine is converted under its own name (192; looping ones on RunForward's
+  descriptor, one-shots on Idle_Flavor01's); the 9 paired kill moves are left out. The dragon's table holds them
+  (314 clips).
+- **Variables** (Skyrim's damped ones come from modifiers the translator leaves out): TurnDeltaDamped ->
+  TurnDeltaSmoothed (degrees, both), DirectionDamped -> Direction (0..1, both), FlightPitchBlend -> VerticalDirection
+  on |sin| curves (flight_graph.pitch_curves' rule). iInjured, TweenEntryDirection and iCombat stay unset (0: not
+  injured, from the front). Supported hypothesis until it flies.
+- **Start state:** ST_Flight, not Skyrim's ST_Ground: a placed dragon is airborne in Starfield, and with no landing
+  yet it would never reach the ground to take off. Take-off is wired (TakeOff / TakeOff_Vertical idles, the take-off
+  clips) but is only reached once landing works.
+- **Idles:** 13 (fly start to cruise / hover / take-off / perch, hover start / stop). The landing idles (FlyStop*) wait
+  for conditions 72 / 372 / 613 to be checked in Starfield.
+- **Translator fix:** blend curve points are on the 0..1 scale of the node's range (verified on Creature_Flying:
+  Speed 0..8, TurnDeltaSmoothed -90..90 both use 0..1 points); the translator wrote raw weights, which only matched for
+  0..1 blends.
+- **In-game gate:** items 2 (cruise), 4 (hover), 11 (no freeze); item 1 (take-off) needs B2's landing first.

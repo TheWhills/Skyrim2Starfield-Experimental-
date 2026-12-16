@@ -161,3 +161,9 @@ moving it would change textures.py again and cost one more full reconvert.
 - Before / after (a dragon change, same machine): full `--all` build 27.5 min (creatures_auto8: first file 13:21:47,
   plugin 13:49; auto7 30 min) -> **16 s** (dragon alone + the whole plugin, creatures_auto9). The dragon's 120 files
   came out byte-identical to the full build's except the three the change touches.
+
+## 2026-12-16 Claude: dragon-only rebuild slower with Skyrim's graph (regression, by design)
+- Same command (`creature_build --own-race --reuse creatures_auto8 --creature dragon`, profiles creature_profiles10):
+  **16 s** (creatures_auto9, 35 + 18 clips) -> **81 - 83 s** (creatures_auto13 - 15): the dragon now converts the 192
+  clips Skyrim's BHR_Default plays. Still far below the 27.5 min full build. Not optimized yet: 25 of the 192 share a
+  Skyrim animation with another tag and are converted twice.

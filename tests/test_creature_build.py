@@ -587,5 +587,47 @@ class CombatStyleTests(unittest.TestCase):
                 B.wild_fields([hare], "sf")
 
 
+
+class SkyrimGraphTests(unittest.TestCase):
+    """creature_build.skyrim_graph on the synthetic behaviour file of test_skyrimbehavior (machine Locomotion, states
+    Idle / Walk, clips IdleClip / WalkClip)."""
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        from test_skyrimbehavior import graph
+        data = graph()
+
+        class Sky:
+            def _read(self, path):
+                return data
+        self.sky = Sky()
+        self.folder = "meshes\\actors\\beast\\"
+        self.names = {self.folder + "behaviors\\beastbehavior.hkx"}
+
+    def profile(self, **graph_spec):
+        spec = dict({"hkx": "Behaviors/BeastBehavior.hkx", "machine": "Locomotion"}, **graph_spec)
+        return CP.from_dict({"name": "beast", "template": "flyera", "form_slot": 0,
+                             "rig_graph": {"graph": "Creature_Flying", "name": "S2S_Beast_Flying",
+                                           "skyrim_graph": spec}})
+
+    def test_clips_graphs_and_left_out(self):
+        clips = {"idleclip": "meshes\\actors\\beast\\animations\\idle.hkx",
+                 "idle": "meshes\\actors\\beast\\animations\\idle.hkx"}
+        sg = B.skyrim_graph(self.profile(starts={"Locomotion": "Walk"}), self.sky, self.names, self.folder, clips,
+                            set(), set())
+        self.assertEqual(sg["main"], self.profile().edid_prefix + "_Locomotion")
+        self.assertEqual(list(sg["graphs"]), [sg["main"]])
+        self.assertEqual(sg["graphs"][sg["main"]]["nodes"][0]["tag"], "WalkClip")    # started where asked
+        self.assertEqual(sg["clips"], [("IdleClip", "idle_flavor01", "idle")])        # one-shot: like_once
+        self.assertEqual(sg["report"]["left_out"], {"WalkClip": "Skyrim has no Animations\\Walk.hkx"})
+        self.assertEqual(sg["events"], ["moveStart"])
+
+    def test_errors(self):
+        with self.assertRaisesRegex(ValueError, "already a descriptor"):
+            B.skyrim_graph(self.profile(), self.sky, self.names, self.folder, {"idle": "x"}, set(), {"idleclip"})
+        with self.assertRaisesRegex(ValueError, "no state machine Nope"):
+            B.skyrim_graph(self.profile(machine="Nope"), self.sky, self.names, self.folder, {}, set(), set())
+        with self.assertRaisesRegex(ValueError, "Skyrim has no"):
+            B.skyrim_graph(self.profile(), self.sky, set(), self.folder, {}, set(), set())
+
 if __name__ == "__main__":
     unittest.main()

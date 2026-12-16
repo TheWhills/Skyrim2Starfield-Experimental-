@@ -197,6 +197,26 @@ class RigBranchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no top-level NT_RIG_SWITCH"):
             G.add_rig_input(GRAPHS["Critter_Root"], RIG, "X", "g")
 
+    def test_input_source_and_replace_node(self):
+        # the rig switch's default input links node 1 (1-based), the FlyerA one node 2
+        self.assertEqual(G.input_source(FLYING, 3, ""), 0)
+        self.assertEqual(G.input_source(FLYING, 3, "Actors\\FlyerA\\Animations"), 1)
+        with self.assertRaisesRegex(ValueError, "no input Nope"):
+            G.input_source(FLYING, 3, "Nope")
+        ref = G.graph_ref_node("S2S_Dragon_BHR_Default", "guid-2", NL)
+        out = G.replace_node(FLYING, 1, ref)
+        text = out.decode()
+        spans = G.top_nodes(text)
+        self.assertEqual(len(spans), 4)                            # same count: every link keeps its index
+        self.assertEqual(text[spans[1][0]:spans[1][1]], ref)
+        self.assertIn("<value>S2S_Dragon_BHR_Default</value>", ref)
+        self.assertEqual(text[spans[0][0]:spans[0][1]], FLYING.decode()[slice(*G.top_nodes(FLYING.decode())[0])])
+        self.assertEqual(G.input_source(out, 3, "Actors\\FlyerA\\Animations"), 1)
+        # add_rig_input still writes the same graph ref node
+        added, _i = G.add_rig_input(FLYING, RIG, "S2S_Dragon_Flying", "guid-1")
+        last = added.decode()[slice(*G.top_nodes(added.decode())[-1])]
+        self.assertEqual(last, G.graph_ref_node("S2S_Dragon_Flying", "guid-1", NL))
+
     def test_self_named(self):
         out = G.self_named(FLYING, "S2S_Dragon_Flying").decode()
         self.assertIn("<Name>Data\\Meshes\\AnimTextData\\Tables\\Graphs\\S2S_Dragon_Flying.agx</Name>", out)
