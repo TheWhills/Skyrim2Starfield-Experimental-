@@ -169,3 +169,10 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   machines. Offline: Starfield ships Test_Fins.agx, a one-state machine playing Idle; ours differs only in name,
   category, positions, guid, an unlinked input, and four rows every other shipped animation state has. Next: Test_Fins
   itself, renamed S2S_Dragon_BHR_Default, behind the slot (staged in C:\Modding\work\s2s\b1_bisect4).
+- **Bisect 4 (16:11): Starfield's own Test_Fins.agx (a one-state machine playing Idle), only renamed
+  S2S_Dragon_BHR_Default, behind the slot: still the bind pose.** **Verified: our writer is not the cause; nothing
+  plays from that slot.** Offline: the slot's graph-ref node is identical in style to the one in the root
+  Creature_Flying that reaches S2S_Dragon_Flying (which works), and a switch input feeding a graph ref to a state
+  machine is vanilla (MeleeAttackSwitch's Melee input -> Creature_Melee in this very graph). Differences left: our
+  targets are new, loose, state-machine graphs one level down; S2S_Dragon_Flying is a new loose blend tree. Next
+  split: the slot pointing at the archive's own Test_Fins by name (no loose file).
