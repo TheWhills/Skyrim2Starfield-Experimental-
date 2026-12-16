@@ -90,6 +90,8 @@ struct Counter {
 Counter g_float{ "floating step", 0x144d69840, 0x1423f1d90 };    // (state, controller)
 Counter g_proxy{ "controller update", 0x144d66060, 0x1423beb70 }; // (controller, ...)
 Counter g_move{ "actor move", 0x144cb98e8, 0x1418eae50 };         // (actor, ...)
+// v5 (agent P, checked by Claude): the move only runs from the actor's animation update, Actor slot 228
+Counter g_anim{ "animation update", 0x144cb9968, 0x1418f1920 };   // (actor, ...)
 
 void Count(Counter& c, std::uintptr_t key) {
     std::lock_guard l{ c.lock };
@@ -103,6 +105,11 @@ std::uintptr_t FloatHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, s
 std::uintptr_t ProxyHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
     const auto r = g_proxy.orig(a, b, c, d);
     Count(g_proxy, a);
+    return r;
+}
+std::uintptr_t AnimHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const auto r = g_anim.orig(a, b, c, d);
+    Count(g_anim, a);
     return r;
 }
 std::uintptr_t MoveHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
@@ -192,13 +199,29 @@ void LogLoad(std::uint32_t a_id, std::uintptr_t a, std::uintptr_t a_cc) {
     REX::INFO("  load: cell {:08X} state {} sky {} | loaded {:X} 3D {:X} flags {:X} noanim {} | form flags {:X} skip {} "
               "life {} | process level {} | graph {:X} graphs {} active {} | world {:X} owner ok {}{}{}",
               cell_id, now.cell_state, (cell_flags & 0x2000) ? 1 : 0, loaded, now.root, loaded_flags,
-              (loaded_flags & 0x200) ? 1 : 0, Read<std::uint32_t>(a + 0x20), (Read<std::uint32_t>(a + 0x37c) >> 21) & 1,
+              (loaded_flags & 0x200) ? 1 : 0, Read<std::uint32_t>(a + 0x20), (Read<std::uint32_t>(a + 0x378) >> 21) & 1,
               Read<std::uint32_t>(a + 0x290), level, now.graph, graphs, active, now.world, owner == a ? 1 : 0,
               changed.empty() ? "" : " CHANGED:", changed);
     was = now;
 }
 
-std::unordered_map<std::uintptr_t, std::uint32_t> g_float_now, g_proxy_now, g_move_now;
+std::unordered_map<std::uintptr_t, std::uint32_t> g_float_now, g_proxy_now, g_move_now, g_anim_now;
+
+// v5: the minimal-update gate FUN_141a850a0 checks (agent P): actor+0x378 bit 21 set = no animation update this frame,
+// written from bMinimalUpdateOnFullOcclusion:AI (byte 0x145f44530) && actor+0x4d8 bit 0x4 (fully occluded; 0x1 3D not
+// visible, 0x2 line of sight blocked, 0x8 faded). UpdateAnimation also needs byte +0xd2 == 2 and form flags without
+// 0x20 / 0x800.
+void LogGate(std::uintptr_t a) {
+    const auto it = g_anim_now.find(a);
+    const auto form = Read<std::uint32_t>(a + 0x20);
+    const auto f208 = Read<std::uint32_t>(a + 0x208);
+    REX::INFO("  gate: animation updates {} | minimal {} (378 {:X}) occlusion {:X} los timer {:.2f} | d2 {} form 20 {} "
+              "800 {} | 208 bit0 {} bit26 {} | setting {}",
+              it == g_anim_now.end() ? 0u : it->second, (Read<std::uint32_t>(a + 0x378) >> 21) & 1,
+              Read<std::uint32_t>(a + 0x378), Read<std::uint32_t>(a + 0x4d8) & 0xF, Read<float>(a + 0x2bc),
+              Read<std::uint8_t>(a + 0xd2), (form >> 5) & 1, (form >> 11) & 1, f208 & 1, (f208 >> 26) & 1,
+              Read<std::uint8_t>(REL::Offset(0x145f44530 - kImageBase).address()));
+}
 
 void LogGround(std::uintptr_t a, std::uintptr_t cc) {
     auto n = [](const std::unordered_map<std::uintptr_t, std::uint32_t>& m, std::uintptr_t k) {
@@ -225,10 +248,12 @@ void LogFlyers() {
         HookSlot(g_float, FloatHook);
         HookSlot(g_proxy, ProxyHook);
         HookSlot(g_move, MoveHook);
+        HookSlot(g_anim, AnimHook);
     }
     g_float_now = Take(g_float);
     g_proxy_now = Take(g_proxy);
     g_move_now = Take(g_move);
+    g_anim_now = Take(g_anim);
     int flyers = 0;
     const auto& high = *reinterpret_cast<const RE::BSTArray<RE::BSPointerHandle<RE::Actor>>*>(
         reinterpret_cast<std::uintptr_t>(pl) + kHighActors);
@@ -258,6 +283,7 @@ void LogFlyers() {
             REX::INFO("  no character controller");
         LogLoad(actor->GetFormID(), a, cc);
         LogGround(a, cc);
+        LogGate(a);
     }
     if (flyers == 0 && ++g_empty_logs <= 5) REX::INFO("{} high actors, none in a fly state", high.size());
     std::unordered_map<std::uintptr_t, FollowerSeen> seen;

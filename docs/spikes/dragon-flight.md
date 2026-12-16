@@ -1677,3 +1677,10 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   occlusion / room volume the player's list holds, so it is put on minimal update and can never fly out. Not in the
   owner's inis (default on). Unresolved: whether this is the gate that fires (the v4 "skip" field read +0x37c, the
   wrong dword), and the 66-96 s jump.
+* **The fix and diagnostic v5 (built 2026-12-15, owner: "Yes, build both"; not installed):** S2SFlight now also wraps
+  the minimal-update call at 0x141a85424 (refused unless the 33 bytes from 0x141a85408 and the target's first 14 bytes
+  match): an actor in a fly state (actor+0xf8 bits 0x1c000) is never put on minimal update; everything else unchanged.
+  Once a second it logs how many frames it refused for a flyer and how many of those had the fully-occluded bit.
+  S2SFlightDiag v5 adds a "gate:" line per flyer: animation updates this second (Actor slot 228 counter), the minimal bit
+  actor+0x378 bit 21 (the v4 "skip" field read +0x37c, corrected), the occlusion bits +0x4d8, the line-of-sight timer
+  +0x2bc, byte +0xd2, form flags 0x20 / 0x800, +0x208 bits 0 / 26 and the setting byte.
