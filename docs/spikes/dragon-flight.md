@@ -1734,3 +1734,11 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   +0x250 -> +0x40[+0x78]), how often the actor's transform-delta sink (0x1412b0170, slot 0x144cb9f60, keyed this -
   0x38) got a motion event, and the fields the graph update returns early on (agent P's decompile r4.txt lines
   293-303: +0x280 / +0x2a8 null; 0 <= +0x2dc, +0x2e0 < +0x2dc, +0x2e8 == +0x2f8), plus +0x2e4, +0x270, +0x3bc.
+* **In game with diagnostic v7 (2026-12-15 21:40, owner: "Yes"; no input after the spawn):** two freezes (21:41:57 -
+  21:42:54, 56 s, at a pull-out point 5 m above the player; 21:44:45 - 21:44:51, 6 s, out at 36 m), events again refused
+  (accepted 0). **Verified: the actor's transform-delta sink gets no motion events during a freeze** (deltas 113-119 / s
+  while flying, 0 frozen, 23 in the second it came loose) while its animation update keeps running 119-120 / s - so the
+  graph stops producing motion. **My graph read was wrong:** process data +0x250 -> +0x40[active] gave 0x7FF79FA8E678,
+  an address inside the game image, not a graph (its "+0x280 / +0x2a8" read the strings "Twist" / "C_Waist"), so the
+  "steps" count (keyed by that) and the skip fields of this run mean nothing. Fix: take the graph from the motion event
+  itself (its source is the graph's event source, graph +0x78 per agent P) and log the step count for that graph.
