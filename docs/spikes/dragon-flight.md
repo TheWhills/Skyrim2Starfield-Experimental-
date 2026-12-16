@@ -1631,3 +1631,12 @@ Agent M command files / outputs: session scratch agentM\q1-q11 / r1-r11 (strs.py
   with the 3D unchanged, so the reload is a consequence, not the cause. **Supported hypothesis:** something at that spot
   (the ground or a converted object ~5 m above the player's footing) stops the dragon when it flies into it; unresolved
   why the animation graph stops too.
+* **How the 19:04 freeze ended (same run, verified from S2SFlightDiag.log; nothing was sent to the game):** after 96 s
+  still, the engine moved the dragon 150 m in one second (19:06:21, 2564 / -752 / 121.7 -> 2653 / -871 / 121.7, then
+  211.8 the next second); its graph sent FlightCruising again at once. It froze again 33 m from the player at 2557.7 /
+  -803.5 / **121.5**, and after 66 s (losing the player, combat 0) was moved 330 m away and 330 m up (19:07:47, z 449),
+  flying normally since. **All three freezes today were at z 121.5 - 122.5** with the player's feet at 116.6 on a flat
+  plain, each right after a flight path aimed at the player's feet: supported hypothesis, the dive takes the dragon's
+  body (about 5 m from centre to belly) into the ground and it sticks; the jumps look like the engine's stuck-actor
+  recovery. The stuck-attack idea (AttackEnd never sent) is less likely and was not tested (the dragon was flying again
+  when checked).
