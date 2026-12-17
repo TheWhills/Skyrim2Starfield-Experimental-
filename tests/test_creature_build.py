@@ -602,6 +602,7 @@ class SkyrimGraphTests(unittest.TestCase):
         self.sky = Sky()
         self.folder = "meshes\\actors\\beast\\"
         self.names = {self.folder + "behaviors\\beastbehavior.hkx"}
+        self.vars = b"<root><table><entry><name0>Speed</name0><name1>Float</name1></entry></table></root>"
 
     def profile(self, **graph_spec):
         spec = dict({"hkx": "Behaviors/BeastBehavior.hkx", "machine": "Locomotion"}, **graph_spec)
@@ -613,21 +614,26 @@ class SkyrimGraphTests(unittest.TestCase):
         clips = {"idleclip": "meshes\\actors\\beast\\animations\\idle.hkx",
                  "idle": "meshes\\actors\\beast\\animations\\idle.hkx"}
         sg = B.skyrim_graph(self.profile(starts={"Locomotion": "Walk"}), self.sky, self.names, self.folder, clips,
-                            set(), set())
+                            set(), set(), variables_xtbl=self.vars)
         self.assertEqual(sg["main"], self.profile().edid_prefix + "_Locomotion")
         self.assertEqual(list(sg["graphs"]), [sg["main"]])
         self.assertEqual(sg["graphs"][sg["main"]]["nodes"][0]["tag"], "WalkClip")    # started where asked
         self.assertEqual(sg["clips"], [("IdleClip", "idle_flavor01", "idle")])        # one-shot: like_once
         self.assertEqual(sg["report"]["left_out"], {"WalkClip": "Skyrim has no Animations\\Walk.hkx"})
         self.assertEqual(sg["events"], ["moveStart"])
+        self.assertEqual(sg["report"]["variables_held"], {})                     # Speed: Starfield has it
 
     def test_errors(self):
         with self.assertRaisesRegex(ValueError, "already a descriptor"):
-            B.skyrim_graph(self.profile(), self.sky, self.names, self.folder, {"idle": "x"}, set(), {"idleclip"})
+            B.skyrim_graph(self.profile(), self.sky, self.names, self.folder, {"idle": "x"}, set(), {"idleclip"},
+                           variables_xtbl=self.vars)
         with self.assertRaisesRegex(ValueError, "no state machine Nope"):
-            B.skyrim_graph(self.profile(machine="Nope"), self.sky, self.names, self.folder, {}, set(), set())
+            B.skyrim_graph(self.profile(machine="Nope"), self.sky, self.names, self.folder, {}, set(), set(),
+                           variables_xtbl=self.vars)
         with self.assertRaisesRegex(ValueError, "Skyrim has no"):
-            B.skyrim_graph(self.profile(), self.sky, set(), self.folder, {}, set(), set())
+            B.skyrim_graph(self.profile(), self.sky, set(), self.folder, {}, set(), set(), variables_xtbl=self.vars)
+        with self.assertRaisesRegex(ValueError, "anim_variables.xtbl not found"):
+            B.skyrim_graph(self.profile(), self.sky, self.names, self.folder, {}, set(), set())
 
 if __name__ == "__main__":
     unittest.main()

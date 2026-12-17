@@ -453,7 +453,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
     if p.rig_graph and p.rig_graph.get("skyrim_graph") and a.own_race:
         sg = skyrim_graph(p, sky, sky_names, folder, clips_by_stem, set(sf_names) | set(index),
                           {posixpath.basename(k)[:-len(".afx")].lower() for k, _s in plan}
-                          | {t.lower() for t, _l, _c in p.own_clips})
+                          | {t.lower() for t, _l, _c in p.own_clips},
+                          variables_xtbl=sf_read(VARIABLES_TABLE))
         rep["skyrim_graph"] = sg["report"]
     own = list(p.own_clips) + (sg["clips"] if sg else [])
     if own and a.own_race:
@@ -847,7 +848,11 @@ def flight_trees(p: CP.Profile, skyrim_data: str) -> list:
     return flight_idles.for_folder(_IDLE_TREES[esm], "\\".join(parts[:2])) if len(parts) > 2 else []
 
 
-def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict, sf_names, taken) -> dict:
+VARIABLES_TABLE = "meshes/animtextdata/tables/anim_variables.xtbl"     # the graph variables Starfield has
+
+
+def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict, sf_names, taken,
+                 variables_xtbl: bytes = None) -> dict:
     """Skyrim's own behaviour for the rig graph (dragon stage B, docs/spikes/dragon-expected-behaviour.md): the state
     machine spec["machine"] of the creature's behaviour file spec["hkx"] (under its Skyrim folder), translated
     (behavior_to_agx.translate, starting where spec["starts"] says), its variables renamed to Starfield's
@@ -855,6 +860,8 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     so each becomes an own clip (tag, like, Skyrim clip stem), like = spec["like_loop"] for a looping generator
     (mode 1) else spec["like_once"]. Clips in a folder spec["skip"] names (paired kill moves) or that the creature does
     not have are left out and reported; a tag that names a descriptor the build already writes (taken) is an error.
+    Variables Starfield does not declare (variables_xtbl, its anim_variables.xtbl) are held at their Skyrim start
+    values (behavior_to_agx.freeze_undeclared), since a graph reading one closes the game.
     {"main": name, "graphs": {name: model}, "clips": [...], "events": [...], "report": {...}}."""
     from fo4sf import behavior_to_agx as T, skyrimbehavior as SB
     spec = p.rig_graph["skyrim_graph"]
@@ -870,9 +877,14 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     g, rep = T.translate(b, m, main + ".agx", SB._Reader(data), starts=spec.get("starts"))
     graphs = {main: g}
     graphs.update(rep.pop("extra_graphs"))
-    renamed = Counter()
+    if not variables_xtbl:
+        raise ValueError(f"{p.name}: Starfield's {VARIABLES_TABLE} not found")
+    declared = T.declared_variables(variables_xtbl)
+    initial = dict(zip(b["variables"], b.get("initial_values") or []))
+    renamed, held = Counter(), Counter()
     for model in graphs.values():
         renamed.update(T.retarget(model, spec.get("variables") or {}))
+        held.update(T.freeze_undeclared(model, declared, initial))
         model["category"] = "Creatures"                 # as Creature_Flying / Creature_Melee's headers
     gens = {n.get("name"): n for n in b["nodes"].values() if n["class"] == "hkbClipGenerator"}
     skip = [x.lower().replace("/", "\\") for x in spec.get("skip", [])]
@@ -895,7 +907,8 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     events = sorted(rep["events"])
     report = {k: v for k, v in rep.items() if k not in ("tags", "events")}
     report.update(main=main, graphs=sorted(graphs), clips=len(clips), left_out=left_out, events=events,
-                  variables_renamed=dict(renamed))
+                  variables_renamed=dict(renamed),
+                  variables_held={v: {"uses": n, "value": initial.get(v, 0)} for v, n in sorted(held.items())})
     return {"main": main, "graphs": graphs, "clips": clips, "events": events, "report": report}
 
 

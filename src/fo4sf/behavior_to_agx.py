@@ -324,6 +324,135 @@ def abs_sine_curves(curves, steps: int = 8):
     return [[(round(x, 6), round(_at(c, v), 6)) for x, v in zip(xs, old)] for c in curves]
 
 
+def declared_variables(xtbl: bytes) -> set:
+    """Lower-case names in Starfield's anim_variables.xtbl (<name0> name, <name1> type)."""
+    return {m.lower() for m in re.findall(r"<name0>([^<]+)</name0>", xtbl.decode("utf-8", "replace"))}
+
+
+_TERM = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:(!greaterthan!=|!lessthan!=|!greaterthan!|!lessthan!|!=|=)"
+                   r"\s*(-?[0-9.]+))?\s*$")
+_OPS = {"=": lambda a, b: a == b, "!=": lambda a, b: a != b, "!greaterthan!": lambda a, b: a > b,
+        "!lessthan!": lambda a, b: a < b, "!greaterthan!=": lambda a, b: a >= b, "!lessthan!=": lambda a, b: a <= b}
+
+
+def _decide(cond: str, frozen) -> Optional[str]:
+    """cond (agx spelling) with each term on a frozen variable decided: the condition left, "" if it always holds,
+    None if it never does. frozen(name) -> start value, or None for a variable the game knows."""
+    keep = []
+    for alt in cond.split(" | "):
+        terms, dead = [], False
+        for term in alt.split(" !ampersand! "):
+            names = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", re.sub(r"![a-z]+!", " ", term))
+            if not any(frozen(n) is not None for n in names):
+                terms.append(term.strip())
+                continue
+            m = _TERM.match(term)
+            if not m:
+                raise ValueError(f"condition {cond!r}: cannot decide {term!r} on a variable Starfield does not have")
+            v = frozen(m.group(1))
+            ok = bool(v) if m.group(2) is None else _OPS[m.group(2)](v, float(m.group(3)))
+            if not ok:
+                dead = True
+                break
+        if dead:
+            continue
+        if not terms:
+            return ""
+        keep.append(" !ampersand! ".join(terms))
+    return " | ".join(keep) if keep else None
+
+
+def _freeze_tree(graph: Dict, frozen, counts: Counter):
+    nodes, links = graph["nodes"], graph["links"]
+    pick = {}
+    for i, n in enumerate(nodes):
+        v = n.get("variable")
+        if n.get("kind") not in ("switch", "blend") or not v or frozen(v) is None:
+            continue
+        kids = {p["input"]: frm for frm, to, p in links if to == i and p.get("data")}
+        if not kids:
+            continue
+        val = frozen(v)
+        if n["kind"] == "switch":
+            k = int(val) if int(val) in kids else min(kids)
+        else:
+            lo, hi = n.get("range") or (0.0, 1.0)
+            x = (val - lo) / (hi - lo) if hi != lo else 0.0
+            curves = n.get("curves")
+            if curves:
+                w = [_at(c, x) for c in curves]
+                k = max((j for j in kids if j < len(w)), key=lambda j: (w[j], -j))
+            else:
+                k = min(kids)
+        pick[i] = kids[k]
+        counts[v] += 1
+    if not pick:
+        return
+
+    def res(i):
+        seen = set()
+        while i in pick and i not in seen:
+            seen.add(i)
+            i = pick[i]
+        return i
+    kept = [(res(frm), to, p) for frm, to, p in links if to not in pick]
+    root = res(0)
+    up = {}
+    for frm, to, _p in kept:
+        up.setdefault(to, []).append(frm)
+    order, todo = [], [root]
+    while todo:
+        i = todo.pop(0)
+        if i in order:
+            continue
+        order.append(i)
+        todo += sorted(up.get(i, []))
+    order = [root] + sorted(i for i in order if i != root)
+    new = {old: k for k, old in enumerate(order)}
+    graph["nodes"] = [nodes[i] for i in order]
+    graph["links"] = [(new[f], new[t], p) for f, t, p in kept if f in new and t in new]
+
+
+def freeze_undeclared(g: Dict, declared, initial: Dict) -> Counter:
+    """Hold every variable Starfield does not declare at its Skyrim start value, in place (nested graphs too).
+    Starfield's graphs read only the variables its anim_variables.xtbl declares (404 in 1.16; SAM merges no
+    variables), and a blend tree switching on one it lacks closed the game as the graph started (the dragon's
+    BLD_Flight_Default_Flap on iInjured, docs/spikes/dragon-expected-behaviour.md, 2026-12-16). So a switch becomes
+    the branch it picks at that value, a blend the input weighed most there (the rest is dropped; a blend tree's
+    node 0 stays its output), and a transition condition is decided on it: the term goes if it holds, the transition
+    if it cannot. declared: lower-case names the game has (declared_variables); initial: {Skyrim name: start value}.
+    Returns how often each variable was held."""
+    counts = Counter()
+
+    def frozen(name):
+        if not name or name.lower() in declared:
+            return None
+        return float(initial.get(name, 0) or 0)
+
+    def walk(graph):
+        if graph.get("type") == "blendtree":
+            _freeze_tree(graph, frozen, counts)
+        for n in graph.get("nodes", []):
+            if isinstance(n.get("graph"), dict):
+                walk(n["graph"])
+        if graph.get("type") != "blendtree":
+            links = []
+            for frm, to, p in graph.get("links", []):
+                c = p.get("condition")
+                if c:
+                    d = _decide(c, frozen)
+                    if d != c:
+                        counts.update(n for n in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", re.sub(r"![a-z]+!", " ", c))
+                                      if frozen(n) is not None)
+                    if d is None:
+                        continue
+                    p = dict(p, condition=d)
+                links.append((frm, to, p))
+            graph["links"] = links
+    walk(g)
+    return counts
+
+
 def retarget(g: Dict, variables: Dict) -> Counter:
     """Rename the graph's variables (blends, switches, conditions; nested graphs too) in place to the ones Starfield
     sets: variables = {Skyrim name: Starfield name, or {"variable", "range", "curve": "abs_sine"}}. Skyrim computes

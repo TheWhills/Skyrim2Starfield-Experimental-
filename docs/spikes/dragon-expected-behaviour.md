@@ -232,3 +232,26 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   graph steps and sends motion 120 times a second, engages the player after 16 s.** **Verified: declaring the names
   fixed the bind pose.** Open: the probe logged no FlightCruising events from the flap clip (Idle's FlightHovering
   did arrive in run 1). The crash remains, in the flight branch, now with every name declared.
+- **Bisect 8 (20:58, creatures_auto20): slot pointed straight at S2S_Dragon_BHR_Default_BLD_Flight_Default_Flap,
+  the flap blend tree alone (14 nodes: blends on VerticalDirection / TurnDeltaSmoothed, a switch, 9 clips): Starfield
+  closed 4 s after the spawn. Verified: the crash is in that one blend tree.** The series stopped there (runs on the
+  cruise machine and flight default not needed).
+- **Likely cause, found offline (2026-12-16):** Starfield declares every graph variable in
+  meshes\animtextdata\tables\anim_variables.xtbl (404 entries, name and type: Float / Integer / Boolean / Vector).
+  The flap tree's switch reads Skyrim's iInjured, which that table lacks and no shipped graph uses; the blends'
+  VerticalDirection and TurnDeltaSmoothed are declared. Across all 57 translated graphs four variables are undeclared:
+  iInjured (switches in flap, glide, feather and two turns), iCombat (two transition conditions in ground default),
+  TweenEntryDirection (blends in 10 hover-entry and landing approaches) and TweenEntryDirectionFlightKillGrab. SAM
+  merges only anim_events, anim_syncs, anim_actions and anim_states (strings in SfAnimIndexLoader.dll), so a variable
+  cannot be declared the way the names were. **Supported hypothesis:** a node reading an undeclared variable crashes
+  the graph's start.
+- **Fix (converter rule):** skyrimbehavior now reads each variable's start value (hkbBehaviorGraphData's
+  variableInitialValues, 6-byte variableInfos with the type at 4; verified on dragonbehavior.hkx: defaultBlend 0.6,
+  MaxSpeed 7500, iState_DragonHovering 2; all four undeclared ones start at 0). behavior_to_agx.freeze_undeclared holds
+  every variable Starfield does not declare at that value: a switch becomes the branch it picks, a blend the input
+  weighed most (unreachable nodes dropped, node 0 stays the output), and a transition condition is decided (the term
+  goes if it holds, the transition if it cannot). creature_build reads Starfield's anim_variables.xtbl for it and
+  reports variables_held. Dragon build creatures_auto21 (59 s): iInjured 5, iCombat 2, TweenEntryDirection 10,
+  TweenEntryDirectionFlightKillGrab 1 held; no undeclared variable left; every blend tree has one output; 17 graphs
+  and the name list change (146 names: the injured clips are no longer played). Cost: the dragon never uses Skyrim's
+  injured flight set or combat-only ground turns until those states get Starfield variables. Not yet in game.

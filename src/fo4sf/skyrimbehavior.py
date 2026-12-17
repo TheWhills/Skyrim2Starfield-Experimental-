@@ -130,8 +130,31 @@ def _bindings(r: _Reader, o) -> List[dict]:
     return out
 
 
+VARIABLE_REAL = 4                                    # hkbVariableInfo type: 0 bool, 1-3 int8/16/32, 4 real, 5+ pointer...
+
+
+def _initial_values(r, gd, count: int) -> List:
+    """Each variable's start value (hkbBehaviorGraphData.variableInitialValues' word values, a float for a real
+    variable by variableInfos' type): what the graph reads until something sets the variable. Verified on Skyrim's
+    dragonbehavior.hkx (2026-12-16): defaultBlend 0.6, MaxSpeed 7500.0, iState_DragonHovering 2, iInjured 0;
+    infos are 6 bytes (role, flags, type at 4). Zeros when the file has none."""
+    vi = r.p(gd, 112) if gd is not None else None
+    if vi is None or r.cls.get(vi) != "hkbVariableValueSet":
+        return [0] * count
+    d, n = r.array(vi, 16)
+    di, ni = r.array(gd, 32)
+    out = []
+    for k in range(count):
+        if d is None or k >= n:
+            out.append(0)
+            continue
+        real = di is not None and k < ni and r.pf.unpack("<b", di + 6 * k + 4)[0] == VARIABLE_REAL
+        out.append(r.pf.unpack("<f" if real else "<i", d + 4 * k)[0])
+    return out
+
+
 def read(data: bytes) -> Dict:
-    """{"name", "events": [...], "variables": [...], "character_properties": [...], "root": obj id, "nodes":
+    """{"name", "events": [...], "variables": [...], "initial_values": [...], "character_properties": [...], "root": obj id, "nodes":
     {obj id: {...}}, "bias", "checks": [...]} for the first hkbBehaviorGraph in the file."""
     r = _Reader(data)
     graphs = [o for o, c in r.objs if c == "hkbBehaviorGraph"]
@@ -145,6 +168,7 @@ def read(data: bytes) -> Dict:
     events = r.string_array(sd, 16) if sd is not None else []
     variables = r.string_array(sd, 48) if sd is not None else []
     props = r.string_array(sd, 64) if sd is not None else []
+    initial = _initial_values(r, gd, len(variables))
     nodes, checks = {}, []
     for o, c in r.objs:
         n = {"class": c, "children": r.children(o)}
@@ -233,7 +257,8 @@ def read(data: bytes) -> Dict:
     for o, n in nodes.items():
         if n["class"] == "hkbClipGenerator" and not (n.get("animation") or "").lower().endswith(".hkx"):
             checks.append(f"clip {n.get('name')}: animation {n.get('animation')!r}")
-    return {"name": r.string(g, NODE_NAME), "events": events, "variables": variables, "character_properties": props,
+    return {"name": r.string(g, NODE_NAME), "events": events, "variables": variables, "initial_values": initial,
+            "character_properties": props,
             "root": r.p(g, 128), "nodes": nodes, "bias": r.bias, "checks": checks}
 
 

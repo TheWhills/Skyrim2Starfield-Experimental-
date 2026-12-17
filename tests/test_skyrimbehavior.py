@@ -14,7 +14,7 @@ from fo4sf import skyrimbehavior as SB  # noqa: E402
 from test_skyrim_hkx import Hkx2010  # noqa: E402
 
 
-def graph(bias=0, triggers=False, enter=False, mirror=False):
+def graph(bias=0, triggers=False, enter=False, mirror=False, speed_start=None):
     h = Hkx2010()
     B = bias
     root = h.obj("hkRootLevelContainer", 16 + B)
@@ -33,6 +33,8 @@ def graph(bias=0, triggers=False, enter=False, mirror=False):
     if enter:                                          # Walk's enter events: moveStart with a prop payload
         epa = h.obj("hkbStateMachineEventPropertyArray", 32 + B)
         pay2 = h.obj("hkbStringEventPayload", 24 + B)
+    if speed_start is not None:                        # Speed's start value: a real variable, so a float word
+        vvs = h.obj("hkbVariableValueSet", 64 + B)
     nv = h.alloc(24)
     h.array(root + B, nv, 1)
     h.ptr(nv + 16, g)
@@ -47,6 +49,14 @@ def graph(bias=0, triggers=False, enter=False, mirror=False):
     var = h.alloc(8)
     h.string(var, "Speed")
     h.array(sd + B + 48, var, 1)
+    if speed_start is not None:
+        words = h.alloc(4)
+        h.put(words, "<f", speed_start)
+        h.array(vvs + B + 16, words, 1)
+        infos = h.alloc(6)
+        h.put(infos, "<hhb", 0, 0, 4)
+        h.array(gd + B + 32, infos, 1)
+        h.ptr(gd + B + 112, vvs)
     h.string(sm + B + 56, "Locomotion")
     h.put(sm + B + 104, "<i", 0)
     st = h.alloc(16)
@@ -102,6 +112,11 @@ class SkyrimBehaviorTests(unittest.TestCase):
             self.assertEqual((walk["animation"], walk["speed"]), ("Animations\\Walk.hkx", 1.25))
             self.assertEqual(b["checks"], [])
             self.assertEqual(SB.summary(b)["transitions"], 1)
+
+    def test_variable_start_values(self):
+        self.assertEqual(SB.read(graph())["initial_values"], [0])
+        for bias in (0, 8):
+            self.assertEqual(SB.read(graph(bias, speed_start=2.5))["initial_values"], [2.5])
 
     def test_mirrored_clip(self):
         for bias in (0, 8):

@@ -213,6 +213,51 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         sm = agx_write.write({"name": "S.agx", "nodes": [{"kind": "anim", "tag": "A"}], "links": []}).decode()
         self.assertIn("<Link_Style>1</Link_Style>", sm)                  # state machines keep 1
 
+    def test_undeclared_variables_are_held_at_their_start(self):
+        # Flap-like tree: node 0 a blend on a declared variable over [a switch on iInjured, a third clip];
+        # the switch picks clip A (0) or B (1); and a blend on TweenEntryDirection nested in a machine
+        tree = {"type": "blendtree", "nodes": [
+            {"kind": "blend", "variable": "VerticalDirection", "range": (-1.0, 1.0), "inputs": ["input0", "input1"],
+             "curves": [[(0.0, 1.0), (1.0, 0.0)], [(0.0, 0.0), (1.0, 1.0)]]},
+            {"kind": "switch", "variable": "iInjured", "variable_type": "Variable", "inputs": ["Default", "Injured"]},
+            {"kind": "anim", "tag": "A"}, {"kind": "anim", "tag": "B"}, {"kind": "anim", "tag": "C"}],
+            "links": [(1, 0, {"data": True, "input": 0}), (2, 1, {"data": True, "input": 0}),
+                      (3, 1, {"data": True, "input": 1}), (4, 0, {"data": True, "input": 1})]}
+        root_frozen = {"type": "blendtree", "nodes": [
+            {"kind": "blend", "variable": "TweenEntryDirection", "range": (-180.0, 180.0),
+             "inputs": ["input0", "input1", "input2"],
+             "curves": [[(0.0, 1.0), (0.5, 0.0)], [(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)], [(0.5, 0.0), (1.0, 1.0)]]},
+            {"kind": "anim", "tag": "Left"}, {"kind": "anim", "tag": "Front"}, {"kind": "anim", "tag": "Right"}],
+            "links": [(1, 0, {"data": True, "input": 0}), (2, 0, {"data": True, "input": 1}),
+                      (3, 0, {"data": True, "input": 2})]}
+        g = {"nodes": [{"kind": "blendtree", "name": "Flap", "graph": tree},
+                       {"kind": "blendtree", "name": "Enter", "graph": root_frozen},
+                       {"kind": "anim", "tag": "Ground"}],
+             "links": [(0, 1, {"event": "go", "condition": "", "blend": 0.2}),
+                       (0, 2, {"event": "land", "condition": "iCombat = 1", "blend": 0.2}),
+                       (1, 2, {"event": "land", "condition": "iCombat = 0", "blend": 0.2}),
+                       (2, 0, {"event": "up", "condition": "Speed !greaterthan! 2 !ampersand! iCombat = 0",
+                               "blend": 0.2})]}
+        declared = T.declared_variables(b"<root><table><entry><name0>VerticalDirection</name0><name1>Float</name1>"
+                                        b"</entry><entry><name0>Speed</name0><name1>Float</name1></entry>"
+                                        b"</table></root>")
+        self.assertEqual(declared, {"verticaldirection", "speed"})
+        held = T.freeze_undeclared(g, declared, {"iInjured": 0, "TweenEntryDirection": 0.0, "iCombat": 0})
+        self.assertEqual(held, {"iInjured": 1, "TweenEntryDirection": 1, "iCombat": 3})
+        # the switch is gone, clip A feeds the blend's input 0; clip B is dropped
+        self.assertEqual([n.get("tag") or n["kind"] for n in tree["nodes"]], ["blend", "A", "C"])
+        self.assertEqual(sorted((f, t, p["input"]) for f, t, p in tree["links"]), [(1, 0, 0), (2, 0, 1)])
+        # a held blend at node 0: its pick (Front, weight 1 at 0 degrees) becomes the whole tree
+        self.assertEqual(root_frozen["nodes"], [{"kind": "anim", "tag": "Front"}])
+        self.assertEqual(root_frozen["links"], [])
+        # conditions: "iCombat = 1" can never hold (dropped), "iCombat = 0" always does (cleared), the AND keeps Speed
+        self.assertEqual([(f, t, p["condition"]) for f, t, p in g["links"]],
+                         [(0, 1, ""), (1, 2, ""), (2, 0, "Speed !greaterthan! 2")])
+        agx_write.write(dict(tree, name="Data\\Meshes\\AnimTextData\\Tables\\Graphs\\T.agx"))   # still writable
+        with self.assertRaises(ValueError):
+            T.freeze_undeclared({"nodes": [{"kind": "anim", "tag": "X"}],
+                                 "links": [(0, 0, {"event": "e", "condition": "iCombat + 1 = 2"})]}, declared, {})
+
     def test_states_carry_enter_and_exit_event_sheets(self):
         g = {"name": "X.agx", "nodes": [{"kind": "anim", "tag": "A", "enter_events": ["AttackStart"]},
                                         {"kind": "ref", "graph_ref": "Y"}], "links": [(0, 1, {})]}
