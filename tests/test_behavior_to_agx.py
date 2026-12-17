@@ -213,6 +213,42 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         sm = agx_write.write({"name": "S.agx", "nodes": [{"kind": "anim", "tag": "A"}], "links": []}).decode()
         self.assertIn("<Link_Style>1</Link_Style>", sm)                  # state machines keep 1
 
+    def test_blend_and_switch_input_sheets(self):
+        # as every shipped blend / switch node: a curved blend on a variable is Parametric with divisions and an
+        # input sheet (Param, SM Evt, Enable / Disable Events); a switch has a case sheet whose Param picks the case
+        g = {"name": "Data\\Meshes\\AnimTextData\\Tables\\Graphs\\T.agx", "type": "blendtree", "nodes": [
+            {"kind": "blend", "name": "Turn", "variable": "TurnDeltaSmoothed", "range": (-45.0, 45.0),
+             "inputs": ["L", "R"], "curves": [[(0.0, 1.0), (1.0, 0.0)], [(0.0, 0.0), (1.0, 1.0)]]},
+            {"kind": "switch", "name": "Hurt", "variable": "iSyncInjured", "inputs": ["Ok", "Hurt"]},
+            {"kind": "anim", "tag": "A"}, {"kind": "anim", "tag": "B"},
+            {"kind": "blend", "name": "Plain", "inputs": ["X", "Y"]}, {"kind": "anim", "tag": "C"},
+            {"kind": "anim", "tag": "D"}],
+            "links": [(1, 0, {"data": True, "input": 0}), (4, 0, {"data": True, "input": 1}),
+                      (2, 1, {"data": True, "input": 0}), (3, 1, {"data": True, "input": 1}),
+                      (5, 4, {"data": True, "input": 0}), (6, 4, {"data": True, "input": 1})]}
+        root = ET.fromstring(agx_write.write(g).decode())
+        nodes = root.findall("node")
+
+        def table(node, k):
+            sh = node.findall("property_sheet")[k]
+            return ([c.findtext("header") for c in sh.findall("column")],
+                    [[p.findtext("value") for p in r.findall("prop")] for r in sh.findall("row")])
+
+        def prop(node, name):
+            for r in node.find("property_sheet").findall("row"):
+                p = r.findall("prop")
+                if p[0].findtext("value") == name:
+                    return p[1].findtext("value"), p[1].findtext("listindex")
+        turn, hurt, plain = nodes[0], nodes[1], nodes[4]
+        self.assertEqual((turn.findtext("divisions"), prop(turn, "Variable Type")), ("4", ("Parametric", "1")))
+        self.assertEqual(table(turn, 1), (["", "Param", "SM Evt", "Enable Events", "Disable Events"],
+                                          [["L", "0", "False", "", ""], ["R", "0", "False", "", ""]]))
+        self.assertEqual(table(hurt, 1), (["", "Def.", "SM Evt", "Param", "Tag", "Event List"],
+                                          [["Ok", "False", "False", "0", "", ""],
+                                           ["Hurt", "False", "False", "1", "", ""]]))
+        self.assertEqual((plain.findtext("divisions"), prop(plain, "Variable Type")), ("0", ("Standard", "0")))
+        self.assertEqual(table(plain, 1)[1], [["X", "1", "False", "", ""], ["Y", "0", "False", "", ""]])
+
     def test_undeclared_variables_are_held_at_their_start(self):
         # Flap-like tree: node 0 a blend on a declared variable over [a switch on iInjured, a third clip];
         # the switch picks clip A (0) or B (1); and a blend on TweenEntryDirection nested in a machine

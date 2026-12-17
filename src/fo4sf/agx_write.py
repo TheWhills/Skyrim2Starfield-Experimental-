@@ -9,7 +9,7 @@
           | {"kind": "ref", "graph_ref": "Jumping"}                                       NT_GRAPH_REF
           | {"kind": "blendtree", "name": "...", "graph": {"type": "blendtree", "nodes", "links"}}
                                                     NT_BLEND_TREE_EMBEDDED: a data-flow graph whose node 0 is its output
-          | {"kind": "blend", "name", "variable", "variable_type": "Standard", "range": (min, max),
+          | {"kind": "blend", "name", "variable", "variable_type": Parametric with curves, else Standard, "range",
              "inputs": [names], "curves": [[(range, weight), ...] per input] or None}           NT_BLEND_NODE
           | {"kind": "switch", "name", "variable", "variable_type": "Variable", "inputs": [case names],
              "tag_alteration": "Do Nothing"}                                                    NT_SWITCH_NODE
@@ -119,7 +119,9 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
         lines += [f"{ind}\t<node_type>{NODE_TYPES[kind]}</node_type>", f"{ind}\t<noninstanced>False</noninstanced>"]
         if kind == "blend":
             curves = n.get("curves") or [[] for _ in n.get("inputs", [])]
-            lines.append(f"{ind}\t<divisions>0</divisions>")
+            # the curve editor's grid: 1-32 on every shipped Parametric blend, 0 on Standard / Layer ones (verified
+            # 2026-12-16 on 182 blend nodes)
+            lines.append(f"{ind}\t<divisions>{n.get('divisions', 4 if n.get('curves') else 0)}</divisions>")
             for pts in curves:
                 lines.append(f"{ind}\t<blendInput>")
                 for r, w in pts:
@@ -169,7 +171,9 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
             lines += _graph_body(sub, ids, ind + "\t\t")
             lines.append(f"{ind}\t</graph>")
         elif kind == "blend":
-            vt = n.get("variable_type", "Standard")
+            # a blend on a variable with weight curves is Parametric in every shipped graph (126 of 126); Standard
+            # and Layer blends have neither and weigh their inputs by the input sheet's Param / events
+            vt = n.get("variable_type") or ("Parametric" if n.get("variable") and n.get("curves") else "Standard")
             lo, hi = n.get("range", (0.0, 1.0))
             rows = [("Name", 2, ""), ("Variable Name", 1, ""), ("Variable Type", 2, vt, BLEND_VARIABLE_TYPES.index(vt)),
                     ("Sync Variable", 0, ""), ("Input Lock Time", 1, "-1"), ("Range Min", 1, "0"), ("Range Max", 1, "1"),
@@ -177,6 +181,15 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
                     ("Only Highest Weight Active", 3, "False")]
             lines += _sheet(rows, {"Name": n.get("name", ""), "Variable Name": n.get("variable", ""),
                                    "Range Min": f"{lo:g}", "Range Max": f"{hi:g}"}, ind + "\t")
+            # the input sheet every shipped blend node has (182 of 182): per input its Param (0 on a Parametric
+            # blend; a Standard blend's resting weight, here 1 for the first input), SM Evt and the events that
+            # enable / disable it. A blend tree without it closed the game as the graph started (2026-12-16)
+            ins = n.get("inputs", [])
+            params = n.get("input_params") or ["0" if vt == "Parametric" else ("1" if k == 0 else "0")
+                                               for k in range(len(ins))]
+            en, dis = n.get("enable_events") or [""] * len(ins), n.get("disable_events") or [""] * len(ins)
+            lines += _input_table(["Param", "SM Evt", "Enable Events", "Disable Events"], [1, 3, 2, 2],
+                                  [[name, params[k], "False", en[k], dis[k]] for k, name in enumerate(ins)], ind + "\t")
         elif kind == "switch":
             vt = n.get("variable_type", "Variable")
             ta = n.get("tag_alteration", "Do Nothing")
@@ -184,6 +197,13 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
                     ("Max Blend Time", 1, "0"), ("Randomize If Invalid", 3, "False"),
                     ("Tag Alteration", 2, ta, TAG_ALTERATIONS.index(ta))]
             lines += _sheet(rows, {"Name": n.get("name", ""), "Variable Name": n.get("variable", "")}, ind + "\t")
+            # the case sheet every shipped switch has (434 of 434): per case Def., SM Evt, Param (the variable's
+            # value that picks it: 0, 1, 2 ...), Tag and the events that pick it
+            ins = n.get("inputs", [])
+            evs = n.get("case_events") or [""] * len(ins)
+            lines += _input_table(["Def.", "SM Evt", "Param", "Tag", "Event List"], [3, 3, 0, 2, 2],
+                                  [[name, "False", "False", str(k), "", evs[k]] for k, name in enumerate(ins)],
+                                  ind + "\t")
         if g.get("type") != "blendtree":
             # a state carries Enter Events and Exit Events sheets (2052 of the 2055 states in the shipped graphs,
             # verified 2026-12-16; Creature_Melee's MeleeAttack01 sends AttackStart / AttackStop from them)
@@ -223,6 +243,19 @@ def state_name(n: Dict) -> str:
     if kind == "ref":
         return n.get("graph_ref") or NODE_NAMES[kind]
     return n.get("name") or NODE_NAMES[kind]
+
+
+def _input_table(headers: List[str], types: List[int], rows: List[List[str]], ind: str) -> List[str]:
+    """A sheet whose first column (unnamed, string) names each row (a blend's input, a switch's case)."""
+    out = [f"{ind}<property_sheet>", f"{ind}\t<num_columns>{len(headers) + 1}</num_columns>",
+           f"{ind}\t<column> <header></header> <types>2</types> </column>"]
+    out += [f"{ind}\t<column> <header>{_esc(h)}</header> <types>{t}</types> </column>" for h, t in zip(headers, types)]
+    for row in rows:
+        out.append(f"{ind}\t<row>")
+        out += [f"{ind}\t\t<prop> <type>{t}</type> <value>{_esc(v)}</value> </prop>" for v, t in zip(row, [2] + types)]
+        out.append(f"{ind}\t</row>")
+    out.append(f"{ind}</property_sheet>")
+    return out
 
 
 def _table(headers: List[str], types: List[int], rows: List[List[str]], ind: str) -> List[str]:

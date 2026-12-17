@@ -270,3 +270,18 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   holding the undeclared variables did not stop the crash, and neither the diagnostic nor OSF Animation causes it.**
   The variable rule stays (it matches what the game can read). Still loaded: S2SFlight, S2SCombat (ours). Next:
   the fixed flap blend tree alone behind the slot, then its parts.
+- **Run A (23:11): a minimal writer blend tree (one blend on TurnDeltaSmoothed over two Idle animation nodes, the tag
+  that plays in run 1 of bisect 7) as S2S_Dragon_BHR_Default: Starfield closed 3 s after the spawn. Verified: any
+  blend tree from our writer crashes the game, whatever it plays** (the series stopped there).
+- **Cause, found offline (verified against every shipped graph, 347 files):** all 182 shipped blend nodes carry a
+  second property sheet, one row per input (unnamed name column, Param, SM Evt, Enable Events, Disable Events); all
+  434 shipped switch nodes carry one per case (Def., SM Evt, Param = the variable value that picks the case, Tag,
+  Event List). Our writer wrote neither. Also, every shipped blend on a variable with weight curves is "Parametric"
+  (126 of 126, divisions 1-32); "Standard" (divisions 0) is only used without a variable or curves. Ours were
+  Standard with divisions 0. **Supported hypothesis:** the game reads the missing input sheet and crashes (the crash
+  skips ordinary exception handling).
+- **Fix (writer):** blends get the input sheet (Param 0 on Parametric, a Standard blend's first input 1, the rest
+  0), Parametric with divisions 4 when they have a variable and curves; switches get the case sheet (Param 0, 1,
+  2 ...). Dragon build creatures_auto22: 8 graph files change (8 Parametric, 5 Standard blends without a variable;
+  no switches left after the variable rule); every blend has its sheet. Writer test graph rebuilt in
+  C:\Modding\work\s2s\b1_bisect9b. Not yet in game.
