@@ -470,3 +470,18 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - The exe's console table lists SaveGame (short "save") and LoadGame. Whether "load" is a short form is unresolved.
   - Fix: the load goes on Console Command Runner's DataLoaded trigger, as `LoadGame S2SDragonTest`.
   - The game didn't crash. S2SCrashLog wrote only its start line, so nothing faulted in 5 min at the menu.
+- **Auto test run 2 (2026-12-17 10:55, `auto_test.ps1 -Tag behavior_v2_run2`): the automatic start works.**
+  Launch to closed took 295 s, with no typing. DataLoaded ran `LoadGame S2SDragonTest`, the loading screen closed at
+  10:56:44, the dragon was placed and seen at 10:56:47, and it was watched for 180 s.
+  - **S2SBehavior v2 ran for 3 min without a crash.** Its event sink was hooked, it ran ~95 steps a second on the
+    dragon (FF017265), and S2SCrashLog logged no fault.
+  - **But it never left its start states** (ST_Ground_Idle...): it heard 0–8 graph events a second and **no
+    S2SSt tag**, so it sent nothing.
+  - The probe, registered for all 400 tags, heard FlightCruising 42 times and also no tag.
+  - The dragon itself took off, climbed to ~38 m, went into combat with the player and cruised at 10 m/s.
+  - **Cause (supported hypothesis):** only a state's first enter event reaches the actor. Every build since auto23
+    lists FlightCruising first and S2SSt<n> second. In auto23 the tags did arrive, and also in vanilla states have up
+    to 24 enter events, but whether any after the first reach a script is unverified.
+  - **Next (built, staged, not tested):** creatures_auto28 puts the tag first (21 graph files change). S2SBehavior v3
+    (C:\Modding\work\s2s\S2S Behavior v3) also logs the names of the events it hears each second, so the next run
+    settles it.

@@ -148,7 +148,10 @@ class Translator:
         if self.state_tags:
             tag = f"S2SSt{len(self.report['state_tags'])}"
             self.report["state_tags"][tag] = st.get("name") or ""
-            enter.append(tag)
+            # first: in game (2026-12-17) a state's FlightCruising arrived and its S2SSt tag after it never did
+            # (supported hypothesis: only the first enter event reaches the actor; auto23's tags arrived while the
+            # Skyrim event before them was unregistered)
+            enter.insert(0, tag)
         if enter:
             node["enter_events"] = enter
         if leave:

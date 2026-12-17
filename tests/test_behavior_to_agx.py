@@ -333,12 +333,12 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         self.assertEqual(rep["state_names"], ["ST_Flight", "ST_Bite"])
         g, rep = T.translate(b, name="D.agx", state_tags=True)
         fly, bite = g["nodes"]
-        self.assertEqual((fly["enter_events"], bite["enter_events"]), (["FlightCruising", "S2SSt0"], ["S2SSt1"]))
+        self.assertEqual((fly["enter_events"], bite["enter_events"]), (["S2SSt0", "FlightCruising"], ["S2SSt1"]))
         self.assertEqual(rep["state_tags"], {"S2SSt0": "ST_Flight", "S2SSt1": "ST_Bite"})
         root = ET.fromstring(agx_write.write(g).decode())
         enter = root.findall("node")[0].findall("property_sheet")[-2]
         self.assertEqual([r.findall("prop")[2].findtext("value") for r in enter.findall("row")],
-                         ["FlightCruising", "S2SSt0"])
+                         ["S2SSt0", "FlightCruising"])
     def test_variables_read(self):
         g = {"nodes": [{"kind": "blendtree", "graph": {"type": "blendtree", "nodes": [{"kind": "blend", "variable": "Speed"}],
                                                        "links": []}}, {"kind": "anim", "tag": "A"}],

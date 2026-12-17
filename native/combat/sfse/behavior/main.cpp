@@ -82,6 +82,7 @@ struct Creature {
     RE::NiPoint3 last_pos{};
     std::vector<char> out_present;               // per output: the graph has the variable (checked once)
     std::unordered_map<std::string, int> sent;   // events sent since the last log line
+    std::unordered_map<std::string, int> heard;  // graph events heard since the last log line
     int frames = 0, graph_events = 0;
 };
 std::mutex g_lock;
@@ -150,9 +151,13 @@ void LogCreature(Creature& c, std::chrono::steady_clock::time_point a_now) {
     }
     int live = 0;
     for (std::size_t m = 0; m < c.program->modifiers.size(); ++m) live += c.run->modifier_live(static_cast<int>(m));
-    REX::INFO("{:08X}: {} frames, {} graph events, {} modifiers live | {} |{} | sent{}", c.form, c.frames,
-              c.graph_events, live, ActiveStates(c), vals, sent.empty() ? " nothing" : sent);
+    std::string heard;
+    for (const auto& [e, n] : c.heard) heard += std::format(" {}x{}", e, n);
+    REX::INFO("{:08X}: {} frames, {} graph events, {} modifiers live | {} |{} | sent{} | heard{}", c.form, c.frames,
+              c.graph_events, live, ActiveStates(c), vals, sent.empty() ? " nothing" : sent,
+              heard.empty() ? " nothing" : heard);
     c.sent.clear();
+    c.heard.clear();
     c.frames = c.graph_events = 0;
     c.last_log = a_now;
 }
@@ -167,6 +172,7 @@ RE::BSEventNotifyControl ProcessEvent(Sink* a_this, const RE::BSAnimationGraphEv
         if (it != g_creatures.end()) {
             it->second.run->on_event(t);
             ++it->second.graph_events;
+            if (it->second.heard.size() < 32) ++it->second.heard[t];
         }
     }
     return g_event_original(a_this, a_event, a_source);
