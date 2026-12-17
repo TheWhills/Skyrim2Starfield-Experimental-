@@ -353,3 +353,33 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   Assign / Increment / Decrement with constants (292 / 9 / 1), and there's no arithmetic node. NT_EVALUATE_CONDITION_VARIABLE
   sets a bool from a condition, and links can carry conditions; whether conditions allow arithmetic (`a * b`) is
   unresolved.
+- **Option 1, offline steps (owner: "Yes", 2026-12-17): Skyrim's graph logic as data, plus how a plugin sets graph values.**
+  - **Parser (verified on dragonbehavior.hkx):** hkbExpressionDataArray = 24-byte records @16 (expression char* @0,
+    eventMode i8 @16); hkbEvaluateExpressionModifier: enable @72, expressions @80; hkbEventDrivenModifier: modifier
+    @80, activate / deactivate event @88 / @92, activeByDefault @96. All 38 arrays read as text; EDM_Flap wraps
+    AccelerationModifier on FlapThrustBegin / FlapThrustEnd, EDM_Feather DecelerationModifier on FeatherBegin / FeatherEnd.
+    Also found: "injureStart if (Injured)" (EEM_Injured), so Skyrim's wounded flight follows the graph bool Injured.
+  - **fo4sf.skyrim_expressions.extract:** every expression and BSIsActive modifier in evaluation order, with the
+    Skyrim states that must all be active for it to run, its event switch, each machine's states and parent state,
+    and the graph's variables with start values. Dragon: 283 modifiers, 394 expressions, 66 machines. Raised events:
+    Flap, Feather, Glide, FlightCruiseToFeatherStop / FeatherStopToCruise, injureStart, moveStart / Stop / Forward /
+    Back, turnLeft / Right / Stop, BeginCastVoice, EndResetTween. Not covered (counted in the report):
+    BSEventOnDeactivate 41, BSTweener 20, BSInterpValue 16, BSModifyOnce 5, and a few others.
+    creature_build writes it to SFSE/Plugins/S2SBehavior/<Race EDID>.json (S2S_DragonRace.json, 152 KB).
+  - **Clip markers (verified, general rule):** Skyrim's graph puts its own triggers on 163 of the dragon's clips
+    (FeatherBegin, FlapThrustEnd, BeginLand, HoverIdle, LandEnd, ...), and the clips' annotations carry more
+    (FlapThrustBegin). af_writer keeps only the events it maps (HitFrame ...), so all of these were dropped. Now each
+    clip of a translated Skyrim graph keeps the triggers (relative-to-end times counted back from the end) and the
+    annotations that name a graph event, written into its .afx and registered. Partner ("2_...") and sound
+    ("SoundPlay.X") names are left out. Dragon: 217 triggers; the flap clip has FlapThrustBegin at frame 9 and
+    FlapThrustEnd at 27, the feather clip FeatherBegin at 2. Build creatures_auto26: 161 clip descriptors, the event
+    fragment and the new data file differ from auto24.
+  - **Graph values from native code (headless Ghidra, agent Q, Starfield 1.16.244; the setter and getter call sites
+    checked):** the holder is Actor+0x60 (vtable 0x144cb8d18). Getters are holder virtuals: slot 18 (+0x90) float,
+    19 int, 20 bool, `bool (holder*, BSFixedString*, T* out)`; true = found, out not written otherwise. Setters are plain
+    functions: float 0x140f0a450 `(holder*, BSFixedString*, float in XMM2, bool alsoSubgraphs)`, int 0x140f0a370, bool
+    0x140f0a2b0 `(holder*, BSFixedString*, bool)`; Papyrus passes alsoSubgraphs 0. A setter writes every graph of the
+    manager, returns true whenever there is a manager, and **creates an unknown float variable** (supported hypothesis
+    from 0x14222b1f0), so check names with the getter first. All access is under the manager's re-entrant lock
+    (manager+0x68). Calling from the main thread during an actor update is supported hypothesis (Papyrus and ~24
+    engine callers use the same path). Query files: session scratch agentQ\r1-r14.

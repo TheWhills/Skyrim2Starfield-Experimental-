@@ -75,7 +75,7 @@ class Translator:
         self.report = {"states": 0, "clip_states": 0, "machines": 0, "empty_states": Counter(), "modifiers": Counter(),
                        "links": 0, "wildcard_links": 0, "events": Counter(), "conditions": 0, "blend_default": 0,
                        "tags": {}, "blends": 0, "switches": 0, "blends_without_variable": 0, "graph_refs": 0,
-                       "behavior_refs": Counter(), "sent_events": Counter(), "state_tags": {}}
+                       "behavior_refs": Counter(), "sent_events": Counter(), "state_tags": {}, "state_names": []}
 
     def _blend(self, effect) -> float:
         if effect is not None and self.r is not None and self.N.get(effect, {}).get("class") == "hkbBlendingTransitionEffect":
@@ -143,6 +143,8 @@ class Translator:
         ST_Hover FlightHovering, ST_Land FlightLanding: how Skyrim's engine and scripts learn the flight state), and
         with state_tags an S2SSt<n> enter event, report["state_tags"][S2SSt<n>] = the state's name."""
         enter, leave = self._notify(st.get("enter_events")), self._notify(st.get("exit_events"))
+        if st.get("name") not in self.report["state_names"]:
+            self.report["state_names"].append(st.get("name") or "")
         if self.state_tags:
             tag = f"S2SSt{len(self.report['state_tags'])}"
             self.report["state_tags"][tag] = st.get("name") or ""

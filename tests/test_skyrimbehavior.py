@@ -14,7 +14,7 @@ from fo4sf import skyrimbehavior as SB  # noqa: E402
 from test_skyrim_hkx import Hkx2010  # noqa: E402
 
 
-def graph(bias=0, triggers=False, enter=False, mirror=False, speed_start=None):
+def graph(bias=0, triggers=False, enter=False, mirror=False, speed_start=None, expressions=False):
     h = Hkx2010()
     B = bias
     root = h.obj("hkRootLevelContainer", 16 + B)
@@ -35,6 +35,10 @@ def graph(bias=0, triggers=False, enter=False, mirror=False, speed_start=None):
         pay2 = h.obj("hkbStringEventPayload", 24 + B)
     if speed_start is not None:                        # Speed's start value: a real variable, so a float word
         vvs = h.obj("hkbVariableValueSet", 64 + B)
+    if expressions:                                    # an event-driven modifier around an expression modifier
+        edm = h.obj("hkbEventDrivenModifier", 104 + B)
+        eem = h.obj("hkbEvaluateExpressionModifier", 96 + B)
+        eda = h.obj("hkbExpressionDataArray", 32 + B)
     nv = h.alloc(24)
     h.array(root + B, nv, 1)
     h.ptr(nv + 16, g)
@@ -93,6 +97,20 @@ def graph(bias=0, triggers=False, enter=False, mirror=False, speed_start=None):
         h.ptr(rec3 + 8, pay2)
         h.array(epa + B + 16, rec3, 1)
         h.ptr(s1 + B + 64, epa)
+    if expressions:
+        h.string(edm + B + 56, "EDM_Flap")
+        h.put(edm + B + 72, "<B", 1)
+        h.ptr(edm + B + 80, eem)
+        h.put(edm + B + 88, "<iiB", 0, 1, 0)                     # on moveStart, off moveStop, not active by default
+        h.string(eem + B + 56, "AccelerationModifier")
+        h.put(eem + B + 72, "<B", 1)
+        h.ptr(eem + B + 80, eda)
+        recs = h.alloc(48)
+        h.string(recs, "Speed = Speed + 1")
+        h.put(recs + 8, "<iib", -1, -1, 0)
+        h.string(recs + 24, "moveStop if (Speed > 5)")
+        h.put(recs + 32, "<iib", -1, -1, 1)
+        h.array(eda + B + 16, recs, 2)
     return h.bytes()
 
 
@@ -112,6 +130,19 @@ class SkyrimBehaviorTests(unittest.TestCase):
             self.assertEqual((walk["animation"], walk["speed"]), ("Animations\\Walk.hkx", 1.25))
             self.assertEqual(b["checks"], [])
             self.assertEqual(SB.summary(b)["transitions"], 1)
+
+    def test_expression_modifiers(self):
+        # 2026-12-17: Skyrim's dragon runs its flight speed model and wing events in these (EEM_Wing_State ...)
+        for bias in (0, 8):
+            N = SB.read(graph(bias, expressions=True))["nodes"]
+            edm = next(n for n in N.values() if n["class"] == "hkbEventDrivenModifier")
+            self.assertEqual((edm["name"], edm["activate_event"], edm["deactivate_event"], edm["active_by_default"],
+                              edm["enable"]), ("EDM_Flap", 0, 1, False, True))
+            eem = N[edm["modifier"]]
+            self.assertEqual((eem["class"], eem["name"], eem["enable"]),
+                             ("hkbEvaluateExpressionModifier", "AccelerationModifier", True))
+            self.assertEqual(N[eem["expressions"]]["expressions"],
+                             [{"text": "Speed = Speed + 1", "mode": 0}, {"text": "moveStop if (Speed > 5)", "mode": 1}])
 
     def test_variable_start_values(self):
         self.assertEqual(SB.read(graph())["initial_values"], [0])

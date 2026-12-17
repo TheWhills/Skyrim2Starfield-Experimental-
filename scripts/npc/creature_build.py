@@ -351,7 +351,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         rep["death_lie_m"] = round(float(lie), 3)
     rig_name = "S2S" + p.display.replace(" ", "")
 
-    def prepared(key, src_clip, own_afx=None):
+    def prepared(key, src_clip, own_afx=None, also=()):
         vafx = own_afx or sf_read(key)
         desc = agx.read_descriptor(vafx)
         if "Additive" in desc["flags"]:                # an additive slot: rest pose, no change (creature.additive_neutral)
@@ -387,7 +387,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             lt[:, 0], lq[:, 0] = rt, rq
         vafx = own_afx or sf_read(key)
         stem = os.path.splitext(agx.read_descriptor(vafx)["filename"] or posixpath.basename(key))[0]
-        return lt, lq, rt, rq, moving, vafx, stem, combat_events(clip.get("annotations"))
+        return lt, lq, rt, rq, moving, vafx, stem, combat_events(clip.get("annotations"), also)
 
     # The rig first: CALUMI writes it with the first clip; its per-bone mirror / level / weight fields are set
     # (creature.set_rig_fields) before any clip is written against it. Without them the whole creature froze a few
@@ -456,6 +456,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                           | {t.lower() for t, _l, _c in p.own_clips},
                           variables_xtbl=sf_read(VARIABLES_TABLE), state_tags=getattr(a, "state_tags", False))
         rep["skyrim_graph"] = sg["report"]
+        put(BEHAVIOR_DIR + p.edid_prefix + "Race.json", json.dumps(sg["behavior"], indent=1).encode("utf-8"))
     own = list(p.own_clips) + (sg["clips"] if sg else [])
     if own and a.own_race:
         rep["own_clips"] = []
@@ -475,7 +476,22 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             own_afx = af_writer.set_tag(vafx, tag, tag + ".af")
             if other:                                    # its creature's footsteps / whooshes are not ours
                 own_afx = af_writer.drop_audios(own_afx)
-            lt, lq, rt, rq, moving, _v, _stem, events = prepared(key, src_clip, own_afx)
+            # a clip of the translated Skyrim graph keeps what that graph hears from it: its animation's annotations
+            # that name a graph event (FlapThrustBegin ...) and the graph's own triggers on it (FeatherBegin,
+            # BeginLand, HoverIdle ... in hkbClipTriggerArrays; skyrim_graph)
+            sg_trig = (sg or {}).get("clip_triggers", {}).get(tag)
+            lt, lq, rt, rq, moving, _v, _stem, events = prepared(key, src_clip, own_afx,
+                                                                 (sg or {}).get("graph_events", ()) if sg_trig is not None
+                                                                 else ())
+            if sg_trig:
+                events = list(events) + clip_trigger_events(sg_trig, (len(lt) - 1) / 30.0)
+            if sg_trig is not None:                      # registered by creature_tables when the game lacks them
+                sent = rep["skyrim_graph"].setdefault("sent_events", {})
+                spelled = {n.lower(): n for n in sg["graph_events"]}
+                for e in events:
+                    name = spelled.get(e["text"].strip().lower())
+                    if name:
+                        sent[name] = sent.get(name, 0) + 1
             turn = p.own_turns.get(tag)
             if turn is not None:                         # one turn clip at another angle (rootmotion.scale_turn)
                 if not moving:
@@ -493,6 +509,18 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             if moving:
                 rootmotion.patch_header(os.path.join(anim_out, tag + ".af"), rt[-1], rq[-1])
             roots[tag.lower()] = (rt, rq) if moving else None
+            if sg_trig is not None:                      # af_writer keeps only the events it maps; these go in as named
+                spelled = {n.lower(): n for n in sg["graph_events"]}
+                path = os.path.join(anim_out, tag + ".afx")
+                with open(path, "rb") as fh:
+                    afx = fh.read()
+                for e in sorted(events, key=lambda e: e["time"]):
+                    key = e["text"].strip().lower()
+                    name = spelled.get(key)
+                    if name and key not in af_writer.EVENT_MAP:      # mapped ones (HitFrame ...) are in already
+                        afx = af_writer.add_event(afx, min(int(round(e["time"] * 30)), r["frames"] - 1), name)
+                with open(path, "wb") as fh:
+                    fh.write(afx)
             for ext in (".af", ".afx"):
                 with open(os.path.join(anim_out, tag + ext), "rb") as fh:
                     put(dest["anims"] + tag + ext, fh.read())
@@ -657,9 +685,26 @@ def fire_frames(inhale_frames: int, fire_s: float, stream_s: float, every_s: flo
 COMBAT_EVENTS = ("hitframe", "prehitframe", "weaponswing")
 
 
-def combat_events(annotations):
-    """The annotations ({"time", "text"}) that are COMBAT_EVENTS (case-insensitive)."""
-    return [a for a in annotations or () if a["text"].strip().lower() in COMBAT_EVENTS]
+def combat_events(annotations, also=()):
+    """The annotations ({"time", "text"}) that are COMBAT_EVENTS or name one of `also` (case-insensitive)."""
+    keep = set(COMBAT_EVENTS) | {x.lower() for x in also}
+    return [a for a in annotations or () if a["text"].strip().lower() in keep]
+
+
+def graph_clip_events(names) -> list:
+    """Of a Skyrim graph's events, the ones a clip of ours carries: not the partner's ("2_...") or the sound ones
+    ("SoundPlay.X", "2_SoundPlay.X"), which name no graph event here."""
+    return sorted(n for n in names if n and not n.startswith("2_") and "." not in n)
+
+
+def clip_trigger_events(triggers, seconds: float) -> list:
+    """A Skyrim clip generator's triggers ({"time", "text", "relative_to_end"}) as clip events ({"time", "text"}) on a
+    clip of `seconds`: a time relative to the end counts back from it; times are clamped to the clip."""
+    out = []
+    for t in triggers:
+        at = seconds + t["time"] if t["relative_to_end"] else t["time"]
+        out.append({"time": round(min(max(at, 0.0), seconds), 4), "text": t["text"]})
+    return out
 
 
 def combat_styles(profiles, starfield_data: str, skyrim_data: str) -> dict:
@@ -848,6 +893,7 @@ def flight_trees(p: CP.Profile, skyrim_data: str) -> list:
     return flight_idles.for_folder(_IDLE_TREES[esm], "\\".join(parts[:2])) if len(parts) > 2 else []
 
 
+BEHAVIOR_DIR = "SFSE/Plugins/S2SBehavior/"                            # per race: Skyrim's graph logic, as data
 VARIABLES_TABLE = "meshes/animtextdata/tables/anim_variables.xtbl"     # the graph variables Starfield has
 
 
@@ -863,7 +909,7 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     Variables Starfield does not declare (variables_xtbl, its anim_variables.xtbl) are held at their Skyrim start
     values (behavior_to_agx.freeze_undeclared), since a graph reading one closes the game.
     {"main": name, "graphs": {name: model}, "clips": [...], "events": [...], "report": {...}}."""
-    from fo4sf import behavior_to_agx as T, skyrimbehavior as SB
+    from fo4sf import behavior_to_agx as T, skyrimbehavior as SB, skyrim_expressions as SX
     spec = p.rig_graph["skyrim_graph"]
     path = folder + spec["hkx"].lower().replace("/", "\\")
     if path not in sky_names:
@@ -905,11 +951,27 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
             spec.get("like_once", "idle_flavor01")
         clips.append((tag, like, stem))
     events = sorted(rep["events"])
-    report = {k: v for k, v in rep.items() if k not in ("tags", "events")}
+    # what the graph hears from its clips: the triggers on each clip generator, named by graph event (see
+    # graph_clip_events for the ones left out)
+    keep = set(graph_clip_events(b["events"]))
+    triggers = {}
+    for tag, _like, _stem in clips:
+        tr = (b["nodes"].get(gens.get(tag, {}).get("triggers")) or {}).get("triggers") or []
+        triggers[tag] = [{"time": t["time"], "text": b["events"][t["event"]], "relative_to_end": t["relative_to_end"]}
+                         for t in tr if 0 <= t["event"] < len(b["events"]) and b["events"][t["event"]] in keep]
+    # the logic Skyrim keeps in the graph's modifiers (its speed model, the wing events ...), which Starfield's graph
+    # format can't hold: written out for an SFSE plugin to evaluate (fo4sf.skyrim_expressions)
+    behavior = SX.extract(b)
+    behavior.update(race=p.edid_prefix + "Race", graph=main, hkx=spec["hkx"],
+                    translated_states=list(rep["state_names"]), variables_renamed=dict(spec.get("variables") or {}))
+    report = {k: v for k, v in rep.items() if k not in ("tags", "events", "state_names")}
     report.update(main=main, graphs=sorted(graphs), clips=len(clips), left_out=left_out, events=events,
                   variables_renamed=dict(renamed),
-                  variables_held={v: {"uses": n, "value": initial.get(v, 0)} for v, n in sorted(held.items())})
-    return {"main": main, "graphs": graphs, "clips": clips, "events": events, "report": report}
+                  variables_held={v: {"uses": n, "value": initial.get(v, 0)} for v, n in sorted(held.items())},
+                  expressions=SX.summary(behavior))
+    report["clip_triggers"] = sum(len(v) for v in triggers.values())
+    return {"main": main, "graphs": graphs, "clips": clips, "events": events, "report": report, "behavior": behavior,
+            "clip_triggers": triggers, "graph_events": keep}
 
 
 def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: dict = None):

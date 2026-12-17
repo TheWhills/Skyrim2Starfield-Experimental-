@@ -26,6 +26,9 @@ from hkRootLevelContainer's first pointer). Fields not listed here are not read.
     weight f32 @64
   hkbBehaviorReferenceGenerator: behaviorName char* @72 (e.g. Behaviors\\QuadrupedBehavior.hkx)
   hkbVariableBindingSet: bindings (40-byte records: memberPath char* @0, variableIndex i32 @28, bindingType i8 @33)
+  hkbExpressionDataArray: 24-byte records @16 (expression char* @0, eventMode i8 @16); hkbEvaluateExpressionModifier:
+    enable u8 @72, expressions @80; hkbEventDrivenModifier: modifier @80, activate / deactivate event i32 @88 / @92,
+    activeByDefault u8 @96
   hkbClipTriggerArray: triggers @16 (32-byte records: localTime f32 @0, event id i32 @8, payload ptr @16, flags u8
     @24..26);  hkbStringEventPayload: data char* @16 (2026-11-16, supported, not yet checked on game data)
 Every other object is kept generically: its class, name (when it is an hkbNode) and the objects it points to, in
@@ -38,6 +41,7 @@ from . import hkpackfile
 
 NODE_NAME, NODE_BINDINGS = 56, 16
 TRANSITION_SIZE = 72
+EXPRESSION_SIZE = 24
 EVENT_PROPERTY_SIZE = 16
 TRIGGER_SIZE = 32
 BINDING_SIZE = 40
@@ -237,6 +241,25 @@ def read(data: bytes) -> Dict:
                 b = d + EVENT_PROPERTY_SIZE * k
                 ev, = r.pf.unpack("<i", b)
                 n["events"].append({"event": ev, "payload": r.ptr.get(b + 8)})
+        elif c == "hkbExpressionDataArray":
+            # hkArray<hkbExpressionData> @16, 24 bytes each: expression char* @0, assignment variable / event index
+            # i32 @8 / @12 (-1 in the files: the game parses the text), eventMode i8 @16 (0 send once, 1 send on true,
+            # 2 send on false-to-true, 3 send every frame once true). Verified 2026-12-17 on dragonbehavior.hkx: all
+            # 38 arrays read as text such as "Flap if ((Speed < TargetSpeedDamped * ...) && (!IsFlapping))", mode 1
+            d, cnt = r.array(o, 16)
+            n["expressions"] = []
+            for k in range(cnt if d is not None else 0):
+                b = d + EXPRESSION_SIZE * k
+                n["expressions"].append({"text": r.cstr(r.ptr.get(b)) or "", "mode": r.pf.unpack("<b", b + 16)[0]})
+        elif c == "hkbEvaluateExpressionModifier":
+            # hkbModifier: enable u8 @72; expressions (hkbExpressionDataArray) @80 (verified as above)
+            n.update(expressions=r.p(o, 80), enable=bool(r.u("<B", o, 72)[0]))
+        elif c == "hkbEventDrivenModifier":
+            # hkbModifierWrapper: modifier @80; activateEventId i32 @88, deactivateEventId i32 @92, activeByDefault u8
+            # @96 (verified on the dragon: EDM_Flap wraps AccelerationModifier, FlapThrustBegin / FlapThrustEnd)
+            a, dd = r.u("<ii", o, 88)
+            n.update(modifier=r.p(o, 80), activate_event=a, deactivate_event=dd,
+                     active_by_default=bool(r.u("<B", o, 96)[0]), enable=bool(r.u("<B", o, 72)[0]))
         elif c == "hkbStringEventPayload":
             n["data"] = r.string(o, 16)                 # hkStringPtr data after hkReferencedObject
         nodes[o] = n

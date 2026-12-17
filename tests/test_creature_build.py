@@ -348,6 +348,20 @@ class MainTests(unittest.TestCase):
         self.assertEqual([a["text"] for a in B.combat_events(anns)], ["weaponSwing", "preHitFrame", "HitFrame"])
         self.assertEqual(B.combat_events(None), [])
 
+    def test_skyrim_graph_clip_events(self):
+        # a clip of a translated Skyrim graph keeps the annotations naming a graph event and the graph's triggers
+        anns = [{"time": 0.1, "text": "FlapThrustBegin"}, {"time": 0.2, "text": "SoundPlay.Wing"},
+                {"time": 0.3, "text": "HitFrame"}]
+        self.assertEqual([a["text"] for a in B.combat_events(anns, ("flapthrustbegin",))], ["FlapThrustBegin", "HitFrame"])
+        self.assertEqual(B.graph_clip_events(["Flap", "2_KillActor", "2_SoundPlay.X", "SoundPlay.Y", "", "BeginLand"]),
+                         ["BeginLand", "Flap"])
+        trig = [{"time": -0.167, "text": "AllowFlapExit_Begin", "relative_to_end": True},
+                {"time": 0.0, "text": "FeatherEnd", "relative_to_end": False},
+                {"time": 5.0, "text": "Late", "relative_to_end": False}]
+        self.assertEqual(B.clip_trigger_events(trig, 1.0), [{"time": 0.833, "text": "AllowFlapExit_Begin"},
+                                                            {"time": 0.0, "text": "FeatherEnd"},
+                                                            {"time": 1.0, "text": "Late"}])
+
     def test_guess_com(self):
         sk = retarget.Rig(["NPC Root [Root]", "Canine_COM", "Spine", "Leg", "Camera"], [-1, 0, 1, 1, 0],
                           [(0, 0, 0)] * 5, [(0, 0, 0, 1)] * 5)

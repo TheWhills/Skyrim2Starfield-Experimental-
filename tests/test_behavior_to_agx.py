@@ -330,6 +330,7 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         self.assertEqual((bite.get("enter_events"), bite.get("exit_events")), (None, ["attackStop"]))  # 9: no event
         self.assertEqual(rep["sent_events"], {"FlightCruising": 1, "attackStop": 1})
         self.assertEqual(rep["state_tags"], {})
+        self.assertEqual(rep["state_names"], ["ST_Flight", "ST_Bite"])
         g, rep = T.translate(b, name="D.agx", state_tags=True)
         fly, bite = g["nodes"]
         self.assertEqual((fly["enter_events"], bite["enter_events"]), (["FlightCruising", "S2SSt0"], ["S2SSt1"]))
