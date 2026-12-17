@@ -297,3 +297,17 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
     and attacks are not wired to the AI yet); whether the wings visibly flap and bank is not seen (the dragon was out
     of frame).
   - The tiny writer blend tree run was not needed.
+- **Owner, watching the 01:31 run: "it is randomly playing these like almost maybe death or something like
+  animations".** Offline map of what the translated flight branch can play (verified from the translated model):
+  - BHR_Flight: the cruise graph, plus CLIP_Flight_Injure on "injureStart" and CLIP_Flight_Stagger on "staggerStart".
+    No Starfield graph or table uses either event, so Starfield's engine doesn't send them; these states only play if
+    something of ours sends them. Same for "roarStart" (neck roar).
+  - BHR_Flight_Default: cruise, and CLIP_Flight_Default_FeatherStop on "FlightCruiseToFeatherStop" (a Skyrim event,
+    unused by Starfield; probably sent by the clips' own annotations, unverified).
+  - Cruise: flap / feather / glide on Skyrim's "Flap" / "Feather" / "Glide" events (same, from annotations).
+  - BLD_Flight_Default_Cruise layers a neck state machine over the body. Skyrim limits that layer to the neck bones;
+    ours is a plain blend without a variable, the neck input at weight 0, and the neck machine's default state is
+    empty (bind pose). The neck roar / shout can't show this way. Starfield's "Layer" blend type is the likely
+    equivalent (unverified).
+  - **Unresolved:** which clip the owner saw. Candidates: glide / feather / dive / featherstop clips that look wrong
+    after conversion, the left / right blends, or the empty neck input mixing in the bind pose.
