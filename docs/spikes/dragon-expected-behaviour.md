@@ -264,3 +264,9 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   BGSModelNode::Update; it also installs a crash catcher that wrote a dump on 12-07 but nothing for today's crashes,
   so the spawn crash skips ordinary exception handling, as a stack overflow would; **unresolved**). All of them were
   loaded in the runs where Test_Fins and the one-state flap graph played and flew.
+- **Rebuild in game (creatures_auto21, 20 files, whole translated graph in the slot):** run 1 (22:06, load order as
+  is): Starfield closed 3 s after the spawn. Run 2 (22:47, S2SFlightDiag moved to stale\2026-12-16_run2_no_diag, OSF
+  Animation unticked by the owner; neither wrote a log that session): closed 3 s after the spawn too. **Verified:
+  holding the undeclared variables did not stop the crash, and neither the diagnostic nor OSF Animation causes it.**
+  The variable rule stays (it matches what the game can read). Still loaded: S2SFlight, S2SCombat (ours). Next:
+  the fixed flap blend tree alone behind the slot, then its parts.
