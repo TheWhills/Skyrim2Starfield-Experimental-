@@ -530,3 +530,21 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - **Fix (writer, general rule):** each incoming state-machine transition gets its own input (blend-tree data links
     unchanged). Test test_one_link_per_input. The full suite has only the three known unrelated failures; the guard
     passes. creatures_auto30: 15 dragon graph files change; links per input are now 1 (441) or 0 (120).
+- **Auto test run 6 (2026-12-17 17:44, auto30 with one link per input, S2SBehavior v4, 298 s, not spoiled, no crash):
+  Skyrim's own wing logic now drives the dragon's states (verified).**
+  - The graph accepted Flap 17, Glide 17 and Feather 8 times, and entered each state, each time with its tag (S2SSt178
+    / 180 / 179 heard 17 / 17 / 8 times). Time per state: Flap 135 s, Glide 41 s, Feather 5 s. So the writer fix
+    worked: Glide → Flap now goes through.
+  - **The freeze is back** (probe freeze check): the dragon hung in the air for 46 s from 17:46:30, and again later
+    (positions unchanged for tens of seconds, then jumps). It never went into combat.
+  - **When it froze:** 3 s after the graph accepted Flap and entered ST_Flight_Default_Flap. From then on the plugin
+    heard no clip marker at all (no FlapThrustBegin / End, no FlightCruising), so the flap clip wasn't advancing. Even
+    before that, markers came in bursts (one at :21, then four at once at :26), which fits an animation update that's
+    skipped and then catches up.
+  - The probe's AttackEnd and FlyStartCruise didn't free it. Sending them made the states flick within 2 s
+    (179 / 178 / 180) without movement.
+  - Because there's no thrust (thrust only runs between FlapThrustBegin / End markers), the plugin's Speed sinks in
+    Flap too.
+  - **Supported hypothesis:** the actor's animation update stops or is skipped (the update-skip found with
+    S2SFlightDiag earlier); a frozen graph sends no markers and doesn't move the dragon. Unresolved why it starts
+    after entering Flap.
