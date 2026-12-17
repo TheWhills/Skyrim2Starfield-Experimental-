@@ -92,6 +92,11 @@ class SkyrimExpressionsTests(unittest.TestCase):
             with self.assertRaises(SX.ExpressionError, msg=bad):
                 SX.compile_expression(bad)
 
+    def test_extract_starts(self):
+        # the translated graph may start a machine elsewhere (creature spec "starts"); the plugin must agree
+        x = SX.extract(dragonish(), starts={"Root": "ST_Ground"})
+        self.assertEqual(x["machines"]["Root"]["start"], "ST_Ground")
+
     def test_program(self):
         x = SX.extract(dragonish())
         x["race"] = "S2S_DragonRace"

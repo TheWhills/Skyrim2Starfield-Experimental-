@@ -485,3 +485,19 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - **Next (built, staged, not tested):** creatures_auto28 puts the tag first (21 graph files change). S2SBehavior v3
     (C:\Modding\work\s2s\S2S Behavior v3) also logs the names of the events it hears each second, so the next run
     settles it.
+- **Auto test run 3 (2026-12-17 14:35, auto28 + S2SBehavior v3, 291 s, no typing): spoiled after 12 s, two findings.**
+  - **Spoiled:** 0.5 s after the load the player fell through the ground at the test spot (615 m in 12 s, at free-fall
+    rate), then a loading screen came, and the dragon was unloaded. Run 2 loaded the same save fine, so the cause is
+    unresolved (collision not ready at load?). auto_test.ps1 now marks such a run "SPOILED" at the top of
+    summary.txt (a loading screen after the HUD opened, or the player's z dropping over 30 m) and prints it.
+  - **Verified:** the converted clip markers arrive. In the first 2 s the plugin heard FlapThrustBegin x2,
+    FlapThrustEnd x2, FeatherEnd, AllowFlapExit_Begin / _End, FlightCruising and SoundPlay.
+  - **Verified: the "only the first enter event" hypothesis was wrong.** With the tag listed first, no S2SSt tag
+    arrived either. The real cause: since auto24 the graph never changes state after the spawn (run auto24 above), and
+    the start states' enter tags are sent when the graph starts, before any sink is attached. The plugin's program
+    started BHR_Default in ST_Ground (Skyrim's own start), but the translated graph starts it in ST_Flight (creature
+    spec "starts"). So the plugin sat in ground states while the dragon flew, and ran none of the flight logic.
+  - **Fix (general rule):** skyrim_expressions.extract takes the same starts as the translator, and creature_build
+    passes spec["starts"]. creatures_auto29: only the program files change. BHR_Default now starts in ST_Flight, down
+    to ST_Flight_Default_Flap, which is where the flap clip that sends FlightCruising plays. The tag-first order stays
+    (harmless).

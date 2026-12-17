@@ -23,12 +23,14 @@ def _name(N, o) -> str:
     return (N.get(o) or {}).get("name") or ""
 
 
-def extract(b: Dict, root: Optional[int] = None) -> Dict:
+def extract(b: Dict, root: Optional[int] = None, starts: Optional[Dict[str, str]] = None) -> Dict:
     """{"modifiers": [...], "machines": {name: {"parent": state or None, "states": [...]}}, "variables": {name: start
     value}, "other_modifiers": {class: count}} for behaviour graph b (skyrimbehavior.read), from root (default the
     graph's root). A modifier: {"name", "kind" ("expressions" / "is_active"), "states": [state names],
     "switch": {"on": event, "off": event, "default": bool} or None, "enable": bool, and "expressions": [{"text",
-    "mode"}] or "bindings": [{"member", "variable"}]}. One entry per (modifier, state path)."""
+    "mode"}] or "bindings": [{"member", "variable"}]}. One entry per (modifier, state path).
+    starts: {machine name: state} the translated graph starts in instead (behavior_to_agx.translate's starts), so the
+    plugin's start states match the game's: the game sends a start state's enter tag before any sink can hear it."""
     N, E, V = b["nodes"], b["events"], b["variables"]
     out = {"modifiers": [], "machines": {}, "other_modifiers": Counter()}
     seen = set()
@@ -55,6 +57,7 @@ def extract(b: Dict, root: Optional[int] = None) -> Dict:
             start = next((N[s].get("name") for s in n.get("states") or []
                           if s in N and n.get("start_state") is not None
                           and N[s].get("state_id") == n.get("start_state")), None)
+            start = (starts or {}).get(n.get("name")) or start
             m = out["machines"].setdefault(n.get("name") or f"#{o}", {"parent": path[-1] if path else None,
                                                                     "start": start, "states": []})
             for s in n.get("states") or []:

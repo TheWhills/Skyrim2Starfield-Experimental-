@@ -1,4 +1,4 @@
-<#
+﻿<#
 In-game creature test with no keystrokes (owner, 2026-12-17: "we need a faster way of testing").
 
 Console Command Runner (an installed SFSE plugin) runs the commands: when the game's data has loaded (the main menu
@@ -98,6 +98,22 @@ try {
     if (Test-Path $pr) { $l = Get-Content $pr; $sum.Add("probe: $($l.Count) lines, first 10 and last 10:"); $l | Select-Object -First 10 | ForEach-Object { $sum.Add('  ' + $_) }; $l | Select-Object -Last 10 | ForEach-Object { $sum.Add('  ' + $_) } }
     $r = Join-Path $out 'ConsoleCommandRunner.log'
     if (Test-Path $r) { $sum.Add('console commands:'); Get-Content $r | Select-Object -Last 8 | ForEach-Object { $sum.Add('  ' + $_) } }
+    # a spoiled run says so at the top: a loading screen after the game was entered (2026-12-17 14:37: the player fell
+    # through the ground 0.5 s after the load, 620 m in 12 s, then a loading screen), or the player falling
+    $spoiled = @()
+    if (Test-Path $menus) {
+        $m = @(Select-String -Path $menus -Pattern "menu: '(LoadingMenu|HUDMenu)' opened" | ForEach-Object { $_.Line })
+        $hud = [array]::FindIndex([string[]]$m, [Predicate[string]]{ param($x) $x -match 'HUDMenu' })
+        if ($hud -ge 0) { $m[($hud + 1)..($m.Count)] | Where-Object { $_ -match 'LoadingMenu' } | Select-Object -First 1 |
+            ForEach-Object { $spoiled += "loading screen after entering the game: $_" } }
+    }
+    if (Test-Path $pr) {
+        $pz = @(Get-Content $pr | ForEach-Object { if ($_ -match ' pos \S+ \S+ (\S+) dist \S+ up (\S+)') { [double]$Matches[1] - [double]$Matches[2] } })
+        if ($pz.Count -gt 1) { $drop = $pz[0] - ($pz | Measure-Object -Minimum).Minimum
+            if ($drop -gt 30) { $spoiled += ('player fell {0:N0} m (player z from the probe: dragon z - up)' -f $drop) } }
+    }
+    if ($spoiled) { $sum.Insert(0, ''); foreach ($x in $spoiled) { $sum.Insert(0, "SPOILED: $x") }
+                    $spoiled | ForEach-Object { Write-Host "SPOILED: $_" } }
     $sum | Set-Content -Encoding utf8 (Join-Path $out 'summary.txt')
     Write-Host "logs and summary: $out"
 }

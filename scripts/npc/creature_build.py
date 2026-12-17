@@ -962,7 +962,7 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
                          for t in tr if 0 <= t["event"] < len(b["events"]) and b["events"][t["event"]] in keep]
     # the logic Skyrim keeps in the graph's modifiers (its speed model, the wing events ...), which Starfield's graph
     # format can't hold: written out for an SFSE plugin to evaluate (fo4sf.skyrim_expressions)
-    behavior = SX.extract(b)
+    behavior = SX.extract(b, starts=spec.get("starts"))
     behavior.update(race=p.edid_prefix + "Race", graph=main, hkx=spec["hkx"],
                     translated_states=list(rep["state_names"]), variables_renamed=dict(spec.get("variables") or {}))
     report = {k: v for k, v in rep.items() if k not in ("tags", "events", "state_names")}
