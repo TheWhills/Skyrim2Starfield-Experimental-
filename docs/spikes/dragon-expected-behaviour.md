@@ -332,3 +332,24 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   without its event. Rule (creature_tables.write): every event a translated graph's transitions wait for is
   registered when the game lacks it (72 names for the dragon). Build creatures_auto24: only the event fragment differs
   from auto23. Not yet tested in game.
+- **Registered-events run (auto24, spawned 08:33:50, owner watching, 3 min 20 s, no input after the spawn).** No crash;
+  engaged the player at 08:34:06. **Verified:** no state tag fired at all after the spawn: no ST_Flight_Injure, no
+  flap / feather flicking, no FeatherStop. So the earlier misfires were the unregistered link events (hypothesis
+  confirmed). The dragon now stays in its start state (Flap) for the whole run, because nothing sends Flap / Feather /
+  Glide. FlightCruising came 80 times (from the flap clip). In combat it circled the player mostly 2-5 m above them
+  (28 m for about 40 s); the earlier runs held ~37 m. Unresolved why.
+- **Who sends Flap / Feather / Glide in Skyrim (verified from dragonbehavior.hkx's strings):** the graph itself, in
+  hkbEvaluateExpressionModifiers. It runs its own speed model and raises the wing events from it:
+  - `Speed = clamp(Speed + (MaxAcc * TimeStep), ...)`, `Speed = clamp(Speed - (MaxDec * TimeStep), ...)`,
+    drag `Speed - 0.5 * Speed^2 * Drag * 0.00001 * TimeStep`, `MaxSpeedDamped` from PathAngle = |TurnDelta| +
+    |PitchDelta|, `TargetSpeedDamped` from TargetSpeed / TweenSpeed / DistToGoal;
+  - `Flap if (Speed < TargetSpeedDamped * TargetSpeedThresholdMin) && !IsFlapping`, `Feather if (Speed >
+    TargetSpeedDamped * TargetSpeedThresholdMax) && !IsFeathering`, `Glide` in between;
+  - `FlightCruiseToFeatherStop if HasTweenSpeed && TweenSpeed < 5 && DistToGoal < 2048 && Speed > 500` and back;
+  - `FlightPitchBlendTarget = fabs(MoveDirZ)`, `moveStart / moveStop` from Speed against fMinSpeed.
+  The parser keeps these modifiers but not their expression data (hkbExpressionDataArray), and the translator drops
+  modifiers. Inputs like TargetSpeed, DistToGoal, TweenSpeed, MoveDirZ, TurnDelta and PitchDelta come from Skyrim's engine.
+- **Starfield's graph format can't hold this (verified on the 347 shipped graphs):** NT_ASSIGN_VARIABLE only does
+  Assign / Increment / Decrement with constants (292 / 9 / 1), and there's no arithmetic node. NT_EVALUATE_CONDITION_VARIABLE
+  sets a bool from a condition, and links can carry conditions; whether conditions allow arithmetic (`a * b`) is
+  unresolved.
