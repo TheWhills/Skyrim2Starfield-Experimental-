@@ -517,3 +517,16 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
     - a repeat gate: each event is sent again only after 1 s;
     - each log line also lists which sent events the graph accepted (notify's return value), so the next run shows
       whether Flap is refused or restarted.
+- **Auto test run 5 (2026-12-17 17:22, S2SBehavior v4 with the repeat gate, 294 s, not spoiled, no crash).**
+  - **Verified:** the graph accepted Glide (notify returned true) and went into Glide. From then on it refused every Flap
+    (sent once a second, accepted 0 of ~178) and stayed in Glide while the plugin's Speed fell 565 → 170. So the
+    repeat wasn't the cause: the graph doesn't take Flap from Glide at all.
+  - **Cause (verified in the files; the in-game effect is a supported hypothesis):** agx_write put all of a state's
+    incoming transitions in ONE <input>: Flap's input held Feather→Flap first and Glide→Flap second. No shipped graph
+    ever does that: 6,539 inputs, each with 0 or 1 link. Each incoming transition has its own input. The game seems to
+    use only an input's first link. That fits the run: Flap→Glide (first on Glide's input) worked, and Glide→Flap
+    (second on Flap's input) didn't. Every Skyrim state with more than one way in was affected, for every converted
+    creature.
+  - **Fix (writer, general rule):** each incoming state-machine transition gets its own input (blend-tree data links
+    unchanged). Test test_one_link_per_input. The full suite has only the three known unrelated failures; the guard
+    passes. creatures_auto30: 15 dragon graph files change; links per input are now 1 (441) or 0 (120).

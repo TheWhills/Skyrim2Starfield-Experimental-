@@ -339,6 +339,19 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         enter = root.findall("node")[0].findall("property_sheet")[-2]
         self.assertEqual([r.findall("prop")[2].findtext("value") for r in enter.findall("row")],
                          ["S2SSt0", "FlightCruising"])
+    def test_one_link_per_input(self):
+        # three states, each reachable from the other two: each incoming transition gets its own input (shipped
+        # graphs never hold two links in one input; in game only the first of ours worked)
+        g = {"name": "X.agx", "nodes": [{"kind": "ref", "graph_ref": n} for n in ("Flap", "Feather", "Glide")],
+             "links": [(a, b, {"event": ("Flap", "Feather", "Glide")[b]}) for a in range(3) for b in range(3) if a != b]}
+        root = ET.fromstring(agx_write.write(g).decode())
+        for i, node in enumerate(root.findall("node")):
+            inputs = node.findall("input")
+            self.assertEqual([len(x.findall("link")) for x in inputs], [1, 1])
+            self.assertEqual([x.findtext("idx") for x in inputs], ["0", "1"])
+            srcs = sorted(int(x.find("link").findtext("node")) - 1 for x in inputs)
+            self.assertEqual(srcs, [k for k in range(3) if k != i])
+
     def test_variables_read(self):
         g = {"nodes": [{"kind": "blendtree", "graph": {"type": "blendtree", "nodes": [{"kind": "blend", "variable": "Speed"}],
                                                        "links": []}}, {"kind": "anim", "tag": "A"}],
