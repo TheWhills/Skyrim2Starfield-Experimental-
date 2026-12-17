@@ -255,3 +255,12 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   TweenEntryDirectionFlightKillGrab 1 held; no undeclared variable left; every blend tree has one output; 17 graphs
   and the name list change (146 names: the injured clips are no longer played). Cost: the dragon never uses Skyrim's
   injured flight set or combat-only ground turns until those states get Starfield variables. Not yet in game.
+- **Load-order check (2026-12-16, offline, MO2 profile Default):** no enabled mod above S2S Creatures replaces a
+  dragon file (only S2S Beast Test's 4 neutral material / texture files overlap, unrelated); SAM's overwrite output
+  holds 10 animationfiledata sets (S2S Magic / humans), not the dragon's. Only S2SProbe.esm overrides the dragon's
+  records: its RACE differs from S2SCreatures' only by the Flies flag (DAT2 0x80) and its NPC_ only by the probe
+  script, so both match the B1 plugin otherwise. SFSE plugins that run on every actor's animation: S2SFlight and
+  S2SFlightDiag (ours, S2S Probe), S2SCombat (ours) and OSF Animation 1.4 (hooks AnimationManager::Update and
+  BGSModelNode::Update; it also installs a crash catcher that wrote a dump on 12-07 but nothing for today's crashes,
+  so the spawn crash skips ordinary exception handling, as a stack overflow would; **unresolved**). All of them were
+  loaded in the runs where Test_Fins and the one-state flap graph played and flew.
