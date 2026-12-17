@@ -134,3 +134,17 @@ target("test_behavior_program")
     set_default(false)
     set_kind("binary")
     add_files("../tests/test_behavior_program.cpp", "behavior/program.cpp")
+
+-- S2SCrashLog: logs the faulting module, address, registers and call stack when the game crashes
+-- (SFSE/Logs/S2SCrashLog.log), for in-game tests. Not built by a plain `xmake`: `xmake build S2SCrashLog`.
+target("S2SCrashLog")
+    set_default(false)
+    add_rules("commonlibsf.plugin", {
+        name = "S2SCrashLog",
+        author = "Skyrim2Starfield",
+        description = "Crash log for tests: faulting module, address, registers and call stack"
+    })
+
+    add_files("crashlog/**.cpp")
+    add_includedirs("src")
+    set_pcxxheader("src/pch.h")

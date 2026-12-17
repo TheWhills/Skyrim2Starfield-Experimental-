@@ -437,3 +437,27 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
     clashes with S2SFlightDiag. Actors without a graph yet are skipped. Each phase logs its first success ("first step:
     reading inputs", "inputs read", "program step done", "events sent"), so a crash shows where.
     Staged: C:\Modding\work\s2s\S2S Behavior v2\SFSE\Plugins\S2SBehavior.dll.
+
+## Faster testing (owner, 2026-12-17: "we need a faster way of testing, and a more efficient way to get to the bottom of the issues")
+- **Why:** each in-game test took 10–15 min and often failed for reasons that had nothing to do with the creature:
+  typed console input went astray (a Windows svchost.exe error box took the focus and the keys went into the Skills
+  menu), and the game closed with no crash log, so every crash had to be bisected. Both happened today.
+- **No keystrokes (scripts/game/auto_test.ps1):** Console Command Runner, an installed SFSE plugin (v1.11; triggers
+  DataLoaded, GameLoaded, OnMenuOpenCloseEvent, OnKeyPress, OnItemEquipped, OnQuestStage), runs the console
+  commands from S2S_AutoTest.toml in the S2S Probe mod:
+  - main menu opens → `load S2SDragonTest`;
+  - loading screen closes → `player.setav health 100000`, `player.placeatme <creature> 1 25 0`.
+  The script launches through MO2, watches for the creature, then watches Secs more or until the game closes. It
+  collects the logs into C:\Modding\work\s2s\tests\<date>_<tag>\ with a summary.txt (timeline, menus, crash log,
+  S2SBehavior, probe, commands run), closes the game it started, and renames the config to .off.
+  - **Why it's safe from pop-ups:** the game keeps running when it isn't in front (StarfieldCustom.ini
+    bAlwaysActive=1), and nothing is typed.
+  - **Menu order (S2SCombat log, verified):** main menu closes → loading screen opens → loading screen closes → HUD
+    opens.
+  - **Still needed once:** the save S2SDragonTest at the test spot.
+- **Crash logger (native/combat/sfse/crashlog, S2SCrashLog.dll, staged in C:\Modding\work\s2s\S2S CrashLog):** a
+  vectored exception handler, which runs before any other handler. On access violations, stack overflows, illegal
+  instructions and similar, it writes SFSE/Logs/S2SCrashLog.log: the faulting module + offset (Starfield.exe also as
+  its Ghidra address), the address read or written, the registers, and the unwound call stack. It only logs: at most
+  40 entries, 2 per faulting address, flushed each time, written with Win32 calls on a pre-opened file. If the crash
+  is a fast-fail or a plain process kill, nothing runs, so an empty crash log is itself a clue. Not yet tried in game.

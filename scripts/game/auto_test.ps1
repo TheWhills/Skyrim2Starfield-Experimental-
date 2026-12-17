@@ -1,0 +1,104 @@
+<#
+In-game creature test with no keystrokes (owner, 2026-12-17: "we need a faster way of testing").
+
+Console Command Runner (an installed SFSE plugin) runs the commands: when the main menu opens it loads the test save,
+and when that loading screen closes it raises the player's health and spawns the creature by the player. So a
+window that pops up in front of the game can't break the run, and nothing types into the game. This script:
+  1. writes that config into the S2S Probe mod (a test-only mod) as S2S_AutoTest.toml;
+  2. starts Starfield through MO2;
+  3. watches the game for -Secs seconds after the spawn (or until it closes), noting when each step happened;
+  4. copies every log the test needs into C:\Modding\work\s2s\tests\<date>_<tag>\ and writes summary.txt there;
+  5. closes the Starfield it started (unless -Keep) and turns the config off again (renamed to .off).
+
+Make the save once: at the test spot, console  save S2SDragonTest  (-MakeSave prints the steps).
+
+  powershell -ExecutionPolicy Bypass -File scripts\game\auto_test.ps1 -Tag dragon_v2
+#>
+param(
+    [Parameter(Mandatory = $true)][string]$Tag,
+    [string]$Spawn = '1700081B',            # base form to place (the converted dragon)
+    [string]$Save = 'S2SDragonTest',
+    [int]$Secs = 180,                       # how long to watch after the spawn
+    [int]$LoadTimeout = 300,                # from launch to the spawn
+    [switch]$Keep                           # leave the game running at the end
+)
+$ErrorActionPreference = 'Stop'
+$mods = Join-Path $env:LOCALAPPDATA 'ModOrganizer\Starfield\mods'
+$ccrDir = Join-Path $mods 'S2S Probe\SFSE\Plugins\ConsoleCommandRunner'
+$toml = Join-Path $ccrDir 'S2S_AutoTest.toml'
+$docs = Join-Path $env:USERPROFILE 'Documents\My Games\Starfield'
+$sfseLogs = Join-Path $docs 'SFSE\Logs'
+$papyrus = Join-Path $docs 'Logs\Script\Papyrus.0.log'
+$out = Join-Path 'C:\Modding\work\s2s\tests' ((Get-Date -Format 'yyyy-MM-dd_HHmm') + "_$Tag")
+
+if (Get-Process Starfield -ErrorAction SilentlyContinue) { throw 'Starfield is running: close it first' }
+if (-not (Test-Path (Join-Path $docs "Saves\$Save.sfs"))) { Write-Warning "no save $Save.sfs yet: the main menu's load will fail" }
+New-Item -ItemType Directory -Force $out, $ccrDir | Out-Null
+
+@"
+# S2S auto test ($Tag): written by scripts/game/auto_test.ps1, renamed to .off when the test ends
+[[Event]]
+    EventType  = "OnMenuOpenCloseEvent"
+    asMenuName = "MainMenu"
+    abOpening  = true
+    Commands   = ['load $Save']
+
+[[Event]]
+    EventType  = "OnMenuOpenCloseEvent"
+    asMenuName = "LoadingMenu"
+    abOpening  = false
+    Commands   = ['player.setav health 100000', 'player.placeatme $Spawn 1 25 0']
+"@ | Set-Content -Encoding ascii $toml
+
+$events = [System.Collections.Generic.List[string]]::new()
+function Note([string]$what) { $line = "$(Get-Date -Format 'HH:mm:ss') $what"; $events.Add($line); Write-Host $line }
+
+$sf = $null
+try {
+    Start-Process 'C:\Modding\MO2\ModOrganizer.exe' -ArgumentList 'moshortcut://Starfield:sfse_loader'
+    $deadline = (Get-Date).AddSeconds(150)
+    while (-not $sf -and (Get-Date) -lt $deadline) { Start-Sleep 2; $sf = Get-Process Starfield -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    if (-not $sf) { throw 'Starfield did not start' }
+    Note "started (pid $($sf.Id))"
+
+    $spawned = $null; $closed = $null; $start = $sf.StartTime
+    while ($true) {
+        Start-Sleep 2
+        if ($sf.HasExited -or -not (Get-Process -Id $sf.Id -ErrorAction SilentlyContinue)) { $closed = Get-Date; Note 'Starfield CLOSED'; break }
+        if (-not $spawned) {
+            $beh = Join-Path $sfseLogs 'S2SBehavior.log'
+            # only this run's logs: the game rotates Papyrus.0.log and rewrites S2SBehavior.log when it starts
+            $probe = (Test-Path $papyrus) -and (Get-Item $papyrus).LastWriteTime -gt $start -and
+                     (Select-String -Path $papyrus -Pattern 'S2SProbe' -SimpleMatch -Quiet)
+            $stepped = (Test-Path $beh) -and (Get-Item $beh).LastWriteTime -gt $start -and
+                       (Select-String -Path $beh -Pattern 'first step' -SimpleMatch -Quiet)
+            if ($probe -or $stepped) { $spawned = Get-Date; Note "creature seen (probe $probe, S2SBehavior $stepped)" }
+            elseif (((Get-Date) - $start).TotalSeconds -gt $LoadTimeout) { Note "no creature after $LoadTimeout s"; break }
+        } elseif (((Get-Date) - $spawned).TotalSeconds -ge $Secs) { Note "watched $Secs s"; break }
+    }
+} finally {
+    if (Test-Path $toml) { Move-Item -Force $toml "$toml.off" }
+    if ($sf -and -not $Keep -and -not $sf.HasExited) { Stop-Process -Id $sf.Id; Start-Sleep 5; Note 'closed the test game' }
+
+    foreach ($f in 'S2SBehavior.log', 'S2SCrashLog.log', 'S2SFlight.log', 'S2SFlightDiag.log', 'S2SCombat.log', 'ConsoleCommandRunner.log', 'sfse.txt') {
+        $p = Join-Path $sfseLogs $f
+        if ((Test-Path $p) -and (Get-Item $p).LastWriteTime -gt (Get-Date).AddMinutes(-60)) { Copy-Item $p $out }
+    }
+    if (Test-Path $papyrus) { Select-String -Path $papyrus -Pattern 'S2SProbe' -SimpleMatch | ForEach-Object Line | Set-Content -Encoding utf8 (Join-Path $out 'probe.txt') }
+
+    $sum = [System.Collections.Generic.List[string]]::new()
+    $sum.Add("auto test $Tag, spawn $Spawn from save $Save, watch $Secs s"); $sum.Add('')
+    $sum.AddRange($events); $sum.Add('')
+    $menus = Join-Path $out 'S2SCombat.log'
+    if (Test-Path $menus) { $sum.Add('menus:'); Select-String -Path $menus -Pattern "menu: '(MainMenu|LoadingMenu|HUDMenu)'" | ForEach-Object { $sum.Add('  ' + $_.Line) } }
+    $c = Join-Path $out 'S2SCrashLog.log'
+    if (Test-Path $c) { $sum.Add('crash log:'); Get-Content $c | Select-Object -First 80 | ForEach-Object { $sum.Add('  ' + $_) } }
+    $b = Join-Path $out 'S2SBehavior.log'
+    if (Test-Path $b) { $sum.Add('S2SBehavior (last 25):'); Get-Content $b | Where-Object { $_ -notmatch 'FHookStore' } | Select-Object -Last 25 | ForEach-Object { $sum.Add('  ' + $_) } }
+    $pr = Join-Path $out 'probe.txt'
+    if (Test-Path $pr) { $l = Get-Content $pr; $sum.Add("probe: $($l.Count) lines, first 10 and last 10:"); $l | Select-Object -First 10 | ForEach-Object { $sum.Add('  ' + $_) }; $l | Select-Object -Last 10 | ForEach-Object { $sum.Add('  ' + $_) } }
+    $r = Join-Path $out 'ConsoleCommandRunner.log'
+    if (Test-Path $r) { $sum.Add('console commands:'); Get-Content $r | Select-Object -Last 8 | ForEach-Object { $sum.Add('  ' + $_) } }
+    $sum | Set-Content -Encoding utf8 (Join-Path $out 'summary.txt')
+    Write-Host "logs and summary: $out"
+}
