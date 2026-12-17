@@ -225,3 +225,10 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   TagName in the mod's graphs that the shipped tables lack (case ignored; "None" left out; an earlier build's names
   kept on --reuse). Dragon build creatures_auto20: 201 names (195 CLIP_ plus the 5 paired kill moves); that file is
   the only change.
+- **Name list in game (creatures_auto20):** SAM's log: "S2SCreatures\tables\anim_actions.xtbl : 201 tags", 211
+  declared before the first graph. (a) **Whole translated graph (18:56): still closes the game 3 s after the spawn.**
+  (b) Flap-only one-state graph: the first try died on the loading screen into Riverwood before any spawn (18:58, not
+  the dragon); the retry (19:06): **the new clip plays: the dragon flies (fly true, climbs to 40 m, speed 9.9), the
+  graph steps and sends motion 120 times a second, engages the player after 16 s.** **Verified: declaring the names
+  fixed the bind pose.** Open: the probe logged no FlightCruising events from the flap clip (Idle's FlightHovering
+  did arrive in run 1). The crash remains, in the flight branch, now with every name declared.
