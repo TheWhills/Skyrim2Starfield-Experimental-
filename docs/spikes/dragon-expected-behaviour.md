@@ -501,3 +501,19 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
     passes spec["starts"]. creatures_auto29: only the program files change. BHR_Default now starts in ST_Flight, down
     to ST_Flight_Default_Flap, which is where the flap clip that sends FlightCruising plays. The tag-first order stays
     (harmless).
+- **Auto test run 4 (2026-12-17 17:04, auto29 programs + S2SBehavior v3, 294 s, no typing, not spoiled, no crash):
+  Skyrim's own flight logic changed the dragon's state for the first time.**
+  - **Verified:** the plugin started in ST_Flight_Default_Flap. Skyrim's speed model raised **Glide** (x5) and
+    FlightFeatherStopToCruise, and the graph went into **ST_Flight_Default_Glide**: its tag S2SSt180 arrived.
+  - **Then it was stuck in Glide for 3 min.** With no thrust, the plugin's Speed fell 692 → 187 against a target of
+    about 700. From then on it sent **Flap every frame** (~94 a second: mode send_on_true, still true because the Flap
+    state's tag never came). The graph never entered Flap (no S2SSt178, no FlapThrustBegin after the first second),
+    although the cruise graph has a Glide → Flap link on "Flap" and Flap is registered.
+  - **Supported hypothesis:** an event repeated every frame restarts the 0.6 s transition each time, so it never
+    finishes. Skyrim ignores the repeat; whether Starfield does is unknown.
+  - The dragon itself: engaged the player at about 17 s, then circled 43–56 m away for the rest of the run at a
+    constant 42 m above them (the flat height, still unresolved).
+  - **Next (built, staged in C:\Modding\work\s2s\S2S Behavior v4, not tested):**
+    - a repeat gate: each event is sent again only after 1 s;
+    - each log line also lists which sent events the graph accepted (notify's return value), so the next run shows
+      whether Flap is refused or restarted.

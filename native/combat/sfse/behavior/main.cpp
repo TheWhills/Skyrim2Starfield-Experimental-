@@ -83,6 +83,8 @@ struct Creature {
     std::vector<char> out_present;               // per output: the graph has the variable (checked once)
     std::unordered_map<std::string, int> sent;   // events sent since the last log line
     std::unordered_map<std::string, int> heard;  // graph events heard since the last log line
+    std::unordered_map<std::string, int> accepted;  // sent events the graph accepted (notify returned true)
+    std::unordered_map<std::string, std::chrono::steady_clock::time_point> last_sent;  // repeat gate
     int frames = 0, graph_events = 0;
 };
 std::mutex g_lock;
@@ -153,9 +155,12 @@ void LogCreature(Creature& c, std::chrono::steady_clock::time_point a_now) {
     for (std::size_t m = 0; m < c.program->modifiers.size(); ++m) live += c.run->modifier_live(static_cast<int>(m));
     std::string heard;
     for (const auto& [e, n] : c.heard) heard += std::format(" {}x{}", e, n);
-    REX::INFO("{:08X}: {} frames, {} graph events, {} modifiers live | {} |{} | sent{} | heard{}", c.form, c.frames,
-              c.graph_events, live, ActiveStates(c), vals, sent.empty() ? " nothing" : sent,
-              heard.empty() ? " nothing" : heard);
+    std::string acc;
+    for (const auto& [e, n] : c.accepted) acc += std::format(" {}x{}", e, n);
+    REX::INFO("{:08X}: {} frames, {} graph events, {} modifiers live | {} |{} | sent{} | accepted{} | heard{}", c.form,
+              c.frames, c.graph_events, live, ActiveStates(c), vals, sent.empty() ? " nothing" : sent,
+              acc.empty() ? " nothing" : acc, heard.empty() ? " nothing" : heard);
+    c.accepted.clear();
     c.sent.clear();
     c.heard.clear();
     c.frames = c.graph_events = 0;
@@ -244,6 +249,15 @@ void Step(std::uintptr_t a_actor) {
         c.last = c.seen = now;
         c.last_pos = pos;
         events = c.run->step();
+        // repeat gate: Skyrim's graph ignores an event repeated while its transition runs; in Starfield (2026-12-17
+        // 17:05) Flap sent every frame never left Glide (supported hypothesis: each repeat restarts the transition).
+        // An event is sent again only after 1 s.
+        std::erase_if(events, [&](const std::string& e) {
+            auto& t = c.last_sent[e];
+            if (now - t < std::chrono::seconds(1)) return true;
+            t = now;
+            return false;
+        });
         for (std::size_t o = 0; o < p->outputs.size(); ++o) outs.emplace_back(o, v[p->outputs[o].var]);
         present = c.out_present;
         for (const auto& e : events) ++c.sent[e];
@@ -263,7 +277,14 @@ void Step(std::uintptr_t a_actor) {
     for (const auto& [o, val] : outs)
         if (present[o]) SetValue(holder, p->outputs[o], val);
     first(4, "program step done", actor->GetFormID());
-    for (const auto& e : events) Notify(holder, e);
+    std::vector<std::string> ok;
+    for (const auto& e : events)
+        if (Notify(holder, e)) ok.push_back(e);
+    if (!ok.empty()) {
+        std::lock_guard l{ g_lock };
+        if (auto it = g_creatures.find(a_actor); it != g_creatures.end())
+            for (const auto& e : ok) ++it->second.accepted[e];
+    }
     if (!events.empty()) first(8, std::format("events sent ({} ...)", events[0]).c_str(), actor->GetFormID());
 }
 
