@@ -320,3 +320,15 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   every state an "S2SSt<n>" enter event (report skyrim_graph.state_tags maps each to its state; 211 for the dragon),
   and the probe registers S2SSt0..399, so the Papyrus log says which Skyrim state the dragon enters, by time.
   Build creatures_auto23 (41 files differ from auto22: graphs and the event fragment; all 58 graphs read back).
+- **State-logged run (auto23, spawned 08:16:43, owner watching; 3 min 20 s, no input after the spawn).** No crash; it
+  took off, climbed and engaged the player at 08:17:11. The state tags (verified) show where the death-like look comes
+  from: in the first 30 s the dragon entered **ST_Flight_Injure** (Skyrim's wounded-flight clip, MTFlight_Hit) 13 times,
+  and it flicked between ST_Flight_Default_Flap and _Feather several times within one second, with
+  ST_Flight_Default_FeatherStop entered 69 times. Counts over the run: Flap 178, Feather 161, Cruise 81,
+  FeatherStop 69, Injure 13, Glide 0, Stagger 0. Skyrim enters those states only on the events "injureStart",
+  "Flap", "Feather" and "FlightCruiseToFeatherStop"; no converted clip carries injureStart (checked every dragon .afx),
+  and Starfield's anim_events.xtbl registers none of them, nor did our fragment. The one registered event among these
+  links, "staggerStart", never fired. **Supported hypothesis:** a link whose event name is not in the registry fires
+  without its event. Rule (creature_tables.write): every event a translated graph's transitions wait for is
+  registered when the game lacks it (72 names for the dragon). Build creatures_auto24: only the event fragment differs
+  from auto23. Not yet tested in game.

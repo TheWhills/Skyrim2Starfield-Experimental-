@@ -1,6 +1,7 @@
 """fo4sf.animtables and scripts/npc/creature_tables.py on synthetic tables shaped like Starfield's. The set numbers
 checked are the Creation Kit's own for two of the vanilla / our creature sets."""
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -220,10 +221,11 @@ class CreatureTablesTests(unittest.TestCase):
                     fh.write(AFX.format(stem))
         self.wolf = CP.load(os.path.join(ROOT, "scripts", "npc", "creatures", "wolf.json"))
 
-    def run_write(self, graph=GRAPH):
+    def run_write(self, graph=GRAPH, extra_rep=None, extra_files=None):
         _sid, files = shipped()
+        files.update(extra_files or {})
         root = (np.stack([np.zeros(31), np.linspace(0, 1, 31), np.zeros(31)], axis=1), None)
-        reps = {"wolf": {"written": [], "notes": []}}
+        reps = {"wolf": dict({"written": [], "notes": []}, **(extra_rep or {}))}
         with mock.patch.object(tool, "race_sets", lambda _p: {"S2S_WolfRace": [(graph, [NEW + "\\Animations"])]}):
             need = tool.write(self.mod, [self.wolf], files.__getitem__, files, {"wolf": {"bite": root, "dodge": None}},
                               reps)
@@ -241,6 +243,16 @@ class CreatureTablesTests(unittest.TestCase):
         self.assertEqual(len(clips[OURS + "Bite"].moves), 1)            # the build's Root track
         self.assertEqual(clips[OURS + "Dodge"].moves, ())
         self.assertEqual([n for _t, n in clips[OURS + "Dodge"].events], ["HitFrame"])
+
+    def test_skyrim_graph_events_registered(self):
+        # a translated graph's state events and transition events, less the ones the game registers already
+        vanilla = b"<root>\n<table>\n\t<entry><name0>staggerStart</name0><name1>Both</name1></entry>\n</table>\n</root>\n"
+        self.run_write(extra_rep={"skyrim_graph": {"sent_events": {"FlightLanded": 7, "S2SSt0": 1},
+                                                   "events": ["injureStart", "StaggerStart", "Flap", ""]}},
+                       extra_files={tool.SHIPPED_EVENT_TABLE: vanilla})
+        with open(os.path.join(self.mod, *tool.EVENT_FRAGMENT.split("/")), "rb") as fh:
+            names = re.findall(r"<name0>([^<]+)</name0>", fh.read().decode())
+        self.assertEqual(names, ["Flap", "FlightLanded", "S2SSt0", "injureStart"])
 
     def test_own_graph_needs_the_kit(self):
         need, rep = self.run_write("AnimTextData\\Tables\\Graphs\\S2S_Wolf_Wrapping.agx")

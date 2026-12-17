@@ -220,12 +220,16 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
         register.update(events_to_register(clips.values()))
         # the events Skyrim's flight idles send to the graph (rig_graph's state switch picks hover / flight by them)
         register.update(e for v in (rep.get("flight_idles") or {}).get("events", {}).values() for e in v)
-        # the enter / exit events of a translated Skyrim graph's states (FlightHovering, FlightLanded, S2SSt<n> ...)
-        # that the game does not register already
+        # a translated Skyrim graph's events that the game does not register already: the ones its states send on
+        # entry / exit (FlightHovering, FlightLanded, S2SSt<n> ...) and the ones its transitions wait for (injureStart,
+        # Flap, Feather ...). A transition on an unregistered name fired without its event in game (2026-12-17: the
+        # dragon kept entering ST_Flight_Injure on "injureStart", which nothing sent, while the registered
+        # "staggerStart" never fired)
         if vanilla_events is None:
             vanilla_events = shipped_events(read)
-        register.update(e for e in (rep.get("skyrim_graph") or {}).get("sent_events", {})
-                        if e.lower() not in vanilla_events)
+        sg = rep.get("skyrim_graph") or {}
+        register.update(e for e in list(sg.get("sent_events", {})) + list(sg.get("events", []))
+                        if e and e.lower() not in vanilla_events)
     if keep_events_from:
         old = os.path.join(keep_events_from, *EVENT_FRAGMENT.split("/"))
         if os.path.isfile(old):
