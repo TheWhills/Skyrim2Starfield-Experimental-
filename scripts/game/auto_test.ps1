@@ -21,7 +21,9 @@ param(
     [string]$Save = 'S2SDragonTest',
     [int]$Secs = 180,                       # how long to watch after the spawn
     [int]$LoadTimeout = 300,                # from launch to the spawn
-    [switch]$Keep                           # leave the game running at the end
+    [switch]$Keep,                          # leave the game running at the end
+    [switch]$NoFallGuard                    # skip 'tcl' after the load (2 of 6 runs: the player fell through the
+                                            # ground 0.5 s after the load; tcl holds the player in place)
 )
 $ErrorActionPreference = 'Stop'
 $mods = Join-Path $env:LOCALAPPDATA 'ModOrganizer\Starfield\mods'
@@ -46,7 +48,7 @@ New-Item -ItemType Directory -Force $out, $ccrDir | Out-Null
     EventType  = "OnMenuOpenCloseEvent"
     asMenuName = "LoadingMenu"
     abOpening  = false
-    Commands   = ['player.setav health 100000', 'player.placeatme $Spawn 1 25 0']
+    Commands   = [$(if ($NoFallGuard) { '' } else { "'tcl', " })'player.setav health 100000', 'player.placeatme $Spawn 1 25 0']
 "@ | Set-Content -Encoding ascii $toml
 
 $events = [System.Collections.Generic.List[string]]::new()

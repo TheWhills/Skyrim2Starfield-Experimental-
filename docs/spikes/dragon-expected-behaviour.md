@@ -548,3 +548,12 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - **Supported hypothesis:** the actor's animation update stops or is skipped (the update-skip found with
     S2SFlightDiag earlier); a frozen graph sends no markers and doesn't move the dragon. Unresolved why it starts
     after entering Flap.
+- **Auto test run 7 (2026-12-17 17:52, run 6's setup plus S2SFlightDiag v9 back in S2S Probe): spoiled.** The player
+  fell through the ground again (615 m, then a loading screen at 17:54:42), the second time in 6 runs.
+  - **The 12 s before that (verified):** the dragon's animation update ran 156–172 times a second without a break.
+    The reduced-update flag (actor+0x378 bit 21) was never set. Meanwhile the plugin heard no clip marker for 4 s
+    (17:54:33–36).
+  - So, at least here, the graph was being updated while the flap clip sent nothing. That weakens the "skipped
+    update" explanation of the freeze, but it needs an unspoiled run to settle.
+  - **Fall guard:** auto_test.ps1 now runs `tcl` before the other post-load commands, so the player can't fall
+    (-NoFallGuard to skip it).
