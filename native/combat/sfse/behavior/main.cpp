@@ -3,9 +3,11 @@
 // graph format cannot hold. The converter writes it per race to Data/SFSE/Plugins/S2SBehavior/<race EDID>.txt
 // (fo4sf.skyrim_expressions.program); see program.h and docs/spikes/dragon-expected-behaviour.md.
 //
-// Each animation update of an actor whose race has a program: read the inputs from the actor's graph, run one step,
-// send the raised events to the graph and write the outputs the graph reads. State changes come back from the graph
-// as S2SSt<n> events through the actor's animation event sink.
+// Once a frame, on the main thread, for each loaded actor whose race has a program: read the inputs from the actor's
+// graph, run one step, send the raised events to the graph and write the outputs the graph reads. State changes come
+// back from the graph as S2SSt<n> events through the actor's animation event sink.
+// v2: everything runs in a main-thread task (as S2SFlightDiag's working graph reads and sends). v1 did it in the
+// actor's animation update, which runs in parallel worker jobs, and the game closed within 3 s of the dragon's spawn.
 //
 // Game addresses: Starfield 1.16.244 (Ghidra, docs/spikes/dragon-expected-behaviour.md "Setting graph values"); each
 // is checked against its first bytes or its vtable slot before use, and the plugin stays off when one doesn't match.
@@ -16,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <thread>
 #include <unordered_map>
 
 namespace {
@@ -31,22 +34,20 @@ constexpr std::uintptr_t kGetBool = 0x140f09ff0;        // slot 20
 constexpr std::uintptr_t kSetFloat = 0x140f0a450;       // (holder, BSFixedString*, float xmm2, bool r9b)
 constexpr std::uintptr_t kSetInt = 0x140f0a370;         // (holder, BSFixedString*, int r8d, bool r9b)
 constexpr std::uintptr_t kSetBool = 0x140f0a2b0;        // (holder, BSFixedString*, bool r8b)
-constexpr std::uintptr_t kAnimUpdateSlot = 0x144cb9968;  // Actor vtable slot 228: the actor's animation update
-constexpr std::uintptr_t kAnimUpdate = 0x1418f1920;
 constexpr std::ptrdiff_t kHolder = 0x60, kAnimSink = 0x50;
 constexpr std::ptrdiff_t kTagOffset = 0x08;             // BSAnimationGraphEvent tag (S2SCombat's probe, 1.16.244)
+constexpr std::ptrdiff_t kHighActors = 0x60;            // ProcessLists: BSTArray<BSPointerHandle<Actor>> (agent K)
 
 struct Prologue {
     std::uintptr_t va;
     std::array<std::uint8_t, 16> bytes;
 };
 // first bytes, read from the owner's Starfield.exe (1.16.244)
-constexpr std::array<Prologue, 5> kPrologues{ {
+constexpr std::array<Prologue, 4> kPrologues{ {
     { kNotify, { 0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x20, 0x41 } },
     { kSetFloat, { 0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x50, 0xc5 } },
     { kSetInt, { 0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x57 } },
     { kSetBool, { 0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xec, 0x30, 0x41 } },
-    { kAnimUpdate, { 0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x10, 0x48, 0x89, 0x48, 0x08, 0x55, 0x56, 0x57, 0x41, 0x54 } },
 } };
 
 std::uintptr_t At(std::uintptr_t va) { return REL::Offset(va - kImageBase).address(); }
@@ -61,14 +62,14 @@ template <class T> using Get_t = bool(void*, RE::BSFixedString*, T*);
 using SetFloat_t = bool(void*, RE::BSFixedString*, float, bool);
 using SetInt_t = bool(void*, RE::BSFixedString*, std::int32_t, bool);
 using SetBool_t = bool(void*, RE::BSFixedString*, bool);
-using Pass_t = std::uintptr_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
 using Sink = RE::BSTEventSink<RE::BSAnimationGraphEvent>;
 using ProcessEvent_t = RE::BSEventNotifyControl(Sink*, const RE::BSAnimationGraphEvent&,
                                                 RE::BSTEventSource<RE::BSAnimationGraphEvent>*);
 
-Pass_t* g_update_original = nullptr;
 ProcessEvent_t* g_event_original = nullptr;
-std::atomic<bool> g_sink_requested{ false };
+bool g_sink_hooked = false;                    // main thread only
+std::atomic<bool> g_task_queued{ false };
+int g_first = 0;                               // phases logged once (main thread only)
 
 std::vector<std::unique_ptr<Program>> g_programs;
 std::unordered_map<const RE::TESRace*, const Program*> g_by_race;   // read-only once loaded
@@ -77,7 +78,7 @@ struct Creature {
     std::uint32_t form = 0;
     const Program* program = nullptr;
     std::unique_ptr<Run> run;
-    std::chrono::steady_clock::time_point last{}, last_log{};
+    std::chrono::steady_clock::time_point last{}, last_log{}, seen{};
     RE::NiPoint3 last_pos{};
     std::vector<char> out_present;               // per output: the graph has the variable (checked once)
     std::unordered_map<std::string, int> sent;   // events sent since the last log line
@@ -181,12 +182,18 @@ void Step(std::uintptr_t a_actor) {
     auto* actor = reinterpret_cast<RE::Actor*>(a_actor);
     const auto race = g_by_race.find(actor->race);
     if (race == g_by_race.end()) return;
-    if (!g_sink_requested.exchange(true)) {
-        // hook the event sink from the main thread, from this creature's own sink vtable (NPCs share it; the
-        // player's differs: S2SCombat and S2SDodge hook that one)
-        const auto vtbl = Read<std::uintptr_t>(a_actor + kAnimSink);
-        if (auto* t = SFSE::GetTaskInterface()) t->AddTask([vtbl] { InstallSink(vtbl); });
+    if (!g_sink_hooked) {
+        // from this creature's own sink vtable (NPCs share it; the player's differs: S2SCombat and S2SDodge hook
+        // that one)
+        g_sink_hooked = true;
+        InstallSink(Read<std::uintptr_t>(a_actor + kAnimSink));
     }
+    auto first = [](int a_bit, const char* a_what, std::uint32_t a_form) {
+        if (g_first & a_bit) return;
+        g_first |= a_bit;
+        REX::INFO("{:08X}: first {}", a_form, a_what);
+    };
+    first(1, "step: reading inputs", actor->GetFormID());
     void* holder = Holder(a_actor);
     const auto now = std::chrono::steady_clock::now();
     const auto pos = actor->GetPosition();
@@ -198,6 +205,7 @@ void Step(std::uintptr_t a_actor) {
         if (i.kind == Input::Graph)
             if (const auto v = GetValue(holder, i.graph.c_str())) in.emplace_back(i.var, *v * i.scale);
 
+    first(2, "inputs read", actor->GetFormID());
     std::vector<std::string> events;
     std::vector<std::pair<std::size_t, float>> outs;
     std::vector<char> present;
@@ -227,7 +235,7 @@ void Step(std::uintptr_t a_actor) {
                 v[i.var] = len > 1e-4f ? dz / len : 0.0f;
             }
         }
-        c.last = now;
+        c.last = c.seen = now;
         c.last_pos = pos;
         events = c.run->step();
         for (std::size_t o = 0; o < p->outputs.size(); ++o) outs.emplace_back(o, v[p->outputs[o].var]);
@@ -248,13 +256,40 @@ void Step(std::uintptr_t a_actor) {
     }
     for (const auto& [o, val] : outs)
         if (present[o]) SetValue(holder, p->outputs[o], val);
+    first(4, "program step done", actor->GetFormID());
     for (const auto& e : events) Notify(holder, e);
+    if (!events.empty()) first(8, std::format("events sent ({} ...)", events[0]).c_str(), actor->GetFormID());
 }
 
-std::uintptr_t AnimUpdate(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
-    const auto r = g_update_original(a, b, c, d);
-    if (a && !g_by_race.empty()) Step(a);
-    return r;
+// the main-thread task: every loaded actor whose race has a program
+void RunAll() {
+    g_task_queued = false;
+    auto* pl = RE::ProcessLists::GetSingleton();
+    if (!pl) return;
+    const auto& high = *reinterpret_cast<const RE::BSTArray<RE::BSPointerHandle<RE::Actor>>*>(
+        reinterpret_cast<std::uintptr_t>(pl) + kHighActors);
+    for (auto& h : high) {
+        auto actor = h.get();
+        if (!actor || g_by_race.find(actor->race) == g_by_race.end()) continue;
+        // no graph yet (3D not loaded): Speed is a variable of every Starfield creature graph
+        if (!GetValue(Holder(reinterpret_cast<std::uintptr_t>(actor.get())), "Speed")) continue;
+        Step(reinterpret_cast<std::uintptr_t>(actor.get()));
+    }
+    // forget creatures not stepped for 10 s (unloaded or deleted; the address may be reused)
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard l{ g_lock };
+    std::erase_if(g_creatures, [&](const auto& c) { return now - c.second.seen > std::chrono::seconds(10); });
+}
+
+void StartTicker() {
+    std::thread([] {
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            if (g_task_queued.exchange(true)) continue;       // the last one hasn't run yet: at most one per frame
+            if (auto* t = SFSE::GetTaskInterface()) t->AddTask([] { RunAll(); });
+            else g_task_queued = false;
+        }
+    }).detach();
 }
 
 void LoadPrograms() {
@@ -295,11 +330,6 @@ bool Checked() {
             REX::ERROR("graph holder slot {} isn't {:X}: other game version? S2SBehavior off", slot, want);
             return false;
         }
-    if (Read<std::uintptr_t>(At(kAnimUpdateSlot)) != At(kAnimUpdate)) {
-        REX::ERROR("actor animation update slot holds {:X}, not {:X} (another plugin?): S2SBehavior off",
-                   Read<std::uintptr_t>(At(kAnimUpdateSlot)), At(kAnimUpdate));
-        return false;
-    }
     return true;
 }
 
@@ -311,9 +341,8 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
         REX::INFO("no programs for loaded races: nothing to run");
         return;
     }
-    REL::Relocation<std::uintptr_t> slot{ REL::Offset(kAnimUpdateSlot - kImageBase) };
-    g_update_original = reinterpret_cast<Pass_t*>(slot.write_vfunc(0, AnimUpdate));
-    REX::INFO("running {} programs; actor animation update hooked at {:X}", g_by_race.size(), slot.address());
+    StartTicker();
+    REX::INFO("running {} programs, once a frame on the main thread", g_by_race.size());
 }
 
 }  // namespace

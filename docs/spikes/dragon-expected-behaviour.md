@@ -421,3 +421,19 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
       switch).
   - **Staged:** C:\Modding\work\s2s\S2S Behavior\SFSE\Plugins\S2SBehavior.dll; the program comes with the S2S Creatures
     build (creatures_auto27). Build output moved to stale\2026-12-17_s2sbehavior_build (the guard walks every file).
+  - **In-game run 1 (owner: "yes", 2026-12-17, creatures_auto27 + S2SBehavior v1 installed in S2S Creatures, S2SFlightDiag
+    out). Verified:**
+    - The plugin loaded the dragon's program (race S2S_DragonRace 17000818, 0 unread lines) and hooked the animation
+      update.
+    - The dragon spawned at 09:49:24 and **Starfield closed 3 s later**, with no crash log and no Windows error event.
+    - "animation event sink hooked" never appeared, so it died in the plugin's first steps on the dragon, before
+      the main thread ran its queued task. The logs flush on every line (CommonLibSF flush_on info), so the missing
+      lines are real.
+    - S2SCombat's log shows animation events arriving on many different threads: actors' animation updates run in
+      parallel worker jobs. So v1 read graph values and sent events from inside those jobs. S2SFlightDiag did the same
+      calls safely, but from main-thread tasks.
+  - **v2 (built, not tested):** all game calls now happen in one main-thread task a frame. A timer thread queues it,
+    and it walks ProcessLists' high actors, as S2SFlightDiag did. The animation-update hook is gone, so it no longer
+    clashes with S2SFlightDiag. Actors without a graph yet are skipped. Each phase logs its first success ("first step:
+    reading inputs", "inputs read", "program step done", "events sent"), so a crash shows where.
+    Staged: C:\Modding\work\s2s\S2S Behavior v2\SFSE\Plugins\S2SBehavior.dll.
