@@ -307,5 +307,37 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         tree = {"name": "T.agx", "type": "blendtree", "nodes": [{"kind": "anim", "tag": "Out"}], "links": []}
         self.assertNotIn("Enter Events</header>", agx_write.write(tree).decode().split("</node>")[0])
 
+    def test_skyrim_state_events_and_state_tags(self):
+        # Skyrim's state enter / exit events (hkbStateMachineEventPropertyArray) go onto the translated states
+        def node(c, name=None, children=(), **kw):
+            return dict({"class": c, "name": name, "children": list(children)}, **kw)
+        N = {
+            1: node("hkbStateMachine", "Root", [10, 11], states=[10, 11], start_state=0, wildcard=None),
+            10: node("hkbStateMachineStateInfo", "ST_Flight", [20], state_id=0, generator=20, transitions=None,
+                     enter_events=30, exit_events=None),
+            11: node("hkbStateMachineStateInfo", "ST_Bite", [21], state_id=1, generator=21, transitions=None,
+                     enter_events=None, exit_events=31),
+            20: node("hkbClipGenerator", "Fly", [], animation="Animations\\Fly.hkx"),
+            21: node("hkbClipGenerator", "Bite", [], animation="Animations\\Bite.hkx"),
+            30: node("hkbStateMachineEventPropertyArray", None, [], events=[{"event": 0, "payload": None}]),
+            31: node("hkbStateMachineEventPropertyArray", None, [], events=[{"event": 1, "payload": None},
+                                                                            {"event": 9, "payload": None}]),
+        }
+        b = {"nodes": N, "events": ["FlightCruising", "attackStop"], "variables": [], "root": 1}
+        g, rep = T.translate(b, name="D.agx")
+        fly, bite = g["nodes"]
+        self.assertEqual((fly.get("enter_events"), fly.get("exit_events")), (["FlightCruising"], None))
+        self.assertEqual((bite.get("enter_events"), bite.get("exit_events")), (None, ["attackStop"]))  # 9: no event
+        self.assertEqual(rep["sent_events"], {"FlightCruising": 1, "attackStop": 1})
+        self.assertEqual(rep["state_tags"], {})
+        g, rep = T.translate(b, name="D.agx", state_tags=True)
+        fly, bite = g["nodes"]
+        self.assertEqual((fly["enter_events"], bite["enter_events"]), (["FlightCruising", "S2SSt0"], ["S2SSt1"]))
+        self.assertEqual(rep["state_tags"], {"S2SSt0": "ST_Flight", "S2SSt1": "ST_Bite"})
+        root = ET.fromstring(agx_write.write(g).decode())
+        enter = root.findall("node")[0].findall("property_sheet")[-2]
+        self.assertEqual([r.findall("prop")[2].findtext("value") for r in enter.findall("row")],
+                         ["FlightCruising", "S2SSt0"])
+
 if __name__ == "__main__":
     unittest.main()

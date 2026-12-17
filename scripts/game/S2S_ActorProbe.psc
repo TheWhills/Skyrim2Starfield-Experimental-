@@ -107,7 +107,16 @@ Function RegisterAll()
 		endif
 		i += 1
 	endwhile
-	Log("registered: " + ok + "| refused: " + no)
+	; the state tags of a creature_build --state-tags build: S2SSt0, S2SSt1 ... (its report maps each to a state)
+	int st = 0
+	int stOk = 0
+	while st < 400
+		if RegisterForAnimationEvent(self, "S2SSt" + st)
+			stOk += 1
+		endif
+		st += 1
+	endwhile
+	Log("registered: " + ok + "| refused: " + no + "| state tags " + stOk)
 EndFunction
 
 Event OnInit()

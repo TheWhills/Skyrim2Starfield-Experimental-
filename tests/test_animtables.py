@@ -199,6 +199,13 @@ class CreatureTablesTests(unittest.TestCase):
                          "</table>\n</root>\n")
         self.assertEqual(tool.EVENT_FRAGMENT, "meshes/animtextdata/fragments/S2SCreatures/tables/anim_events.xtbl")
 
+    def test_shipped_events(self):
+        # the game's own event names (lower case), so the fragment only adds the ones it lacks
+        table = b"<root>\n<table>\n\t<entry><name0>WeaponDraw</name0><name1>Both</name1></entry>\n</table>\n</root>\n"
+        self.assertEqual(tool.shipped_events(lambda k: table if k == tool.SHIPPED_EVENT_TABLE else None), {"weapondraw"})
+        self.assertEqual(tool.shipped_events(lambda k: None), set())
+        self.assertEqual(tool.SHIPPED_EVENT_TABLE, "meshes/animtextdata/tables/anim_events.xtbl")
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

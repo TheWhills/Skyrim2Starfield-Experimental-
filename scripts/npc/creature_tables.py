@@ -124,6 +124,13 @@ def creature_tables(p: CP.Profile, sets, clips: dict, read, shipped, stand_ins=(
 # carry, as "Both" like WeaponFire. Only names vanilla does not register belong here.
 EVENT_FRAGMENT = AT.TABLE_DIR + "fragments/S2SCreatures/tables/anim_events.xtbl"
 REGISTER_EVENTS = FLIGHT_STATE_EVENTS
+SHIPPED_EVENT_TABLE = AT.TABLE_DIR + "tables/anim_events.xtbl"
+
+
+def shipped_events(read) -> set:
+    """Lower-case names in the game's own anim_events.xtbl (read: archive key -> bytes or None)."""
+    data = read(SHIPPED_EVENT_TABLE)
+    return {n.lower() for n in re.findall(r"<name0>([^<]+)</name0>", data.decode("utf-8", "replace"))} if data else set()
 
 
 def event_fragment(names) -> bytes:
@@ -190,6 +197,7 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
     races = race_sets(plugin or os.path.join(mod, PLUGIN))
     shipped = shipped_sets(index)
     need_kit, register = [], set()
+    vanilla_events = None
     for p in profiles:
         rep = reps.setdefault(p.name, {})
         given = roots.get(p.name) or {}
@@ -212,6 +220,12 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
         register.update(events_to_register(clips.values()))
         # the events Skyrim's flight idles send to the graph (rig_graph's state switch picks hover / flight by them)
         register.update(e for v in (rep.get("flight_idles") or {}).get("events", {}).values() for e in v)
+        # the enter / exit events of a translated Skyrim graph's states (FlightHovering, FlightLanded, S2SSt<n> ...)
+        # that the game does not register already
+        if vanilla_events is None:
+            vanilla_events = shipped_events(read)
+        register.update(e for e in (rep.get("skyrim_graph") or {}).get("sent_events", {})
+                        if e.lower() not in vanilla_events)
     if keep_events_from:
         old = os.path.join(keep_events_from, *EVENT_FRAGMENT.split("/"))
         if os.path.isfile(old):

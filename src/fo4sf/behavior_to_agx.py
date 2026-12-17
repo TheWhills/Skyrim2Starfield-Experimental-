@@ -34,7 +34,7 @@ game: the event / variable names (Skyrim's are kept; docs/armor/animation-port.m
 import math
 import re
 from collections import Counter
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 WRAPPERS = {"hkbModifierGenerator": "generator", "BSiStateTaggingGenerator": "default", "BSSynchronizedClipGenerator":
             "clip", "BSOffsetAnimationGenerator": "default"}
@@ -55,8 +55,10 @@ def condition(expr: Optional[str]) -> str:
 
 
 class Translator:
-    def __init__(self, b: Dict, reader=None, prefix: str = "Graph", starts: Optional[Dict[str, str]] = None):
+    def __init__(self, b: Dict, reader=None, prefix: str = "Graph", starts: Optional[Dict[str, str]] = None,
+                 state_tags: bool = False):
         self.b, self.N, self.E = b, b["nodes"], b["events"]
+        self.state_tags = state_tags                     # test builds: every state also sends S2SSt<n> on entry
         self.r = reader
         self.starts = dict(starts or {})                 # {state machine name: state to start in instead}
         self.prefix = re.sub(r"[^A-Za-z0-9_]", "", prefix) or "Graph"
@@ -73,7 +75,7 @@ class Translator:
         self.report = {"states": 0, "clip_states": 0, "machines": 0, "empty_states": Counter(), "modifiers": Counter(),
                        "links": 0, "wildcard_links": 0, "events": Counter(), "conditions": 0, "blend_default": 0,
                        "tags": {}, "blends": 0, "switches": 0, "blends_without_variable": 0, "graph_refs": 0,
-                       "behavior_refs": Counter()}
+                       "behavior_refs": Counter(), "sent_events": Counter(), "state_tags": {}}
 
     def _blend(self, effect) -> float:
         if effect is not None and self.r is not None and self.N.get(effect, {}).get("class") == "hkbBlendingTransitionEffect":
@@ -130,6 +132,26 @@ class Translator:
             self.graph_names[gen] = name
             self.pending.append(gen)
         return self.graph_names[gen]
+
+    def _notify(self, ref) -> List[str]:
+        """The event names of a state's hkbStateMachineEventPropertyArray (enter or exit events), in order."""
+        return [self.E[e["event"]] for e in (self.N.get(ref) or {}).get("events") or []
+                if 0 <= e["event"] < len(self.E)]
+
+    def _state_events(self, st, node):
+        """Skyrim's own enter / exit events of state st onto its node (the dragon's ST_Flight sends FlightCruising,
+        ST_Hover FlightHovering, ST_Land FlightLanding: how Skyrim's engine and scripts learn the flight state), and
+        with state_tags an S2SSt<n> enter event, report["state_tags"][S2SSt<n>] = the state's name."""
+        enter, leave = self._notify(st.get("enter_events")), self._notify(st.get("exit_events"))
+        if self.state_tags:
+            tag = f"S2SSt{len(self.report['state_tags'])}"
+            self.report["state_tags"][tag] = st.get("name") or ""
+            enter.append(tag)
+        if enter:
+            node["enter_events"] = enter
+        if leave:
+            node["exit_events"] = leave
+        self.report["sent_events"].update(enter + leave)
 
     def _ref_node(self, gen, here):
         """An NT_GRAPH_REF for a shared generator (not the one being emitted as a graph root), else None."""
@@ -237,6 +259,7 @@ class Translator:
             else:
                 nodes.append({"kind": "empty"})
                 self.report["empty_states"][c or "none"] += 1
+            self._state_events(st, nodes[-1])
 
         def add(frm, t):
             to = index.get(t["to_state"])
@@ -264,11 +287,14 @@ class Translator:
 GRAPH_DIR = "Data\\Meshes\\AnimTextData\\Tables\\Graphs\\"
 
 
-def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, starts: Optional[Dict[str, str]] = None):
+def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, starts: Optional[Dict[str, str]] = None,
+              state_tags: bool = False):
     """(.agx model, report) for the state machine object `machine` (default: the graph's root, unwrapped).
     report["extra_graphs"] = {graph name: model} holds the shared parts, each its own .agx (<name>.agx).
-    starts: {state machine name: state name} to start in instead of the machine's own start state."""
-    t = Translator(b, reader, prefix=name.rsplit(".", 1)[0], starts=starts)
+    starts: {state machine name: state name} to start in instead of the machine's own start state.
+    Each state keeps Skyrim's enter / exit events (report["sent_events"]: name -> count); state_tags adds an S2SSt<n>
+    enter event to every state (report["state_tags"]: S2SSt<n> -> state name), for test builds that log the states."""
+    t = Translator(b, reader, prefix=name.rsplit(".", 1)[0], starts=starts, state_tags=state_tags)
     root = machine
     if root is None:
         root, _ = t._unwrap(b["root"])
@@ -291,6 +317,7 @@ def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, 
     rep = t.report
     rep["empty_states"], rep["modifiers"] = dict(rep["empty_states"]), dict(rep["modifiers"].most_common(20))
     rep["events"], rep["behavior_refs"] = dict(rep["events"].most_common()), dict(rep["behavior_refs"])
+    rep["sent_events"] = dict(rep["sent_events"].most_common())
     rep["extra_graphs"] = t.extra
     return g, rep
 

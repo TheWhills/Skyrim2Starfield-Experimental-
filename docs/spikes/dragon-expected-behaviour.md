@@ -311,3 +311,12 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
     equivalent (unverified).
   - **Unresolved:** which clip the owner saw. Candidates: glide / feather / dive / featherstop clips that look wrong
     after conversion, the left / right blends, or the empty neck input mixing in the bind pose.
+- **State logging (owner: "Yes", 2026-12-17).** Verified offline: Skyrim's dragon states carry their own enter / exit
+  events (hkbStateMachineEventPropertyArray), and the converter dropped them. ST_Flight sends FlightCruising,
+  ST_Hover FlightHovering, ST_Land FlightLanding, the touch-down states FlightLanded, the take-offs FlightTakeOff, the
+  ground attacks attackStop on exit, ST_Ground_Combat WeaponDraw. General rule now (behavior_to_agx `_state_events`):
+  every translated state keeps them, and the build registers the ones the game's anim_events.xtbl lacks (FlightLanded,
+  FlightActionEnd, KillMoveStart, MTState, Up, summonStop). Test builds (`creature_build --state-tags`) also give
+  every state an "S2SSt<n>" enter event (report skyrim_graph.state_tags maps each to its state; 211 for the dragon),
+  and the probe registers S2SSt0..399, so the Papyrus log says which Skyrim state the dragon enters, by time.
+  Build creatures_auto23 (41 files differ from auto22: graphs and the event fragment; all 58 graphs read back).

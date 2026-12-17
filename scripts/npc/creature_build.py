@@ -454,7 +454,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         sg = skyrim_graph(p, sky, sky_names, folder, clips_by_stem, set(sf_names) | set(index),
                           {posixpath.basename(k)[:-len(".afx")].lower() for k, _s in plan}
                           | {t.lower() for t, _l, _c in p.own_clips},
-                          variables_xtbl=sf_read(VARIABLES_TABLE))
+                          variables_xtbl=sf_read(VARIABLES_TABLE), state_tags=getattr(a, "state_tags", False))
         rep["skyrim_graph"] = sg["report"]
     own = list(p.own_clips) + (sg["clips"] if sg else [])
     if own and a.own_race:
@@ -852,7 +852,7 @@ VARIABLES_TABLE = "meshes/animtextdata/tables/anim_variables.xtbl"     # the gra
 
 
 def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict, sf_names, taken,
-                 variables_xtbl: bytes = None) -> dict:
+                 variables_xtbl: bytes = None, state_tags: bool = False) -> dict:
     """Skyrim's own behaviour for the rig graph (dragon stage B, docs/spikes/dragon-expected-behaviour.md): the state
     machine spec["machine"] of the creature's behaviour file spec["hkx"] (under its Skyrim folder), translated
     (behavior_to_agx.translate, starting where spec["starts"] says), its variables renamed to Starfield's
@@ -874,7 +874,7 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     if m is None:
         raise ValueError(f"{p.name}: {spec['hkx']} has no state machine {spec['machine']}")
     main = spec.get("name") or f"{p.edid_prefix}_{spec['machine']}"
-    g, rep = T.translate(b, m, main + ".agx", SB._Reader(data), starts=spec.get("starts"))
+    g, rep = T.translate(b, m, main + ".agx", SB._Reader(data), starts=spec.get("starts"), state_tags=state_tags)
     graphs = {main: g}
     graphs.update(rep.pop("extra_graphs"))
     if not variables_xtbl:
@@ -1114,6 +1114,9 @@ def main(argv=None):
     ap.add_argument("--graph-test-swap", default="", metavar="TAG_A,TAG_B",
                     help="with --own-graph: exchange two animation tags in the copies, a visible sign that the "
                          "game plays our graph (gate 1: WalkForward,RunForward)")
+    ap.add_argument("--state-tags", action="store_true",
+                    help="test builds: every translated Skyrim state also sends S2SSt<n> on entry (the report's "
+                         "skyrim_graph.state_tags maps each to its state), so a probe can log what the creature plays")
     ap.add_argument("--embed-tag", default=EMBED_TEST_TAG, metavar="TAG",
                     help="with --own-graph X=embed-*: the embedded blend tree's clip, an unprefixed tag of the "
                          "creature's descriptors (chicken: Death_Left01; wolf: Threat_Intimidate01, its snarl)")
