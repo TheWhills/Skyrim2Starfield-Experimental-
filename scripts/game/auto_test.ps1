@@ -1,7 +1,8 @@
 <#
 In-game creature test with no keystrokes (owner, 2026-12-17: "we need a faster way of testing").
 
-Console Command Runner (an installed SFSE plugin) runs the commands: when the main menu opens it loads the test save,
+Console Command Runner (an installed SFSE plugin) runs the commands: when the game's data has loaded (the main menu
+is already up by then, and its open event comes before any plugin listens: run 1, 2026-12-17) it loads the test save,
 and when that loading screen closes it raises the player's health and spawns the creature by the player. So a
 window that pops up in front of the game can't break the run, and nothing types into the game. This script:
   1. writes that config into the S2S Probe mod (a test-only mod) as S2S_AutoTest.toml;
@@ -10,7 +11,7 @@ window that pops up in front of the game can't break the run, and nothing types 
   4. copies every log the test needs into C:\Modding\work\s2s\tests\<date>_<tag>\ and writes summary.txt there;
   5. closes the Starfield it started (unless -Keep) and turns the config off again (renamed to .off).
 
-Make the save once: at the test spot, console  save S2SDragonTest  (-MakeSave prints the steps).
+Make the save once: at the test spot, console  save S2SDragonTest  (done 2026-12-17 on the plain by Whiterun).
 
   powershell -ExecutionPolicy Bypass -File scripts\game\auto_test.ps1 -Tag dragon_v2
 #>
@@ -32,16 +33,14 @@ $papyrus = Join-Path $docs 'Logs\Script\Papyrus.0.log'
 $out = Join-Path 'C:\Modding\work\s2s\tests' ((Get-Date -Format 'yyyy-MM-dd_HHmm') + "_$Tag")
 
 if (Get-Process Starfield -ErrorAction SilentlyContinue) { throw 'Starfield is running: close it first' }
-if (-not (Test-Path (Join-Path $docs "Saves\$Save.sfs"))) { Write-Warning "no save $Save.sfs yet: the main menu's load will fail" }
+if (-not (Test-Path (Join-Path $docs "Saves\$Save.sfs"))) { Write-Warning "no save $Save.sfs yet: LoadGame will fail" }
 New-Item -ItemType Directory -Force $out, $ccrDir | Out-Null
 
 @"
 # S2S auto test ($Tag): written by scripts/game/auto_test.ps1, renamed to .off when the test ends
 [[Event]]
-    EventType  = "OnMenuOpenCloseEvent"
-    asMenuName = "MainMenu"
-    abOpening  = true
-    Commands   = ['load $Save']
+    EventType  = "DataLoaded"
+    Commands   = ['LoadGame $Save']
 
 [[Event]]
     EventType  = "OnMenuOpenCloseEvent"

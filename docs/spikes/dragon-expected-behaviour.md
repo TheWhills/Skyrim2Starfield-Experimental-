@@ -461,3 +461,12 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   its Ghidra address), the address read or written, the registers, and the unwound call stack. It only logs: at most
   40 entries, 2 per faulting address, flushed each time, written with Win32 calls on a pre-opened file. If the crash
   is a fast-fail or a plain process kill, nothing runs, so an empty crash log is itself a clue. Not yet tried in game.
+- **Auto test run 1 (2026-12-17 10:44, S2SBehavior v2 + S2SCrashLog installed; the save S2SDragonTest made once by
+  typed input, on the plain by Whiterun). Verified:**
+  - Console Command Runner read S2S_AutoTest.toml, but **no save was loaded in 5 min**.
+  - The main menu opens about a minute before data load ends (Scaleform up at 10:45:13). Console Command Runner, like
+    S2SCombat and OSF UI, starts listening for menus only at data load (10:46:03), so the "main menu opens" trigger
+    never fires.
+  - The exe's console table lists SaveGame (short "save") and LoadGame. Whether "load" is a short form is unresolved.
+  - Fix: the load goes on Console Command Runner's DataLoaded trigger, as `LoadGame S2SDragonTest`.
+  - The game didn't crash. S2SCrashLog wrote only its start line, so nothing faulted in 5 min at the menu.
