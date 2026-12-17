@@ -16,9 +16,9 @@ def dragonish():
     # Root machine: ST_Flight (a modifier generator: EEM_General + an event-driven Acceleration modifier around a
     # cruise machine whose Flap state sets IsFlapping) and ST_Ground (a clip)
     N = {
-        1: node("hkbStateMachine", "Root", [10, 11], states=[10, 11]),
-        10: node("hkbStateMachineStateInfo", "ST_Flight", [20], generator=20),
-        11: node("hkbStateMachineStateInfo", "ST_Ground", [60], generator=60),
+        1: node("hkbStateMachine", "Root", [10, 11], states=[10, 11], start_state=0),
+        10: node("hkbStateMachineStateInfo", "ST_Flight", [20], generator=20, state_id=0),
+        11: node("hkbStateMachineStateInfo", "ST_Ground", [60], generator=60, state_id=1),
         20: node("hkbModifierGenerator", "MG", [21, 30], ),
         21: node("hkbModifierList", "ML", [22, 24, 26]),
         22: node("hkbEvaluateExpressionModifier", "EEM_Wing_State", [23], expressions=23, enable=True),
@@ -45,7 +45,7 @@ class SkyrimExpressionsTests(unittest.TestCase):
     def test_extract(self):
         x = SX.extract(dragonish())
         by = {m["name"]: m for m in x["modifiers"]}
-        self.assertEqual(list(by), ["EEM_Wing_State", "AccelerationModifier", "BSIsActiveModifier_Flap"])  # walk order
+        self.assertEqual(list(by), ["EEM_Wing_State", "AccelerationModifier", "Interp", "BSIsActiveModifier_Flap"])
         wing = by["EEM_Wing_State"]
         self.assertEqual((wing["kind"], wing["states"], wing["switch"], wing["enable"]),
                          ("expressions", ["ST_Flight"], None, True))
@@ -56,12 +56,13 @@ class SkyrimExpressionsTests(unittest.TestCase):
         flap = by["BSIsActiveModifier_Flap"]
         self.assertEqual((flap["kind"], flap["states"], flap["bindings"]),
                          ("is_active", ["ST_Flight", "ST_Flap"], [{"member": "bIsActive0", "variable": "IsFlapping"}]))
-        self.assertEqual(x["machines"], {"Root": {"parent": None, "states": ["ST_Flight", "ST_Ground"]},
-                                         "Cruise": {"parent": "ST_Flight", "states": ["ST_Flap"]}})
-        self.assertEqual(x["other_modifiers"], {"BSInterpValueModifier": 1})
+        self.assertEqual(by["Interp"]["kind"], "interp")
+        self.assertEqual(x["machines"], {"Root": {"parent": None, "start": "ST_Flight", "states": ["ST_Flight", "ST_Ground"]},
+                                         "Cruise": {"parent": "ST_Flight", "start": None, "states": ["ST_Flap"]}})
+        self.assertEqual(x["other_modifiers"], {})
         self.assertEqual(x["variables"], {"Speed": 0, "IsFlapping": 0})
         s = SX.summary(x)
-        self.assertEqual((s["modifiers"], s["expressions"], s["events_raised"], s["switched"]), (3, 3, ["Flap"], 1))
+        self.assertEqual((s["modifiers"], s["expressions"], s["events_raised"], s["switched"]), (4, 3, ["Flap"], 1))
 
     def test_shared_node_listed_per_path(self):
         b = dragonish()
@@ -69,6 +70,57 @@ class SkyrimExpressionsTests(unittest.TestCase):
         b["nodes"][11]["children"] = [20]
         paths = [m["states"] for m in SX.extract(b)["modifiers"] if m["name"] == "EEM_Wing_State"]
         self.assertEqual(paths, [["ST_Flight"], ["ST_Ground"]])
+
+
+    def test_compile_and_evaluate(self):
+        k, name, post = SX.compile_expression(
+            "Speed = clamp(Speed + (MaxAcc * TimeStep), Speed, max(Speed, TargetSpeedDamped * TargetSpeedMaxScale))")
+        self.assertEqual((k, name), ("assign", "Speed"))
+        v = {"Speed": 100, "MaxAcc": 1000, "TimeStep": 0.1, "TargetSpeedDamped": 150, "TargetSpeedMaxScale": 1}
+        self.assertEqual(SX.evaluate(post, v), 150.0)                          # capped at the target
+        k, name, post = SX.compile_expression("turnRight if (TurnDelta < -(TurnMin) )  && (!IsTurningRight)")
+        self.assertEqual((k, name, post), ("event", "turnRight",
+                                           ["$TurnDelta", "$TurnMin", "neg", "<", "$IsTurningRight", "!", "&&"]))
+        self.assertEqual(SX.evaluate(post, {"TurnDelta": -5, "TurnMin": 1}), 1.0)
+        self.assertEqual(SX.evaluate(post, {"TurnDelta": -5, "TurnMin": 1, "IsTurningRight": 1}), 0.0)
+        cases = {"a = 2 + 3 * 4 - -1": 15.0, "a = .25 - 1e-3": 0.249, "a = cond(0, 1, 2) * !0": 2.0,
+                 "a = 1 < 2 == 1": 1.0, "a = 1 || 0 && 0": 1.0, "a = fabs(-3) + min(4, 5) / 0": 3.0,
+                 "a = clamp(7, 0, 5)": 5.0, "a=1": 1.0}
+        for text, want in cases.items():
+            self.assertAlmostEqual(SX.evaluate(SX.compile_expression(text)[2], {}), want, msg=text)
+        for bad in ("a = (1", "a = foo(1)", "a = clamp(1, 2)", "just words", "a = 1 $ 2"):
+            with self.assertRaises(SX.ExpressionError, msg=bad):
+                SX.compile_expression(bad)
+
+    def test_program(self):
+        x = SX.extract(dragonish())
+        x["race"] = "S2S_DragonRace"
+        x["variables"].update({"TimeStep": 0, "TargetSpeed": 0, "DistToGoal": 5, "iState": 0})
+        x["modifiers"][0]["expressions"].append({"text": "iState = 3", "mode": "send_once"})
+        x["modifiers"][0]["expressions"].append({"text": "bad = (", "mode": "send_once"})
+        text = SX.program(x, {"S2SSt0": "ST_Flight", "S2SSt7": "ST_Flap"}, declared={"speed": "Float", "istate": "Integer", "isflapping": "Boolean"},
+                          graph_reads={"IsFlapping"})
+        lines = text.splitlines()
+        self.assertEqual(lines[:2], ["S2SBehavior 1", "race S2S_DragonRace"])
+        self.assertIn("var DistToGoal 100000.0", lines)                       # a constant input
+        self.assertIn("input TimeStep time_step", lines)
+        self.assertIn("input TargetSpeed graph Speed 70.0", lines)
+        self.assertIn("output IsFlapping IsFlapping bool", lines)                  # set, declared and read by the graph
+        self.assertFalse([ln for ln in lines if ln.startswith("output iState")])                       # declared, but the graph doesn't read it
+        self.assertFalse([ln for ln in lines if ln.startswith("output Speed")])                         # an input's source
+        self.assertIn("machine Root - ST_Flight", lines)
+        self.assertIn("state ST_Flap Cruise S2SSt7", lines)
+        self.assertIn("state ST_Ground Root -", lines)
+        i = lines.index("mod EEM_Wing_State 1 ST_Flight - - 0 1")
+        self.assertEqual(lines[i + 1], "assign Speed $Speed $Drag - #0.0 $Speed clamp/3")
+        self.assertEqual(lines[i + 2], "event Flap send_on_true $Speed $TargetSpeed < $IsFlapping ! &&")
+        self.assertEqual(lines[i + 3], "assign iState #3.0")
+        self.assertTrue(lines[i + 4].startswith("skip "))
+        self.assertIn("mod AccelerationModifier 1 ST_Flight FlapThrustBegin FlapThrustEnd 0 1", lines)
+        self.assertIn("mod BSIsActiveModifier_Flap 2 ST_Flight ST_Flap - - 0 1", lines)
+        self.assertEqual(lines[lines.index("mod BSIsActiveModifier_Flap 2 ST_Flight ST_Flap - - 0 1") + 1],
+                         "active IsFlapping")
+        self.assertEqual(lines[-1], "end")
 
 
 if __name__ == "__main__":

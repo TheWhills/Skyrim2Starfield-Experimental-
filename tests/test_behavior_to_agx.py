@@ -339,6 +339,12 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         enter = root.findall("node")[0].findall("property_sheet")[-2]
         self.assertEqual([r.findall("prop")[2].findtext("value") for r in enter.findall("row")],
                          ["FlightCruising", "S2SSt0"])
+    def test_variables_read(self):
+        g = {"nodes": [{"kind": "blendtree", "graph": {"type": "blendtree", "nodes": [{"kind": "blend", "variable": "Speed"}],
+                                                       "links": []}}, {"kind": "anim", "tag": "A"}],
+             "links": [(0, 1, {"event": "", "condition": "IsFlapping = 1 !ampersand! iState !greaterthan! 2"})]}
+        self.assertEqual(T.variables_read(g), {"Speed", "IsFlapping", "iState"})
+
 
 if __name__ == "__main__":
     unittest.main()

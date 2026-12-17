@@ -454,9 +454,10 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         sg = skyrim_graph(p, sky, sky_names, folder, clips_by_stem, set(sf_names) | set(index),
                           {posixpath.basename(k)[:-len(".afx")].lower() for k, _s in plan}
                           | {t.lower() for t, _l, _c in p.own_clips},
-                          variables_xtbl=sf_read(VARIABLES_TABLE), state_tags=getattr(a, "state_tags", False))
+                          variables_xtbl=sf_read(VARIABLES_TABLE), state_tags=True)
         rep["skyrim_graph"] = sg["report"]
         put(BEHAVIOR_DIR + p.edid_prefix + "Race.json", json.dumps(sg["behavior"], indent=1).encode("utf-8"))
+        put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", sg["program"].encode("utf-8"))
     own = list(p.own_clips) + (sg["clips"] if sg else [])
     if own and a.own_race:
         rep["own_clips"] = []
@@ -970,8 +971,14 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
                   variables_held={v: {"uses": n, "value": initial.get(v, 0)} for v, n in sorted(held.items())},
                   expressions=SX.summary(behavior))
     report["clip_triggers"] = sum(len(v) for v in triggers.values())
+    reads = set()
+    for model in graphs.values():
+        reads |= T.variables_read(model)
+    prog = SX.program(behavior, rep["state_tags"], T.declared_types(variables_xtbl), spec.get("variables") or {}, reads)
+    report["program"] = {k: sum(1 for ln in prog.splitlines() if ln.startswith(k + " "))
+                         for k in ("assign", "event", "active", "interp", "input", "output", "skip")}
     return {"main": main, "graphs": graphs, "clips": clips, "events": events, "report": report, "behavior": behavior,
-            "clip_triggers": triggers, "graph_events": keep}
+            "clip_triggers": triggers, "graph_events": keep, "program": prog}
 
 
 def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: dict = None):
@@ -1177,8 +1184,8 @@ def main(argv=None):
                     help="with --own-graph: exchange two animation tags in the copies, a visible sign that the "
                          "game plays our graph (gate 1: WalkForward,RunForward)")
     ap.add_argument("--state-tags", action="store_true",
-                    help="test builds: every translated Skyrim state also sends S2SSt<n> on entry (the report's "
-                         "skyrim_graph.state_tags maps each to its state), so a probe can log what the creature plays")
+                    help="kept for old command lines: every translated Skyrim state now always sends S2SSt<n> on entry (the "
+                         "report's skyrim_graph.state_tags maps each to its state; S2SBehavior tracks states by them)")
     ap.add_argument("--embed-tag", default=EMBED_TEST_TAG, metavar="TAG",
                     help="with --own-graph X=embed-*: the embedded blend tree's clip, an unprefixed tag of the "
                          "creature's descriptors (chicken: Death_Left01; wolf: Threat_Intimidate01, its snarl)")

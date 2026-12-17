@@ -3105,3 +3105,15 @@ graph's flinch branch. Starfield's own blend trees reference state-machine graph
 state-machine graphs, 2026-12-16), and death / ragdoll is the part Skyrim's BHR_Master adds that Starfield already has.
 **Alternatives:** replace only Pathing (keeps Starfield's flinch / stagger / melee layers, the freeze source); replace
 the whole copy with BHR_Master (loses Starfield's death branch). **Not yet tested in game.**
+
+## 2026-12-17 Claude: converted Skyrim creatures' graph logic runs in an SFSE plugin (S2SBehavior)
+**Decision:** the converter writes each race's Skyrim expression and IsActive modifiers as a small postfix program
+(SFSE/Plugins/S2SBehavior/<Race EDID>.txt); a separate SFSE plugin runs it every animation update, tracks Skyrim
+states from S2SSt<n> enter events, sends the raised events to the graph and writes declared outputs.
+**Why:** owner chose it ("Yes", 2026-12-17). Skyrim computes the dragon's speed model and its Flap / Feather / Glide
+events in hkbEvaluateExpressionModifiers, and Starfield's graph nodes only assign constants (292 Assign, 9 Increment,
+1 Decrement in its graphs), so the logic can't live in the .agx. Postfix keeps the compiler in tested Python and the
+plugin to a tiny evaluator.
+**Alternatives:** approximate wing changes with Starfield conditions on its own Speed (not Skyrim's logic; arithmetic
+in conditions unknown); evaluate the expression text in C++ (a second parser to keep in step); put it in S2SCombat
+(the installed DLL is from the unmerged casting line). **Not yet tested in game.**

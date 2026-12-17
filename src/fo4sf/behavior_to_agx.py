@@ -358,6 +358,12 @@ def declared_variables(xtbl: bytes) -> set:
     return {m.lower() for m in re.findall(r"<name0>([^<]+)</name0>", xtbl.decode("utf-8", "replace"))}
 
 
+def declared_types(xtbl: bytes) -> Dict[str, str]:
+    """Lower-case name -> type ("Float", "Integer", "Boolean", "Vector"...) from Starfield's anim_variables.xtbl."""
+    return {m.group(1).lower(): m.group(2) for m in
+            re.finditer(r"<name0>([^<]+)</name0>\s*<name1>([^<]+)</name1>", xtbl.decode("utf-8", "replace"))}
+
+
 _TERM = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:(!greaterthan!=|!lessthan!=|!greaterthan!|!lessthan!|!=|=)"
                    r"\s*(-?[0-9.]+))?\s*$")
 _OPS = {"=": lambda a, b: a == b, "!=": lambda a, b: a != b, "!greaterthan!": lambda a, b: a > b,
@@ -480,6 +486,26 @@ def freeze_undeclared(g: Dict, declared, initial: Dict) -> Counter:
             graph["links"] = links
     walk(g)
     return counts
+
+
+def variables_read(g: Dict) -> set:
+    """The variable names a translated graph model reads: blend / switch variables and the names in link conditions
+    (nested graphs too)."""
+    out = set()
+
+    def walk(graph):
+        for n in graph.get("nodes", []):
+            if isinstance(n.get("graph"), dict):
+                walk(n["graph"])
+            if n.get("variable"):
+                out.add(n["variable"])
+        for link in graph.get("links", []):
+            props = link[2] if len(link) > 2 else {}
+            out.update(w for w in re.findall(r"[A-Za-z_]\w*", props.get("condition") or "")
+                       if w not in ("lessthan", "greaterthan", "ampersand"))
+
+    walk(g)
+    return out
 
 
 def retarget(g: Dict, variables: Dict) -> Counter:

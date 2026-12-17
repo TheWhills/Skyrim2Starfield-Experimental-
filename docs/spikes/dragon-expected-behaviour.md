@@ -383,3 +383,41 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
     from 0x14222b1f0), so check names with the getter first. All access is under the manager's re-entrant lock
     (manager+0x68). Calling from the main thread during an actor update is supported hypothesis (Papyrus and ~24
     engine callers use the same path). Query files: session scratch agentQ\r1-r14.
+
+- **S2SBehavior plugin, written and built (owner: "Yes", 2026-12-17). Not installed, not tested in game.**
+  - **Converter (general rule):** fo4sf.skyrim_expressions.program compiles every expression to postfix and writes
+    SFSE/Plugins/S2SBehavior/<Race EDID>.txt next to the .json:
+    - variables with Skyrim start values;
+    - inputs: TimeStep = frame time; TargetSpeed = Starfield graph Speed x 70; TurnDelta, PitchDelta, Direction and
+      Injured read from Starfield's graph; MoveDirZ from the actor's movement; DistToGoal 100000; HasTweenSpeed,
+      TweenSpeed, IsShouting, IsIdle and bWantCastVoice 0; bHeadTracking 1 (mappings and units: supported hypothesis);
+    - outputs: values the modifiers set that the translated graph reads and Starfield declares, with the declared
+      type;
+    - machines with start states, states with their S2SSt tag, modifiers with paths, switches and lines.
+    BSInterpValueModifier is now read too (result moves from source toward target by gain per second: supported
+    hypothesis). State tags are now on for every translated Skyrim graph (--state-tags is kept for old command lines).
+  - **Dragon (creatures_auto27):** 394 expressions all compile, 1 smoother skipped (no bound gain), 7 inputs,
+    **0 outputs**: every value the translated graph reads from these modifiers is a Skyrim-only variable, already
+    frozen to its start value (an undeclared variable closes the game). So the plugin's effect on the dragon is the
+    events it raises (Flap, Feather, Glide, FlightCruiseToFeatherStop / FeatherStopToCruise, injureStart, turn and
+    move events, EndResetTween) and the switches those events drive.
+  - **Plugin (native/combat/sfse/behavior, `xmake build S2SBehavior`, separate from S2SCombat):** at data load it reads
+    the programs, finds each race by editor ID, checks its game addresses (first bytes of notify, the three setters
+    and the animation update; holder vtable slots 1 / 18 / 19 / 20; Starfield 1.16.244) and stays off when one doesn't
+    match. It hooks the Actor's animation update (slot 228, as S2SFlightDiag counted it); for an actor whose race has a
+    program it reads the inputs, runs one step, writes outputs only to variables the graph has, and sends the raised
+    events. State changes come back through the actor's animation event sink (hooked once, from the first converted
+    creature's own sink vtable, on the main thread). It logs once a second per creature to S2SBehavior.log: frames,
+    graph events heard, live modifiers, active leaf states, Speed / TargetSpeed / IsFlapping..., and events sent.
+    **Caution:** S2SFlightDiag hooks the same animation-update slot. Whichever loads second refuses, so keep the
+    diagnostic out while testing this.
+  - **Core test (native/combat/tests/test_behavior_program.cpp, `xmake run test_behavior_program [program]`):**
+    parsing, operators, switches, state tracking, IsActive reset, modifier restart; all pass. On the dragon's
+    program: 153 variables, 71 modifiers (shared nodes merged), 218 states, 0 unread lines.
+    - 300 frames in the start states: 20 modifiers live, no events.
+    - In ST_Flight_Default_Cruise with a target speed of 1400: Flap once, then nothing more, because speed only
+      grows between the flap clip's FlapThrustBegin / End markers (the game sends those; the test has no graph).
+    - EndResetTween goes out every frame in flight, as in Skyrim (that modifier sits under ST_Flight with no
+      switch).
+  - **Staged:** C:\Modding\work\s2s\S2S Behavior\SFSE\Plugins\S2SBehavior.dll; the program comes with the S2S Creatures
+    build (creatures_auto27). Build output moved to stale\2026-12-17_s2sbehavior_build (the guard walks every file).

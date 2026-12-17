@@ -112,3 +112,25 @@ target("S2SFlight")
     add_files("flight/**.cpp")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")
+
+-- S2SBehavior: runs the logic converted Skyrim creatures' graphs computed in modifiers (the dragon's speed model,
+-- its Flap / Feather / Glide events) from the converter's SFSE/Plugins/S2SBehavior/<race>.txt programs
+-- (docs/spikes/dragon-expected-behaviour.md). Not built by a plain `xmake`: `xmake build S2SBehavior`.
+target("S2SBehavior")
+    set_default(false)
+    add_rules("commonlibsf.plugin", {
+        name = "S2SBehavior",
+        author = "Skyrim2Starfield",
+        description = "Converted Skyrim creatures: run their behaviour-graph expressions (speed, wing events)"
+    })
+
+    add_files("behavior/**.cpp")
+    add_includedirs("src", "behavior")
+    set_pcxxheader("src/pch.h")
+
+-- S2SBehavior's core test (no game): `xmake build test_behavior_program` then
+-- `xmake run test_behavior_program [a program .txt from a creature build]`.
+target("test_behavior_program")
+    set_default(false)
+    set_kind("binary")
+    add_files("../tests/test_behavior_program.cpp", "behavior/program.cpp")
