@@ -245,7 +245,10 @@ class Translator:
             gen, mods = self._unwrap(st.get("generator"))
             self.report["modifiers"].update(mods)
             c = self.N.get(gen, {}).get("class")
-            ref = self._ref_node(gen, None)
+            # a state that plays a blend tree holds it (NT_BLEND_TREE_EMBEDDED), shared or not: shipped graphs have 295
+            # such states and almost no state that is a graph ref to a blend tree; in game (2026-12-17) the dragon's
+            # graph-ref Flap state stalled on re-entry (graph stepping, no motion, no clip markers)
+            ref = None if c in ("hkbBlenderGenerator", "hkbManualSelectorGenerator") else self._ref_node(gen, None)
             if ref is not None:
                 nodes.append(ref)
             elif c == "hkbClipGenerator":

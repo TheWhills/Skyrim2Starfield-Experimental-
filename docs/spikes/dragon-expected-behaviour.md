@@ -557,3 +557,24 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
     update" explanation of the freeze, but it needs an unspoiled run to settle.
   - **Fall guard:** auto_test.ps1 now runs `tcl` before the other post-load commands, so the player can't fall
     (-NoFallGuard to skip it).
+- **Auto test run 8 (2026-12-17 17:58, fall guard on, S2SFlightDiag v9, 294 s, not spoiled, no crash): frozen the
+  whole run, and the diagnostic shows how (verified).**
+  - The dragon never left its spawn point (2565.06, -806.19, 116.65) and never went into combat. The probe's and the
+    diagnostic's freeze kicks (ActionEnd / AttackEnd / FlyStartCruise) were all refused.
+  - The plugin saw Flap (start) → Glide → Flap (S2SSt178 / 180 twice each, Glide and Flap accepted twice), then
+    nothing.
+  - The diagnostic, every second: **graph steps 120, motion deltas 0**, controller move calls 0, animation updates
+    120, reduced-update flag never set, path follower updating with a goal. In the first two seconds there were
+    deltas 88–89 and move calls 88–89, and they dropped to 0 at 18:00:13, right after the dragon re-entered Flap.
+  - So the freeze isn't a skipped update. The graph is stepped, but the state it's in produces no motion and no clip
+    markers.
+  - **Supported hypothesis:** re-entering a state that is a graph ref (NT_GRAPH_REF to a separate blend-tree file)
+    stalls. The dragon had 38 graph-ref states (13 of them pointing at blend trees, including Flap / Glide / Feather).
+    The shipped graphs have 295 states that hold an embedded blend tree, and almost no graph-ref states: about 21
+    transitions into one across all 347 files.
+  - **Rule (translator, general):** a state that plays a blender or selector holds an embedded copy
+    (NT_BLEND_TREE_EMBEDDED), even when other states share it. Test test_shared_blend_tree_state_is_embedded. The full
+    suite has only the three known unrelated failures; the guard passes.
+  - **creatures_auto31:** the dragon has 39 graph files (was 58; 19 blend-tree files are no longer used) and 36 files
+    change. Its states: 73 animation, 25 graph ref (state machines only), 20 embedded state machine, 14 embedded blend
+    tree. The S2SSt numbers shift, and the program is rebuilt with them.

@@ -35,6 +35,24 @@ class BehaviorToAgxTests(unittest.TestCase):
         link = walk.find("input").find("link")
         self.assertEqual((link.findtext("node"), link.findtext("output")), ("1", "0"))   # 1-based: from node 0
 
+    def test_shared_blend_tree_state_is_embedded(self):
+        # two states play the same blender: each state holds its own embedded copy, no graph-ref state (shipped graphs
+        # embed; the dragon's graph-ref Flap state stalled on re-entry in game)
+        def node(c, name=None, children=(), **kw):
+            return dict({"class": c, "name": name, "children": list(children)}, **kw)
+        N = {
+            1: node("hkbStateMachine", "Cruise", [10, 11], states=[10, 11], start_state=0, wildcard=None),
+            10: node("hkbStateMachineStateInfo", "ST_Flap", [20], state_id=0, generator=20, transitions=None),
+            11: node("hkbStateMachineStateInfo", "ST_Flap2", [20], state_id=1, generator=20, transitions=None),
+            20: node("hkbBlenderGenerator", "BLD_Flap", [21], blend_children=[21],
+                     bindings=[{"member": "blendParameter", "variable": 0, "kind": "variable"}]),
+            21: node("hkbBlenderGeneratorChild", None, [50], generator=50, weight=0.0),
+            50: node("hkbClipGenerator", "Flap", [], animation="Animations\\Flap.hkx"),
+        }
+        g, rep = T.translate({"nodes": N, "events": [], "variables": ["Bank"], "root": 1}, name="D.agx")
+        self.assertEqual([n["kind"] for n in g["nodes"]], ["blendtree", "blendtree"])
+        self.assertEqual([n["name"] for n in g["nodes"]], ["BLD_Flap", "BLD_Flap"])
+
     def test_blend_selector_shared_and_behavior_reference(self):
         # a hand-made graph model (the shape skyrimbehavior.read returns)
         def node(c, name=None, children=(), **kw):
