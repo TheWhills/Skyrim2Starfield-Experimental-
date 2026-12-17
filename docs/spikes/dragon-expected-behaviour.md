@@ -285,3 +285,15 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   2 ...). Dragon build creatures_auto22: 8 graph files change (8 Parametric, 5 Standard blends without a variable;
   no switches left after the variable rule); every blend has its sheet. Writer test graph rebuilt in
   C:\Modding\work\s2s\b1_bisect9b. Not yet in game.
+- **B1 on the fixed writer (creatures_auto22, 2026-12-17 01:31, whole translated graph in the slot, no input after
+  the spawn; S2SFlightDiag and OSF Animation still out): no crash. Verified: Starfield runs Skyrim's translated dragon
+  graph.** Over 3 min 25 s:
+  - the graph sent 246 "FlightCruising" messages (the event Skyrim's flap clips carry), about one per 1.3 s;
+  - it took off, climbed to ~37 m, cruised out to ~170 m, turned back and engaged the player by itself (01:31:50);
+  - in combat it circled the player 33-55 m out at ~10 m/s for the remaining 3 minutes, **without freezing** (the
+    borrowed graph froze within 1-2 minutes in every combat run);
+  - **unresolved:** its height stayed at exactly z 149.819321 from 01:31:45 to the end (no climb or dive at all,
+    unlike every run on the borrowed graph); it never hovered, never made an attack pass and never breathed (hover
+    and attacks are not wired to the AI yet); whether the wings visibly flap and bank is not seen (the dragon was out
+    of frame).
+  - The tiny writer blend tree run was not needed.
