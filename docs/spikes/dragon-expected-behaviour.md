@@ -1089,3 +1089,8 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   requests the draw (refused), or never runs (no combat item for the race's slots; slot list source unresolved).
   **v19** counts equip node runs, the dragon's draw requests (+0xfc before / after) and the drawn check; staged in
   `C:\Modding\work\s2s\S2S FlightDiag v19`.
+- **Run 29 (14:21, v19; no crash, not spoiled; verified):** in 3 min (combat 1 for 284 probe readings, 2 for 72; two
+  hovers, three taunts) the combat equip node ran **0 times** for any actor and the dragon's draw vfunc was never
+  called; +0xfc stayed 0x2080. So the Action tree never starts an equip thread for the dragon: not a refused draw.
+  Leading hypothesis (supported): the dragon's combat inventory has no equip slot that holds the flamethrower (threads
+  = CombatInventory +0x98). Being traced (task 9): the actor -> combat inventory path, where the slot list comes from.
