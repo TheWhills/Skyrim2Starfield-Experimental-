@@ -974,3 +974,15 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   logged nothing. v13 was put back at once (v14 in stale\2026-12-18_flightdiag_v14_crash). **v15** passes five; the
   other four wrappers were checked against their decompiled headers (9, 8, 2, 3 arguments; callers read the low byte
   of each result). Staged in `C:\Modding\work\s2s\S2S FlightDiag v15`.
+- **Run 20 (11:52, diagnostic v15; no crash): the hover IDLEs are never picked, the new table is never asked.**
+  11 hover attempts, all NO PATH. Each time (verified, log): the actor's graph list holds one entry,
+  `Creature_Root.agx` (both strings), and the IDLE pick for ActionHoverStart (0003B4E5) returns 0 with 0 IDLEs, so
+  the AnimEventInfo lookup and the clip data lookup never run. Why (decompiled, 0x14062f4e0): the hover builder calls
+  the clip list with no subgraph key (param 7 = 0), and FUN_14062bf30 then gives only the race's root graph (NAM6).
+  Our IDLEs are filed under `Creature_Flying.agx` (DNAM), so the per-graph IDLE table looked up by "Creature_Root.agx"
+  has none. Our race's subgraph entries are byte-identical in shape to FlyerARace's and MantaARace's (NAM6
+  Creature_Root, SGNM Creature_Flying flags 01, Furniture flags 07): vanilla flyers get the same root-only list here,
+  and none of them has hover clips - Starfield kept Skyrim's hover path but nothing of Bethesda's uses it (supported).
+- **So the hover IDLEs (and their AnimEventInfo record) must be filed under the root graph** the builder looks in,
+  not the subgraph. Open before building: which clip data the lookup (FUN_1422b61e0) reads for the root graph's
+  entry - the root graph's set with which animation folders - since the hover-enter clip has to be found there too.
