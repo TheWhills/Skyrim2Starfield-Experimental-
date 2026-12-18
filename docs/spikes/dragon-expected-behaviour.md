@@ -773,3 +773,27 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - The IDLEs' graph (DNAM Creature_Flying.agx) matches the race's SGNM, so it is the step from IDLE (event HoverStart
     / HoverStartSafe) to a clip with root motion that finds nothing in our translated graph (unresolved how the game
     resolves it: FUN_14062d840 / FUN_14062e860).
+
+## Skyrim yardstick: tracing the vanilla dragon in Skyrim (2026-12-18)
+
+Owner: "maybe we need to go in and trace a skyrims dragon behavior in game so you can compare, because im not sure you
+fully know how a skryim dragon acts". Until now the expected behaviour above came from Skyrim's data files (combat
+style, graph, scripts) plus general knowledge, never from a measured Skyrim run - which is how the in-flight swoops
+(item 13) were counted as progress. Built, not yet run:
+
+- **S2SDragonTrace** (native/skyrim/dragontrace, SKSE, CommonLibSSE-NG 3.7.0 from xmake-repo, Address Library;
+  Skyrim SE 1.6.1170 here). Once a second, every flying-race actor in high process: position, distance from / height
+  over the player in metres (units / 70, as S2SProbe), speed, fly state 0-6, combat and target, health. Every
+  animation event its graph sends (BSAnimationGraphEvent sink) and every event sent to its graph (hook on
+  Character's IAnimationGraphManagerHolder::NotifyAnimationGraph, vtable 3 slot 1), with accepted / refused; runs of
+  one event fold into a count. Log: Documents\My Games\Skyrim Special Edition\SKSE\S2SDragonTrace.log.
+- **Automatic run** (scripts/game/auto_test_skyrim.ps1, no keystrokes): the plugin reads S2SDragonTrace_auto.ini;
+  at the main menu it runs `cow Tamriel 4 -2` (the Whiterun plain: the cell of the Starfield test spot), and after
+  that loading screen `tgm` and `player.placeatme 0001CA03 1 1750 0` (EncDragon01Fire, csDragon, lands). The script
+  starts Skyrim through MO2 (SKSE shortcut, profile "S2S Dragon Trace"), watches 240 s, closes what it started, and
+  writes summary.txt: fly-state runs with distance / height ranges, seconds per state, event counts.
+- **Clean profile needed:** the "No Mods" profile has 67 mods on (Dragon Riding Overhaul, Pandora, MCO, OAR, TK
+  Dodge ...), several of which can change a dragon. The yardstick run uses a profile with only SKSE FILES, Address
+  Library, Crash Logger and S2S Dragon Trace (installed in MO2 from C:\Modding\work\s2s\S2S Dragon Trace.zip).
+- Unproven until it runs: that CommonLibSSE-NG 3.7.0's member offsets (actor runtime data, fly state) hold on
+  1.6.1170, and that `cow` works from the main menu.

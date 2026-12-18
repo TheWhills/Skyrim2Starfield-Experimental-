@@ -1,0 +1,251 @@
+// S2SDragonTrace (Skyrim SE, SKSE): logs what Skyrim's own dragon does, as the yardstick for the converted dragon in
+// Starfield (docs/spikes/dragon-expected-behaviour.md). Log: Documents\My Games\Skyrim Special Edition\SKSE\
+// S2SDragonTrace.log.
+//
+// * Once a second, every actor in high process whose race has the Flies flag: position, distance from and height over
+//   the player (metres = units / 70, as S2SProbe logs on the Starfield side), speed, fly state (0 none, 1 take-off,
+//   2 cruising, 3 hovering, 4 landing, 5 perching, 6 action), combat state and target, health.
+// * Every animation event the graph sends (BSAnimationGraphEvent: Flight*, attack hit frames, shout ...) and every
+//   event sent to the graph (IAnimationGraphManagerHolder::NotifyAnimationGraph: the AI's idles and actions -
+//   HoverStart, FlyStop*, attackStart*, shoutStart ...). A run of the same event is folded into one line with a count.
+// * Automatic test (scripts/game/auto_test_skyrim.ps1): if S2SDragonTrace_auto.ini exists next to the log, then at
+//   the main menu it runs its `go` console command (e.g. `cow Tamriel 4 -2`), and `delay` seconds after that loading
+//   screen closes it runs `tgm` and `player.placeatme <spawn> 1 <distance> 0`. Without the file it only logs.
+#include <RE/Skyrim.h>
+#include <SKSE/SKSE.h>
+#include <spdlog/sinks/basic_file_sink.h>
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace {
+constexpr float kUnitsPerMetre = 70.0f;
+
+std::shared_ptr<spdlog::logger> g_log;
+std::chrono::steady_clock::time_point g_start = std::chrono::steady_clock::now();
+std::atomic<double> g_spawnAt{ -1.0 };
+
+double Now() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_start).count();
+}
+
+void Log(const std::string& a_line) {
+    if (g_log) g_log->info("{}", a_line);
+}
+
+void SetupLog() {
+    auto dir = SKSE::log::log_directory();
+    if (!dir) return;
+    auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>((*dir / "S2SDragonTrace.log").string(), true);
+    g_log = std::make_shared<spdlog::logger>("S2SDragonTrace", sink);
+    g_log->set_pattern("[%H:%M:%S.%e] %v");
+    g_log->flush_on(spdlog::level::info);
+}
+
+std::string SinceSpawn() {
+    const double s = g_spawnAt.load();
+    return s < 0 ? std::string("t -") : fmt::format("t {:.1f}", Now() - s);
+}
+
+// --- automatic test ---------------------------------------------------------------------------------------------
+struct Auto {
+    bool on = false;
+    std::string go = "cow Tamriel 4 -2";   // the Whiterun plain, Skyrim cell (4, -2): the Starfield test spot (S2SDragonTest)
+    std::string spawn = "0001CA03";   // EncDragon01Fire (Skyrim.esm): csDragon, lands
+    int delay = 5;
+    int distance = 1750;               // units (25 m)
+} g_auto;
+std::atomic<bool> g_went{ false };
+std::atomic<bool> g_spawned{ false };
+
+void ReadAuto() {
+    auto dir = SKSE::log::log_directory();
+    if (!dir) return;
+    std::ifstream in(*dir / "S2SDragonTrace_auto.ini");
+    if (!in) return;
+    g_auto.on = true;
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const auto eq = line.find('=');
+        if (eq == std::string::npos || line.starts_with(';')) continue;
+        const auto k = line.substr(0, eq), v = line.substr(eq + 1);
+        if (k == "go") g_auto.go = v;
+        else if (k == "spawn") g_auto.spawn = v;
+        else if (k == "delay") g_auto.delay = std::stoi(v);
+        else if (k == "distance") g_auto.distance = std::stoi(v);
+    }
+    Log(fmt::format("auto test: go '{}', spawn {} at {} units, {} s after loading", g_auto.go, g_auto.spawn,
+                    g_auto.distance, g_auto.delay));
+}
+
+void RunConsole(const std::string& a_cmd) {
+    auto* factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
+    auto* script = factory ? factory->Create() : nullptr;
+    if (!script) {
+        Log("console: no script factory, cannot run '" + a_cmd + "'");
+        return;
+    }
+    script->SetCommand(a_cmd);
+    script->CompileAndRun(nullptr);
+    delete script;
+    Log("console: " + a_cmd);
+}
+
+void Later(int a_seconds, std::function<void()> a_fn) {
+    std::thread([a_seconds, fn = std::move(a_fn)] {
+        std::this_thread::sleep_for(std::chrono::seconds(a_seconds));
+        if (auto* t = SKSE::GetTaskInterface()) t->AddTask(fn);
+    }).detach();
+}
+
+struct MenuSink final : RE::BSTEventSink<RE::MenuOpenCloseEvent> {
+    RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event,
+                                          RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override {
+        if (!a_event) return RE::BSEventNotifyControl::kContinue;
+        const std::string name = a_event->menuName.c_str();
+        if (name == RE::MainMenu::MENU_NAME || name == RE::LoadingMenu::MENU_NAME)
+            Log(fmt::format("menu: '{}' {}", name, a_event->opening ? "opened" : "closed"));
+        if (!g_auto.on) return RE::BSEventNotifyControl::kContinue;
+        if (name == RE::MainMenu::MENU_NAME && a_event->opening && !g_went.exchange(true))
+            Later(3, [] { RunConsole(g_auto.go); });
+        else if (name == RE::LoadingMenu::MENU_NAME && !a_event->opening && g_went && !g_spawned.exchange(true))
+            Later(g_auto.delay, [] {
+                RunConsole("tgm");
+                RunConsole(fmt::format("player.placeatme {} 1 {} 0", g_auto.spawn, g_auto.distance));
+                g_spawnAt = Now();
+            });
+        return RE::BSEventNotifyControl::kContinue;
+    }
+} g_menuSink;
+
+// --- animation events --------------------------------------------------------------------------------------------
+std::mutex g_eventLock;
+std::string g_lastEvent;
+std::uint32_t g_repeats = 0;
+
+void LogEvent(const std::string& a_line) {
+    std::lock_guard l{ g_eventLock };
+    if (a_line == g_lastEvent) {
+        ++g_repeats;
+        return;
+    }
+    if (g_repeats) Log(fmt::format("  (previous event repeated {} more times)", g_repeats));
+    Log(a_line);
+    g_lastEvent = a_line;
+    g_repeats = 0;
+}
+
+std::mutex g_trackLock;
+std::unordered_set<const RE::IAnimationGraphManagerHolder*> g_holders;   // tracked flyers' graph holders
+std::unordered_set<RE::FormID> g_tracked;
+
+struct AnimSink final : RE::BSTEventSink<RE::BSAnimationGraphEvent> {
+    RE::BSEventNotifyControl ProcessEvent(const RE::BSAnimationGraphEvent* a_event,
+                                          RE::BSTEventSource<RE::BSAnimationGraphEvent>*) override {
+        if (a_event && a_event->holder)
+            LogEvent(fmt::format("graph -> {:08X} {}{}{} | {}", a_event->holder->GetFormID(), a_event->tag.c_str(),
+                                 a_event->payload.empty() ? "" : " ", a_event->payload.c_str(), SinceSpawn()));
+        return RE::BSEventNotifyControl::kContinue;
+    }
+} g_animSink;
+
+using Notify_t = bool(RE::IAnimationGraphManagerHolder*, const RE::BSFixedString&);
+REL::Relocation<Notify_t> g_notify;
+
+bool NotifyHook(RE::IAnimationGraphManagerHolder* a_this, const RE::BSFixedString& a_event) {
+    const bool r = g_notify(a_this, a_event);
+    bool ours = false;
+    {
+        std::lock_guard l{ g_trackLock };
+        ours = g_holders.contains(a_this);
+    }
+    if (ours)
+        LogEvent(fmt::format("to graph <- {} -> {} | {}", a_event.c_str(), r ? "accepted" : "refused", SinceSpawn()));
+    return r;
+}
+
+void HookNotify() {
+    REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_Character[3] };   // IAnimationGraphManagerHolder in Character
+    g_notify = vtbl.write_vfunc(0x1, NotifyHook);
+    Log("events sent to flyers' graphs logged (Character IAnimationGraphManagerHolder::NotifyAnimationGraph)");
+}
+
+// --- once a second -----------------------------------------------------------------------------------------------
+struct Last {
+    RE::NiPoint3 pos;
+    double at = 0;
+};
+std::unordered_map<RE::FormID, Last> g_last;
+
+void Tick() {
+    auto* lists = RE::ProcessLists::GetSingleton();
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!lists || !player || !player->Is3DLoaded()) return;
+    const auto pp = player->GetPosition();
+    for (auto& handle : lists->highActorHandles) {
+        auto actor = handle.get();
+        if (!actor) continue;
+        auto* race = actor->GetRace();
+        if (!race || !race->data.flags.any(RE::RACE_DATA::Flag::kFlies)) continue;
+        const auto id = actor->GetFormID();
+        {
+            std::lock_guard l{ g_trackLock };
+            if (g_tracked.insert(id).second) {
+                actor->AddAnimationGraphEventSink(&g_animSink);
+                g_holders.insert(static_cast<RE::IAnimationGraphManagerHolder*>(actor.get()));
+                auto* base = actor->GetActorBase();
+                Log(fmt::format("tracking {:08X} {} (base {:08X}, race {})", id, actor->GetName(),
+                                base ? base->GetFormID() : 0, race->GetFormEditorID()));
+            }
+        }
+        const auto pos = actor->GetPosition();
+        const double now = Now();
+        float speed = 0;
+        if (auto it = g_last.find(id); it != g_last.end() && now > it->second.at)
+            speed = pos.GetDistance(it->second.pos) / kUnitsPerMetre / static_cast<float>(now - it->second.at);
+        g_last[id] = { pos, now };
+        const float dx = pos.x - pp.x, dy = pos.y - pp.y, dz = pos.z - pp.z;
+        auto target = actor->GetActorRuntimeData().currentCombatTarget.get();
+        const auto fly = static_cast<int>(actor->AsActorState()->actorState1.flyState);
+        Log(fmt::format("{:08X} {} | pos {:.1f} {:.1f} {:.1f} | dist {:.1f} m flat {:.1f} m up {:.1f} m | speed {:.1f} m/s"
+                        " | fly {} | combat {} target {:08X} | health {:.0f}",
+                        id, SinceSpawn(), pos.x / kUnitsPerMetre, pos.y / kUnitsPerMetre, pos.z / kUnitsPerMetre,
+                        std::sqrt(dx * dx + dy * dy + dz * dz) / kUnitsPerMetre, std::sqrt(dx * dx + dy * dy) / kUnitsPerMetre,
+                        dz / kUnitsPerMetre, speed, fly, actor->IsInCombat() ? 1 : 0, target ? target->GetFormID() : 0,
+                        actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth)));
+    }
+}
+
+void StartTicker() {
+    std::thread([] {
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            if (auto* t = SKSE::GetTaskInterface()) t->AddTask(Tick);
+        }
+    }).detach();
+}
+
+void OnMessage(SKSE::MessagingInterface::Message* a_msg) {
+    if (!a_msg || a_msg->type != SKSE::MessagingInterface::kDataLoaded) return;
+    if (auto* ui = RE::UI::GetSingleton()) ui->AddEventSink<RE::MenuOpenCloseEvent>(&g_menuSink);
+    HookNotify();
+    StartTicker();
+    Log("data loaded; logging flyers once a second");
+}
+}  // namespace
+
+SKSEPluginLoad(const SKSE::LoadInterface* a_skse) {
+    SKSE::Init(a_skse);
+    SetupLog();
+    Log(fmt::format("S2SDragonTrace loaded (game {})", a_skse->RuntimeVersion().string()));
+    ReadAuto();
+    SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
+    return true;
+}
