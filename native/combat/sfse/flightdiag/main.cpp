@@ -415,6 +415,60 @@ void LogDecision(std::uintptr_t a) {
               (fc >> 8) & 1, casters, graphFlag(a + 0x60, 0x1000) & 1, graphFlag(a + 0x60, 0x20000000) & 1);
 }
 
+// v20 (2026-12-18): the dragon's combat inventory (agent S report9; the slot fill FUN_140b601a0 checked by Claude: it
+// copies the race's (vfunc +0x580) entries at race +0x5a8, count +0x5a0, 0x10 bytes each, first qword = the slot).
+// Combat controller = actor +0x250, inventory = controller +0xa8. Arrays {u32 count, u32 cap, T* data}: slots +0x98 /
+// +0xa0 (forms), items of type t at +0x08 + t*0x10 (pointers; item form +0x10, type (+0x24 >> 8) & 0xF, slot mask u16
+// +0x30), usable-slot masks u16 +0x194 / +0x196. Race weapon-type mask u32 at (actor +0x358) +0x5b0. Every 5th second.
+// the item layout is a supported reading, not verified: every read here is checked against committed, readable memory
+extern "C" __declspec(dllimport) std::size_t __stdcall VirtualQuery(const void*, void*, std::size_t);
+struct MemInfo { void* base; void* allocBase; std::uint32_t allocProtect; std::uint16_t partition; std::size_t size; std::uint32_t state, protect, type; };
+template <class T>
+T SafeRead(std::uintptr_t a_addr) {
+    if (a_addr < 0x10000) return T{};
+    MemInfo mi{};
+    if (!VirtualQuery(reinterpret_cast<const void*>(a_addr), &mi, sizeof(mi)) || mi.state != 0x1000 /* MEM_COMMIT */ ||
+        (mi.protect & (0x01 | 0x100)) /* NOACCESS | GUARD */ ||
+        a_addr + sizeof(T) > reinterpret_cast<std::uintptr_t>(mi.base) + mi.size)
+        return T{};
+    return Read<T>(a_addr);
+}
+std::uint32_t FormId(std::uintptr_t f) { return f ? SafeRead<std::uint32_t>(f + 0x28) : 0; }
+void LogInventory(std::uintptr_t a) {
+    static int tick = 0;
+    if (tick++ % 5) return;
+    const auto race = SafeRead<std::uintptr_t>(a + 0x358);
+    std::string rs;
+    if (race) {
+        const auto n = SafeRead<std::uint32_t>(race + 0x5a0);
+        const auto d = SafeRead<std::uintptr_t>(race + 0x5a8);
+        for (std::uint32_t i = 0; d && i < n && i < 16; ++i) rs += std::format(" {:X}", FormId(SafeRead<std::uintptr_t>(d + 0x10 * i)));
+        rs = std::format("race {:X} slots {}:{} | weapon-type mask {:X}", FormId(race), n, rs, SafeRead<std::uint32_t>(race + 0x5b0));
+    }
+    const auto cc = SafeRead<std::uintptr_t>(a + 0x250);
+    const auto inv = cc ? SafeRead<std::uintptr_t>(cc + 0xa8) : 0;
+    if (!inv) {
+        REX::INFO("  combat inventory: none (controller {:X}) | {}", cc, rs);
+        return;
+    }
+    std::string sl;
+    const auto sn = SafeRead<std::uint32_t>(inv + 0x98);
+    const auto sd = SafeRead<std::uintptr_t>(inv + 0xa0);
+    for (std::uint32_t i = 0; sd && i < sn && i < 16; ++i) sl += std::format(" {:X}", FormId(SafeRead<std::uintptr_t>(sd + 8 * i)));
+    std::string it;
+    for (int t = 0; t < 7; ++t) {
+        const auto n = SafeRead<std::uint32_t>(inv + 0x08 + t * 0x10);
+        const auto d = SafeRead<std::uintptr_t>(inv + 0x10 + t * 0x10);
+        for (std::uint32_t i = 0; d && i < n && i < 8; ++i) {
+            const auto item = SafeRead<std::uintptr_t>(d + 8 * i);
+            if (!item) continue;
+            it += std::format(" [{} {:X} type {} slots {:X}]", t, FormId(SafeRead<std::uintptr_t>(item + 0x10)),
+                              (SafeRead<std::uint32_t>(item + 0x24) >> 8) & 0xF, SafeRead<std::uint16_t>(item + 0x30));
+        }
+    }
+    REX::INFO("  combat inventory {:X}: slots {}:{} | masks {:X} {:X} | items{} | {}", inv, sn, sl,
+              SafeRead<std::uint16_t>(inv + 0x194), SafeRead<std::uint16_t>(inv + 0x196), it.empty() ? " none" : it, rs);
+}
 void HookDrawVf(std::uintptr_t a);
 void LogFlyers() {
     auto* pl = RE::ProcessLists::GetSingleton();
@@ -468,6 +522,7 @@ void LogFlyers() {
         LogGate(a);
         LogDecision(a);
         HookDrawVf(a);
+        LogInventory(a);
         LogGraph(a);
         FreezeCheck(actor.get(), pos);
     }

@@ -1099,3 +1099,11 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   QuadrupedARace has CreatureRangedMouth1 / 2 @ C_Spine5 and CreatureRangedTail @ C_Tail1. So the ranged slot is
   there; and since the equip node ran for no slot at all (not even the melee ones), the whole Action branch seems
   not to start for the dragon (unresolved why; task 9).
+- **Where the AI's weapon list comes from (agent report9; slot fill FUN_140b601a0 decompiled and checked by Claude):**
+  the equip node runs only for a combat-inventory slot that holds an item; slots are copied once, when combat starts,
+  from the race the actor resolves to (vfunc +0x580): entries at race +0x5a8, count +0x5a0, 0x10 bytes each (verified;
+  that this is the QNAM list is supported). A weapon becomes an item only if (verified per report9, not re-checked):
+  the race's weapon-type mask (race +0x5b0) has its type bit (or it is the equipped weapon), its slot passes the slot
+  test, and a ranged weapon with ammo has that ammo carried. **v20** logs every 5 s: the race's slots and weapon-type
+  mask, the combat inventory's slots, usable masks and items (type, slot mask); reads are checked against committed
+  memory. Staged in `C:\Modding\work\s2s\S2S FlightDiag v20`.
