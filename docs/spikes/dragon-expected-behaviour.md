@@ -1147,3 +1147,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   graphs), so a layer covers the whole body; the neck idle states play the body's own subgraph except in cruise,
   whose neck idle is an empty node (vanilla uses an empty `None` tag as a do-nothing input in chargen's merge; supported,
   not checked in game). auto41 differs from auto40 in those 4 graphs; staged in `C:\Modding\work\s2s\S2S Layers v1`.
+- **Run 33 (18:46, auto41 layer graphs installed, owner: "Yes"; no crash, not spoiled): the breath works end to end in
+  the graph (verified, one run).** 3 hovers (18:48:42, 18:49:30, 18:49:58), 3 breaths: each shoutStart, shoutRelease
+  and shoutStop accepted; the graph went BHR_Hover_Idle_Neck -> ST_Hover_Shout_Inhale_Firebreath ->
+  ST_Hover_Shout_Exhale_Firebreath (S2SSt50, S2SSt53) and back to the neck idle (S2SSt47); the exhale clip sent
+  Voice_SpellFire_Event and the plugin fired the flamethrower 24 times (8 per breath, 0 failed). Flight with the
+  cruise neck layer stayed normal in the log (Flap / Glide accepted, speed 680-800, ST_Flight_Default_Glide +
+  Flight_Default_Cruise_Neck_Idle); not seen on screen. Unresolved: whether the flame is visible, where it starts, and
+  whether it reaches the player - the dragon breathed from 37 m straight overhead (probe: dist 37.6, up 37.4), beyond
+  Skyrim's 28.6 m breath range. Next: the hover position (Skyrim: 22-30 m away, 8-21 m up, facing the target).
