@@ -1134,3 +1134,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   them (offline: the installed file parsed as `breath off`). Fixed: `skyrim_breath.into_program` writes them before
   `end` (test); auto40 differs from auto39 only in S2S_DragonRace.txt, which now parses as `breath on` (native test
   prints the parsed breath). Restaged in `C:\Modding\work\s2s\S2S Breath v1`.
+- **Run 32 (15:38, breath v1 fixed data; spoiled by a 52 m player fall, logs still read): the breath decision ran, the
+  graph refused it (verified).** S2SBehavior sent shoutStart / shoutRelease / shoutStop in 4 hovers, each 3.1 s into
+  the hover while the graph was in hover idle (probe: S2SSt47 at 15:41:02, shoutStart 15:41:05.8); all 12 refused, so
+  no flame was fired (0 shots). Cause (verified on Skyrim's data): shoutStart lives in BHR_Hover_Idle_Neck, the neck
+  layer of BLD_Hover. Skyrim's BLD_Hover is a non-parametric blender (flags i16 @90 = 0; body machine and neck machine
+  both weight 1, each with bone weights); BLD_Hover_Enter_Default is parametric (flags 49). The translator made every
+  blender a one-input-at-a-time blend (Standard, Param 1 / 0), so the neck machine never ran.
+  Fix (general rule): a blender without FLAG_PARAMETRIC_BLEND (16) becomes Starfield's Layer blend (28 shipped, e.g.
+  1stperson_gun), each input at its child's weight. The dragon has 5, all body + neck: hover, flight cruise, ground
+  idle, ground combat, furniture trap. Unresolved: Starfield's graphs have no bone-mask setting (survey of 347 vanilla
+  graphs), so a layer covers the whole body; the neck idle states play the body's own subgraph except in cruise,
+  whose neck idle is an empty node (vanilla uses an empty `None` tag as a do-nothing input in chargen's merge; supported,
+  not checked in game). auto41 differs from auto40 in those 4 graphs; staged in `C:\Modding\work\s2s\S2S Layers v1`.

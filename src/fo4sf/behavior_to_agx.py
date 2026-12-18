@@ -169,6 +169,12 @@ class Translator:
             return {"kind": "ref", "graph_ref": beh}
         return None
 
+    @staticmethod
+    def _parametric(n: Dict) -> bool:
+        """Skyrim's FLAG_PARAMETRIC_BLEND (16). A node read without flags (older readers, test fixtures) counts as
+        parametric, the translation every blend had before the flag was read."""
+        return n.get("blend_flags") is None or bool(n["blend_flags"] & 16)
+
     def _tree_node(self, o, nodes, links, here=None) -> int:
         """Translate generator o into a node of a blend tree (data-flow) graph; returns its index."""
         gen, mods = self._unwrap(o)
@@ -186,6 +192,21 @@ class Translator:
             self.report["tags"][n.get("name")] = n.get("animation")
         elif c == "hkbStateMachine":
             nodes.append({"kind": "sm", "name": n.get("name"), "graph": self.machine(gen)})
+        elif c == "hkbBlenderGenerator" and not self._parametric(n):
+            # a non-parametric blender layers its children, each at its own weight (Skyrim's BLD_Hover: the body
+            # machine and the neck machine, both weight 1): Starfield's Layer blend, Param = the child's weight
+            # (28 shipped Layer blends; 1stperson_gun's Idle 1 / Sighted 0). Bone masks have no counterpart here
+            # (unresolved): a layer covers the whole body. Before 2026-12-18 these became Standard blends with only
+            # the first input on, so the dragon's neck machine (where the breath starts) never ran (run 32)
+            kids = [self.N[ch] for ch in n.get("blend_children", []) if ch in self.N]
+            nodes.append({"kind": "blend", "name": n.get("name") or "", "variable": "", "variable_type": "Layer",
+                          "inputs": [f"input{i}" for i in range(len(kids))],
+                          "input_params": [f"{k.get('weight', 0.0):g}" for k in kids]})
+            self.report["blends"] += 1
+            self.report["layer_blends"] = self.report.get("layer_blends", 0) + 1
+            for i, k in enumerate(kids):
+                child = self._tree_node(k.get("generator"), nodes, links)
+                links.append((child, idx, {"data": True, "input": i}))
         elif c == "hkbBlenderGenerator":
             kids = [self.N[ch] for ch in n.get("blend_children", []) if ch in self.N]
             params = [k.get("weight", 0.0) for k in kids]

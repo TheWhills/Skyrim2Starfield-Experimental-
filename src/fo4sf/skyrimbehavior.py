@@ -22,7 +22,7 @@ from hkRootLevelContainer's first pointer). Fields not listed here are not read.
   hkbClipGenerator: animationName @72, triggers @80, cropStart @88, cropEnd @92, startTime @96, playbackSpeed @100,
     enforcedDuration @104, userControlledTimeFraction @108, animationBindingIndex i16 @112, mode u8 @114,
     flags u8 @115
-  hkbBlenderGenerator: blendParameter f32 @76, children (ptr array) @96;  hkbBlenderGeneratorChild: generator @48,
+  hkbBlenderGenerator: blendParameter f32 @76, flags i16 @90 (16 = parametric), children (ptr array) @96;  hkbBlenderGeneratorChild: generator @48,
     weight f32 @64
   hkbBehaviorReferenceGenerator: behaviorName char* @72 (e.g. Behaviors\\QuadrupedBehavior.hkx)
   hkbVariableBindingSet: bindings (40-byte records: memberPath char* @0, variableIndex i32 @28, bindingType i8 @33)
@@ -213,7 +213,11 @@ def read(data: bytes) -> Dict:
             n.update(animation=r.string(o, 72), triggers=r.p(o, 80), crop=(crop0, crop1), start_time=start,
                      speed=speed, mode=r.u("<B", o, 114)[0], mirror=bool(r.u("<B", o, 115)[0] & CLIP_MIRROR))
         elif c == "hkbBlenderGenerator":
-            n.update(blend_parameter=r.u("<f", o, 76)[0], blend_children=[x for x in r.ptr_array(o, 96) if x])
+            # flags i16 @90 (indexOfSyncMasterChild i16 @88): FLAG_PARAMETRIC_BLEND 16. Verified 2026-12-18 on
+            # DragonBehavior.hkx: BLD_Hover (body + neck layers, both weight 1, bone masks) has 0, the turn blend
+            # BLD_Hover_Enter_Default 49 (sync | parametric | pose matching)
+            n.update(blend_parameter=r.u("<f", o, 76)[0], blend_children=[x for x in r.ptr_array(o, 96) if x],
+                     blend_flags=r.u("<h", o, 90)[0])
         elif c == "hkbBehaviorReferenceGenerator":
             n.update(behavior=r.string(o, 72))
         elif c == "hkbBlenderGeneratorChild":

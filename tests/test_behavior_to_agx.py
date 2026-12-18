@@ -53,6 +53,33 @@ class BehaviorToAgxTests(unittest.TestCase):
         self.assertEqual([n["kind"] for n in g["nodes"]], ["blendtree", "blendtree"])
         self.assertEqual([n["name"] for n in g["nodes"]], ["BLD_Flap", "BLD_Flap"])
 
+    def test_non_parametric_blend_is_a_layer_blend(self):
+        # Skyrim's BLD_Hover (flags 0): body machine and neck machine, both weight 1. Both must run (the breath starts
+        # in the neck machine), so it becomes a Layer blend with each child's weight; a parametric one (flag 16) stays
+        def node(c, name=None, children=(), **kw):
+            return dict({"class": c, "name": name, "children": list(children)}, **kw)
+        N = {
+            1: node("hkbStateMachine", "Hover", [10], states=[10], start_state=0, wildcard=None),
+            10: node("hkbStateMachineStateInfo", "ST_Hover", [20], state_id=0, generator=20, transitions=None),
+            20: node("hkbBlenderGenerator", "BLD_Hover", [21, 22], blend_children=[21, 22], blend_flags=0),
+            21: node("hkbBlenderGeneratorChild", None, [50], generator=50, weight=1.0),
+            22: node("hkbBlenderGeneratorChild", None, [51], generator=51, weight=1.0),
+            50: node("hkbClipGenerator", "Body", [], animation="Animations\\Body.hkx"),
+            51: node("hkbClipGenerator", "Neck", [], animation="Animations\\Neck.hkx"),
+        }
+        g, rep = T.translate({"nodes": N, "events": [], "variables": [], "root": 1}, name="H.agx")
+        blend = g["nodes"][0]["graph"]["nodes"][0]
+        self.assertEqual((blend["variable_type"], blend["input_params"]), ("Layer", ["1", "1"]))
+        self.assertEqual(rep["layer_blends"], 1)
+        out = agx_write.write(g).decode()
+        self.assertIn("<value>Layer</value>", out)
+        params = [r.findall("prop")[1].findtext("value") for r in ET.fromstring(out).iter("row")
+                  if r.findall("prop") and r.findall("prop")[0].findtext("value") in ("input0", "input1")]
+        self.assertEqual(params, ["1", "1"])
+        N[20]["blend_flags"] = 16 | 1
+        g, rep = T.translate({"nodes": N, "events": [], "variables": [], "root": 1}, name="H.agx")
+        self.assertNotEqual(g["nodes"][0]["graph"]["nodes"][0].get("variable_type"), "Layer")
+
     def test_blend_selector_shared_and_behavior_reference(self):
         # a hand-made graph model (the shape skyrimbehavior.read returns)
         def node(c, name=None, children=(), **kw):
