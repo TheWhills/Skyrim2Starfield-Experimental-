@@ -1052,3 +1052,11 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   went ST_Hover_Exit_Default and back into Skyrim's flap / glide / feather cruise - no freeze. Differences from
   Skyrim (run 9): it hovered directly over the player at 42 m up (Skyrim: 22-30 m away, 8-21 m up - our hover spot
   follows the missing ranged attack); one hover in 3 minutes (Skyrim: about every 50 s); no breath yet.
+- **Breath, Skyrim's sequence (run 9 trace, verified, 8 full breaths alike):** AI -> graph `shoutStart` (graph:
+  BeginCastVoice, inhale) -> `shoutRelease` +0.9 s (exhale) -> graph `Voice_SpellFire_Event` +0.3 s (the flame
+  starts) -> `shoutStop` +2.4 s (the concentration spell's 2.4 s). Our converted DragonBehavior has all the breath
+  states on those events (BHR_Hover_Shout, BHR_Flight_Shout, BHR_Shout, perch / trap shouts: Shout_Inhale /
+  Shout_Exhale, shoutRelease). Starfield's ranged attack instead asks for `FireSingleStart_Mouth1` (vanilla), which
+  the converted graph does not use; the dragon carries the flamethrower (WEAP 000297F6 / AMMO 000297F4), CSGD weights
+  ranged-only (0 0 10 0 0 0, checked in auto38), and in run 27 the AI sent no fire event at all (3 min). Being traced
+  (task 7): what the flight AI runs to attack from the air and what gates it.
