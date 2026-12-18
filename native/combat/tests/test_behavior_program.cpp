@@ -138,6 +138,10 @@ static void test_real(const char* path) {
                 p->errors.size());
     for (const auto& e : p->errors) std::printf("  %s\n", e.c_str());
     CHECK(p->errors.empty());
+    std::printf("  breath %s: %s / %s / %s, flame %s, stream %.2f range %.2f, weapon %08X ammo %08X every %.2f\n",
+                p->breath.on ? "on" : "off", p->breath.start.c_str(), p->breath.release.c_str(), p->breath.stop.c_str(),
+                p->breath.flame.c_str(), p->breath.stream, p->breath.range, p->breath.weapon, p->breath.ammo,
+                p->breath.every);
     Run r(&*p);
     const auto ts = p->var_index.find("TimeStep");
     int events = 0;

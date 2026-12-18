@@ -83,6 +83,13 @@ class SkyrimBreath(unittest.TestCase):
             "breath weapon 000297F6 000297F4 0.3\n"))
         self.assertEqual(B.lines(None, "", "", 0.3, ["shoutStart", "shoutRelease"]), "")
 
+    def test_into_program_before_end(self):
+        prog = "S2SBehavior 1\nrace R\nmodifier M\nassign a #1\nend\n"
+        out = B.into_program(prog, "breath stream 2.4\n")
+        self.assertTrue(out.endswith("assign a #1\nbreath stream 2.4\nend\n"))
+        self.assertEqual(B.into_program(prog, ""), prog)
+        self.assertEqual(B.into_program("S2SBehavior 1\n", "breath x 1\n"), "S2SBehavior 1\nbreath x 1\n")
+
 
 if __name__ == "__main__":
     unittest.main()

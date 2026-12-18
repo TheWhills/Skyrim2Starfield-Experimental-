@@ -1129,3 +1129,8 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     the engine picks the start point and aims at the combat target (supported); no drawn weapon needed (supported).
     Start point unresolved (maybe not the mouth); a launch preset with our own position and angles is the next step if
     it comes out wrong. Staged in `C:\Modding\work\s2s\S2S Breath v1` (S2SBehavior.dll + S2S_DragonRace.txt).
+- **Run 31 (15:05, breath v1; no crash, not spoiled): no breath, a converter bug (verified).** The program file ends
+  with `end` and S2SBehavior's parser stops reading there; the breath lines came after it, so the plugin never saw
+  them (offline: the installed file parsed as `breath off`). Fixed: `skyrim_breath.into_program` writes them before
+  `end` (test); auto40 differs from auto39 only in S2S_DragonRace.txt, which now parses as `breath on` (native test
+  prints the parsed breath). Restaged in `C:\Modding\work\s2s\S2S Breath v1`.

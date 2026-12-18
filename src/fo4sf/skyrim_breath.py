@@ -102,3 +102,14 @@ def lines(breath: Dict, weapon: str, ammo: str, every: float, graph_events) -> s
     if weapon:
         out.append(f"breath weapon {fid(weapon)} {fid(ammo)} {every!r}")
     return "\n".join(out) + "\n"
+
+
+def into_program(program: str, extra: str) -> str:
+    """The program with the breath lines before its closing `end` (S2SBehavior's parser stops reading there; lines
+    after it were never read: run 31, 2026-12-18)."""
+    if not extra:
+        return program
+    body = program.rstrip("\n")
+    if body.endswith("\nend") or body == "end":
+        return body[:-len("end")] + extra + "end\n"
+    return program + extra

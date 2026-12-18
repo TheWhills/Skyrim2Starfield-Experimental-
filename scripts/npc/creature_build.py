@@ -465,7 +465,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         extra = skyrim_breath.lines(br, pb.get("weapon", ""), pb.get("ammo", ""), float(pb.get("every_s", 0.3)),
                                     sg["events"])
         rep["breath_decision"] = dict(br or {}, written=bool(extra))
-        put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", (sg["program"] + extra).encode("utf-8"))
+        put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", skyrim_breath.into_program(sg["program"], extra).encode("utf-8"))
     own = list(p.own_clips) + (sg["clips"] if sg else [])
     if own and a.own_race:
         rep["own_clips"] = []
