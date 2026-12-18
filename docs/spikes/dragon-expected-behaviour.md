@@ -578,3 +578,24 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - **creatures_auto31:** the dragon has 39 graph files (was 58; 19 blend-tree files are no longer used) and 36 files
     change. Its states: 73 animation, 25 graph ref (state machines only), 20 embedded state machine, 14 embedded blend
     tree. The S2SSt numbers shift, and the program is rebuilt with them.
+- **Auto test run 9 (2026-12-17 21:44, auto31 installed, the 19 unused graphs moved to
+  stale/2026-12-17_before_auto31/unused, fall guard on, S2SFlightDiag v9, 300 s, not spoiled, no crash): frozen
+  again, 2 s after the spawn. The embedding rule did not fix the freeze.**
+  - Same shape as run 8 (verified): the graph started in Flap (FlapThrustBegin, AllowFlapExit, FlightCruising heard), the
+    plugin's speed model sent Glide then Flap in the first second (both accepted; S2SSt182 then S2SSt180 heard), and
+    from 21:46:05 on: graph steps 113–120 a second, **motion deltas 0**, move calls 0, no clip marker for the rest of
+    the run. The dragon never left its spawn point.
+  - **The pattern across runs 6, 8 and 9 (verified from the plugin logs):** every time the graph goes *into* Flap by a
+    transition, the clip markers stop (run 6: 18 s in Flap after Glide → Flap with 0 markers, while Glide had sent
+    4–13 a second). Going into Glide works the first time. Flap is the only state that had already been active (it
+    is the start state) when it was entered again.
+  - **Ruled out offline:** the transitions into Flap and into Glide are written the same way (Event, 0.6 s Smooth,
+    sync group followed: 1,744 of 1,753 shipped transitions follow it too); the Flap and Glide blend trees have the
+    same structure, variables (VerticalDirection, TurnDeltaSmoothed) and curves; our animation nodes' settings match
+    the shipped majority on every property; nothing else in the dragon's graphs reacts to Flap. The +0x208 bit 0
+    reading toggles on its own and doesn't track the freeze.
+  - **Supported hypothesis:** going back into a state that was active before plays nothing. Unresolved: whether it
+    is any re-entered state or Flap only.
+  - **Test staged (not installed), C:\Modding\work\s2s\test_glide_default:** the same cruise graph with Glide as the
+    start state (only the default-state marker moves) and the plugin program starting in Glide. If Flap then plays
+    when first entered and Glide dies when re-entered, it's re-entry; if Flap dies anyway, it's Flap.
