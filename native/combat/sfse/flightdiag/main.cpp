@@ -665,7 +665,12 @@ using ClipData_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, 
 ClipData_t* g_clipData = nullptr;
 std::uint8_t ClipData(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e) {
     const auto r = g_clipData(a, b, c, d, e);
-    if (t_inBuild) REX::INFO("hover:     clip data lookup -> {}", r & 1);
+    if (t_inBuild) {
+        // b points at the IDLE-list entry; its first 8 bytes are the set id the clip map is searched by (report4)
+        std::uint64_t sid = 0;
+        if (b) std::memcpy(&sid, reinterpret_cast<const void*>(b), 8);
+        REX::INFO("hover:     clip data lookup set {} (0x{:016X}) -> {}", sid, sid, r & 1);
+    }
     return r;
 }
 void HookHover3() {

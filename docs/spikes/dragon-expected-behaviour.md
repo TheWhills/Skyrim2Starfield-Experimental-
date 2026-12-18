@@ -998,3 +998,10 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   root entry carries our folders - unresolved which). Plugin diff vs installed: 13 IDLEs added, nothing else. Test:
   test_root_flight_tables. Unresolved: the trace says the per-graph IDLE table is built from IDLEs with FNAM bit 0,
   yet Starfield's own Creature_Root IDLEs have FNAM 0 and work - ours copy theirs.
+- **Run 21 (12:21, auto35 + diagnostic v15; no crash): two steps further, stops at the clip data.** 7 hover attempts,
+  all NO PATH. Each time (verified, log): the IDLE pick under Creature_Root.agx now finds our 2 IDLEs (17001195
+  HoverStart, 17001196 HoverStartSafe), the AnimEventInfo lookup returns CLIP_Hover_Enter_Default for both, then the
+  clip data lookup (FUN_1422b61e0) returns 0, though both candidate root sets (2256628916, 14572916692914105524) ship
+  the clip. So the set id searched is a third value, or that set is never loaded (report4: sets are preloaded for the
+  ids in races' subgraph data; our race has no Creature_Root subgraph record). **v16** logs the u64 set id the lookup
+  searches (first 8 bytes of the IDLE-list entry); staged in `C:\Modding\work\s2s\S2S FlightDiag v16`.
