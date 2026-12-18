@@ -648,3 +648,12 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   running 57–162 a second. So "never left its spawn point" in runs 8, 9 and 10 came from the test setup, not the
   graph; the graph part of those runs (motion deltas and markers stopping at re-entry) stands, and auto32 fixes it.
   auto_test.ps1: the fall guard is now opt-in (-FallGuard); a fall shows as SPOILED and the run is repeated.
+- **Auto test run 12 (2026-12-18 00:04, auto32 as run 11, fall guard off; 298 s, not spoiled, no crash): the dragon
+  flies on Skyrim's graph and Skyrim's flight logic for the whole run with no freeze (verified).**
+  - It took off, climbed about 42 m in 9 s, went into combat with the player after about 17 s and circled 45–64 m
+    from the player for the rest of the 3 minutes (418 distinct positions).
+  - Graph motion every second (182 of 182), the controller's flight step in 181 of 182; the diagnostic's freeze check
+    never fired.
+  - Skyrim's wing logic drove about 40 state changes: Flap accepted 27 times, Glide 20, Feather 6, re-entries included.
+  - **Still open:** the height stays flat (162.10, 45.6 m above the player, from 17 s on); no hover, landing or breath
+    yet (nothing sends them).
