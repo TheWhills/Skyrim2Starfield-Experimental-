@@ -67,6 +67,7 @@ Status: **works** (seen in game), **untested**, **broken** (seen wrong), **missi
 | 10 | **Grabs and kills** a victim in flight | Flight kill grab states + FlightActionGrab handlers | handlers absent from Starfield.exe | not possible without engine work |
 | 11 | Plays a hit reaction and carries on (**never freezes**) | graph flinch / stagger states | borrowed flyer branches; stand-in clips 2026-12-16 | broken (57 s freeze in combat at a pull-out point, 2026-12-16 07:29) |
 | 12 | Stays **near its fight**; if it loses the target, searches then returns to its spot | engine combat search | engine present | broken (out of range it climbs 40 m per step without limit, 2026-12-16) |
+| 13 | **Never bites in flight and never chases close in the air** (owner, 2026-12-18: "a dragon never does the thing while flying where it flies down and tries to bite the player, biting ONLY happens while landed", and ours gets closer / chases more than Skyrim's). In the air it keeps its distance: circles, hovers and breathes from range; bite / tail / wing attacks only on the ground | flight combat tree choices (hover, dive bomb, flying attack with the ranged breath), landing for melee | ours swoops at the player down to 1–5 m about every 12 s (runs 14–17): hover always fails (no hover path), so every attack choice falls to dive bomb / flying attack; no ranged attack, so flying attacks and hover points are at the player; no landing (style NoLand) | broken |
 
 ## How each test is judged from now on
 
