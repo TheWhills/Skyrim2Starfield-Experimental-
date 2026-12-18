@@ -539,6 +539,57 @@ void HookHover() {
               g_accept != nullptr);
 }
 
+// v13 (2026-12-18): what happens after a hover starts (agent S, report2; call sites checked by Claude). The hover
+// node's update (slot 4 -> FUN_141d370a0 -> FUN_141d319d0(node)) waits on its combat path, state at *(*node)+0x14:
+// 1..4 running, 6 failed, anything else = arrived -> 10 s timer. The path is a PathingRequestFlyHover built by
+// FUN_140eac9a0 (called at 0x140eb4dfe, (request**, arg) -> bool), which needs a clip from an IDLE under
+// ActionHoverStart. Only the actor's path-complete handler FUN_14194fd30 calls HoverStart FUN_141946c80(actor), at
+// 0x14194fe2c; that is the one way to fly state 3.
+using HoverUpd_t = void(std::uintptr_t, std::uintptr_t);
+HoverUpd_t* g_hoverUpd = nullptr;
+std::mutex g_hoverLock;
+std::unordered_map<std::uintptr_t, std::int32_t> g_hoverState;
+void HoverUpd(std::uintptr_t a, std::uintptr_t b) {
+    g_hoverUpd(a, b);
+    const auto node = Read<std::uint32_t>(b + 0x120) + Read<std::uintptr_t>(b);
+    const auto path = Read<std::uintptr_t>(node);
+    const auto st = path ? Read<std::int32_t>(path + 0x14) : -99;
+    std::lock_guard l{ g_hoverLock };
+    auto [it, fresh] = g_hoverState.try_emplace(node, st);
+    if (fresh || it->second != st) {
+        REX::INFO("hover: node {:X} combat path {:X} state {}", node, path, st);
+        it->second = st;
+    }
+}
+using Build_t = std::uint8_t(std::uintptr_t, std::uintptr_t);
+Build_t* g_build = nullptr;
+std::uint8_t Build(std::uintptr_t req, std::uintptr_t arg) {
+    const auto r = g_build(req, arg);
+    REX::INFO("hover: hover path builder -> {}", r & 1 ? "built" : "NO PATH (0)");
+    return r;
+}
+using HoverStartFn_t = void(std::uintptr_t);
+HoverStartFn_t* g_hoverStartFn = nullptr;
+void HoverStartFn(std::uintptr_t actor) {
+    REX::INFO("hover: path complete -> HoverStart for {:08X} (fly state {})", reinterpret_cast<RE::Actor*>(actor)->GetFormID(),
+              (Read<std::uint32_t>(actor + kActorFlyBits) >> 14) & 7);
+    g_hoverStartFn(actor);
+    REX::INFO("hover: HoverStart done, fly state {}", (Read<std::uint32_t>(actor + kActorFlyBits) >> 14) & 7);
+}
+void HookHover2() {
+    const auto slot = REL::Offset(0x144cec1a8 - kImageBase).address();
+    if (Read<std::uintptr_t>(slot) == REL::Offset(0x141d370a0 - kImageBase).address()) {
+        REL::Relocation<std::uintptr_t> at{ REL::Offset(0x144cec1a8 - kImageBase) };
+        g_hoverUpd = reinterpret_cast<HoverUpd_t*>(at.write_vfunc(0, HoverUpd));
+    } else {
+        REX::ERROR("hover node update slot holds {:X}; not logged", Read<std::uintptr_t>(slot));
+    }
+    g_build = WrapCall<Build_t>(0x140eb4dfe, 0x140eac9a0, Build, "hover path builder");
+    g_hoverStartFn = WrapCall<HoverStartFn_t>(0x14194fe2c, 0x141946c80, HoverStartFn, "HoverStart");
+    REX::INFO("hover follow-up logged (update {}, builder {}, HoverStart {})", g_hoverUpd != nullptr, g_build != nullptr,
+              g_hoverStartFn != nullptr);
+}
+
 bool InstallHook() {
     REL::Relocation<std::uintptr_t> vtbl{ REL::Offset(kFollowerVtbl) };
     const auto slot = Read<std::uintptr_t>(vtbl.address() + sizeof(void*) * kUpdateSlot);
@@ -566,6 +617,7 @@ void StartLogger() {
 void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
     if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad && InstallHook()) {
         HookHover();
+        HookHover2();
         StartLogger();
     }
 }
@@ -573,7 +625,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 }  // namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
-    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 64 });
+    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 128 });
     REX::INFO("S2SFlightDiag loading (read-only flying-creature diagnostic)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;

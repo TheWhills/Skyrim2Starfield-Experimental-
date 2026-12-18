@@ -743,3 +743,23 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
     timer; and why the flight movement keeps the height on this path (dives do change it).
   - Skyrim note: with its breath (range 2000 units = 28.6 m) the combat inventory's range would put Skyrim's hover
     ring about 25-33 m out instead of over the player's head.
+- **What turns a started hover into hovering (2026-12-18, Ghidra, agent S report2, 18 runs; scratch agentS/report2.md;
+  the call sites below checked by Claude).**
+  - **Verified (agent S):** the hover node's update FUN_141d319d0 has no arrival test of its own: it waits for its
+    combat path (state at *(*node)+0x14: 1..4 running, 6 failed, else arrived), then runs a hover timer
+    rand(fCombatHoverTimeMin, lerp(Min, Max, CSFL hover time)) = exactly 10 s for us (CSFL hover time 0), then
+    queues a take-off (FUN_1419459e0): the "flew off" seen. Fly state 3 comes only from HoverStart FUN_141946c80,
+    whose one caller is the actor's path-complete handler FUN_14194fd30 (call at 0x14194fe2c, checked), and only
+    for a finished PathingRequestFlyHover. HoverStart performs ActionHoverStart (our HoverStart / HoverStartSafe
+    IDLEs under S2S_Dragon_HoverStartRootDragon, parent 0003B4E5, graph Creature_Flying.agx) and sets fly state 3
+    itself only if that fails.
+  - **Verified (agent S; call at 0x140eb4dfe checked):** the hover path is built by PathBuilderFlyHoverPath
+    FUN_140eac9a0, which lists the clips of ActionHoverStart's IDLEs for the actor (conditions, clip, root motion)
+    and builds one fly path per clip to "hover point minus the clip's root motion"; **no clip -> no path (returns
+    0)**. Supported hypothesis: our IDLEs give it no clip (their event leads into a translated state machine, not a
+    clip, or the graph path no longer matches), so no hover path is ever built or completed and HoverStart never
+    runs.
+  - Unresolved: why the node then counted the path as arrived (it ran its 10 s timer), and why the dragon kept 42 m.
+  - **S2SFlightDiag v13 (built, staged C:\Modding\work\s2s\S2S FlightDiag v13, not installed):** adds the hover
+    node's combat-path state changes, the hover path builder's result (built / NO PATH) and every HoverStart call
+    with the fly state before and after.
