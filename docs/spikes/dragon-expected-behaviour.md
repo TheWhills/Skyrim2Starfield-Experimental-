@@ -955,3 +955,10 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   29 m forward and 29 m down, vertical take-off 29 m up). The trace says missing motion does not fail the path
   build, so this run tests the lookup alone; the motion is the next step if the hover path then plans a zero-length
   approach.
+- **Run 18 (11:38, auto34 = the AnimEventInfo records installed, diagnostic v13): still no hover.** 10 hover attempts in
+  2.5 minutes of combat, each finding 7-14 spots, each "hover path builder -> NO PATH (0)", no HoverStart. Nothing
+  crashed, not spoiled. So the missing record was not the only gate (or not the gate). The builder returns 0 both when
+  it collects no clip and when no spot/clip pair passes its height tolerance and capsule check (trace report3), and
+  v13 cannot tell which. Next: log the lookup itself (FUN_14030bbb0's graph / event / result, the clips
+  FUN_14062d840 / FUN_14062e860 collect) to see whether a clip is now found; if it is, the zero root motion of
+  CLIP_Hover_Enter_Default (Skyrim's moves 51 m forward) is the likely reason no spot passes.
