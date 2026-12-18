@@ -85,12 +85,13 @@ class CreatureRecords(tuple):
     combat style ((Starfield CSTY record, Skyrim's CSFL bytes, object index), combat_style; None: the NPC's own) and the
     race's height factor (set_height), its bounds ((centre), (half size)) in metres for the NPC's OBND (None keeps
     the copied NPC's) and the wild animal's fields for its NPC (set_wild; None keeps the copied NPC's) and a ranged
-    attack (set_ranged's spec; None: none)."""
+    attack (set_ranged's spec; None: none) and the race's flight radius in metres (set_flight_radius; None keeps the
+    template's)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
-                graphs=None, style=None, height=1.0, bound=None, wild=None, ranged=None):
+                graphs=None, style=None, height=1.0, bound=None, wild=None, ranged=None, flight_radius=None):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
-                                     dict(graphs or {}), style, float(height), bound, wild, ranged))
+                                     dict(graphs or {}), style, float(height), bound, wild, ranged, flight_radius))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -129,6 +130,40 @@ def set_height(subs, factor: float):
         out.append((s, d))
     if not ch:
         raise ValueError("the race has no DAT2 to set its height in")
+    return out, ch
+
+
+SKYRIM_FLIGHT_RADIUS_AT = 112   # Skyrim RACE DATA: Flight Radius (xEdit TES5; after Aim Angle Tolerance), game units
+FLIGHT_RADIUS_AT = 76           # Starfield RACE DAT2 float read into race+0x6c4 (parse order in FUN_140d30220)
+SKYRIM_UNITS_PER_M = 70.0
+
+
+def skyrim_flight_radius(data: bytes):
+    """A Skyrim RACE DATA's flight radius in metres, or None when it has none (0: every Skyrim race but the three
+    dragon races, 400 units)."""
+    if len(data) < SKYRIM_FLIGHT_RADIUS_AT + 4:
+        return None
+    r = struct.unpack_from("<f", data, SKYRIM_FLIGHT_RADIUS_AT)[0]
+    return r / SKYRIM_UNITS_PER_M if r > 0 else None
+
+
+def set_flight_radius(subs, metres):
+    """(subs, changes) with the RACE's flight radius (DAT2 float at FLIGHT_RADIUS_AT) set to metres; None keeps it.
+    Starfield's flight combat hover-point search (FUN_140bc2400, from the hover behaviour FUN_141d30880) keeps only
+    spots whose terrain, over a square of this radius (x reference scale) around them, lies below the target's height
+    + fCombatHoverHeightMax (24 m) - this radius: the template flyer's 20 m left 4 m and no hover on Skyrim's ground
+    (agent S, 2026-12-18; supported hypothesis until a hover is seen)."""
+    if metres is None:
+        return subs, []
+    out, ch = [], []
+    for s, d in subs:
+        if s == b"DAT2" and len(d) >= FLIGHT_RADIUS_AT + 4:
+            old = struct.unpack_from("<f", bytes(d), FLIGHT_RADIUS_AT)[0]
+            d = bytes(d[:FLIGHT_RADIUS_AT]) + struct.pack("<f", metres) + bytes(d[FLIGHT_RADIUS_AT + 4:])
+            ch.append(f"DAT2 flight radius {old:.2f} -> {metres:.2f} m")
+        out.append((s, d))
+    if not ch:
+        raise ValueError("the race has no DAT2 to set its flight radius in")
     return out, ch
 
 
@@ -357,7 +392,7 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
     for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound, \
-            wild, ranged in creatures:
+            wild, ranged, flight_radius in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -381,6 +416,8 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 s2, c2 = set_graphs(s2, graphs)
                 ch += c2
                 s2, c2 = set_height(s2, height)
+                ch += c2
+                s2, c2 = set_flight_radius(s2, flight_radius)
                 ch += c2
                 if ranged is not None:
                     s2, c2 = set_ranged_slot(s2, ranged["slot"], ranged["melee"], ranged.get("bone"))

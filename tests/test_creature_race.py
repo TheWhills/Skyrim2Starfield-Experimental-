@@ -51,6 +51,26 @@ class RaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             R.set_height(subs[:1], 1.2)
 
+    def test_flight_radius(self):
+        sky = bytearray(164)
+        struct.pack_into("<f", sky, R.SKYRIM_FLIGHT_RADIUS_AT, 400.0)       # Skyrim's DragonRace
+        self.assertAlmostEqual(R.skyrim_flight_radius(bytes(sky)), 400 / 70, places=5)
+        self.assertIsNone(R.skyrim_flight_radius(bytes(164)))               # every other Skyrim race: 0
+        self.assertIsNone(R.skyrim_flight_radius(b"\0" * 40))
+        dat2 = bytearray(221)
+        struct.pack_into("<f", dat2, R.FLIGHT_RADIUS_AT, 20.0)              # FlyerA's
+        struct.pack_into("<f", dat2, 0, 1.0)
+        subs = [(b"EDID", z("R")), (b"DAT2", bytes(dat2))]
+        out, ch = R.set_flight_radius(subs, 400 / 70)
+        new = dict(out)[b"DAT2"]
+        self.assertAlmostEqual(struct.unpack_from("<f", new, R.FLIGHT_RADIUS_AT)[0], 400 / 70, places=5)
+        self.assertEqual(new[:R.FLIGHT_RADIUS_AT], bytes(dat2[:R.FLIGHT_RADIUS_AT]))       # the rest kept
+        self.assertEqual(new[R.FLIGHT_RADIUS_AT + 4:], bytes(dat2[R.FLIGHT_RADIUS_AT + 4:]))
+        self.assertEqual(len(ch), 1)
+        self.assertEqual(R.set_flight_radius(subs, None), (subs, []))
+        with self.assertRaises(ValueError):
+            R.set_flight_radius(subs[:1], 5.0)
+
     def test_set_bounds(self):
         subs = [(b"EDID", z("N")), (b"OBND", struct.pack("<6f", -1, -1, 0, 1, 1, 1))]
         out, ch = R.set_bounds(subs, ((0, 0, 2.5), (4.5, 5, 2.5)))

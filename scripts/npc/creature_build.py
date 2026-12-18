@@ -731,6 +731,24 @@ def combat_styles(profiles, starfield_data: str, skyrim_data: str) -> dict:
     return out
 
 
+def flight_radii(profiles, skyrim_data: str) -> dict:
+    """{creature: flight radius in metres} for the profiles whose Skyrim race has one (creature_race.set_flight_radius;
+    only Skyrim's dragon races do)."""
+    from fo4sf import creature_race, sfplugin
+    want = {p.name: p.skyrim.get("race", "").lower() for p in profiles if p.skyrim.get("race")}
+    if not want or not skyrim_data:
+        return {}
+    races = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(os.path.join(skyrim_data, "Skyrim.esm"), [b"RACE"])}
+    out = {}
+    for name, race in want.items():
+        rec = races.get(race)
+        data = next((bytes(d) for s, d in rec[2] if s == b"DATA"), b"") if rec else b""
+        r = creature_race.skyrim_flight_radius(data)
+        if r is not None:
+            out[name] = r
+    return out
+
+
 def wild_fields(profiles, starfield_data: str) -> dict:
     """{creature: creature_race.set_wild's fields} for the profiles with a `wild` kind (creature_profile.WILD)."""
     from fo4sf import sfplugin
@@ -794,6 +812,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     styles = combat_styles(profiles, starfield_data, skyrim_data)
     ranged = ranged_entries(profiles, starfield_data, reps)
     wild = wild_fields(profiles, starfield_data)
+    radii = flight_radii(profiles, skyrim_data)
     for p in profiles:
         t = CP.TEMPLATES[p.template]
         race, skin, addon, npc = creature_race.find_chain(by_type, t.race, t.npc)
@@ -809,7 +828,8 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             ai={CP.AI_FIELDS[k]: v for k, v in p.ai.items()},
             factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
             graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height,
-            bound=reps[p.name].get("bound_m"), wild=wild.get(p.name), ranged=ranged.get(p.name)))
+            bound=reps[p.name].get("bound_m"), wild=wild.get(p.name), ranged=ranged.get(p.name),
+            flight_radius=radii.get(p.name)))
     idles = idle_records(profiles, starfield_data, skyrim_data, reps)
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm), extra=idles)
 

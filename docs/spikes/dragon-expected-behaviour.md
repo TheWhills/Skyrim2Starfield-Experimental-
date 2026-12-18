@@ -695,3 +695,19 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   controller's support surface). Idling in place facing the player is what run 13 showed (supported hypothesis).
 - **S2SFlightDiag v11 (built, staged C:\Modding\work\s2s\S2S FlightDiag v11, not installed):** adds a "movement:" line
   per second: canmove (+0x618), its inputs (+0x610, +0x37c bit 15, the surface check) and the controller's agent set.
+- **Auto test run 14 (2026-12-18 08:43, S2SFlightDiag v11, same dragon files; owner: "Yes").** Verified (log):
+  **canmove 1** in every line (vfunc +0x610 1, +0x37c bit 15 clear, surface check 0, controller agent set 3), CanFly 1,
+  busy 0. So the "Cannot Move" branch is not it either. **This run the dragon made attack passes:** in combat from
+  ~27 s it swooped at the player about 20 times, down to 2–5 m over the ground at 5–60 m, pulling up and sometimes
+  climbing to 12–27 m (height no longer flat), always fly state 2, the AI sending only IdleTaunt. So the Attack
+  Selector runs (run 13's hang was a different, unexplained case). It never hovered: the hover child (weight 0.52)
+  fails when picked and the selector falls through to the next (agent S: a hover start that finds no point fails
+  silently).
+- **Flight radius rule (converter, 2026-12-18):** the race's DAT2 float at 76 (race+0x6c4, the hover-point search's
+  clearance R) was FlyerA's 20 m. The search keeps a spot only if the terrain over a square of R around it lies below
+  the target's height + 24 m − R: 4 m of room on Skyrim's ground (its MHDT ceilings include rocks). Skyrim's
+  DragonRace (and UndeadDragonRace, the only Skyrim races with one) has a flight radius of 400 units (RACE DATA float
+  at 112) = 5.71 m. creature_race.set_flight_radius / skyrim_flight_radius, creature_build.flight_radii: every
+  creature whose Skyrim race has a flight radius gets it in metres; the rest keep the template's. Dragon rebuilt as
+  creatures_auto33: only S2SCreatures.esm differs from the installed files, by those 4 bytes ("DAT2 flight radius
+  20.00 -> 5.71 m"). Whether it lets the dragon hover is a supported hypothesis until a run shows fly state 3.
