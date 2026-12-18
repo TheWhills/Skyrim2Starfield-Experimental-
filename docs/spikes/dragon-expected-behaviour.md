@@ -1070,3 +1070,14 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   gate: ready (drawn, refire delay), ammo, target / timing, aim, aim on target, perform the action. The hover ring is
   the current combat item's range +-4 (supported: ~0 when the flamethrower is not the active item - fits hovering
   straight overhead). **v18** counts each gate (reached / passed); staged in `C:\Modding\work\s2s\S2S FlightDiag v18`.
+- **Run 28 (14:07, v18; no crash, not spoiled): the fire step never runs.** 3 min of combat, 2 hovers (HoverStart /
+  HoverStop accepted twice), IdleTaunt once; the gun fire gates were reached 0 times, no weaponDraw. So no gate
+  blocks a shot: the AI never picks the ranged weapon (equipment selector -> Ranged -> Gun never chosen), which also
+  fits the hover ring ~0 (straight overhead).
+- **How Starfield gives creatures ranged attacks (data, verified):** no NPC carries CreatureRangedAttack_Mouth1_Fire;
+  only OMOD 000297F8 mod_CCT_Attack_Spitter_Fire names it - DATA: attach point ap_CCT_Attack_1, add perk
+  CCT_Scan_Attack_Spitter_Base_Perk, NINV AmmoCreatureFire, NINV the weapon - applied through planet creatures'
+  object templates (OBTS, e.g. PCM_Bardeen_Bardeen-III_Predator02; 243 ranged attack OMODs). None of them goes on a
+  flyer (FlyerA / Manta / Floater races: 0): Bethesda shipped no flying creature with a ranged attack. Unresolved:
+  whether the Action tree's ranged branch runs at all while the flight movement tree is active, and whether the
+  dragon's combat inventory holds the weapon (it never draws).
