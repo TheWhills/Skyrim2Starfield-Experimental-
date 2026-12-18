@@ -314,11 +314,14 @@ def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
     shapes the path, and build none without it (animeventinfo). The graph's shipped file is copied under its own name
     (a second file keyed by the same graph would compete with it) with our records added; the ones it has stay."""
     from fo4sf import animeventinfo as AEI
-    by_graph = {}
+    by_graph, root_clips = {}, {}
     for p in profiles:
         fi = reps.get(p.name, {}).get("flight_idles") or {}
-        for event, clip in (fi.get("clips") or {}).items():
-            by_graph.setdefault(fi["graph"], {}).setdefault(event, clip)
+        for g in [fi.get("graph"), fi.get("root_graph")]:
+            for event, clip in (fi.get("clips") or {}).items() if g else ():
+                by_graph.setdefault(g, {}).setdefault(event, clip)
+        if fi.get("root_graph") and fi.get("clips"):
+            root_clips.setdefault(fi["root_graph"], []).append((p, fi))
     for graph, clips in sorted(by_graph.items()):
         key, table = AEI.shipped_for(graph, index, read)
         table, added = AEI.with_events(table, graph, clips)
@@ -329,8 +332,46 @@ def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
             fh.write(AEI.to_bytes(table))
         for p in profiles:
             fi = reps.get(p.name, {}).get("flight_idles") or {}
-            if fi.get("graph") == graph:
-                reps[p.name]["event_info"] = {"file": key, "graph": graph, "added": {e: clips[e] for e in added}}
+            if graph in (fi.get("graph"), fi.get("root_graph")):
+                reps[p.name].setdefault("event_info", []).append({"file": key, "graph": graph,
+                                                                   "added": {e: clips[e] for e in added}})
+    for root, users in sorted(root_clips.items()):
+        write_root_offsets(root, users, reps, read, index, out)
+
+
+def write_root_offsets(root: str, users, reps: dict, read, index, out: str) -> None:
+    """The clips our root-graph idles' events name, in the root graph's AnimationOffsets: the clip data lookup
+    (FUN_1422b61e0) is keyed by the idle's graph entry's set id, and for the root entry that is H(root graph) with no
+    folders (the vanilla set 2256628916 = Creature_Root.agx, no clips; verified: the number is the hash of the
+    lower-case path) - written there, and under H(root) with the creature's folders in case the entry carries them
+    (agent trace report4: unresolved which). Tags and clip data are copied from the creature's own set of its flying
+    graph (written by this run); the shipped table's are kept."""
+    for sid in [AT.path_hash(AT.norm(root))] + [AT.set_id(root, [p.plugin_folder + "\\Animations"]) for p, _fi in users]:
+        key = AT.table_key(AT.OFFSETS, sid)
+        if os.path.isfile(os.path.join(out, *key.split("/"))) and sid != AT.path_hash(AT.norm(root)):
+            continue
+        data = read(key) if key in index else None
+        t = AT.parse_offsets(data) if data else AT.Offsets(root, [], [])
+        tags, clips = list(t.tags), list(t.clips)
+        have = {c.path.lower() for c in clips}
+        for p, fi in users:
+            own = os.path.join(out, *AT.table_key(AT.OFFSETS, AT.set_id(fi["graph"], [p.plugin_folder + "\\Animations"])).split("/"))
+            if not os.path.isfile(own):
+                continue
+            with open(own, "rb") as fh:
+                mine = AT.parse_offsets(fh.read())
+            want = {c.lower() for c in fi["clips"].values()}
+            for tag, path in mine.tags:
+                if tag.lower() in want and path.lower() not in have:
+                    tags.append((tag, path))
+                    clips += [c for c in mine.clips if c.path.lower() == path.lower()]
+                    have.add(path.lower())
+        path = os.path.join(out, *key.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(AT.offsets_bytes(AT.Offsets(t.graph, tags, clips)))
+        for p, _fi in users:
+            reps[p.name].setdefault("root_offsets", []).append({"file": key, "clips": len(clips)})
 
 
 def main(argv=None):

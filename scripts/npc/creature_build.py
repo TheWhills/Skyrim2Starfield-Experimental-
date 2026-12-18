@@ -854,6 +854,12 @@ def idle_records(profiles, starfield_data: str, skyrim_data: str, reps: dict) ->
                                            p.edid_prefix + "_")
         if len(recs) > CP.IDLES_PER_CREATURE:
             raise ValueError(f"{p.name}: {len(recs)} flight idles, room for {CP.IDLES_PER_CREATURE}")
+        if fi.get("root_graph"):     # the same trees under the root graph, where the flight path builders look
+            more, notes2 = flight_idles.records(flight_trees(p, skyrim_data), handled, fi["root_graph"], header,
+                                                recs[-1][3] + 1 if recs else sfplugin.new_form_id(
+                                                    CP.IDLE_OBJECTS + p.form_slot * CP.IDLES_PER_CREATURE),
+                                                p.edid_prefix + "_Root_")
+            recs, notes = recs + more, notes + notes2
         fi["records"] = {sfplugin.edid(r[2]): f"{r[3]:08X}" for r in recs}
         if notes:
             reps[p.name].setdefault("notes", []).extend(notes)
@@ -1047,6 +1053,12 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: di
                                # the clip each idle's event starts: creature_tables writes them as AnimEventInfo
                                # records of the graph the idles name (DNAM), which the flight path builders read
                                "clips": {e: sg["event_clips"][e] for e in sent if sg["event_clips"].get(e)}}
+        # the race's root graph (NAM6): Starfield files every creature action idle under it (47 in Starfield.esm, FNAM
+        # 0), and the flight path builders look only there (FUN_14062f4e0 with no subgraph key -> the root entry, set
+        # id H(root) with no folders: run 20, 2026-12-18); idle_records files a copy of the flight idles under it
+        chain = CP.TEMPLATES[p.template].graph_chain
+        if chain and chain[0].lower() != graph.lower():
+            rep["flight_idles"]["root_graph"] = f"AnimTextData\\Tables\\Graphs\\{chain[0]}.agx"
         rep["graphs"] = {"mode": "rig", "graph": graph, "rig_input": rig_name, "graph_ref_node": ref_index,
                          "copy": child, "skyrim_graph": sg["main"], "replaced_node": src + 1,
                          "dropped_nodes": [i + 1 for i in dropped],

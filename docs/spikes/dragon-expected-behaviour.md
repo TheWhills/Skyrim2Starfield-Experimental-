@@ -986,3 +986,15 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
 - **So the hover IDLEs (and their AnimEventInfo record) must be filed under the root graph** the builder looks in,
   not the subgraph. Open before building: which clip data the lookup (FUN_1422b61e0) reads for the root graph's
   entry - the root graph's set with which animation folders - since the hover-enter clip has to be found there too.
+- **Root-graph fix (auto35, built 2026-12-18, not yet in game).** Trace (agent report4, key points checked by me): the
+  clip data lookup is keyed by a 64-bit set id, H(graph) | H(folders)<<32 (verified: our flying set's file name is
+  exactly that), so a clip only in the flying set is never found under the root entry. Starfield ships the root set
+  2256628916 = H("animtextdata\tables\graphs\creature_root.agx") with no folders (verified: the number is that hash;
+  0 clips) and an empty Creature_Root AnimEventInfo, and files 47 creature action IDLEs under Creature_Root.agx (FNAM
+  0). New general rule (creature_build / creature_tables): a creature whose flight graph is not its race's root graph
+  also gets (1) its flight IDLE trees filed again under the root graph (13 more IDLEs for the dragon, `_Root_`), (2)
+  the root graph's AnimEventInfo (vanilla 2256628916.txt copied, 22 records added), (3) the clips those records name
+  in the root set's AnimationOffsets (vanilla 2256628916.txt + 6 clips; also under H(root)|H(our folder) in case the
+  root entry carries our folders - unresolved which). Plugin diff vs installed: 13 IDLEs added, nothing else. Test:
+  test_root_flight_tables. Unresolved: the trace says the per-graph IDLE table is built from IDLEs with FNAM bit 0,
+  yet Starfield's own Creature_Root IDLEs have FNAM 0 and work - ours copy theirs.
