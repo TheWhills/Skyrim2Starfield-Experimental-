@@ -821,3 +821,11 @@ style, graph, scripts) plus general knowledge, never from a measured Skyrim run 
   the compiler is ID 441582, as ConsoleUtilSSE NG calls it. v4 (staged in C:\Modding\work\s2s\S2S Dragon Trace v4)
   calls 441582 itself and goes back to running `cow Tamriel 4 -2` 3 s after the main menu opens; the spawn stays
   native.
+- **Skyrim run 5 (10:35, v4): the automatic setup works end to end, but the world was paused.** `cow Tamriel 4 -2` ran
+  from the main menu (the 441582 compiler, no crash), the loading screen closed 3.9 s later, and 8 s after that the
+  plugin set the player's health and placed EncDragon01Fire (FF000804, DragonRace) 24.9 m ahead. For 242 s it stayed
+  exactly there on the ground: fly 0, combat 0, no target, speed 0, and not one animation event in either direction.
+  Supported hypothesis: Skyrim stops the game world while its window is not in front (bAlwaysActive is not set in
+  the test profile's skyrimprefs.ini, so it is 0), and the test window starts behind the app - the loader's task
+  queue and the menus still ran, AI and animation did not. Next: `bAlwaysActive=1` under [General] in the test
+  profile's skyrimprefs.ini (needs the owner's OK).
