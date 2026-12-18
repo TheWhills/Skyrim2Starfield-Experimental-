@@ -97,6 +97,8 @@ def lines(breath: Dict, weapon: str, ammo: str, every: float, graph_events) -> s
            f"breath stream {breath['stream']!r}", f"breath range {breath['range']!r}",
            f"breath recovery {breath['recovery']!r}"]
     out += [f"breath {k} {v!r}" for k, v in ENGINE.items()]
+    def fid(v):   # the profile's form ids come as hex text or already as ints
+        return f"{v:08X}" if isinstance(v, int) else (str(v) if v else "0")
     if weapon:
-        out.append(f"breath weapon {weapon} {ammo or '0'} {every!r}")
+        out.append(f"breath weapon {fid(weapon)} {fid(ammo)} {every!r}")
     return "\n".join(out) + "\n"

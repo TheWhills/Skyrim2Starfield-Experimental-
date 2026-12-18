@@ -1113,3 +1113,19 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   001E4235 (type 1, slot mask 1). Still 0 equip node runs, 0 draw requests. So the data the trace pointed at is
   right; the stop is inside the AI's Action branch before the equip node (unresolved: the per-slot pick list at
   inventory +0x120, or the Action resource never granted).
+- **Plugin-driven breath (2026-12-18, owner: "Plugin-driven breath"; offline, not run in game yet).**
+  * Converter (`fo4sf.skyrim_breath`, general rule): the race's NPCs' most common concentration shout with a
+    projectile -> stream = SPIT cast duration, range = PROJ range / 70, recovery = SHOU recovery; for DragonRace
+    DragonFireBreathShout01 / VoiceDragonFire01: 2.4 s, 28.57 m, 5 s (verified, read from Skyrim.esm). Engine timings
+    no record holds, measured in run 9: release 0.9 s after the inhale, a hover breath 3.1 s into every hover, a
+    ground breath >= 5.3 s after landing and 16.5 s after the last. Written as `breath ...` lines into the race's
+    S2SBehavior program (only when the translated graph has shoutStart / shoutRelease).
+  * S2SBehavior: `BreathRun` sends shoutStart -> shoutRelease -> shoutStop on those rules (combat, a target; no range
+    check in a hover, whose wrong distance is a separate fault); from the exhale clip's Voice_SpellFire_Event (present
+    in our converted exhale clips, verified) it fires the breath weapon every 0.3 s for the stream. Native test on a
+    scripted fight: hover breath at 23.1 / 24.0 / 26.7 s, ground breaths 45.3 and 61.8 s, 24 flame shots.
+  * The flame call (agent report10, checked by Claude): what Papyrus Weapon.Fire does - FUN_1418bdca0(*0x145e71728,
+    {weapon, null}, source, default equip index *0x145e810c4, ammo) from its call site 0x1420c92b0 (checked at load);
+    the engine picks the start point and aims at the combat target (supported); no drawn weapon needed (supported).
+    Start point unresolved (maybe not the mouth); a launch preset with our own position and angles is the next step if
+    it comes out wrong. Staged in `C:\Modding\work\s2s\S2S Breath v1` (S2SBehavior.dll + S2S_DragonRace.txt).

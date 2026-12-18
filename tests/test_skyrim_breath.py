@@ -78,6 +78,9 @@ class SkyrimBreath(unittest.TestCase):
         self.assertEqual(lines[-1], "breath weapon 000297F6 000297F4 0.3")
         # a graph without the shout events can't play it: nothing written
         self.assertEqual(B.lines(b, "000297F6", "000297F4", 0.3, ["Other"]), "")
+        # ints (the profile reader's form ids) as 8-digit hex
+        self.assertTrue(B.lines(b, 0x297F6, 0x297F4, 0.3, ["shoutStart", "shoutRelease"]).endswith(
+            "breath weapon 000297F6 000297F4 0.3\n"))
         self.assertEqual(B.lines(None, "", "", 0.3, ["shoutStart", "shoutRelease"]), "")
 
 

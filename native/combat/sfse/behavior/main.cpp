@@ -138,8 +138,44 @@ bool Notify(void* a_holder, const std::string& a_event) {
     return (reinterpret_cast<Notify_t*>(At(kNotify))(a_holder, &name, 0) & 0xFF) != 0;
 }
 
-// placeholder until the fire call is traced (agent task 10): counts the shot as failed
-bool FireFlame(RE::Actor*, RE::Actor*, const Breath&) { return false; }
+// The flame (agent S report10; Weapon.Fire's native FUN_1420c9110 and its main-thread step FUN_1418bdca0 decompiled
+// and checked by Claude): Papyrus Weapon.Fire(akSource, akAmmo) calls, at 0x1420c92b0,
+// FUN_1418bdca0(service = *0x145e71728, {weapon, instance}*, source ref, equip index, ammo), which runs the core fire
+// FUN_140aa5280 on the main thread with no launch preset: the engine picks the start point and aims at the source's
+// combat target. It needs no drawn or equipped weapon (supported: an unequipped item only skips mods and visuals).
+// The instance may be null (the weapon's own data). A Flame projectile is reused while calls keep coming, so a call
+// every 0.3 s keeps one stream alive (supported). Same as Weapon.Fire from a script; checked against its call site.
+constexpr std::uintptr_t kFireSite = 0x1420c92b0, kFireStep = 0x1418bdca0;
+constexpr std::uintptr_t kFireService = 0x145e71728, kDefaultEquipIndex = 0x145e810c4;
+bool g_fire_ok = false;
+using FireStep_t = void(std::uintptr_t, void**, RE::TESObjectREFR*, std::uint32_t, RE::TESForm*);
+bool FireFlame(RE::Actor* a_actor, RE::Actor*, const Breath& a_breath) {
+    if (!g_fire_ok || !a_actor || !a_breath.weapon) return false;
+    if (!Read<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(a_actor) + 0xb0)) return false;   // no cell
+    auto* weap = RE::TESForm::LookupByID(a_breath.weapon);
+    auto* ammo = a_breath.ammo ? RE::TESForm::LookupByID(a_breath.ammo) : nullptr;
+    const auto service = Read<std::uintptr_t>(At(kFireService));
+    if (!weap || !service) return false;
+    void* inst[2] = { weap, nullptr };
+    reinterpret_cast<FireStep_t*>(At(kFireStep))(service, inst, a_actor, Read<std::uint32_t>(At(kDefaultEquipIndex)), ammo);
+    return true;
+}
+void CheckFire() {
+    const auto site = At(kFireSite);
+    g_fire_ok = Read<std::uint8_t>(site) == 0xE8 && site + 5 + Read<std::int32_t>(site + 1) == At(kFireStep);
+    if (!g_fire_ok) {
+        REX::ERROR("Weapon.Fire's call at {:X} isn't to {:X}: other game version? breath flame off", kFireSite, kFireStep);
+        return;
+    }
+    for (const auto& pr : g_programs) {
+        if (!pr->breath.on || !pr->breath.weapon) continue;
+        auto* ammo = pr->breath.ammo ? RE::TESForm::LookupByID(pr->breath.ammo) : nullptr;
+        const auto proj = ammo ? Read<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(ammo) + 0x200) : 0;
+        REX::INFO("{}: breath flame weapon {:08X} {} ammo {:08X} {} projectile {:X} type {} (3 flame, 4 cone)", pr->race,
+                  pr->breath.weapon, RE::TESForm::LookupByID(pr->breath.weapon) ? "found" : "MISSING", pr->breath.ammo,
+                  ammo ? "found" : "missing", proj, proj ? Read<std::uint8_t>(proj + 0x1b4) : -1);
+    }
+}
 
 std::string ActiveStates(const Creature& c) {
     // the deepest active state of each live branch, at most 6
@@ -424,6 +460,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
         REX::INFO("no programs for loaded races: nothing to run");
         return;
     }
+    CheckFire();
     StartTicker();
     REX::INFO("running {} programs, once a frame on the main thread", g_by_race.size());
 }
