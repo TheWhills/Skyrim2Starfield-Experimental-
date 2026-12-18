@@ -884,3 +884,14 @@ breathes, never lands. Skyrim's dragon's pattern is: take off, cruise out, hover
 land near the player to breathe and bite, take off again - and crash-land when badly hurt.
 Next yardstick runs: a spot away from the Whiterun guards (or the guards set to ignore), so one run shows a long
 fight against the player alone.
+- **Skyrim run 7 (10:49, v5, other actors within 300 m disabled): the dragon never fought.** 15 actors were
+  disabled (5 Whiterun guards, Jervar, Bjorlam, Skulvar Sable-Hilt, Severio Pelagia, Nimriel, a bandit, wolf, fox,
+  2 horses). Alone with the player, EncDragon01Fire (AIDT aggression 1 = attacks enemies only, factions 00000013 and
+  00032D9C) stood still for 303 s: combat 0, no events. So in run 6 the guards started the fight, not the dragon.
+- **Skyrim run 8 (10:56, v6, same plus `startcombat player` on the dragon 2 s after the spawn): mostly no fight.**
+  Combat 1 from t 2.9 s but **no target for 246 s**, standing still. At t 248 it got the player as target: Equip,
+  `Takeoff` (not TakeOff_Vertical), climbed to 29 m, cruised out to 103 m at 22-33 m/s, came back, `FlyStopHasty`
+  landed 6.5 m from the player at t 260, breathed and bit once. The log stops at t 267 (11:01:20), 34 s before the
+  runner closed the game, with no crash log - unresolved (a hang, or the logger's tick stopped). Why the player was
+  not a target for 4 minutes is unresolved; a cleaner trigger is to make the dragon very aggressive (aggression 2,
+  attacks anything it sees) instead of forcing combat.

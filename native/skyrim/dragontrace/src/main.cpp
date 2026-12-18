@@ -76,6 +76,8 @@ struct Auto {
     std::string spawn = "0001CA03";   // EncDragon01Fire (Skyrim.esm): csDragon, lands
     int delay = 5;
     int distance = 1750;               // units (25 m)
+    float clear = 0;                   // metres: other actors this close are disabled for the test (0 = off)
+    bool fight = false;                // start the dragon's combat with the player after the spawn
 } g_auto;
 std::atomic<bool> g_went{ false };
 std::atomic<bool> g_spawned{ false };
@@ -95,9 +97,11 @@ void ReadAuto() {
         else if (k == "spawn") g_auto.spawn = v;
         else if (k == "delay") g_auto.delay = std::stoi(v);
         else if (k == "distance") g_auto.distance = std::stoi(v);
+        else if (k == "clear") g_auto.clear = std::stof(v);
+        else if (k == "fight") g_auto.fight = v == "1";
     }
-    Log(fmt::format("auto test: go '{}', spawn {} at {} units, {} s after loading", g_auto.go, g_auto.spawn,
-                    g_auto.distance, g_auto.delay));
+    Log(fmt::format("auto test: go '{}', spawn {} at {} units, {} s after loading, clear other actors within {} m",
+                    g_auto.go, g_auto.spawn, g_auto.distance, g_auto.delay, g_auto.clear));
 }
 
 // Console commands. Not RE::Script::CompileAndRun from CommonLibSSE-NG 3.7.0: it calls the game's compiler by
@@ -105,7 +109,7 @@ void ReadAuto() {
 // at 0x33d880 and 441582 at 0x33d6a0, no 21890), and crashed (run 2, 2026-12-18 10:14). From 1.6.1130 the function
 // is ID 441582 (as ConsoleUtilSSE NG calls it). The game's own sStartingConsoleCommand was not taken either (runs 3
 // and 4: set in memory, then in the profile's skyrimcustom.ini; the game sat at the main menu both times).
-void RunConsole(const std::string& a_cmd) {
+void RunConsole(const std::string& a_cmd, RE::TESObjectREFR* a_target = nullptr) {
     auto* factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
     auto* script = factory ? factory->Create() : nullptr;
     if (!script) {
@@ -118,9 +122,9 @@ void RunConsole(const std::string& a_cmd) {
     const bool newer = ver.major() == 1 && ver.minor() == 6 && ver.patch() >= 1130;
     REL::Relocation<Compile_t> compile{ newer ? REL::ID(441582) : REL::ID(ver.minor() == 5 ? 21416 : 21890) };
     RE::ScriptCompiler compiler;
-    compile(script, &compiler, RE::COMPILER_NAME::kSystemWindowCompiler, nullptr);
+    compile(script, &compiler, RE::COMPILER_NAME::kSystemWindowCompiler, a_target);
     delete script;
-    Log("console: " + a_cmd);
+    Log(a_target ? fmt::format("console: {:08X}.{}", a_target->GetFormID(), a_cmd) : "console: " + a_cmd);
 }
 
 void Later(int a_seconds, std::function<void()> a_fn) {
@@ -128,6 +132,34 @@ void Later(int a_seconds, std::function<void()> a_fn) {
         std::this_thread::sleep_for(std::chrono::seconds(a_seconds));
         if (auto* t = SKSE::GetTaskInterface()) t->AddTask(fn);
     }).detach();
+}
+
+// Keep the fight between the dragon and the player (run 6: two Whiterun guards joined and killed it in 93 s): every
+// other actor within `clear` metres of the player is disabled - at the spawn and then once a second, so patrols that
+// walk in later go too. Only in this test game; nothing is saved.
+std::unordered_set<RE::FormID> g_cleared;
+void ClearOthers() {
+    if (g_auto.clear <= 0) return;
+    auto* lists = RE::ProcessLists::GetSingleton();
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    if (!lists || !player) return;
+    const auto pp = player->GetPosition();
+    for (auto* arr : { &lists->highActorHandles, &lists->middleHighActorHandles, &lists->middleLowActorHandles }) {
+        for (auto& h : *arr) {
+            auto a = h.get();
+            if (!a || a.get() == player || a->IsDisabled()) continue;
+            auto* race = a->GetRace();
+            if (race && race->data.flags.any(RE::RACE_DATA::Flag::kFlies)) continue;   // the dragons under test
+            if (a->GetPosition().GetDistance(pp) / kUnitsPerMetre > g_auto.clear) continue;
+            a->Disable();
+            if (g_cleared.insert(a->GetFormID()).second) {
+                auto* base = a->GetActorBase();
+                Log(fmt::format("auto test: disabled {:08X} {} (base {:08X}) {:.0f} m from the player | {}", a->GetFormID(),
+                                a->GetName(), base ? base->GetFormID() : 0, a->GetPosition().GetDistance(pp) / kUnitsPerMetre,
+                                SinceSpawn()));
+            }
+        }
+    }
 }
 
 // tgm / placeatme without the console: raise the player's health and place the dragon `distance` units in front
@@ -141,6 +173,7 @@ void SpawnDragon() {
         return;
     }
     player->AsActorValueOwner()->SetBaseActorValue(RE::ActorValue::kHealth, 100000.0f);
+    ClearOthers();
     const auto pp = player->GetPosition();
     const float yaw = player->GetAngleZ();
     auto ref = player->PlaceObjectAtMe(npc, false);
@@ -150,6 +183,13 @@ void SpawnDragon() {
     }
     ref->SetPosition(pp.x + std::sin(yaw) * g_auto.distance, pp.y + std::cos(yaw) * g_auto.distance, pp.z);
     g_spawnAt = Now();
+    // EncDragon01Fire's aggression is 1 (attacks enemies only) and in a game started from the main menu the player is
+    // not one: alone with the player it stood still for 303 s (run 7); in run 6 the Whiterun guards started the fight.
+    // So the fight is started the way the console's `startcombat player` does, 2 s after the spawn.
+    if (g_auto.fight) {
+        RE::ObjectRefHandle h = ref->GetHandle();
+        Later(2, [h] { if (auto r = h.get()) RunConsole("startcombat player", r.get()); });
+    }
     Log(fmt::format("auto test: player health 100000, spawned {:08X} (base {:08X}) {} units ahead; player at {:.1f} {:.1f} {:.1f} m",
                     ref->GetFormID(), id, g_auto.distance, pp.x / kUnitsPerMetre, pp.y / kUnitsPerMetre, pp.z / kUnitsPerMetre));
 }
@@ -236,6 +276,7 @@ void Tick() {
     auto* lists = RE::ProcessLists::GetSingleton();
     auto* player = RE::PlayerCharacter::GetSingleton();
     if (!lists || !player || !player->Is3DLoaded()) return;
+    if (g_spawned) ClearOthers();
     const auto pp = player->GetPosition();
     for (auto& handle : lists->highActorHandles) {
         auto actor = handle.get();

@@ -1,4 +1,4 @@
-<#
+﻿<#
 Skyrim SE side of the dragon comparison (owner, 2026-12-18: "maybe we need to go in and trace a skyrims dragon behavior
 in game so you can compare, because im not sure you fully know how a skryim dragon acts"). Same shape as
 auto_test.ps1 (Starfield), no keystrokes:
@@ -22,6 +22,10 @@ param(
     [string]$Profile = 'S2S Dragon Trace',
     [int]$Distance = 1750,              # spawn distance in units (25 m)
     [int]$Delay = 8,                    # seconds after the loading screen before the spawn
+    [int]$Clear = 300,                  # metres: other actors this close to the player are disabled (run 6: guards
+                                        # joined and killed the dragon in 93 s); 0 = leave them
+    [int]$Fight = 1,                    # 1: the dragon starts combat with the player 2 s after the spawn (alone with
+                                        # the player it never did on its own: aggression 1, run 7)
     [int]$Secs = 240,
     [int]$LoadTimeout = 300,
     [switch]$Keep
@@ -48,6 +52,8 @@ go=$Go
 spawn=$Spawn
 delay=$Delay
 distance=$Distance
+clear=$Clear
+fight=$Fight
 "@ | Set-Content -Encoding ascii $ini
 
 $events = [System.Collections.Generic.List[string]]::new()
