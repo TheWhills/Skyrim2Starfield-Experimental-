@@ -895,3 +895,34 @@ fight against the player alone.
   runner closed the game, with no crash log - unresolved (a hang, or the logger's tick stopped). Why the player was
   not a target for 4 minutes is unresolved; a cleaner trigger is to make the dragon very aggressive (aggression 2,
   attacks anything it sees) instead of forcing combat.
+
+### Measured: Skyrim's own dragon, 10 minutes alone with the player (run 9, 2026-12-18 11:05) - verified, one run
+
+tests\2026-12-18_1105_skyrim_dragon03_aggro. Same spot, the 15 other actors within 300 m disabled, the dragon's
+Aggression set to 2 (very aggressive) so it starts the fight itself, player health 100000, the player never attacks.
+**The first 61 s are a pause, not behaviour:** the Survival Mode question (ccQDRSSE001-SurvivalMode, a Creation Club
+plugin in the game's own Data, loaded in every profile) opens on every new game and stops the world until it is
+answered; the owner clicked No at about t 61. That box also explains runs 5, 7 and 8 (standing still, combat with
+no target for 246 s). The logger only watched the main and loading menus, so it did not see it - it should answer
+the box itself (to do).
+
+From t 62 to 602 (540 s of fight), the AI sent the graph (all accepted): TakeOff_Vertical 13, FlyStopHasty 15,
+HoverStart 8 + HoverStartSafe 2, HoverStopVertical 10, shoutStart 28 / shoutRelease 19 / shoutStop 19,
+attackStartBite 32, roarStart 19 (accepted), moveStart / moveStop 6, Takeoff 2.
+
+| | Skyrim's dragon, measured |
+|---|---|
+| Bites | **32, every one on the ground** (fly 0), 6.5-9.0 m from the player. None in the air. |
+| Breath | 19: **9 while hovering**, 22-30 m from the player and 8-21 m above; **10 on the ground**, 7-9 m away. None while cruising. |
+| Hover | 10, about 10-12 s each, every 20-120 s; entered from cruise 42-75 m out, closes to 22-30 m, ends with HoverStopVertical. |
+| Landing | 15, all `FlyStopHasty`, started 38-47 m out and 22-28 m up; it lands 7-9 m from the player. |
+| On the ground | 10-18 s each time: breath and 1-4 bites (one every ~3.8 s), then `TakeOff_Vertical`. |
+| Cruise | median 30 m/s, max 43 m/s; 18-75 m from the player, 11-53 m up. |
+| Closest in the air | 18.5 m (cruise or hover). |
+| Rhythm | take off -> cruise ~6 s -> sometimes hover ~10 s with one breath -> land by the player -> breath and bites -> take off; about one landing every 25-45 s, one hover every 20-120 s. |
+
+Our converted dragon in Starfield (runs 14-17) against this: no hover, no breath, no landing, no take-off from the
+ground after the spawn; it circles 45-64 m out and swoops to 1-5 m. Items 2-5 and 13 of the checklist are now
+measured targets, not readings of the data files. The AI-to-graph events above are the exact ones Starfield's AI has
+to send our converted graph (HoverStart / HoverStartSafe / HoverStopVertical / FlyStopHasty / TakeOff_Vertical /
+shoutStart / shoutRelease / shoutStop / attackStartBite).

@@ -24,8 +24,10 @@ param(
     [int]$Delay = 8,                    # seconds after the loading screen before the spawn
     [int]$Clear = 300,                  # metres: other actors this close to the player are disabled (run 6: guards
                                         # joined and killed the dragon in 93 s); 0 = leave them
-    [int]$Fight = 1,                    # 1: the dragon starts combat with the player 2 s after the spawn (alone with
-                                        # the player it never did on its own: aggression 1, run 7)
+    [int]$Fight = 0,                    # 1: `startcombat player` on the dragon 2 s after the spawn (run 8: no target
+                                        # for 246 s)
+    [int]$Aggression = 2,               # the spawned dragon's Aggression (2 = very aggressive: alone with the player
+                                        # it never attacked at its own 1, run 7); -1 = leave it
     [int]$Secs = 240,
     [int]$LoadTimeout = 300,
     [switch]$Keep
@@ -54,6 +56,7 @@ delay=$Delay
 distance=$Distance
 clear=$Clear
 fight=$Fight
+aggression=$Aggression
 "@ | Set-Content -Encoding ascii $ini
 
 $events = [System.Collections.Generic.List[string]]::new()

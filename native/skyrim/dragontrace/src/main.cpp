@@ -78,6 +78,7 @@ struct Auto {
     int distance = 1750;               // units (25 m)
     float clear = 0;                   // metres: other actors this close are disabled for the test (0 = off)
     bool fight = false;                // start the dragon's combat with the player after the spawn
+    float aggression = -1;             // >= 0: set the spawned dragon's Aggression actor value (2 = very aggressive)
 } g_auto;
 std::atomic<bool> g_went{ false };
 std::atomic<bool> g_spawned{ false };
@@ -99,6 +100,7 @@ void ReadAuto() {
         else if (k == "distance") g_auto.distance = std::stoi(v);
         else if (k == "clear") g_auto.clear = std::stof(v);
         else if (k == "fight") g_auto.fight = v == "1";
+        else if (k == "aggression") g_auto.aggression = std::stof(v);
     }
     Log(fmt::format("auto test: go '{}', spawn {} at {} units, {} s after loading, clear other actors within {} m",
                     g_auto.go, g_auto.spawn, g_auto.distance, g_auto.delay, g_auto.clear));
@@ -183,6 +185,14 @@ void SpawnDragon() {
     }
     ref->SetPosition(pp.x + std::sin(yaw) * g_auto.distance, pp.y + std::cos(yaw) * g_auto.distance, pp.z);
     g_spawnAt = Now();
+    // Run 8: forced combat left the dragon with no target for 246 s. Very aggressive (2) makes it attack anything it
+    // sees, the player included, and start the fight itself.
+    if (g_auto.aggression >= 0) {
+        if (auto* a = ref->As<RE::Actor>()) {
+            a->AsActorValueOwner()->SetActorValue(RE::ActorValue::kAggression, g_auto.aggression);
+            Log(fmt::format("auto test: dragon aggression set to {:.0f}", g_auto.aggression));
+        }
+    }
     // EncDragon01Fire's aggression is 1 (attacks enemies only) and in a game started from the main menu the player is
     // not one: alone with the player it stood still for 303 s (run 7); in run 6 the Whiterun guards started the fight.
     // So the fight is started the way the console's `startcombat player` does, 2 s after the spawn.
@@ -272,12 +282,16 @@ struct Last {
 };
 std::unordered_map<RE::FormID, Last> g_last;
 
+std::uint32_t g_ticks = 0;
 void Tick() {
     auto* lists = RE::ProcessLists::GetSingleton();
     auto* player = RE::PlayerCharacter::GetSingleton();
     if (!lists || !player || !player->Is3DLoaded()) return;
     if (g_spawned) ClearOthers();
     const auto pp = player->GetPosition();
+    if (++g_ticks % 10 == 0)   // so a log that stops early shows whether the game or the logger stopped (run 8)
+        Log(fmt::format("heartbeat | {} | player {:.1f} {:.1f} {:.1f} m, health {:.0f}", SinceSpawn(), pp.x / kUnitsPerMetre,
+                        pp.y / kUnitsPerMetre, pp.z / kUnitsPerMetre, player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth)));
     for (auto& handle : lists->highActorHandles) {
         auto actor = handle.get();
         if (!actor) continue;
