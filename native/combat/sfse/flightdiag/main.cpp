@@ -659,11 +659,13 @@ std::uint8_t EventClip(std::uintptr_t graph, std::uintptr_t event, std::uintptr_
                   r & 1 ? std::format(", clip '{}'", Fs(clip)) : std::string{});
     return r;
 }
-using ClipData_t = std::uintptr_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+// five arguments: the fifth is a 16-byte value passed by address on the stack (v14 passed four and closed the game
+// during loading, 2026-12-18: the first idle looked up read a garbage fifth argument)
+using ClipData_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
 ClipData_t* g_clipData = nullptr;
-std::uintptr_t ClipData(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
-    const auto r = g_clipData(a, b, c, d);
-    if (t_inBuild) REX::INFO("hover:     clip data lookup -> {:X}", r);
+std::uint8_t ClipData(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e) {
+    const auto r = g_clipData(a, b, c, d, e);
+    if (t_inBuild) REX::INFO("hover:     clip data lookup -> {}", r & 1);
     return r;
 }
 void HookHover3() {

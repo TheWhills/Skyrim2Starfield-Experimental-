@@ -968,3 +968,9 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   (0x14062ef29 -> FUN_14062e860: IDLEs in / left), the AnimEventInfo lookup (0x14062e8e0 -> FUN_14030bbb0: graph,
   event, result, clip) and the clip data lookup (0x14062ea87 -> FUN_1422b61e0: result). Call sites from Ghidra xrefs;
   each is checked byte for byte at load (WrapCall) and skipped with an error line if it is not that call.
+- **v14 closed the game while loading (run 19, 11:47; my error, verified):** FUN_1422b61e0 takes five arguments (the
+  fifth a 16-byte value passed by address, decompiled call at 0x14062ea87); v14's wrapper passed four, so the first
+  idle whose clip was looked up during loading read a garbage fifth argument. All hooks had installed; S2SCrashLog
+  logged nothing. v13 was put back at once (v14 in stale\2026-12-18_flightdiag_v14_crash). **v15** passes five; the
+  other four wrappers were checked against their decompiled headers (9, 8, 2, 3 arguments; callers read the low byte
+  of each result). Staged in `C:\Modding\work\s2s\S2S FlightDiag v15`.
