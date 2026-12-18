@@ -1037,3 +1037,11 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   3838532341 (index 959), step 2 (FUN_140320770 at 0x1422b63c0) does not find "CLIP_Hover_Enter_Default" in the set's
   name map, though the file lists it as a tag. So that map is not filled from the tags as we write them (or under
   another key). Being traced (task 6).
+- **Clip names (agent report6; key points checked in data):** the clip name map step 2 searches is filled only from
+  `Meshes\AnimTextData\ClipGeneratorData\<CRC of graph path>.txt`, keyed by graph, first file per graph wins - never
+  from AnimationOffsets. Starfield's root one, 2256628916.txt (Creature_Root.agx), is shipped with 0 entries
+  (checked), and we never wrote ClipGeneratorData. Layout (V4: graph, u32 count, per clip name, animation name, f32
+  speed + 14 bytes): the new reader (fo4sf/clipgendata) round-trips 19 of the 45 shipped files byte for byte and
+  refuses the other 26 (entries with more data, not decoded) instead of guessing. **auto38:** the root graph's file
+  copied under its own name with our 6 clip names added (name = animation name, speed 1.0). Diff vs installed: only
+  that new file. It overrides Starfield's empty root list for every Creature_Root creature (adds names, removes none).

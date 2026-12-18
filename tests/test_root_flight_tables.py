@@ -50,6 +50,19 @@ class RootFlightTables(unittest.TestCase):
             with open(os.path.join(out, *AT.table_key(AT.FILE_DATA, root_sid).split("/")), "rb") as fh:
                 fd = animfiledata.parse(fh.read())
             self.assertEqual((fd.set_id, fd.paths), (str(root_sid), ["Hover\\Enter.af"]))
+            from fo4sf import clipgendata as CG                   # and the root graph's clip name list
+            with open(os.path.join(out, *f"{CG.DIR}2256628916.txt".split("/")), "rb") as fh:
+                cg = CG.parse(fh.read())
+            self.assertEqual((cg.graph, [c[:2] for c in cg.clips]), (ROOT_G, [("CLIP_Hover_Enter", "CLIP_Hover_Enter")]))
+
+    def test_clip_names_round_trip(self):
+        from fo4sf import clipgendata as CG
+        shipped = CG.to_bytes(CG.Table(ROOT_G, [("A", "A_anim", CG.PLAIN_TAIL)]))
+        self.assertEqual(CG.to_bytes(CG.parse(shipped)), shipped)
+        t, added = CG.with_clips(CG.parse(shipped), ["a", "B"])
+        self.assertEqual((added, [c[0] for c in t.clips]), (["B"], ["A", "B"]))
+        with self.assertRaises(ValueError):
+            CG.parse(shipped + b"\x01")
 
 
 if __name__ == "__main__":

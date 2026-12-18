@@ -337,6 +337,26 @@ def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
                                                                    "added": {e: clips[e] for e in added}})
     for root, users in sorted(root_clips.items()):
         write_root_offsets(root, users, reps, read, index, out)
+        write_root_clip_names(root, users, reps, read, index, out)
+
+
+def write_root_clip_names(root: str, users, reps: dict, read, index, out: str) -> None:
+    """The root graph's ClipGeneratorData with the clip names our root-graph idles' events give: the clip data lookup
+    finds a clip's name there (keyed by graph) before it reads the AnimationOffsets set (run 26: the set was found,
+    the name was not; agent report6). The shipped file is copied under its own name (the first file per graph wins)
+    with our names added; a shipped file this reader cannot account for is not touched (ValueError)."""
+    from fo4sf import clipgendata as CG
+    key = f"{CG.DIR}{AT.path_hash(AT.norm(root))}.txt"
+    data = read(key) if key in index else None
+    t = CG.parse(data) if data else CG.Table(root, [])
+    names = [c for _p, fi in users for c in fi["clips"].values()]
+    t, added = CG.with_clips(t, names)
+    path = os.path.join(out, *key.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(CG.to_bytes(t))
+    for p, _fi in users:
+        reps[p.name]["root_clip_names"] = {"file": key, "added": added}
 
 
 def write_root_offsets(root: str, users, reps: dict, read, index, out: str) -> None:
