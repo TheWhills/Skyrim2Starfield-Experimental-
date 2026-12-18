@@ -37,6 +37,16 @@ constexpr std::uintptr_t kSetBool = 0x140f0a2b0;        // (holder, BSFixedStrin
 constexpr std::ptrdiff_t kHolder = 0x60, kAnimSink = 0x50;
 constexpr std::ptrdiff_t kTagOffset = 0x08;             // BSAnimationGraphEvent tag (S2SCombat's probe, 1.16.244)
 constexpr std::ptrdiff_t kHighActors = 0x60;            // ProcessLists: BSTArray<BSPointerHandle<Actor>> (agent K)
+constexpr std::ptrdiff_t kFlyBits = 0xf8;               // actor: fly state = (u32 >> 14) & 7 (S2SFlightDiag, verified)
+constexpr std::ptrdiff_t kCombatTarget = 0x298;         // actor: current combat target handle (CommonLibSF Actor.h)
+
+float Seconds() {
+    static const auto t0 = std::chrono::steady_clock::now();
+    return std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count();
+}
+
+// the flame: fires the race's breath weapon from the creature toward its target (FireFlame below; false = not fired)
+bool FireFlame(RE::Actor* a_actor, RE::Actor* a_target, const Breath& a_breath);
 
 struct Prologue {
     std::uintptr_t va;
@@ -86,6 +96,9 @@ struct Creature {
     std::unordered_map<std::string, int> accepted;  // sent events the graph accepted (notify returned true)
     std::unordered_map<std::string, std::chrono::steady_clock::time_point> last_sent;  // repeat gate
     int frames = 0, graph_events = 0;
+    std::unique_ptr<BreathRun> breath;            // when the race's program has a breath
+    int shots = 0, shots_failed = 0;              // flame shots fired since the last log line
+    std::string breath_why;                       // why it did not breathe (last idle step)
 };
 std::mutex g_lock;
 std::unordered_map<std::uintptr_t, Creature> g_creatures;   // by actor address
@@ -125,6 +138,9 @@ bool Notify(void* a_holder, const std::string& a_event) {
     return (reinterpret_cast<Notify_t*>(At(kNotify))(a_holder, &name, 0) & 0xFF) != 0;
 }
 
+// placeholder until the fire call is traced (agent task 10): counts the shot as failed
+bool FireFlame(RE::Actor*, RE::Actor*, const Breath&) { return false; }
+
 std::string ActiveStates(const Creature& c) {
     // the deepest active state of each live branch, at most 6
     const auto& p = *c.program;
@@ -160,6 +176,13 @@ void LogCreature(Creature& c, std::chrono::steady_clock::time_point a_now) {
     REX::INFO("{:08X}: {} frames, {} graph events, {} modifiers live | {} |{} | sent{} | accepted{} | heard{}", c.form,
               c.frames, c.graph_events, live, ActiveStates(c), vals, sent.empty() ? " nothing" : sent,
               acc.empty() ? " nothing" : acc, heard.empty() ? " nothing" : heard);
+    if (c.breath)
+        REX::INFO("{:08X}: breath {} | {} breaths | flame {} | shots {} (failed {}){}", c.form,
+                  c.breath->phase() == BreathRun::Idle ? "idle" : c.breath->phase() == BreathRun::Inhale ? "inhale"
+                                                                                                          : "exhale",
+                  c.breath->breaths(), c.breath->flaming() ? "on" : "off", c.shots, c.shots_failed,
+                  c.breath_why.empty() ? "" : " | waiting: " + c.breath_why);
+    c.shots = c.shots_failed = 0;
     c.accepted.clear();
     c.sent.clear();
     c.heard.clear();
@@ -176,6 +199,7 @@ RE::BSEventNotifyControl ProcessEvent(Sink* a_this, const RE::BSAnimationGraphEv
         const auto it = g_creatures.find(actor);
         if (it != g_creatures.end()) {
             it->second.run->on_event(t);
+            if (it->second.breath) it->second.breath->on_event(t, Seconds());
             ++it->second.graph_events;
             if (it->second.heard.size() < 32) ++it->second.heard[t];
         }
@@ -217,7 +241,9 @@ void Step(std::uintptr_t a_actor) {
             if (const auto v = GetValue(holder, i.graph.c_str())) in.emplace_back(i.var, *v * i.scale);
 
     first(2, "inputs read", actor->GetFormID());
-    std::vector<std::string> events;
+    std::vector<std::string> events, breath_events;
+    RE::NiPointer<RE::Actor> fire_at;
+    bool fire_due = false;
     std::vector<std::pair<std::size_t, float>> outs;
     std::vector<char> present;
     bool fresh = false;
@@ -229,6 +255,7 @@ void Step(std::uintptr_t a_actor) {
             c.form = actor->GetFormID();
             c.program = p;
             c.run = std::make_unique<Run>(p);
+            if (p->breath.on) c.breath = std::make_unique<BreathRun>(&p->breath);
             c.last = c.last_log = now;
             c.last_pos = pos;
             fresh = true;
@@ -249,6 +276,25 @@ void Step(std::uintptr_t a_actor) {
         c.last = c.seen = now;
         c.last_pos = pos;
         events = c.run->step();
+        if (c.breath) {
+            BreathInput bi;
+            bi.combat = actor->IsInCombat();
+            bi.fly = static_cast<int>((Read<std::uint32_t>(a_actor + kFlyBits) >> 14) & 7);
+            const auto tgt = reinterpret_cast<const RE::BSPointerHandle<RE::Actor>*>(a_actor + kCombatTarget)->get();
+            bi.target = static_cast<bool>(tgt);
+            if (tgt) {
+                const auto tp = tgt->GetPosition();
+                bi.dist = std::sqrt((tp.x - pos.x) * (tp.x - pos.x) + (tp.y - pos.y) * (tp.y - pos.y) +
+                                    (tp.z - pos.z) * (tp.z - pos.z));
+            }
+            const float t = Seconds();
+            for (auto& e : c.breath->step(t, bi)) breath_events.push_back(std::move(e));
+            c.breath_why = c.breath->why();
+            if (c.breath->fire(t)) {
+                fire_due = true;
+                fire_at = tgt;
+            }
+        }
         // repeat gate: Skyrim's graph ignores an event repeated while its transition runs; in Starfield (2026-12-17
         // 17:05) Flap sent every frame never left Glide (supported hypothesis: each repeat restarts the transition).
         // An event is sent again only after 1 s.
@@ -280,6 +326,16 @@ void Step(std::uintptr_t a_actor) {
     std::vector<std::string> ok;
     for (const auto& e : events)
         if (Notify(holder, e)) ok.push_back(e);
+    for (const auto& e : breath_events) {
+        const bool took = Notify(holder, e);
+        REX::INFO("{:08X}: breath {} -> {}", actor->GetFormID(), e, took ? "accepted" : "refused");
+        if (took) ok.push_back(e);
+    }
+    if (fire_due) {
+        const bool fired = FireFlame(actor, fire_at.get(), p->breath);
+        std::lock_guard l{ g_lock };
+        if (auto it = g_creatures.find(a_actor); it != g_creatures.end()) ++(fired ? it->second.shots : it->second.shots_failed);
+    }
     if (!ok.empty()) {
         std::lock_guard l{ g_lock };
         if (auto it = g_creatures.find(a_actor); it != g_creatures.end())

@@ -109,6 +109,35 @@ std::optional<Program> parse(std::istream& in) {
         if (w.empty()) continue;
         const auto& k = w[0];
         float f = 0;
+        if (k == "breath" && w.size() >= 3) {
+            auto& b = p.breath;
+            const auto& what = w[1];
+            if (what == "events" && w.size() == 5) {
+                b.start = w[2], b.release = w[3], b.stop = w[4];
+                b.on = true;
+            } else if (what == "flame" && w.size() == 3) {
+                b.flame = w[2];
+            } else if (what == "weapon" && w.size() == 5 && number(w[4], b.every)) {
+                try {
+                    b.weapon = static_cast<std::uint32_t>(std::stoul(w[2], nullptr, 16));
+                    b.ammo = static_cast<std::uint32_t>(std::stoul(w[3], nullptr, 16));
+                } catch (...) {
+                    bad(line);
+                }
+            } else if (w.size() == 3 && number(w[2], f)) {
+                if (what == "stream") b.stream = f;
+                else if (what == "range") b.range = f;
+                else if (what == "recovery") b.recovery = f;
+                else if (what == "release") b.release_after = f;
+                else if (what == "hover_delay") b.hover_delay = f;
+                else if (what == "ground_delay") b.ground_delay = f;
+                else if (what == "pacing") b.pacing = f;
+                else bad(line);
+            } else {
+                bad(line);
+            }
+            continue;
+        }
         if (k == "race" && w.size() == 2) {
             p.race = w[1];
         } else if (k == "var" && w.size() == 3 && number(w[2], f)) {
@@ -368,6 +397,76 @@ std::vector<std::string> Run::step() {
         }
     }
     return out;
+}
+
+std::vector<std::string> BreathRun::step(float t, const BreathInput& in) {
+    std::vector<std::string> out;
+    if (!b_ || !b_->on) return out;
+    if (in.fly != fly_) {
+        fly_ = in.fly;
+        fly_since_ = t;
+        if (fly_ == 3) hover_done_ = false;
+    }
+    switch (phase_) {
+    case Idle: {
+        const float since_last = t - last_;
+        if (!in.combat || !in.target) { why_ = "no combat target"; break; }
+        if (since_last < b_->recovery) { why_ = "recovering"; break; }
+        bool go = false;
+        if (fly_ == 3) {
+            if (hover_done_) why_ = "breathed this hover";
+            else if (t - fly_since_ < b_->hover_delay) why_ = "hover just started";
+            else go = true;
+        } else if (fly_ == 0) {
+            if (t - fly_since_ < b_->ground_delay) why_ = "just landed";
+            else if (since_last < b_->pacing) why_ = "pacing";
+            else if (in.dist > b_->range) why_ = "out of range";
+            else go = true;
+        } else {
+            why_ = "flying (no breath in cruise)";
+        }
+        if (!go) break;
+        why_ = "";
+        out.push_back(b_->start);
+        phase_ = Inhale;
+        start_ = last_ = t;
+        hover_done_ = fly_ == 3;
+        flame_heard_ = flame_on_ = false;
+        ++breaths_;
+        break;
+    }
+    case Inhale:
+        if (t - start_ >= b_->release_after) {
+            out.push_back(b_->release);
+            phase_ = Exhale;
+            release_ = t;
+        }
+        break;
+    case Exhale: {
+        // the flame runs `stream` s from the flame event; without one (the clip didn't play it) the stop still comes
+        const float end = flame_heard_ ? flame_from_ + b_->stream : release_ + b_->stream + 1.0f;
+        if (t >= end) {
+            out.push_back(b_->stop);
+            phase_ = Idle;
+            flame_on_ = false;
+        }
+        break;
+    }
+    }
+    return out;
+}
+
+void BreathRun::on_event(std::string_view name, float t) {
+    if (!b_ || !b_->on || phase_ != Exhale || flame_heard_ || name != b_->flame) return;
+    flame_heard_ = flame_on_ = true;
+    flame_from_ = next_shot_ = t;
+}
+
+bool BreathRun::fire(float t) {
+    if (!flame_on_ || t < next_shot_ || b_->every <= 0) return false;
+    next_shot_ += b_->every;
+    if (next_shot_ < t) next_shot_ = t + b_->every;
+    return true;
 }
 
 }  // namespace s2s::behavior

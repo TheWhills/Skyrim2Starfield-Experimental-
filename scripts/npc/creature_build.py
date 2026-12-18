@@ -457,7 +457,15 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                           variables_xtbl=sf_read(VARIABLES_TABLE), state_tags=True)
         rep["skyrim_graph"] = sg["report"]
         put(BEHAVIOR_DIR + p.edid_prefix + "Race.json", json.dumps(sg["behavior"], indent=1).encode("utf-8"))
-        put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", sg["program"].encode("utf-8"))
+        # the breath: Skyrim's AI decides it (shoutStart / Release / Stop) and Starfield's flying AI never fires a
+        # ranged weapon (runs 28 - 30), so the plugin decides it the Skyrim way from the race's shout (fo4sf.skyrim_breath)
+        from fo4sf import skyrim_breath
+        br = skyrim_breath.read(a.skyrim_data, p.skyrim.get("race", ""))
+        pb = p.breath or {}
+        extra = skyrim_breath.lines(br, pb.get("weapon", ""), pb.get("ammo", ""), float(pb.get("every_s", 0.3)),
+                                    sg["events"])
+        rep["breath_decision"] = dict(br or {}, written=bool(extra))
+        put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", (sg["program"] + extra).encode("utf-8"))
     own = list(p.own_clips) + (sg["clips"] if sg else [])
     if own and a.own_race:
         rep["own_clips"] = []

@@ -52,8 +52,20 @@ struct Input {
     float scale = 1;
 };
 
+// The breath (fo4sf.skyrim_breath): Skyrim's AI sends the graph shoutStart / shoutRelease / shoutStop and the exhale
+// clip's flame event starts the spell; Starfield's flying AI never fires a ranged weapon, so the plugin decides it.
+struct Breath {
+    bool on = false;
+    std::string start, release, stop, flame;
+    float stream = 0, range = 0, recovery = 0;                   // spell cast duration, projectile range (m), shout
+    float release_after = 0, hover_delay = 0, ground_delay = 0, pacing = 0;   // Skyrim engine timings (measured)
+    std::uint32_t weapon = 0, ammo = 0;                          // Starfield weapon fired for the flame (0 = none)
+    float every = 0.3f;
+};
+
 struct Program {
     std::string race;
+    Breath breath;
     std::vector<std::string> var_names;
     std::vector<float> var_start;
     std::unordered_map<std::string, int> var_index;
@@ -103,6 +115,42 @@ private:
     std::vector<int> active_;             // per machine
     std::vector<char> path_was_live_, switch_on_, live_;
     std::vector<std::vector<char>> was_true_, sent_;   // per modifier, per line
+};
+
+// One creature's breath decision, the way Skyrim's AI made it (run 9, 19 breaths): in combat with a target, a breath
+// `hover_delay` s into every hover, and on the ground (fly state 0) no sooner than `ground_delay` s after landing,
+// `pacing` s after the last breath and within `range`; never sooner than `recovery` s after the last one. Inhale
+// (start event), exhale `release_after` s later (release event), the flame from the graph's flame event for
+// `stream` s, then the stop event. The hover breath has no range check: Skyrim's hovers sat 22 - 30 m out, inside its
+// 28.6 m range, by the AI's choice of hover point; ours (overhead, 40 m) is a separate fault and must not hide the
+// breath.
+struct BreathInput {
+    bool combat = false, target = false;
+    int fly = 0;              // Actor fly state: 0 none, 1 taking off, 2 cruising, 3 hovering, 4 landing
+    float dist = 0;           // to the combat target, metres
+};
+class BreathRun {
+public:
+    enum Phase { Idle, Inhale, Exhale };
+    explicit BreathRun(const Breath* b) : b_(b) {}
+    // t: seconds, monotonic; returns the events to send the graph now
+    std::vector<std::string> step(float t, const BreathInput& in);
+    // a graph event (the flame event starts the flame)
+    void on_event(std::string_view name, float t);
+    // true once per flame shot due (every `every` s while the flame runs)
+    bool fire(float t);
+    Phase phase() const { return phase_; }
+    bool flaming() const { return flame_on_; }
+    int breaths() const { return breaths_; }
+    const char* why() const { return why_; }   // why the last idle step did not breathe
+
+private:
+    const Breath* b_;
+    Phase phase_ = Idle;
+    int fly_ = -1, breaths_ = 0;
+    float fly_since_ = 0, start_ = 0, release_ = 0, last_ = -1e9f, flame_from_ = 0, next_shot_ = 0;
+    bool hover_done_ = false, flame_on_ = false, flame_heard_ = false;
+    const char* why_ = "";
 };
 
 }  // namespace s2s::behavior

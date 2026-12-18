@@ -174,7 +174,53 @@ static void test_real(const char* path) {
     for (const auto v : c.values()) CHECK(std::isfinite(v));
 }
 
+// the breath decision (fo4sf.skyrim_breath's lines): Skyrim's rhythm on a scripted fight
+void test_breath() {
+    std::istringstream in("S2SBehavior 1\nrace R\n"
+                          "breath events shoutStart shoutRelease shoutStop\nbreath flame Voice_SpellFire_Event\n"
+                          "breath stream 2.4\nbreath range 28.57\nbreath recovery 5.0\nbreath release 0.9\n"
+                          "breath hover_delay 3.1\nbreath ground_delay 5.3\nbreath pacing 16.5\n"
+                          "breath weapon 000297F6 000297F4 0.3\n");
+    auto p = parse(in);
+    CHECK(p && p->breath.on && p->errors.empty());
+    if (!p) return;
+    CHECK(p->breath.weapon == 0x297F6 && p->breath.ammo == 0x297F4 && std::fabs(p->breath.every - 0.3f) < 1e-6f);
+    BreathRun b(&p->breath);
+    std::vector<std::pair<float, std::string>> log;
+    int shots = 0;
+    // 0 - 20 s cruise, 20 - 31 s hover (30 m out, beyond range), 31 - 40 s cruise, 40 - 70 s on the ground 8 m out
+    for (int i = 0; i <= 7000; ++i) {
+        const float t = i * 0.01f;
+        BreathInput x{ true, true, t < 20 ? 2 : t < 31 ? 3 : t < 40 ? 2 : 0, t < 40 ? 30.0f : 8.0f };
+        for (auto& e : b.step(t, x)) {
+            log.emplace_back(t, e);
+            if (e == "shoutRelease") b.on_event("Voice_SpellFire_Event", t + 0.3f);   // the clip's flame moment
+        }
+        if (b.fire(t)) ++shots;
+    }
+    for (const auto& [t, e] : log) std::printf("  breath %.2f %s\n", t, e.c_str());
+    // hover: start at 23.1, release 24.0, stop 24.3 + 2.4 = 26.7; ground: from 45.3 (landed 40 + 5.3), then +16.5
+    CHECK(log.size() == 9);
+    if (log.size() == 9) {
+        CHECK(log[0].second == "shoutStart" && std::fabs(log[0].first - 23.1f) < 0.02f);
+        CHECK(log[1].second == "shoutRelease" && std::fabs(log[1].first - 24.0f) < 0.02f);
+        CHECK(log[2].second == "shoutStop" && std::fabs(log[2].first - 26.7f) < 0.05f);
+        CHECK(log[3].second == "shoutStart" && std::fabs(log[3].first - 45.3f) < 0.02f);
+        CHECK(log[6].second == "shoutStart" && std::fabs(log[6].first - 61.8f) < 0.02f);
+    }
+    CHECK(b.breaths() == 3);
+    std::printf("  breath: %d breaths, %d flame shots\n", b.breaths(), shots);
+    CHECK(shots >= 21 && shots <= 27);   // 3 streams of 2.4 s, a shot every 0.3 s
+    // no target, or cruising only: never
+    BreathRun q(&p->breath);
+    int n = 0;
+    for (int i = 0; i <= 3000; ++i) n += static_cast<int>(q.step(i * 0.01f, BreathInput{ true, true, 2, 5.0f }).size());
+    for (int i = 0; i <= 3000; ++i) n += static_cast<int>(q.step(30 + i * 0.01f, BreathInput{ false, false, 3, 5.0f }).size());
+    CHECK(n == 0);
+}
+
 int main(int argc, char** argv) {
+    test_breath();
     test_parse();
     test_evaluate();
     test_run();
