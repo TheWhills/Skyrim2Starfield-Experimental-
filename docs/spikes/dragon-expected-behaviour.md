@@ -1081,3 +1081,11 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   flyer (FlyerA / Manta / Floater races: 0): Bethesda shipped no flying creature with a ranged attack. Unresolved:
   whether the Action tree's ranged branch runs at all while the flight movement tree is active, and whether the
   dragon's combat inventory holds the weapon (it never draws).
+- **Why the AI never picks the flamethrower (agent report8, draw step decompiled and checked by Claude):** the combat
+  tree runs Movement (flight) and Action side by side with no flight guard (verified); the Action tree's equip node
+  (FUN_141c88210) asks the actor to draw (vfunc +0x9b0, arg 1) and goes on to the Gun / GunFire branch only once the
+  weapon state (actor +0xfc & 7) is above 2 and FUN_14195ce80 passes (verified). **Runs 27 and 28 logged +0xfc = 0x2080
+  every second (verified): weapon state 0, never even "want to draw".** Unresolved: whether the equip node runs and
+  requests the draw (refused), or never runs (no combat item for the race's slots; slot list source unresolved).
+  **v19** counts equip node runs, the dragon's draw requests (+0xfc before / after) and the drawn check; staged in
+  `C:\Modding\work\s2s\S2S FlightDiag v19`.

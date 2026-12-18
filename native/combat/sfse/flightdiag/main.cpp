@@ -415,6 +415,7 @@ void LogDecision(std::uintptr_t a) {
               (fc >> 8) & 1, casters, graphFlag(a + 0x60, 0x1000) & 1, graphFlag(a + 0x60, 0x20000000) & 1);
 }
 
+void HookDrawVf(std::uintptr_t a);
 void LogFlyers() {
     auto* pl = RE::ProcessLists::GetSingleton();
     if (!pl) return;
@@ -466,6 +467,7 @@ void LogFlyers() {
         LogGround(a, cc);
         LogGate(a);
         LogDecision(a);
+        HookDrawVf(a);
         LogGraph(a);
         FreezeCheck(actor.get(), pos);
     }
@@ -731,6 +733,74 @@ void HookGunFire() {
     REX::INFO("gun fire gates logged ({} {} {} {} {} {})", g_gate[0] != nullptr, g_gate[1] != nullptr,
               g_gate[2] != nullptr, g_gate[3] != nullptr, g_gate[4] != nullptr, g_gate[5] != nullptr);
 }
+// v19 (2026-12-18): does the AI ever ask the dragon to draw its weapon? (agent S report8; FUN_141c88210 decompiled and
+// checked by Claude.) The combat Action tree's equip node update (vtable slots 0x144cdddb8 / 0x144cdde70 -> thunk
+// 0x141c40480 -> FUN_141c88210) calls actor vfunc +0x9b0(actor, 1) (supported: draw weapon) and goes on only once the
+// weapon state (actor +0xfc & 7) is above 2 and FUN_14195ce80 (call at 0x141c88303) passes. Runs 27 / 28 logged +0xfc =
+// 0x2080 every second: state 0, never even "want to draw". Counted: equip node runs, draw requests for the dragon (with
+// +0xfc before / after) and the second check's results.
+std::atomic<std::uint32_t> g_equipRuns{}, g_drawCalls{}, g_drawnCheck{}, g_drawnPass{};
+std::atomic<std::uintptr_t> g_dragonActor{};
+using EquipNode_t = void(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+EquipNode_t* g_equipNode[2]{};
+template <int I>
+void EquipNode(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const auto n = ++g_equipRuns;
+    if (n == 1 || n % 50 == 0)
+        REX::INFO("equip node runs {} (slot {}) | dragon draw requests {} | drawn check {}/{}", n, I, g_drawCalls.load(),
+                  g_drawnPass.load(), g_drawnCheck.load());
+    g_equipNode[I](a, b, c, d);
+}
+using DrawVf_t = std::uintptr_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+DrawVf_t* g_draw{};
+std::uintptr_t DrawVf(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const bool dragon = a && a == g_dragonActor.load();
+    const auto before = dragon ? Read<std::uint32_t>(a + 0xfc) : 0;
+    const auto r = g_draw(a, b, c, d);
+    if (dragon) {
+        const auto n = ++g_drawCalls;
+        if (n <= 5 || n % 20 == 0)
+            REX::INFO("dragon draw request #{} (arg {}): fc {:X} -> {:X} (state {} -> {}), returned {:X}", n, b & 0xff,
+                      before, Read<std::uint32_t>(a + 0xfc), before & 7, Read<std::uint32_t>(a + 0xfc) & 7, r & 0xff);
+    }
+    return r;
+}
+using DrawnCheck_t = std::uint8_t(std::uintptr_t);
+DrawnCheck_t* g_drawnCheckFn{};
+std::uint8_t DrawnCheck(std::uintptr_t a) {
+    const auto r = g_drawnCheckFn(a);
+    ++g_drawnCheck;
+    if (r & 1) ++g_drawnPass;
+    return r;
+}
+void HookDrawVf(std::uintptr_t a) {  // once, from the per-second line: the dragon's own vtable slot
+    static bool done = false;
+    g_dragonActor = a;
+    if (done) return;
+    done = true;
+    const auto slot = Read<std::uintptr_t>(a) + 0x9b0;
+    g_draw = reinterpret_cast<DrawVf_t*>(Read<std::uintptr_t>(slot));
+    const auto fn = reinterpret_cast<std::uintptr_t>(&DrawVf);
+    REL::WriteSafe(slot, &fn, sizeof(fn));
+    REX::INFO("dragon draw requests logged (vtable {:X}, was {:X})", Read<std::uintptr_t>(a),
+              reinterpret_cast<std::uintptr_t>(g_draw));
+}
+void HookEquip() {
+    const std::uintptr_t slots[2] = { 0x144cdddb8, 0x144cdde70 };
+    const auto thunk = REL::Offset(0x141c40480 - kImageBase).address();
+    for (int i = 0; i < 2; ++i) {
+        if (Read<std::uintptr_t>(REL::Offset(slots[i] - kImageBase).address()) != thunk) {
+            REX::ERROR("equip node slot {:X} is not the expected thunk; not logged", slots[i]);
+            continue;
+        }
+        REL::Relocation<std::uintptr_t> at{ REL::Offset(slots[i] - kImageBase) };
+        if (i == 0) g_equipNode[0] = reinterpret_cast<EquipNode_t*>(at.write_vfunc(0, EquipNode<0>));
+        else g_equipNode[1] = reinterpret_cast<EquipNode_t*>(at.write_vfunc(0, EquipNode<1>));
+    }
+    g_drawnCheckFn = WrapCall<DrawnCheck_t>(0x141c88303, 0x14195ce80, DrawnCheck, "drawn check");
+    REX::INFO("equip node logged ({} {}, drawn check {})", g_equipNode[0] != nullptr, g_equipNode[1] != nullptr,
+              g_drawnCheckFn != nullptr);
+}
 // five arguments: the fifth is a 16-byte value passed by address on the stack (v14 passed four and closed the game
 // during loading, 2026-12-18: the first idle looked up read a garbage fifth argument)
 using ClipData_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
@@ -758,6 +828,7 @@ void HookHover3() {
     g_findFile = WrapCall<Find_t>(0x1422b6408, 0x140320ef0, FindFile, "clip data step 3 file");
     g_findFileData = WrapCall<Find_t>(0x1422b64b5, 0x140320ef0, FindFileData, "clip data step 4 file data");
     HookGunFire();
+    HookEquip();
     REX::INFO("clip data steps logged ({}, {}, {}, {})", g_findSet != nullptr, g_findName != nullptr,
               g_findFile != nullptr, g_findFileData != nullptr);
     REX::INFO("hover clip lookup logged (list {}, pick {}, to clip {}, event {}, clip data {})", g_clipList != nullptr,
