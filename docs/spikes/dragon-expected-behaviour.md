@@ -724,3 +724,22 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   (with the hovering count), every point search (worldspace, centre, clearance, arguments, number of candidates) and
   every candidate check (point, accepted / refused). No "hover: start" lines = the tree never picks hover; a start
   with no search = worldspace / count; 0 candidates = the height data or the frame; all refused = line of sight.
+- **Auto test run 16 (2026-12-18 09:13, S2SFlightDiag v12; owner: "Install and run it").** Verified (log): **the AI
+  picks hover** - 5 hover starts in 2.5 minutes of combat (09:16:17, :31, :48, 09:17:01, 09:17:48), each with the
+  hovering count 0 before, a point search finding 12-14 candidates and all 8 tried candidates accepted (line of
+  sight fine); the start leaves the count at 1, so the hover node runs, and ends 12-17 s later. So the weighted
+  attack choice does reach hover (owner's question "you're sure the AI SHOULD be picking hover?": yes, now seen),
+  and the start, the height data and line of sight are not the blockers. Fly state stayed 2 and no HoverStart event
+  reached the graph: the hover never got from "go to the point" to "hover here".
+  - **Where the points are:** the search ring is -4 / +4 m around the player (args -4.00 4.00: the combat
+    inventory's range min / max, both 0, -/+ the 4 m buffer), so every hover point is within ~4 m horizontally of the
+    player, 10-24 m up (z 127-140, player 116.6). Clearance 0.00: the search was given R = 0 (scale x actor +0x3dc),
+    not the race's flight radius - unresolved which field that is.
+  - **What the dragon did during hover #1 (09:16:17-:31):** it came over the player (horizontal ~6 m) but stayed at
+    exactly 42.05 m above him (z 158.7) for 8 s, then flew off. It never descended the 18-30 m to the points. The flat
+    height seen since run 12 is what stops the hover (supported hypothesis): the hover's approach path does not move
+    the dragon vertically.
+  - Next (offline): the hover update FUN_141d319d0 - its arrival test (distance / height to the point) and its give-up
+    timer; and why the flight movement keeps the height on this path (dives do change it).
+  - Skyrim note: with its breath (range 2000 units = 28.6 m) the combat inventory's range would put Skyrim's hover
+    ring about 25-33 m out instead of over the player's head.
