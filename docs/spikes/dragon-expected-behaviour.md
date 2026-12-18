@@ -1029,3 +1029,7 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   map+0x18): 1 set by number (FUN_1403499f0 at 0x1422b622c), 2 clip name in the set (FUN_140320770 at 0x1422b63c0),
   3 the clip's animation file (FUN_140320ef0 at 0x1422b6408), 4 that file's data (FUN_140320ef0 at 0x1422b64b5);
   only inside our hover build. Staged in `C:\Modding\work\s2s\S2S FlightDiag v17`.
+- **Run 25 (13:14, v17; my error):** the game stopped while loading the save - SFSE logged "Failed to handle
+  allocation request! Allocate Size: 14 Free Size: 2": 13 wrapped calls no longer fit the 128-byte hook space. No
+  dragon. v16 put back at once (v17 in stale\2026-12-18_flightdiag_v17_nospace). **v17b** reserves 1024 bytes,
+  nothing else changed; staged in `C:\Modding\work\s2s\S2S FlightDiag v17b`.

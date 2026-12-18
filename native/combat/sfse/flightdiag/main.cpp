@@ -761,7 +761,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 }  // namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
-    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 128 });
+    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
     REX::INFO("S2SFlightDiag loading (read-only flying-creature diagnostic)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
