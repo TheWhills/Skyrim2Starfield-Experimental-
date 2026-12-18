@@ -77,7 +77,7 @@ try {
     if ($mo -and -not $Keep -and (Get-Process -Id $mo.Id -ErrorAction SilentlyContinue)) { Stop-Process -Id $mo.Id; Note 'closed the MO2 it started' }
 
     if (Test-Path $log) { Copy-Item $log $out }
-    Get-ChildItem $skse -Filter 'crash-*.log' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-30) } |
+    Get-ChildItem $skse -Filter 'crash-*.log' -ErrorAction SilentlyContinue | Where-Object { $sk -and $_.LastWriteTime -gt $sk.StartTime } |
         Copy-Item -Destination $out
     $sum = [System.Collections.Generic.List[string]]::new()
     $sum.Add("Skyrim dragon trace $Tag, spawn $Spawn after '$Go', profile '$Profile', watch $Secs s"); $sum.Add('')

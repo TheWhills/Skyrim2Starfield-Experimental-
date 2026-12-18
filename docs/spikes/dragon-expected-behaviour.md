@@ -807,3 +807,10 @@ style, graph, scripts) plus general knowledge, never from a measured Skyrim run 
   not installed) uses no console commands: the `go` command becomes the game's own sStartingConsoleCommand (set in
   memory at kInputLoaded; no ini file changed), and after that loading screen the plugin sets the player's health to
   100000 and places the dragon natively (PlaceObjectAtMe + SetPosition, 1750 units ahead).
+- **Skyrim run 3 (10:18, v3): still no dragon.** The plugin found sStartingConsoleCommand and set it in memory at
+  kInputLoaded (10:18:42, the main menu opened at 10:18:46), but the game never ran it and sat at the main menu for
+  5 minutes. So the game takes the starting command before SKSE's kInputLoaded, or copies it (unresolved). Next: the
+  documented way, `sStartingConsoleCommand=cow Tamriel 4 -2` under [General] in the test profile's own
+  skyrimcustom.ini (the profile has LocalSettings=true and an empty skyrimcustom.ini), which needs the owner's OK.
+  (The runner copied run 2's crash log into this run's folder; it now only takes crash logs newer than the game it
+  started.)
