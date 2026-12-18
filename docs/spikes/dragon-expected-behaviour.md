@@ -556,7 +556,7 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - So, at least here, the graph was being updated while the flap clip sent nothing. That weakens the "skipped
     update" explanation of the freeze, but it needs an unspoiled run to settle.
   - **Fall guard:** auto_test.ps1 now runs `tcl` before the other post-load commands, so the player can't fall
-    (-NoFallGuard to skip it).
+    (-NoFallGuard to skip it; later made opt-in as -FallGuard, see the correction after run 11).
 - **Auto test run 8 (2026-12-17 17:58, fall guard on, S2SFlightDiag v9, 294 s, not spoiled, no crash): frozen the
   whole run, and the diagnostic shows how (verified).**
   - The dragon never left its spawn point (2565.06, -806.19, 116.65) and never went into combat. The probe's and the
@@ -636,3 +636,15 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - **creatures_auto32:** 2 graph files change (cruise, ground locomotion); all 8 curved multi-input blends in the
     dragon's 39 graphs are on one grid starting at 0 and ending at 1. Not tested in game.
   - **Unresolved:** TurnDeltaSmoothed's units (shipped direction blends use radians, ours ±45).
+- **Auto test run 11 (2026-12-17 23:17, auto32 installed: the 2 grid-fixed graphs + the Flap-start program; backups
+  in stale/2026-12-17_before_auto32; 306 s, not spoiled, no crash): the graph freeze is gone (verified).**
+  - The graph gave motion every frame for the whole 3 minutes (deltas 107–121 a second, never 0) and clip markers
+    through about 40 Flap / Glide switches, including many re-entries; in runs 9 and 10 the markers stopped for good at
+    the first re-entry. The dragon went into combat with the player after about 10 s and kept turning toward it.
+  - **But it never left its spawn point**, and the controller's flight (Floating) step never ran.
+- **Correction (verified across all 10 auto test runs): the 'tcl' fall guard stops the dragon moving.** In the four
+  runs with tcl (runs 8–11) the dragon had one position the whole run and the Floating step ran 0 times; in every
+  run without it the dragon moved (26–424 positions, up to 205 m) and run 7's diagnostic showed the Floating step
+  running 57–162 a second. So "never left its spawn point" in runs 8, 9 and 10 came from the test setup, not the
+  graph; the graph part of those runs (motion deltas and markers stopping at re-entry) stands, and auto32 fixes it.
+  auto_test.ps1: the fall guard is now opt-in (-FallGuard); a fall shows as SPOILED and the run is repeated.

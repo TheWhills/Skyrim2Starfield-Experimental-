@@ -22,8 +22,10 @@ param(
     [int]$Secs = 180,                       # how long to watch after the spawn
     [int]$LoadTimeout = 300,                # from launch to the spawn
     [switch]$Keep,                          # leave the game running at the end
-    [switch]$NoFallGuard                    # skip 'tcl' after the load (2 of 6 runs: the player fell through the
-                                            # ground 0.5 s after the load; tcl holds the player in place)
+    [switch]$FallGuard                      # run 'tcl' after the load (the player fell through the ground in 2 of 6
+                                            # runs). Off by default: with tcl on, the spawned dragon's controller
+                                            # never ran its flight step and it never moved (all 4 tcl runs, every
+                                            # run without it moved; 2026-12-17)
 )
 $ErrorActionPreference = 'Stop'
 $mods = Join-Path $env:LOCALAPPDATA 'ModOrganizer\Starfield\mods'
@@ -48,7 +50,7 @@ New-Item -ItemType Directory -Force $out, $ccrDir | Out-Null
     EventType  = "OnMenuOpenCloseEvent"
     asMenuName = "LoadingMenu"
     abOpening  = false
-    Commands   = [$(if ($NoFallGuard) { '' } else { "'tcl', " })'player.setav health 100000', 'player.placeatme $Spawn 1 25 0']
+    Commands   = [$(if ($FallGuard) { "'tcl', " } else { '' })'player.setav health 100000', 'player.placeatme $Spawn 1 25 0']
 "@ | Set-Content -Encoding ascii $toml
 
 $events = [System.Collections.Generic.List[string]]::new()
