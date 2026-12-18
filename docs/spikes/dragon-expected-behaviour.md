@@ -1045,3 +1045,10 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   refuses the other 26 (entries with more data, not decoded) instead of guessing. **auto38:** the root graph's file
   copied under its own name with our 6 clip names added (name = animation name, speed 1.0). Diff vs installed: only
   that new file. It overrides Starfield's empty root list for every Creature_Root creature (adds names, removes none).
+- **Run 27 (13:47, auto38 ClipGeneratorData installed; no crash, not spoiled): FIRST HOVER IN STARFIELD.** The
+  clip lookup passed all four steps (set, name, file, file data) on 4 of 4 calls; the hover path was built (2), the
+  path completed and the game sent HoverStart (accepted). The dragon slowed from 10 m/s to a stop, its graph went
+  ST_Hover_Enter_Default -> ST_Hover_Idle_Default (9 s, FlightHovering events), the game sent HoverStop, the graph
+  went ST_Hover_Exit_Default and back into Skyrim's flap / glide / feather cruise - no freeze. Differences from
+  Skyrim (run 9): it hovered directly over the player at 42 m up (Skyrim: 22-30 m away, 8-21 m up - our hover spot
+  follows the missing ranged attack); one hover in 3 minutes (Skyrim: about every 50 s); no breath yet.
