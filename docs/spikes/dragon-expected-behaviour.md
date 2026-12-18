@@ -1005,3 +1005,7 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   the clip. So the set id searched is a third value, or that set is never loaded (report4: sets are preloaded for the
   ids in races' subgraph data; our race has no Creature_Root subgraph record). **v16** logs the u64 set id the lookup
   searches (first 8 bytes of the IDLE-list entry); staged in `C:\Modding\work\s2s\S2S FlightDiag v16`.
+- **Run 22 (12:30, diagnostic v16; no crash):** the clip data lookup searches set id **3838532341
+  (0x00000000E4CB5AF5)** on every call - neither shipped candidate. High dword 0 (no folders); the low dword is no
+  CRC (init 0 or zlib) of the graph paths in any form tried, the dragon folder, the skeleton path or the race EDID,
+  and Starfield ships no table of that number. How the root entry's key is made is being traced (task 5).
