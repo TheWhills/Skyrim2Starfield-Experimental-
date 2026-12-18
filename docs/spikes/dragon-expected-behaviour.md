@@ -599,3 +599,17 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - **Test staged (not installed), C:\Modding\work\s2s\test_glide_default:** the same cruise graph with Glide as the
     start state (only the default-state marker moves) and the plugin program starting in Glide. If Flap then plays
     when first entered and Glide dies when re-entered, it's re-entry; if Flap dies anyway, it's Flap.
+- **Auto test run 10 (2026-12-17 22:09, the staged Glide-start test: cruise graph default moved to Glide, program
+  start Glide; backups in stale/2026-12-17_before_glide_start; 298 s, not spoiled, no crash): it's re-entry, not Flap
+  (supported hypothesis, now strong).**
+  - Second 1: the plugin sent Flap, the graph went Glide → Flap, **Flap's first entry by a transition played**
+    (FlapThrustBegin / FlapThrustEnd / AllowFlapExit markers, motion deltas 94 then 76).
+  - Second 2: Glide (re-entered) then Flap (re-entered) were accepted (S2SSt182, S2SSt180 heard). From 22:11:37 on:
+    graph steps 120 a second, **motion deltas 0**, no clip markers for the rest of the run; the dragon never left its
+    spawn point.
+  - Together with runs 6, 8 and 9: a state entered for the first time plays; a state entered again after being
+    active plays nothing and stops all motion. The shipped graphs re-enter states all the time, so something in how
+    our writer writes states (or their clips) differs. Unresolved: what.
+  - **Also found (supported hypothesis):** in the shipped graphs a state's link from itself means "from any state"
+    (colorintensitychange.agx: Unpowered / Powered; creature_flying.agx: DeathStart / DeathMovingStart each go into
+    their state from itself). Useful for Skyrim's wildcard transitions later.
