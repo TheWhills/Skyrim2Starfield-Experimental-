@@ -1,4 +1,4 @@
--- S2SDragonTrace: a Skyrim SE (SKSE) logger for vanilla dragons, the yardstick for the converted dragon in Starfield
+﻿-- S2SDragonTrace: a Skyrim SE (SKSE) logger for vanilla dragons, the yardstick for the converted dragon in Starfield
 -- (docs/spikes/dragon-expected-behaviour.md; owner, 2026-12-18: "maybe we need to go in and trace a skyrims dragon
 -- behavior in game so you can compare"). Logs, once a second, every flying-race actor near the player (fly state,
 -- height over / distance from the player in metres, speed, combat, health) and every animation event its graph sends
@@ -23,3 +23,4 @@ target("S2SDragonTrace")
     })
     add_packages("commonlibsse-ng")
     add_files("src/*.cpp")
+    add_syslinks("shell32", "ole32")

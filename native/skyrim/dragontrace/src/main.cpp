@@ -8,12 +8,14 @@
 // * Every animation event the graph sends (BSAnimationGraphEvent: Flight*, attack hit frames, shout ...) and every
 //   event sent to the graph (IAnimationGraphManagerHolder::NotifyAnimationGraph: the AI's idles and actions -
 //   HoverStart, FlyStop*, attackStart*, shoutStart ...). A run of the same event is folded into one line with a count.
-// * Automatic test (scripts/game/auto_test_skyrim.ps1): if S2SDragonTrace_auto.ini exists next to the log, then at
-//   the main menu it runs its `go` console command (e.g. `cow Tamriel 4 -2`), and `delay` seconds after that loading
-//   screen closes it runs `tgm` and `player.placeatme <spawn> 1 <distance> 0`. Without the file it only logs.
+// * Automatic test (scripts/game/auto_test_skyrim.ps1): if S2SDragonTrace_auto.ini exists next to the log, its `go`
+//   console command (e.g. `cow Tamriel 4 -2`) becomes the game's starting console command (in memory), and `delay`
+//   seconds after that loading screen closes the player's health goes to 100000 and the `spawn` NPC is placed
+//   `distance` units in front of the player. Without the file it only logs.
 #include <RE/Skyrim.h>
 #include <SKSE/SKSE.h>
 #include <spdlog/sinks/basic_file_sink.h>
+#include <ShlObj.h>
 
 #include <atomic>
 #include <chrono>
@@ -40,8 +42,21 @@ void Log(const std::string& a_line) {
     if (g_log) g_log->info("{}", a_line);
 }
 
+// Documents\My Games\Skyrim Special Edition\SKSE. Not SKSE::log::log_directory(): CommonLibSSE-NG 3.7.0 builds the
+// folder name from an INI setting and on 1.6.1170 gets "My Games\Skyrim.INI" (run 2026-12-18 10:08: the log went
+// there and the auto-test ini next to the right folder was never read).
+std::optional<std::filesystem::path> LogDir() {
+    wchar_t* docs = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_Documents, KF_FLAG_DEFAULT, nullptr, &docs)) || !docs) return std::nullopt;
+    std::filesystem::path dir = std::filesystem::path(docs) / "My Games" / "Skyrim Special Edition" / "SKSE";
+    CoTaskMemFree(docs);
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    return dir;
+}
+
 void SetupLog() {
-    auto dir = SKSE::log::log_directory();
+    auto dir = LogDir();
     if (!dir) return;
     auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>((*dir / "S2SDragonTrace.log").string(), true);
     g_log = std::make_shared<spdlog::logger>("S2SDragonTrace", sink);
@@ -62,11 +77,10 @@ struct Auto {
     int delay = 5;
     int distance = 1750;               // units (25 m)
 } g_auto;
-std::atomic<bool> g_went{ false };
 std::atomic<bool> g_spawned{ false };
 
 void ReadAuto() {
-    auto dir = SKSE::log::log_directory();
+    auto dir = LogDir();
     if (!dir) return;
     std::ifstream in(*dir / "S2SDragonTrace_auto.ini");
     if (!in) return;
@@ -85,17 +99,22 @@ void ReadAuto() {
                     g_auto.distance, g_auto.delay));
 }
 
-void RunConsole(const std::string& a_cmd) {
-    auto* factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
-    auto* script = factory ? factory->Create() : nullptr;
-    if (!script) {
-        Log("console: no script factory, cannot run '" + a_cmd + "'");
+// Getting to the test spot: Skyrim's own sStartingConsoleCommand (what `sStartingConsoleCommand=coc ...` in
+// Skyrim.ini does), set in memory once the INI is read - no ini file is changed. Not RE::Script::CompileAndRun:
+// with CommonLibSSE-NG 3.7.0 on 1.6.1170 it crashes inside the game's compiler (run 2026-12-18 10:14, Crash Logger:
+// SkyrimSE.exe 69036+0x53 `call [rdi+0x10]` from CompileAndRun).
+void SetStartingCommand() {
+    if (!g_auto.on) return;
+    auto* ini = RE::INISettingCollection::GetSingleton();
+    auto* setting = ini ? ini->GetSetting("sStartingConsoleCommand:General") : nullptr;
+    if (!setting) {
+        Log("auto test: no sStartingConsoleCommand setting, cannot go to the test spot");
         return;
     }
-    script->SetCommand(a_cmd);
-    script->CompileAndRun(nullptr);
-    delete script;
-    Log("console: " + a_cmd);
+    static std::string cmd;   // lives for the whole session; the game only reads it
+    cmd = g_auto.go;
+    setting->data.s = cmd.data();
+    Log("auto test: starting console command set (in memory) to '" + cmd + "'");
 }
 
 void Later(int a_seconds, std::function<void()> a_fn) {
@@ -103,6 +122,30 @@ void Later(int a_seconds, std::function<void()> a_fn) {
         std::this_thread::sleep_for(std::chrono::seconds(a_seconds));
         if (auto* t = SKSE::GetTaskInterface()) t->AddTask(fn);
     }).detach();
+}
+
+// tgm / placeatme without the console: raise the player's health and place the dragon `distance` units in front
+void SpawnDragon() {
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    std::uint32_t id = 0;
+    try { id = static_cast<std::uint32_t>(std::stoul(g_auto.spawn, nullptr, 16)); } catch (...) {}
+    auto* npc = RE::TESForm::LookupByID<RE::TESNPC>(id);
+    if (!player || !npc) {
+        Log(fmt::format("auto test: cannot spawn {} (player {}, base {})", g_auto.spawn, player != nullptr, npc != nullptr));
+        return;
+    }
+    player->AsActorValueOwner()->SetBaseActorValue(RE::ActorValue::kHealth, 100000.0f);
+    const auto pp = player->GetPosition();
+    const float yaw = player->GetAngleZ();
+    auto ref = player->PlaceObjectAtMe(npc, false);
+    if (!ref) {
+        Log("auto test: PlaceObjectAtMe returned nothing");
+        return;
+    }
+    ref->SetPosition(pp.x + std::sin(yaw) * g_auto.distance, pp.y + std::cos(yaw) * g_auto.distance, pp.z);
+    g_spawnAt = Now();
+    Log(fmt::format("auto test: player health 100000, spawned {:08X} (base {:08X}) {} units ahead; player at {:.1f} {:.1f} {:.1f} m",
+                    ref->GetFormID(), id, g_auto.distance, pp.x / kUnitsPerMetre, pp.y / kUnitsPerMetre, pp.z / kUnitsPerMetre));
 }
 
 struct MenuSink final : RE::BSTEventSink<RE::MenuOpenCloseEvent> {
@@ -113,14 +156,11 @@ struct MenuSink final : RE::BSTEventSink<RE::MenuOpenCloseEvent> {
         if (name == RE::MainMenu::MENU_NAME || name == RE::LoadingMenu::MENU_NAME)
             Log(fmt::format("menu: '{}' {}", name, a_event->opening ? "opened" : "closed"));
         if (!g_auto.on) return RE::BSEventNotifyControl::kContinue;
-        if (name == RE::MainMenu::MENU_NAME && a_event->opening && !g_went.exchange(true))
-            Later(3, [] { RunConsole(g_auto.go); });
-        else if (name == RE::LoadingMenu::MENU_NAME && !a_event->opening && g_went && !g_spawned.exchange(true))
-            Later(g_auto.delay, [] {
-                RunConsole("tgm");
-                RunConsole(fmt::format("player.placeatme {} 1 {} 0", g_auto.spawn, g_auto.distance));
-                g_spawnAt = Now();
-            });
+        // the first loading screen that closes with the player in a cell is the starting command's
+        if (name == RE::LoadingMenu::MENU_NAME && !a_event->opening && !g_spawned) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (player && player->GetParentCell() && !g_spawned.exchange(true)) Later(g_auto.delay, SpawnDragon);
+        }
         return RE::BSEventNotifyControl::kContinue;
     }
 } g_menuSink;
@@ -233,7 +273,9 @@ void StartTicker() {
 }
 
 void OnMessage(SKSE::MessagingInterface::Message* a_msg) {
-    if (!a_msg || a_msg->type != SKSE::MessagingInterface::kDataLoaded) return;
+    if (!a_msg) return;
+    if (a_msg->type == SKSE::MessagingInterface::kInputLoaded) SetStartingCommand();   // the INI is read by now
+    if (a_msg->type != SKSE::MessagingInterface::kDataLoaded) return;
     if (auto* ui = RE::UI::GetSingleton()) ui->AddEventSink<RE::MenuOpenCloseEvent>(&g_menuSink);
     HookNotify();
     StartTicker();

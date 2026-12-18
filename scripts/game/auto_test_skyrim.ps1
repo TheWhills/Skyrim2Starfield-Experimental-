@@ -34,7 +34,13 @@ $ini = Join-Path $skse 'S2SDragonTrace_auto.ini'
 $out = Join-Path 'C:\Modding\work\s2s\tests' ((Get-Date -Format 'yyyy-MM-dd_HHmm') + "_skyrim_$Tag")
 
 if (Get-Process SkyrimSE -ErrorAction SilentlyContinue) { throw 'Skyrim is running: close it first' }
-if (Get-Process ModOrganizer -ErrorAction SilentlyContinue) { throw 'Mod Organizer is open: close it first (a running MO2 would take the shortcut for its own instance)' }
+# an open MO2 takes the shortcut itself: fine if it is the Skyrim instance with the test profile selected
+$open = Get-Process ModOrganizer -ErrorAction SilentlyContinue
+if ($open) {
+    $sel = Select-String -Path (Join-Path $env:LOCALAPPDATA 'ModOrganizer\Skyrim Special Edition\ModOrganizer.ini') -Pattern 'selected_profile=@ByteArray\((.*)\)'
+    if (-not ($open | Where-Object { $_.MainWindowTitle -like 'Skyrim Special Edition*Mod Organizer*' }) -or $sel.Matches[0].Groups[1].Value -ne $Profile) {
+        throw "Mod Organizer is open but not on Skyrim with profile '$Profile': close it or switch it first" }
+}
 New-Item -ItemType Directory -Force $out | Out-Null
 @"
 ; S2S dragon trace auto test ($Tag): written by scripts/game/auto_test_skyrim.ps1, renamed to .off when the test ends

@@ -797,3 +797,13 @@ style, graph, scripts) plus general knowledge, never from a measured Skyrim run 
   Library, Crash Logger and S2S Dragon Trace (installed in MO2 from C:\Modding\work\s2s\S2S Dragon Trace.zip).
 - Unproven until it runs: that CommonLibSSE-NG 3.7.0's member offsets (actor runtime data, fly state) hold on
   1.6.1170, and that `cow` works from the main menu.
+- **Skyrim runs 1-2 (2026-12-18 10:08 / 10:14), no dragon yet.** The profile "S2S Dragon Trace" (owner) has only the
+  S2S Dragon Trace mod on; Address Library's 1.6.1170 file and Crash Logger were copied into that mod, so it needs
+  nothing else. Run 1: the plugin loaded, but CommonLibSSE-NG 3.7.0's `log_directory()` gives `My Games\Skyrim.INI`
+  on 1.6.1170 (a folder dozens of the owner's other plugins also log into), so the auto-test ini was never found and
+  the game sat at the main menu. Fixed: the plugin builds the path from the Documents folder. Run 2: crashed at the
+  main menu running `cow` - Crash Logger: SkyrimSE.exe 69036+0x53 `call [rdi+0x10]`, called from NG's
+  `RE::Script::CompileAndRun` (verified from the call stack). v3 (staged in C:\Modding\work\s2s\S2S Dragon Trace v3,
+  not installed) uses no console commands: the `go` command becomes the game's own sStartingConsoleCommand (set in
+  memory at kInputLoaded; no ini file changed), and after that loading screen the plugin sets the player's health to
+  100000 and places the dragon natively (PlaceObjectAtMe + SetPosition, 1750 units ahead).
