@@ -55,6 +55,14 @@ def set_id(graph: str, folders: Sequence[str]) -> int:
     return path_hash("|".join(norm(f) for f in folders)) << 32 | path_hash(norm(graph))
 
 
+def root_set_id(graph: str, folder: str = "") -> int:
+    """The number of a race's root-graph table: CRC of graph + "\\" + folder, no folder part in the high half
+    (FUN_1422adad0; an empty folder gives CRC(graph), Starfield's 2256628916 = Creature_Root.agx). Verified in game
+    2026-12-18: the dragon's hover clip lookup searched 3838532341 = root_set_id(Creature_Root.agx,
+    Actors\\S2S\\Dragon\\Animations)."""
+    return path_hash(norm(graph + "\\" + folder if folder else graph))
+
+
 def table_key(family: str, sid: int) -> str:
     """The archive key / relative path of a set's table."""
     return f"{TABLE_DIR}{family}/{sid}.txt"

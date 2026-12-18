@@ -16,16 +16,16 @@ ROOT_G = "AnimTextData\\Tables\\Graphs\\Creature_Root.agx"
 
 class RootFlightTables(unittest.TestCase):
     """The flight path builders look a hover idle up under the race's root graph only (run 20, 2026-12-18): the
-    root graph gets the event records, and its clip table (set id H(root), no folders) the clips they name."""
+    root graph gets the event records, and its clip table (root_set_id: graph + folder) the clips they name."""
 
     def test_root_graph_gets_records_and_clips(self):
         p = SimpleNamespace(name="dragon", plugin_folder="Actors\\S2S\\Dragon")
         fi = {"graph": FLY, "root_graph": ROOT_G, "clips": {"HoverStart": "CLIP_Hover_Enter"}}
         reps = {"dragon": {"flight_idles": fi}}
-        shipped_root = AT.offsets_bytes(AT.Offsets(ROOT_G, [], []))
-        root_sid = AT.path_hash(AT.norm(ROOT_G))
-        self.assertEqual(root_sid, 2256628916)          # Starfield's own Creature_Root set (no folders)
-        index = {AT.table_key(AT.OFFSETS, root_sid): shipped_root}
+        self.assertEqual(AT.root_set_id(ROOT_G), 2256628916)    # Starfield's own Creature_Root set (no folder)
+        root_sid = AT.root_set_id(ROOT_G, "Actors\\S2S\\Dragon\\Animations")
+        self.assertEqual(root_sid, 3838532341)                   # what the dragon's lookup searched in game
+        index = {}
         with tempfile.TemporaryDirectory() as out:
             own = AT.Offsets(FLY, [("CLIP_Hover_Enter", "Hover\\Enter"), ("CLIP_Other", "Other")],
                              [AT.ClipData("Hover\\Enter", 2.0, 0), AT.ClipData("Other", 1.0, 0)])

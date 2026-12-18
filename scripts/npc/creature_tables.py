@@ -340,24 +340,19 @@ def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
 
 
 def write_root_offsets(root: str, users, reps: dict, read, index, out: str) -> None:
-    """The clips our root-graph idles' events name, in the root graph's AnimationOffsets: the clip data lookup
-    (FUN_1422b61e0) is keyed by the idle's graph entry's set id, and for the root entry that is H(root graph) with no
-    folders (the vanilla set 2256628916 = Creature_Root.agx, no clips; verified: the number is the hash of the
-    lower-case path) - written there, and under H(root) with the creature's folders in case the entry carries them
-    (agent trace report4: unresolved which). Tags and clip data are copied from the creature's own set of its flying
-    graph (written by this run); the shipped table's are kept."""
-    for sid in [AT.path_hash(AT.norm(root))] + [AT.set_id(root, [p.plugin_folder + "\\Animations"]) for p, _fi in users]:
-        key = AT.table_key(AT.OFFSETS, sid)
-        if os.path.isfile(os.path.join(out, *key.split("/"))) and sid != AT.path_hash(AT.norm(root)):
-            continue
+    """The clips our root-graph idles' events name, in the race's root-graph AnimationOffsets: the clip data lookup
+    (FUN_1422b61e0) is keyed by AT.root_set_id(root graph, the race's animation folder) (run 22: the dragon searched
+    3838532341; loaded on demand, FUN_1406c51b0). One table per creature; tags and clip data are copied from its own
+    set of its flying graph (written by this run)."""
+    for p, fi in users:
+        folder = p.plugin_folder + "\\Animations"
+        key = AT.table_key(AT.OFFSETS, AT.root_set_id(root, folder))
         data = read(key) if key in index else None
         t = AT.parse_offsets(data) if data else AT.Offsets(root, [], [])
         tags, clips = list(t.tags), list(t.clips)
         have = {c.path.lower() for c in clips}
-        for p, fi in users:
-            own = os.path.join(out, *AT.table_key(AT.OFFSETS, AT.set_id(fi["graph"], [p.plugin_folder + "\\Animations"])).split("/"))
-            if not os.path.isfile(own):
-                continue
+        own = os.path.join(out, *AT.table_key(AT.OFFSETS, AT.set_id(fi["graph"], [folder])).split("/"))
+        if os.path.isfile(own):
             with open(own, "rb") as fh:
                 mine = AT.parse_offsets(fh.read())
             want = {c.lower() for c in fi["clips"].values()}
@@ -370,8 +365,7 @@ def write_root_offsets(root: str, users, reps: dict, read, index, out: str) -> N
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as fh:
             fh.write(AT.offsets_bytes(AT.Offsets(t.graph, tags, clips)))
-        for p, _fi in users:
-            reps[p.name].setdefault("root_offsets", []).append({"file": key, "clips": len(clips)})
+        reps[p.name].setdefault("root_offsets", []).append({"file": key, "clips": len(clips)})
 
 
 def main(argv=None):

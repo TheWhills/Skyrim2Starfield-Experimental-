@@ -1009,3 +1009,11 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   (0x00000000E4CB5AF5)** on every call - neither shipped candidate. High dword 0 (no folders); the low dword is no
   CRC (init 0 or zlib) of the graph paths in any form tried, the dragon folder, the skeleton path or the race EDID,
   and Starfield ships no table of that number. How the root entry's key is made is being traced (task 5).
+- **The root table's number (agent report5; verified by hash, code claims supported):** the root graph's clip table is
+  named CRC(lower(graph + "\" + the race's animation folder)), high half 0 (FUN_1422adad0; an empty folder gives
+  CRC(graph) = Starfield's 2256628916). CRC("animtextdata\tables\graphs\creature_root.agx\actors\s2s\dragon\animations")
+  = 3838532341, exactly what run 22 logged. It is loaded on demand for any key not yet loaded (FUN_1406c51b0).
+  Starfield ships no such table for FlyerA, MantaA, Terrormorph or Human under their own folders (checked), so no
+  vanilla creature gets root clips this way - fits that none hovers. **auto36:** animtables.root_set_id; the root clips
+  go to that one table per creature; the two guesses (2256628916, 14572916692914105524) are dropped, so Starfield's
+  shared Creature_Root table is no longer touched. Diff vs installed: only the new 3838532341.txt (6 clips).
