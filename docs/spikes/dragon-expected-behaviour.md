@@ -1060,3 +1060,13 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   the converted graph does not use; the dragon carries the flamethrower (WEAP 000297F6 / AMMO 000297F4), CSGD weights
   ranged-only (0 0 10 0 0 0, checked in auto38), and in run 27 the AI sent no fire event at all (3 min). Being traced
   (task 7): what the flight AI runs to attack from the air and what gates it.
+- **Why the AI never fires (agent report7, key points checked):** the flight tree (hover, orbit, dive bomb, flying
+  attack) only moves the dragon; shots come from the combat tree's separate Action branch (verified, FUN_1410eb3d0):
+  equipment selector -> Ranged -> Gun -> CombatBehaviorGunFire, which performs the fire action (default object 0x10 /
+  0x12, supported: ActionFireSingle / FireAuto). The trace's first suspect (no fire IDLE under the root graph) is
+  ruled out in data: Starfield.esm files ActionFireSingle -> Creature_FireSingleRoot -> Creature_FireSingleMouth1
+  (ENAM FireSingleStart_Mouth1, one condition, function 747) under Creature_Root.agx, and root-graph actions do reach
+  our dragon (IdleTaunt in run 27). GunFire's init (FUN_1410907a0, decompiled) stops silently at the first failing
+  gate: ready (drawn, refire delay), ammo, target / timing, aim, aim on target, perform the action. The hover ring is
+  the current combat item's range +-4 (supported: ~0 when the flamethrower is not the active item - fits hovering
+  straight overhead). **v18** counts each gate (reached / passed); staged in `C:\Modding\work\s2s\S2S FlightDiag v18`.

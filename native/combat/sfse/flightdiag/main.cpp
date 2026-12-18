@@ -693,6 +693,44 @@ std::uint8_t FindName(std::uintptr_t m, std::uintptr_t name, std::uintptr_t out)
     if (t_inClipData) REX::INFO("hover:       2 clip name '{}' in the set -> {}", Fs(name), r & 1 ? "found" : "NOT FOUND");
     return r;
 }
+// the ranged fire step's gates (CombatBehaviorGunFire init FUN_1410907a0, decompiled 2026-12-18, agent report7): each
+// returns a bool and the first false stops the shot silently. Counted per gate (reached / passed), a line every 20th
+// time the first gate runs, so the log shows which gate blocks the breath - or that the fire step never runs.
+constexpr int kGates = 6;
+const char* kGateName[kGates] = { "ready (drawn, refire)", "ammo", "target / timing", "aim", "aim on target",
+                                  "perform fire action" };
+std::atomic<std::uint32_t> g_gateIn[kGates]{}, g_gatePass[kGates]{};
+using Gate_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+Gate_t* g_gate[kGates]{};
+void GateLine() {
+    std::string s;
+    for (int i = 0; i < kGates; ++i)
+        s += std::format("{}{} {}/{}", i ? ", " : "", kGateName[i], g_gatePass[i].load(), g_gateIn[i].load());
+    REX::INFO("gun fire gates (passed/reached): {}", s);
+}
+template <int I>
+std::uint8_t Gate(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const auto r = g_gate[I](a, b, c, d);
+    const auto n = ++g_gateIn[I];
+    if (r & 1) ++g_gatePass[I];
+    if (I == 0 && (n == 1 || n % 20 == 0)) GateLine();
+    if (I > 0 && g_gateIn[I] == 1) GateLine();
+    return r;
+}
+void HookGunFire() {
+    const std::uintptr_t site[kGates] = { 0x1410908a5, 0x1410908b1, 0x1410908bd, 0x1410908cf, 0x1410908db,
+                                          0x1410908e7 };
+    const std::uintptr_t target[kGates] = { 0x14108edc0, 0x14108ef60, 0x14108f220, 0x141b67bc0, 0x14108f490,
+                                            0x14108eac0 };
+    g_gate[0] = WrapCall<Gate_t>(site[0], target[0], Gate<0>, kGateName[0]);
+    g_gate[1] = WrapCall<Gate_t>(site[1], target[1], Gate<1>, kGateName[1]);
+    g_gate[2] = WrapCall<Gate_t>(site[2], target[2], Gate<2>, kGateName[2]);
+    g_gate[3] = WrapCall<Gate_t>(site[3], target[3], Gate<3>, kGateName[3]);
+    g_gate[4] = WrapCall<Gate_t>(site[4], target[4], Gate<4>, kGateName[4]);
+    g_gate[5] = WrapCall<Gate_t>(site[5], target[5], Gate<5>, kGateName[5]);
+    REX::INFO("gun fire gates logged ({} {} {} {} {} {})", g_gate[0] != nullptr, g_gate[1] != nullptr,
+              g_gate[2] != nullptr, g_gate[3] != nullptr, g_gate[4] != nullptr, g_gate[5] != nullptr);
+}
 // five arguments: the fifth is a 16-byte value passed by address on the stack (v14 passed four and closed the game
 // during loading, 2026-12-18: the first idle looked up read a garbage fifth argument)
 using ClipData_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
@@ -719,6 +757,7 @@ void HookHover3() {
     g_findName = WrapCall<FindName_t>(0x1422b63c0, 0x140320770, FindName, "clip data step 2 name");
     g_findFile = WrapCall<Find_t>(0x1422b6408, 0x140320ef0, FindFile, "clip data step 3 file");
     g_findFileData = WrapCall<Find_t>(0x1422b64b5, 0x140320ef0, FindFileData, "clip data step 4 file data");
+    HookGunFire();
     REX::INFO("clip data steps logged ({}, {}, {}, {})", g_findSet != nullptr, g_findName != nullptr,
               g_findFile != nullptr, g_findFileData != nullptr);
     REX::INFO("hover clip lookup logged (list {}, pick {}, to clip {}, event {}, clip data {})", g_clipList != nullptr,
