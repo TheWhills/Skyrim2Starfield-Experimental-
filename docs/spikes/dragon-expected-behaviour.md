@@ -763,3 +763,12 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - **S2SFlightDiag v13 (built, staged C:\Modding\work\s2s\S2S FlightDiag v13, not installed):** adds the hover
     node's combat-path state changes, the hover path builder's result (built / NO PATH) and every HoverStart call
     with the fly state before and after.
+- **Auto test run 17 (2026-12-18 09:38, S2SFlightDiag v13; owner: "Install and run it").** Verified (log): 9 hover
+  starts; **the hover path builder FUN_140eac9a0 returned 0 ("NO PATH") every time**, the hover's combat path went
+  state 1 -> 6 (failed) within 8 ms, so the hover node failed at once and the attack selector picked another child
+  (the dive passes). HoverStart was never called; fly state 2 throughout. So the builder's missing clip is the
+  blocker (agent S's prime suspect, now verified). Correction: the 12–17 s between hover starts in run 16 are the
+  orbit / dive phases, not a 10 s hover timer (the hover node never got that far).
+  - The IDLEs' graph (DNAM Creature_Flying.agx) matches the race's SGNM, so it is the step from IDLE (event HoverStart
+    / HoverStartSafe) to a clip with root motion that finds nothing in our translated graph (unresolved how the game
+    resolves it: FUN_14062d840 / FUN_14062e860).
