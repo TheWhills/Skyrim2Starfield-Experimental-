@@ -1094,3 +1094,8 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   called; +0xfc stayed 0x2080. So the Action tree never starts an equip thread for the dragon: not a refused draw.
   Leading hypothesis (supported): the dragon's combat inventory has no equip slot that holds the flamethrower (threads
   = CombatInventory +0x98). Being traced (task 9): the actor -> combat inventory path, where the slot list comes from.
+- **Equip slots compared (verified, auto38 vs Starfield.esm):** S2S_DragonRace has FlyerA's five slots (CreatureBase /
+  Claw / Head / Mouth @ C_Spine3, CreatureTail @ C_Tail) plus CreatureRangedMouth1 @ NPC Head MagicNode [Hmag];
+  QuadrupedARace has CreatureRangedMouth1 / 2 @ C_Spine5 and CreatureRangedTail @ C_Tail1. So the ranged slot is
+  there; and since the equip node ran for no slot at all (not even the melee ones), the whole Action branch seems
+  not to start for the dragon (unresolved why; task 9).
