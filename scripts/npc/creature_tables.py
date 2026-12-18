@@ -366,6 +366,15 @@ def write_root_offsets(root: str, users, reps: dict, read, index, out: str) -> N
         with open(path, "wb") as fh:
             fh.write(AT.offsets_bytes(AT.Offsets(t.graph, tags, clips)))
         reps[p.name].setdefault("root_offsets", []).append({"file": key, "clips": len(clips)})
+        # its AnimationFileData under the same number: every one of Starfield's 1889 clip tables that holds clips
+        # has one (the 12 without are empty root tables); the clip data lookup ends at the clip's file there (run 23)
+        sid = AT.root_set_id(root, folder)
+        files = sorted({c.path + ".af" for c in clips}, key=str.lower)
+        fkey = AT.table_key(AT.FILE_DATA, sid)
+        fpath = os.path.join(out, *fkey.split("/"))
+        os.makedirs(os.path.dirname(fpath), exist_ok=True)
+        with open(fpath, "wb") as fh:
+            fh.write(animfiledata.Table(["3", "1"], str(sid), files, "\n").to_bytes())
 
 
 def main(argv=None):

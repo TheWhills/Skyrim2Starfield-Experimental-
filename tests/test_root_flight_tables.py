@@ -46,6 +46,10 @@ class RootFlightTables(unittest.TestCase):
             self.assertEqual(t.graph, ROOT_G)
             self.assertEqual(t.tags, [("CLIP_Hover_Enter", "Hover\\Enter")])     # only the named clip
             self.assertEqual([c.path for c in t.clips], ["Hover\\Enter"])
+            from fo4sf import animfiledata                       # and its file data under the same number
+            with open(os.path.join(out, *AT.table_key(AT.FILE_DATA, root_sid).split("/")), "rb") as fh:
+                fd = animfiledata.parse(fh.read())
+            self.assertEqual((fd.set_id, fd.paths), (str(root_sid), ["Hover\\Enter.af"]))
 
 
 if __name__ == "__main__":

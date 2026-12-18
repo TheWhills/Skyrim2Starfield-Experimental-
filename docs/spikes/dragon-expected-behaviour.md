@@ -1017,3 +1017,9 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   vanilla creature gets root clips this way - fits that none hovers. **auto36:** animtables.root_set_id; the root clips
   go to that one table per creature; the two guesses (2256628916, 14572916692914105524) are dropped, so Starfield's
   shared Creature_Root table is no longer touched. Diff vs installed: only the new 3838532341.txt (6 clips).
+- **Run 23 (12:45, auto36 table installed; no crash):** the lookup searched 3838532341 and the table now exists, but
+  it still returned 0 on all 8 attempts. FUN_1422b61e0 (decompiled): set by number -> clip name in the set -> the
+  clip's animation file -> that file's data (db+0x60). Starfield's data (checked): all 1889 clip tables that hold clips
+  have an AnimationFileData table of the same number; the 12 without are empty root tables. Ours had none.
+  **auto37:** the root table also gets its AnimationFileData (the 6 .af files, all present in the mod). Diff vs
+  installed: only that new file. Supported, not proven: the lookup may still fail at loading or the name step.
