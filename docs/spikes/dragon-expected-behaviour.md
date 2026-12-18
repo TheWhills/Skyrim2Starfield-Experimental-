@@ -962,3 +962,9 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   v13 cannot tell which. Next: log the lookup itself (FUN_14030bbb0's graph / event / result, the clips
   FUN_14062d840 / FUN_14062e860 collect) to see whether a clip is now found; if it is, the zero root motion of
   CLIP_Hover_Enter_Default (Skyrim's moves 51 m forward) is the likely reason no spot passes.
+- **Diagnostic v14 (built, staged in `C:\Modding\work\s2s\S2S FlightDiag v14`):** while the hover path builder runs,
+  logs each step of the clip lookup: the clip-list call (0x140eacc78 -> FUN_14062f4e0), the IDLE pick (0x14062ef18 ->
+  FUN_14062d840: the actor's graph names, how many IDLEs pass, each IDLE's form id, graph and GNAM), IDLE -> clip
+  (0x14062ef29 -> FUN_14062e860: IDLEs in / left), the AnimEventInfo lookup (0x14062e8e0 -> FUN_14030bbb0: graph,
+  event, result, clip) and the clip data lookup (0x14062ea87 -> FUN_1422b61e0: result). Call sites from Ghidra xrefs;
+  each is checked byte for byte at load (WrapCall) and skipped with an error line if it is not that call.

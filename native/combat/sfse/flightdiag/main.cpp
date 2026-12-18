@@ -561,10 +561,13 @@ void HoverUpd(std::uintptr_t a, std::uintptr_t b) {
         it->second = st;
     }
 }
+thread_local bool t_inBuild = false;   // v14: the hover builder is running on this thread
 using Build_t = std::uint8_t(std::uintptr_t, std::uintptr_t);
 Build_t* g_build = nullptr;
 std::uint8_t Build(std::uintptr_t req, std::uintptr_t arg) {
+    t_inBuild = true;
     const auto r = g_build(req, arg);
+    t_inBuild = false;
     REX::INFO("hover: hover path builder -> {}", r & 1 ? "built" : "NO PATH (0)");
     return r;
 }
@@ -588,6 +591,89 @@ void HookHover2() {
     g_hoverStartFn = WrapCall<HoverStartFn_t>(0x14194fe2c, 0x141946c80, HoverStartFn, "HoverStart");
     REX::INFO("hover follow-up logged (update {}, builder {}, HoverStart {})", g_hoverUpd != nullptr, g_build != nullptr,
               g_hoverStartFn != nullptr);
+}
+
+// v14 (2026-12-18): inside the hover path builder, where the clip comes from (agent S report3; call sites from Ghidra
+// xrefs, checked here byte for byte by WrapCall). FUN_14062f4e0 (called at 0x140eacc78) -> FUN_14062edc0: the actor's
+// graph list (BSTArray: u32 count @0, data @0x10, 0x20-byte entries holding two BSFixedStrings @0 / @8), then
+// FUN_14062d840 (called at 0x14062ef18) picks the IDLEs under ActionHoverStart that pass their conditions into a list
+// of {?, graph name @8, GNAM @0x10, IDLE* @0x18}, then FUN_14062e860 (called at 0x14062ef29) turns each into a clip:
+// FUN_14030bbb0(&graph, &ENAM, &clip) at 0x14062e8e0 (the AnimEventInfo lookup) and FUN_1422b61e0 at 0x14062ea87 (the
+// clip data). Logged only while the hover builder runs.
+const char* Fs(std::uintptr_t a_str) {
+    if (!a_str) return "(null)";
+    const char* c = reinterpret_cast<const RE::BSFixedString*>(a_str)->c_str();
+    return c ? c : "(empty)";
+}
+struct ArrayView {
+    std::uint32_t count;
+    std::uintptr_t data;
+};
+ArrayView View(std::uintptr_t a_arr) { return a_arr ? ArrayView{ Read<std::uint32_t>(a_arr), Read<std::uintptr_t>(a_arr + 0x10) } : ArrayView{}; }
+
+using ClipList_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
+                                std::uintptr_t, std::uintptr_t, std::uintptr_t);
+ClipList_t* g_clipList = nullptr;
+std::uint8_t ClipList(std::uintptr_t a1, std::uintptr_t a2, std::uintptr_t a3, std::uintptr_t a4, std::uintptr_t a5,
+                      std::uintptr_t a6, std::uintptr_t a7, std::uintptr_t a8, std::uintptr_t a9) {
+    const auto r = g_clipList(a1, a2, a3, a4, a5, a6, a7, a8, a9);
+    if (t_inBuild) REX::INFO("hover:   clip list for action 0x{:X} -> {}", a5 & 0xFFFF, r & 1);
+    return r;
+}
+using Pick_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
+                            std::uintptr_t, std::uintptr_t);
+Pick_t* g_pick = nullptr;
+std::uint8_t Pick(std::uintptr_t graphs, std::uintptr_t a2, std::uintptr_t action, std::uintptr_t a4, std::uintptr_t a5,
+                  std::uintptr_t a6, std::uintptr_t a7, std::uintptr_t out) {
+    const auto r = g_pick(graphs, a2, action, a4, a5, a6, a7, out);
+    if (!t_inBuild) return r;
+    const auto g = View(graphs);
+    std::string names;
+    for (std::uint32_t i = 0; i < g.count && i < 6 && g.data; ++i)
+        names += std::format("{}[{} | {}]", i ? ", " : "", Fs(g.data + i * 0x20), Fs(g.data + i * 0x20 + 8));
+    const auto o = View(out);
+    REX::INFO("hover:   IDLE pick: {} graphs ({}) action {:08X} -> {}, {} IDLEs", g.count, names,
+              action ? reinterpret_cast<RE::TESForm*>(action)->GetFormID() : 0, r & 1, o.count);
+    for (std::uint32_t i = 0; i < o.count && i < 8 && o.data; ++i) {
+        const auto e = o.data + i * 0x20;
+        const auto idle = Read<std::uintptr_t>(e + 0x18);
+        REX::INFO("hover:     IDLE {:08X} graph '{}' GNAM '{}'", idle ? reinterpret_cast<RE::TESForm*>(idle)->GetFormID() : 0,
+                  Fs(e + 8), Fs(e + 0x10));
+    }
+    return r;
+}
+using ToClip_t = std::uint8_t(std::uintptr_t, std::uintptr_t);
+ToClip_t* g_toClip = nullptr;
+std::uint8_t ToClip(std::uintptr_t list, std::uintptr_t out) {
+    const auto before = View(list).count;
+    const auto r = g_toClip(list, out);
+    if (t_inBuild) REX::INFO("hover:   IDLE -> clip: {} IDLEs in, {} left -> {}", before, View(list).count, r & 1);
+    return r;
+}
+using EventClip_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t);
+EventClip_t* g_eventClip = nullptr;
+std::uint8_t EventClip(std::uintptr_t graph, std::uintptr_t event, std::uintptr_t clip) {
+    const auto r = g_eventClip(graph, event, clip);
+    if (t_inBuild)
+        REX::INFO("hover:     AnimEventInfo '{}' event '{}' -> {}{}", Fs(graph), Fs(event), r & 1,
+                  r & 1 ? std::format(", clip '{}'", Fs(clip)) : std::string{});
+    return r;
+}
+using ClipData_t = std::uintptr_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+ClipData_t* g_clipData = nullptr;
+std::uintptr_t ClipData(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const auto r = g_clipData(a, b, c, d);
+    if (t_inBuild) REX::INFO("hover:     clip data lookup -> {:X}", r);
+    return r;
+}
+void HookHover3() {
+    g_clipList = WrapCall<ClipList_t>(0x140eacc78, 0x14062f4e0, ClipList, "hover clip list");
+    g_pick = WrapCall<Pick_t>(0x14062ef18, 0x14062d840, Pick, "IDLE pick");
+    g_toClip = WrapCall<ToClip_t>(0x14062ef29, 0x14062e860, ToClip, "IDLE to clip");
+    g_eventClip = WrapCall<EventClip_t>(0x14062e8e0, 0x14030bbb0, EventClip, "AnimEventInfo lookup");
+    g_clipData = WrapCall<ClipData_t>(0x14062ea87, 0x1422b61e0, ClipData, "clip data lookup");
+    REX::INFO("hover clip lookup logged (list {}, pick {}, to clip {}, event {}, clip data {})", g_clipList != nullptr,
+              g_pick != nullptr, g_toClip != nullptr, g_eventClip != nullptr, g_clipData != nullptr);
 }
 
 bool InstallHook() {
@@ -618,6 +704,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
     if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad && InstallHook()) {
         HookHover();
         HookHover2();
+        HookHover3();
         StartLogger();
     }
 }
