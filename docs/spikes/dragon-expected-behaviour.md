@@ -1107,3 +1107,9 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   test, and a ranged weapon with ammo has that ammo carried. **v20** logs every 5 s: the race's slots and weapon-type
   mask, the combat inventory's slots, usable masks and items (type, slot mask); reads are checked against committed
   memory. Staged in `C:\Modding\work\s2s\S2S FlightDiag v20`.
+- **Run 30 (14:39, v20; no crash, not spoiled; verified): the dragon's weapon list is fine.** In combat its inventory
+  holds 6 slots (29EAEC 29EAEB 56CBF 56CC0 2D01C9 1F680A, the race's six), usable mask FFFF, race weapon-type mask
+  FFFFFFFF, and two items: the flamethrower 000297F6 (type 2, slot mask 0x20 = 1F680A) and the race's unarmed
+  001E4235 (type 1, slot mask 1). Still 0 equip node runs, 0 draw requests. So the data the trace pointed at is
+  right; the stop is inside the AI's Action branch before the equip node (unresolved: the per-slot pick list at
+  inventory +0x120, or the Action resource never granted).
