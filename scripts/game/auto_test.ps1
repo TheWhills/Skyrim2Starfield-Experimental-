@@ -56,6 +56,10 @@ New-Item -ItemType Directory -Force $out, $ccrDir | Out-Null
 $events = [System.Collections.Generic.List[string]]::new()
 function Note([string]$what) { $line = "$(Get-Date -Format 'HH:mm:ss') $what"; $events.Add($line); Write-Host $line }
 
+# an open MO2 takes the moshortcut itself; one of another game's instance ignores it (2026-12-18: the Skyrim MO2 was
+# open and Starfield never started)
+$other = Get-Process ModOrganizer -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle -notlike 'Starfield*' }
+if ($other) { throw "another MO2 instance is open ('$($other[0].MainWindowTitle)'): close it first" }
 $sf = $null
 try {
     Start-Process 'C:\Modding\MO2\ModOrganizer.exe' -ArgumentList 'moshortcut://Starfield:sfse_loader'
