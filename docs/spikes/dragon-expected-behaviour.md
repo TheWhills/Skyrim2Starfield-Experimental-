@@ -1033,3 +1033,7 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   allocation request! Allocate Size: 14 Free Size: 2": 13 wrapped calls no longer fit the 128-byte hook space. No
   dragon. v16 put back at once (v17 in stale\2026-12-18_flightdiag_v17_nospace). **v17b** reserves 1024 bytes,
   nothing else changed; staged in `C:\Modding\work\s2s\S2S FlightDiag v17b`.
+- **Run 26 (13:25, v17b; no crash, not spoiled): the lookup fails at step 2.** 18 of 18 calls: step 1 finds the set
+  3838532341 (index 959), step 2 (FUN_140320770 at 0x1422b63c0) does not find "CLIP_Hover_Enter_Default" in the set's
+  name map, though the file lists it as a tag. So that map is not filled from the tags as we write them (or under
+  another key). Being traced (task 6).
