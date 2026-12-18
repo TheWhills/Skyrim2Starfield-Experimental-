@@ -484,6 +484,61 @@ void LogFlyers() {
                   s.goal_space);
 }
 
+// v12 (2026-12-18): every hover attempt of the flight combat tree (agent S; call sites checked by Claude). The Hover
+// node (vtable 0x144cec188) slot 2 FUN_141d36ee0 bumps the hovering count DAT_1461f2b0c and calls the hover start
+// FUN_141d30880, which needs an exterior worldspace and count < 2, then searches hover points (FUN_140bc2400, called
+// at 0x141d30d4b: worldspace, centre xyz, clearance R x scale, ..., out {count, ..., data +0x10}) and tries up to 8 of
+// them (FUN_1410f0640 at 0x141d31006: line of sight from the point to the target). Logged as they happen.
+using HoverInit_t = void(std::uintptr_t, std::uintptr_t);
+HoverInit_t* g_hoverInit = nullptr;
+std::atomic<std::uint32_t> g_hoverStarts{ 0 };
+void HoverInit(std::uintptr_t a, std::uintptr_t b) {
+    const auto n = ++g_hoverStarts;
+    REX::INFO("hover: start #{} (hovering count before {})", n,
+              Read<std::int32_t>(REL::Offset(0x1461f2b0c - kImageBase).address()));
+    g_hoverInit(a, b);
+    REX::INFO("hover: start #{} returned (hovering count {})", n,
+              Read<std::int32_t>(REL::Offset(0x1461f2b0c - kImageBase).address()));
+}
+using Points_t = void(std::uintptr_t, float*, float, float, float, float, std::uint32_t*);
+Points_t* g_points = nullptr;
+void Points(std::uintptr_t ws, float* c, float r, float p4, float p5, float p6, std::uint32_t* out) {
+    g_points(ws, c, r, p4, p5, p6, out);
+    REX::INFO("hover: point search world {:X} centre {:.1f} {:.1f} {:.1f} clearance {:.2f} args {:.2f} {:.2f} {:.2f} -> "
+              "{} candidates", ws, c[0], c[1], c[2], r, p4, p5, p6, out ? out[0] : 0);
+}
+using Accept_t = std::uint8_t(std::uintptr_t, float*);
+Accept_t* g_accept = nullptr;
+std::uint8_t Accept(std::uintptr_t a, float* p) {
+    const auto r = g_accept(a, p);
+    REX::INFO("hover: candidate {:.1f} {:.1f} {:.1f} -> {}", p[0], p[1], p[2], r & 1 ? "accepted" : "refused");
+    return r;
+}
+template <class F>
+F* WrapCall(std::uintptr_t a_site, std::uintptr_t a_target, F* a_fn, const char* a_what) {
+    const auto site = REL::Offset(a_site - kImageBase).address();
+    const auto want = REL::Offset(a_target - kImageBase).address();
+    if (Read<std::uint8_t>(site) != 0xE8 || site + 5 + Read<std::int32_t>(site + 1) != want) {
+        REX::ERROR("{}: call site {:X} is not a call to {:X}; not logged", a_what, a_site, a_target);
+        return nullptr;
+    }
+    REL::Relocation<std::uintptr_t> at{ REL::Offset(a_site - kImageBase) };
+    return reinterpret_cast<F*>(at.write_call<5>(a_fn));
+}
+void HookHover() {
+    const auto slot = REL::Offset(0x144cec198 - kImageBase).address();
+    if (Read<std::uintptr_t>(slot) != REL::Offset(0x141d36ee0 - kImageBase).address()) {
+        REX::ERROR("hover node slot holds {:X}; hover attempts not logged", Read<std::uintptr_t>(slot));
+        return;
+    }
+    REL::Relocation<std::uintptr_t> at{ REL::Offset(0x144cec198 - kImageBase) };
+    g_hoverInit = reinterpret_cast<HoverInit_t*>(at.write_vfunc(0, HoverInit));
+    g_points = WrapCall<Points_t>(0x141d30d4b, 0x140bc2400, Points, "hover point search");
+    g_accept = WrapCall<Accept_t>(0x141d31006, 0x1410f0640, Accept, "hover point check");
+    REX::INFO("hover attempts logged (start {}, search {}, check {})", g_hoverInit != nullptr, g_points != nullptr,
+              g_accept != nullptr);
+}
+
 bool InstallHook() {
     REL::Relocation<std::uintptr_t> vtbl{ REL::Offset(kFollowerVtbl) };
     const auto slot = Read<std::uintptr_t>(vtbl.address() + sizeof(void*) * kUpdateSlot);
@@ -509,13 +564,16 @@ void StartLogger() {
 }
 
 void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
-    if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad && InstallHook()) StartLogger();
+    if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad && InstallHook()) {
+        HookHover();
+        StartLogger();
+    }
 }
 
 }  // namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
-    SFSE::Init(a_sfse);
+    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 64 });
     REX::INFO("S2SFlightDiag loading (read-only flying-creature diagnostic)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;

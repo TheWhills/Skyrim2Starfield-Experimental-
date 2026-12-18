@@ -711,3 +711,16 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   creature whose Skyrim race has a flight radius gets it in metres; the rest keep the template's. Dragon rebuilt as
   creatures_auto33: only S2SCreatures.esm differs from the installed files, by those 4 bytes ("DAT2 flight radius
   20.00 -> 5.71 m"). Whether it lets the dragon hover is a supported hypothesis until a run shows fly state 3.
+- **Auto test run 15 (2026-12-18 09:03, auto33: flight radius 5.71 m; owner: "yes"; the first try at 08:58 was
+  SPOILED, the player fell 616 m through the ground, and was repeated).** Verified (log): the same as run 14, about
+  15 attack passes down to 1–5 m at the player, climbs to 20 m, fly state 2 throughout, **no hover**, no graph event
+  from the AI at all. So the flight radius was not (the only) blocker.
+- **Hover start, read again (verified by Claude):** the Hover node's start (vtable 0x144cec188 slot 2, FUN_141d36ee0)
+  raises a global hovering count (DAT_1461f2b0c) and calls FUN_141d30880, which goes on only with an exterior
+  worldspace and count < 2; its exit (slot 3, FUN_141d36f50) lowers the count again, so a failed start does not leak
+  it. The point search FUN_140bc2400 is called at 0x141d30d4b with (worldspace, centre, clearance in xmm2, xmm3,
+  two stack floats, out {count +0}); each candidate is checked at 0x141d31006 (FUN_1410f0640, line of sight).
+- **S2SFlightDiag v12 (built, staged C:\Modding\work\s2s\S2S FlightDiag v12, not installed):** logs every hover start
+  (with the hovering count), every point search (worldspace, centre, clearance, arguments, number of candidates) and
+  every candidate check (point, accepted / refused). No "hover: start" lines = the tree never picks hover; a start
+  with no search = worldspace / count; 0 candidates = the height data or the frame; all refused = line of sight.
