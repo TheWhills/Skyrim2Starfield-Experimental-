@@ -378,6 +378,30 @@ void FreezeCheck(RE::Actor* a_actor, const RE::NiPoint3& a_pos) {
     }
 }
 
+// v10 (2026-12-18): why the flight combat tree never leaves its Orbit (agent S, Ghidra; CanFly and the busy check
+// decompiled and checked by Claude). The tree (FUN_141d2ea70) runs Orbit -> Attack Selector (hover / dive / flying
+// attack ...) only while CanFly holds, and an Orbit ends after its timer only when the busy check is false. Called on
+// the main thread (this logger runs as an SFSE task). CanFly FUN_1418db1e0: race flag +0x4b0 0x80, graph bool
+// "Injured" false, +0xfc bit 0x80 (allow flying) set and bit 0x10 clear, health > 0. Busy FUN_14198be00: an item state,
+// a magic caster with a spell in progress (casters +0x308..+0x320, caster +0x128), +0xfc bit 0x100, graph flags.
+using ActorPred_t = std::uint8_t(std::uintptr_t);
+using GraphFlag_t = std::uint8_t(std::uintptr_t, std::uint32_t);
+void LogDecision(std::uintptr_t a) {
+    static auto* canFly = reinterpret_cast<ActorPred_t*>(REL::Offset(0x1418db1e0 - kImageBase).address());
+    static auto* busy = reinterpret_cast<ActorPred_t*>(REL::Offset(0x14198be00 - kImageBase).address());
+    static auto* graphFlag = reinterpret_cast<GraphFlag_t*>(REL::Offset(0x140f0c480 - kImageBase).address());
+    const auto fc = Read<std::uint32_t>(a + 0xfc);
+    std::string casters;
+    for (int i = 0; i < 4; ++i) {
+        const auto c = Read<std::uintptr_t>(a + 0x308 + 8 * i);
+        casters += c ? std::format(" {:X}", Read<std::uintptr_t>(c + 0x128)) : " -";
+    }
+    REX::INFO("  decision: canfly {} busy {} | race flies {} | fc {:X} (allow {} bit10 {} block {}) | casters{} | graph "
+              "1000 {} 20000000 {}",
+              canFly(a) & 1, busy(a) & 1, (Read<std::uint32_t>(a + 0x4b0) >> 7) & 1, fc, (fc >> 7) & 1, (fc >> 4) & 1,
+              (fc >> 8) & 1, casters, graphFlag(a + 0x60, 0x1000) & 1, graphFlag(a + 0x60, 0x20000000) & 1);
+}
+
 void LogFlyers() {
     auto* pl = RE::ProcessLists::GetSingleton();
     if (!pl) return;
@@ -428,6 +452,7 @@ void LogFlyers() {
         LogLoad(actor->GetFormID(), a, cc);
         LogGround(a, cc);
         LogGate(a);
+        LogDecision(a);
         LogGraph(a);
         FreezeCheck(actor.get(), pos);
     }

@@ -657,3 +657,27 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - Skyrim's wing logic drove about 40 state changes: Flap accepted 27 times, Glide 20, Feather 6, re-entries included.
   - **Still open:** the height stays flat (162.10, 45.6 m above the player, from 17 s on); no hover, landing or breath
     yet (nothing sends them).
+- **Why it never hovers (2026-12-18, Ghidra trace, agent S, 17 runs, scratch agentS/report.md; CanFly and the busy
+  check decompiled again and checked by Claude).**
+  - **Verified (last run's S2SFlightDiag event log):** in 3 minutes the AI sent the dragon's graph one event, IdleTaunt.
+    No HoverStart, no dive, no landing request; fly state 2 throughout. So the flight combat AI never asked; our graph
+    is ready for it (Flight -> Hover on HoverStart / HoverStartSafe / FlyStartHover, all registered; all 23 hover clips
+    announce FlightHovering; the IDLE route works, the taunt arrived through it).
+  - **The tree (verified by agent S, FUN_141d2ea70):** a selector re-checked every second: while **CanFly** holds,
+    Orbit (fCombatOrbitDistance 64 m: the 45–64 m circle seen) then a weighted Attack Selector — hover (CSFL 0.52),
+    dive bomb (0.36), ground attack (0, never), perch (0.5, fails without perches), flying attack (0.75). If CanFly
+    fails while flying it runs the crash-land sequence, whose land nodes fail without landing spots, falling back to
+    another orbit. An Orbit ends only when its path ends or its timer runs out **and the busy check is false**.
+  - **CanFly FUN_1418db1e0 (checked by Claude):** race flag +0x4b0 0x80, graph bool "Injured" (string set in
+    FUN_14003a1f0) false or absent, actor +0xfc bit 0x80 set and bit 0x10 clear, health > 0.
+  - **Busy FUN_14198be00 (checked by Claude, first half):** an item state, any of four magic casters (+0x308..+0x320)
+    with caster +0x128 set, graph-manager flag 0x1000 via FUN_140f0c480, and more (agent S: +0xfc bit 0x100, flag
+    0x20000000).
+  - **Hover itself, once picked (agent S, verified in its report):** exterior cell, fewer than 2 actors hovering, a hover
+    point from cells with MHDT within the combat ranges, terrain below target height + 24 m − R (R = race DAT2 float
+    at 76 × scale; ours is 20.0, so 4 m of margin on flat ground: tight, probably not the blocker), line of sight.
+  - Since a dive can't fail to start and none came in 2.5 minutes, the Attack Selector was most likely never reached:
+    the Orbit never ended (busy) or CanFly was false (crash-land loop). Unresolved which.
+  - **S2SFlightDiag v10 (built, staged in C:\Modding\work\s2s\S2S FlightDiag v10, not installed):** one "decision:"
+    line per flyer per second: CanFly and busy (the game's own functions, called on the main thread) with their
+    inputs (race flag, +0xfc bits, the four casters' +0x128, graph flags 0x1000 / 0x20000000).
