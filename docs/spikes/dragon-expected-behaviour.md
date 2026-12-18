@@ -814,3 +814,10 @@ style, graph, scripts) plus general knowledge, never from a measured Skyrim run 
   skyrimcustom.ini (the profile has LocalSettings=true and an empty skyrimcustom.ini), which needs the owner's OK.
   (The runner copied run 2's crash log into this run's folder; it now only takes crash logs newer than the game it
   started.)
+- **Skyrim run 4 (10:27): sStartingConsoleCommand in the test profile's skyrimcustom.ini (owner: "Yes, add it and
+  run") was not taken either** - the main menu stayed up 5 minutes. Removed again (the profile's skyrimcustom.ini is
+  back to empty). **Cause of run 2's crash (verified in the Address Library file):** NG 3.7.0 calls the game's script
+  compiler by ID 21890, which is not in versionlib-1-6-1170-0.bin (21891 = 0x33d880, 441582 = 0x33d6a0); from 1.6.1130
+  the compiler is ID 441582, as ConsoleUtilSSE NG calls it. v4 (staged in C:\Modding\work\s2s\S2S Dragon Trace v4)
+  calls 441582 itself and goes back to running `cow Tamriel 4 -2` 3 s after the main menu opens; the spawn stays
+  native.

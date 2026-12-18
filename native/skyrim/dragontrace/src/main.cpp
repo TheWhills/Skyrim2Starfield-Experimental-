@@ -9,7 +9,7 @@
 //   event sent to the graph (IAnimationGraphManagerHolder::NotifyAnimationGraph: the AI's idles and actions -
 //   HoverStart, FlyStop*, attackStart*, shoutStart ...). A run of the same event is folded into one line with a count.
 // * Automatic test (scripts/game/auto_test_skyrim.ps1): if S2SDragonTrace_auto.ini exists next to the log, its `go`
-//   console command (e.g. `cow Tamriel 4 -2`) becomes the game's starting console command (in memory), and `delay`
+//   console command (e.g. `cow Tamriel 4 -2`) runs 3 s after the main menu opens, and `delay`
 //   seconds after that loading screen closes the player's health goes to 100000 and the `spawn` NPC is placed
 //   `distance` units in front of the player. Without the file it only logs.
 #include <RE/Skyrim.h>
@@ -77,6 +77,7 @@ struct Auto {
     int delay = 5;
     int distance = 1750;               // units (25 m)
 } g_auto;
+std::atomic<bool> g_went{ false };
 std::atomic<bool> g_spawned{ false };
 
 void ReadAuto() {
@@ -99,22 +100,27 @@ void ReadAuto() {
                     g_auto.distance, g_auto.delay));
 }
 
-// Getting to the test spot: Skyrim's own sStartingConsoleCommand (what `sStartingConsoleCommand=coc ...` in
-// Skyrim.ini does), set in memory once the INI is read - no ini file is changed. Not RE::Script::CompileAndRun:
-// with CommonLibSSE-NG 3.7.0 on 1.6.1170 it crashes inside the game's compiler (run 2026-12-18 10:14, Crash Logger:
-// SkyrimSE.exe 69036+0x53 `call [rdi+0x10]` from CompileAndRun).
-void SetStartingCommand() {
-    if (!g_auto.on) return;
-    auto* ini = RE::INISettingCollection::GetSingleton();
-    auto* setting = ini ? ini->GetSetting("sStartingConsoleCommand:General") : nullptr;
-    if (!setting) {
-        Log("auto test: no sStartingConsoleCommand setting, cannot go to the test spot");
+// Console commands. Not RE::Script::CompileAndRun from CommonLibSSE-NG 3.7.0: it calls the game's compiler by
+// Address Library ID 21890, which does not exist in 1.6.1170's library (checked: versionlib-1-6-1170-0.bin has 21891
+// at 0x33d880 and 441582 at 0x33d6a0, no 21890), and crashed (run 2, 2026-12-18 10:14). From 1.6.1130 the function
+// is ID 441582 (as ConsoleUtilSSE NG calls it). The game's own sStartingConsoleCommand was not taken either (runs 3
+// and 4: set in memory, then in the profile's skyrimcustom.ini; the game sat at the main menu both times).
+void RunConsole(const std::string& a_cmd) {
+    auto* factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
+    auto* script = factory ? factory->Create() : nullptr;
+    if (!script) {
+        Log("console: no script factory, cannot run '" + a_cmd + "'");
         return;
     }
-    static std::string cmd;   // lives for the whole session; the game only reads it
-    cmd = g_auto.go;
-    setting->data.s = cmd.data();
-    Log("auto test: starting console command set (in memory) to '" + cmd + "'");
+    script->SetCommand(a_cmd);
+    using Compile_t = void(RE::Script*, RE::ScriptCompiler*, RE::COMPILER_NAME, RE::TESObjectREFR*);
+    const auto ver = REL::Module::get().version();
+    const bool newer = ver.major() == 1 && ver.minor() == 6 && ver.patch() >= 1130;
+    REL::Relocation<Compile_t> compile{ newer ? REL::ID(441582) : REL::ID(ver.minor() == 5 ? 21416 : 21890) };
+    RE::ScriptCompiler compiler;
+    compile(script, &compiler, RE::COMPILER_NAME::kSystemWindowCompiler, nullptr);
+    delete script;
+    Log("console: " + a_cmd);
 }
 
 void Later(int a_seconds, std::function<void()> a_fn) {
@@ -156,8 +162,10 @@ struct MenuSink final : RE::BSTEventSink<RE::MenuOpenCloseEvent> {
         if (name == RE::MainMenu::MENU_NAME || name == RE::LoadingMenu::MENU_NAME)
             Log(fmt::format("menu: '{}' {}", name, a_event->opening ? "opened" : "closed"));
         if (!g_auto.on) return RE::BSEventNotifyControl::kContinue;
-        // the first loading screen that closes with the player in a cell is the starting command's
-        if (name == RE::LoadingMenu::MENU_NAME && !a_event->opening && !g_spawned) {
+        if (name == RE::MainMenu::MENU_NAME && a_event->opening && !g_went.exchange(true))
+            Later(3, [] { RunConsole(g_auto.go); });
+        // the first loading screen that closes with the player in a cell is the `go` command's
+        else if (name == RE::LoadingMenu::MENU_NAME && !a_event->opening && !g_spawned) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (player && player->GetParentCell() && !g_spawned.exchange(true)) Later(g_auto.delay, SpawnDragon);
         }
@@ -274,7 +282,6 @@ void StartTicker() {
 
 void OnMessage(SKSE::MessagingInterface::Message* a_msg) {
     if (!a_msg) return;
-    if (a_msg->type == SKSE::MessagingInterface::kInputLoaded) SetStartingCommand();   // the INI is read by now
     if (a_msg->type != SKSE::MessagingInterface::kDataLoaded) return;
     if (auto* ui = RE::UI::GetSingleton()) ui->AddEventSink<RE::MenuOpenCloseEvent>(&g_menuSink);
     HookNotify();
