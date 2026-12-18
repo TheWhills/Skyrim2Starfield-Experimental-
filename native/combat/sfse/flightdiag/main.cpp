@@ -396,6 +396,19 @@ void LogDecision(std::uintptr_t a) {
         const auto c = Read<std::uintptr_t>(a + 0x308 + 8 * i);
         casters += c ? std::format(" {:X}", Read<std::uintptr_t>(c + 0x128)) : " -";
     }
+    // v11: the combat Movement tree (FUN_141d84110, checked by Claude) runs "Cannot Move" (idle + track target) before
+    // "Flight Link": its test is NOT Actor vfunc +0x618 (FUN_1418e4440) = vfunc +0x610 (FUN_1418e4320) && !(+0x37c bit
+    // 15) && !FUN_1419160b0(actor, 1) (support-surface check). All three are read-only queries.
+    using Vf_t = std::uint8_t(std::uintptr_t);
+    using Surf_t = std::uint8_t(std::uintptr_t, std::uint8_t);
+    static auto* surface = reinterpret_cast<Surf_t*>(REL::Offset(0x1419160b0 - kImageBase).address());
+    const auto vt = Read<std::uintptr_t>(a);
+    const auto canMove = reinterpret_cast<Vf_t*>(Read<std::uintptr_t>(vt + 0x618))(a) & 1;
+    const auto canAct = reinterpret_cast<Vf_t*>(Read<std::uintptr_t>(vt + 0x610))(a) & 1;
+    const auto ctrl = Read<std::uintptr_t>(a + 0x240);
+    REX::INFO("  movement: canmove {} (610 {} 37c.15 {} surface {}) | +208 {} | controller set {} | +4b0 {:X}", canMove,
+              canAct, (Read<std::uint32_t>(a + 0x37c) >> 15) & 1, surface(a, 1) & 1, Read<std::int32_t>(a + 0x208),
+              ctrl ? Read<std::int32_t>(ctrl + 0xc0) : -1, Read<std::uint32_t>(a + 0x4b0));
     REX::INFO("  decision: canfly {} busy {} | race flies {} | fc {:X} (allow {} bit10 {} block {}) | casters{} | graph "
               "1000 {} 20000000 {}",
               canFly(a) & 1, busy(a) & 1, (Read<std::uint32_t>(a + 0x4b0) >> 7) & 1, fc, (fc >> 7) & 1, (fc >> 4) & 1,

@@ -681,3 +681,17 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - **S2SFlightDiag v10 (built, staged in C:\Modding\work\s2s\S2S FlightDiag v10, not installed):** one "decision:"
     line per flyer per second: CanFly and busy (the game's own functions, called on the main thread) with their
     inputs (race flag, +0xfc bits, the four casters' +0x128, graph flags 0x1000 / 0x20000000).
+- **Auto test run 13 (2026-12-18 08:31, S2SFlightDiag v10, same dragon files as run 12; owner: "Yes").** Verified (log):
+  in all 183 decision lines **CanFly 1 and busy 0** (race Flies 1, +0xfc 0x2080: allow-flying set, bit 0x10 clear,
+  not blocking; no caster busy; graph flags clear). So neither suspected gate blocks the flight tree. The dragon
+  entered combat at ~48 s and hung 40 m above and ~13 m beside the player at one height (z 156.427) for the rest of
+  the run, fly state 2, its path follower holding a path; the AI again sent only IdleTaunt.
+- **The likely gate, one level up (verified in the exe by Claude, FUN_141d84110):** the combat Movement tree is a
+  selector re-checked every 0.25 s whose children, in order, are "Cannot Move" (MovementIdle + TrackTarget: stand
+  and face the target), then "Flight Link" (CanFly or fly state != 0 → the Flight tree), then Find Valid Location,
+  Flee, Hide, Search, Ranged Movement, Close Movement. "Cannot Move" runs when NOT Actor vfunc +0x618
+  (FUN_1418e4440): vfunc +0x610 (FUN_1418e4320: an actor value at AV slot +0x270 > 0, movement-controller agent set,
+  state bits at +0xf8) and !(+0x37c bit 15; ours 0x810020: clear) and !FUN_1419160b0(actor, 1) (the character
+  controller's support surface). Idling in place facing the player is what run 13 showed (supported hypothesis).
+- **S2SFlightDiag v11 (built, staged C:\Modding\work\s2s\S2S FlightDiag v11, not installed):** adds a "movement:" line
+  per second: canmove (+0x618), its inputs (+0x610, +0x37c bit 15, the surface check) and the controller's agent set.
