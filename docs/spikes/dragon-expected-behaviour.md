@@ -1023,3 +1023,9 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   have an AnimationFileData table of the same number; the 12 without are empty root tables. Ours had none.
   **auto37:** the root table also gets its AnimationFileData (the 6 .af files, all present in the mod). Diff vs
   installed: only that new file. Supported, not proven: the lookup may still fail at loading or the name step.
+- **Run 24 (13:05, auto37 file-data table installed; no crash):** unchanged - the clip data lookup for set 3838532341
+  returned 0 on all 14 calls (7 attempts). So the missing file-data table was not (or not the only) cause. **v17**
+  logs the four steps inside the lookup (FUN_1422b61e0; each a hash-map find whose miss is the map's end value at
+  map+0x18): 1 set by number (FUN_1403499f0 at 0x1422b622c), 2 clip name in the set (FUN_140320770 at 0x1422b63c0),
+  3 the clip's animation file (FUN_140320ef0 at 0x1422b6408), 4 that file's data (FUN_140320ef0 at 0x1422b64b5);
+  only inside our hover build. Staged in `C:\Modding\work\s2s\S2S FlightDiag v17`.

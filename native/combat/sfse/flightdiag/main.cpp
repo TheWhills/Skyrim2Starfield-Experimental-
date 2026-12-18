@@ -659,12 +659,48 @@ std::uint8_t EventClip(std::uintptr_t graph, std::uintptr_t event, std::uintptr_
                   r & 1 ? std::format(", clip '{}'", Fs(clip)) : std::string{});
     return r;
 }
+// the four steps inside the clip data lookup (FUN_1422b61e0, decompiled 2026-12-18): each is a hash-map find whose
+// "not found" is the map's end value at map+0x18; logged only inside our hover build's clip data lookup
+thread_local bool t_inClipData = false;
+std::string Found(std::uintptr_t map, std::uintptr_t r) {
+    if (!map) return "map null";
+    const auto end = *reinterpret_cast<const std::uintptr_t*>(map + 0x18);
+    return r != end ? std::format("found (index {})", r) : std::format("NOT FOUND (end value {})", end);
+}
+using Find_t = std::uintptr_t(std::uintptr_t, std::uintptr_t);
+Find_t* g_findSet = nullptr;
+Find_t* g_findFile = nullptr;
+Find_t* g_findFileData = nullptr;
+std::uintptr_t FindSet(std::uintptr_t m, std::uintptr_t k) {
+    const auto r = g_findSet(m, k);
+    if (t_inClipData) REX::INFO("hover:       1 set by number -> {}", Found(m, r));
+    return r;
+}
+std::uintptr_t FindFile(std::uintptr_t m, std::uintptr_t k) {
+    const auto r = g_findFile(m, k);
+    if (t_inClipData) REX::INFO("hover:       3 clip's animation file -> {}", Found(m, r));
+    return r;
+}
+std::uintptr_t FindFileData(std::uintptr_t m, std::uintptr_t k) {
+    const auto r = g_findFileData(m, k);
+    if (t_inClipData) REX::INFO("hover:       4 file's data -> {}", Found(m, r));
+    return r;
+}
+using FindName_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t);
+FindName_t* g_findName = nullptr;
+std::uint8_t FindName(std::uintptr_t m, std::uintptr_t name, std::uintptr_t out) {
+    const auto r = g_findName(m, name, out);
+    if (t_inClipData) REX::INFO("hover:       2 clip name '{}' in the set -> {}", Fs(name), r & 1 ? "found" : "NOT FOUND");
+    return r;
+}
 // five arguments: the fifth is a 16-byte value passed by address on the stack (v14 passed four and closed the game
 // during loading, 2026-12-18: the first idle looked up read a garbage fifth argument)
 using ClipData_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
 ClipData_t* g_clipData = nullptr;
 std::uint8_t ClipData(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e) {
+    t_inClipData = t_inBuild;
     const auto r = g_clipData(a, b, c, d, e);
+    t_inClipData = false;
     if (t_inBuild) {
         // b points at the IDLE-list entry; its first 8 bytes are the set id the clip map is searched by (report4)
         std::uint64_t sid = 0;
@@ -679,6 +715,12 @@ void HookHover3() {
     g_toClip = WrapCall<ToClip_t>(0x14062ef29, 0x14062e860, ToClip, "IDLE to clip");
     g_eventClip = WrapCall<EventClip_t>(0x14062e8e0, 0x14030bbb0, EventClip, "AnimEventInfo lookup");
     g_clipData = WrapCall<ClipData_t>(0x14062ea87, 0x1422b61e0, ClipData, "clip data lookup");
+    g_findSet = WrapCall<Find_t>(0x1422b622c, 0x1403499f0, FindSet, "clip data step 1 set");
+    g_findName = WrapCall<FindName_t>(0x1422b63c0, 0x140320770, FindName, "clip data step 2 name");
+    g_findFile = WrapCall<Find_t>(0x1422b6408, 0x140320ef0, FindFile, "clip data step 3 file");
+    g_findFileData = WrapCall<Find_t>(0x1422b64b5, 0x140320ef0, FindFileData, "clip data step 4 file data");
+    REX::INFO("clip data steps logged ({}, {}, {}, {})", g_findSet != nullptr, g_findName != nullptr,
+              g_findFile != nullptr, g_findFileData != nullptr);
     REX::INFO("hover clip lookup logged (list {}, pick {}, to clip {}, event {}, clip data {})", g_clipList != nullptr,
               g_pick != nullptr, g_toClip != nullptr, g_eventClip != nullptr, g_clipData != nullptr);
 }
