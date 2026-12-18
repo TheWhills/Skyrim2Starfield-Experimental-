@@ -90,6 +90,31 @@ class _Ids:
         return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{self.seed}/{self.next()}"))
 
 
+def _curve_at(points, x: float) -> float:
+    """A curve's weight at x: linear between its points, its end weights outside them."""
+    pts = sorted(points)
+    if not pts:
+        return 0.0
+    if x <= pts[0][0]:
+        return pts[0][1]
+    for (x0, w0), (x1, w1) in zip(pts, pts[1:]):
+        if x <= x1:
+            return w0 if x1 == x0 else w0 + (w1 - w0) * (x - x0) / (x1 - x0)
+    return pts[-1][1]
+
+
+def shared_grid(curves):
+    """A blend's curves moved onto one grid of points: the same Ranges, ascending from 0 to 1, on every input.
+    Starfield's blend node finds its place by scanning input 0's points only and reads every other input at the same
+    point indices; a value past input 0's last point leaves all weights 0 and the blend plays nothing (BlendNodeInstance
+    constructor 0x1422956b0 and update 0x142295c10, checked 2026-12-17). All 182 shipped multi-input blend nodes have
+    such a grid; our turn blends (three hats on -45..45) did not, and a dragon state re-entered while turning froze."""
+    if not any(curves):
+        return curves
+    grid = sorted({0.0, 1.0} | {round(min(max(x, 0.0), 1.0), 6) for c in curves for x, _w in c})
+    return [[(x, round(_curve_at(c, x), 6) if c else 0.0) for x in grid] for c in curves]
+
+
 def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
     nodes, links = g["nodes"], g.get("links", [])
     outs = {i: [] for i in range(len(nodes))}                        # source node -> its output slot ids
@@ -118,7 +143,7 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
             lines.append("<default_state>True</default_state>")           # unindented, as in the shipped files
         lines += [f"{ind}\t<node_type>{NODE_TYPES[kind]}</node_type>", f"{ind}\t<noninstanced>False</noninstanced>"]
         if kind == "blend":
-            curves = n.get("curves") or [[] for _ in n.get("inputs", [])]
+            curves = shared_grid(n.get("curves") or [[] for _ in n.get("inputs", [])])
             # the curve editor's grid: 1-32 on every shipped Parametric blend, 0 on Standard / Layer ones (verified
             # 2026-12-16 on 182 blend nodes)
             lines.append(f"{ind}\t<divisions>{n.get('divisions', 4 if n.get('curves') else 0)}</divisions>")

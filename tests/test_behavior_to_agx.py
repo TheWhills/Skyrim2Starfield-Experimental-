@@ -97,7 +97,8 @@ class BehaviorToAgxTests(unittest.TestCase):
         bt = root.findall("node")[0]
         self.assertEqual(bt.findtext("node_type"), "NT_BLEND_TREE_EMBEDDED")
         blend = bt.find("graph").findall("node")[0]
-        self.assertEqual([len(bi.findall("point")) for bi in blend.findall("blendInput")], [2, 3, 2])
+        # every input on one grid of points (shared_grid): the three hats are written with 3 points each
+        self.assertEqual([len(bi.findall("point")) for bi in blend.findall("blendInput")], [3, 3, 3])
         self.assertEqual([i.findtext("name").strip() for i in blend.findall("input")], ["input0", "input1", "input2"])
         self.assertIsNone(blend.find("input").find("link").find("property_sheet"))   # data links carry no sheet
         agx_write.write(rep["extra_graphs"]["Beast_Shared"])
@@ -266,6 +267,27 @@ class SkyrimGraphStageBTests(unittest.TestCase):
                                            ["Hurt", "False", "False", "1", "", ""]]))
         self.assertEqual((plain.findtext("divisions"), prop(plain, "Variable Type")), ("0", ("Standard", "0")))
         self.assertEqual(table(plain, 1)[1], [["X", "1", "False", "", ""], ["Y", "0", "False", "", ""]])
+
+    def test_blend_curves_share_one_grid(self):
+        # Starfield's blend node scans input 0's points only and reads the other inputs at the same indices; a value
+        # past input 0's last point leaves every weight 0 (0x1422956b0). So every input gets the same Ranges, 0 to 1
+        hats = [[(0.0, 1.0), (0.5, 0.0)], [(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)], [(0.5, 0.0), (1.0, 1.0)]]
+        self.assertEqual(agx_write.shared_grid(hats), [[(0.0, 1.0), (0.5, 0.0), (1.0, 0.0)],
+                                                       [(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)],
+                                                       [(0.0, 0.0), (0.5, 0.0), (1.0, 1.0)]])
+        self.assertEqual(agx_write.shared_grid([[(0.25, 1.0), (0.75, 0.0)], []]),
+                         [[(0.0, 1.0), (0.25, 1.0), (0.75, 0.0), (1.0, 0.0)], [(0.0, 0.0), (0.25, 0.0), (0.75, 0.0),
+                                                                                (1.0, 0.0)]])
+        self.assertEqual(agx_write.shared_grid([[], []]), [[], []])
+        g = {"name": "Data\\Meshes\\AnimTextData\\Tables\\Graphs\\T.agx", "type": "blendtree", "nodes": [
+            {"kind": "blend", "name": "Turn", "variable": "TurnDeltaSmoothed", "range": (-45.0, 45.0),
+             "inputs": ["L", "M", "R"], "curves": hats},
+            {"kind": "anim", "tag": "A"}, {"kind": "anim", "tag": "B"}, {"kind": "anim", "tag": "C"}],
+            "links": [(1, 0, {"data": True, "input": 0}), (2, 0, {"data": True, "input": 1}),
+                      (3, 0, {"data": True, "input": 2})]}
+        turn = ET.fromstring(agx_write.write(g).decode()).findall("node")[0]
+        ranges = [[pt.findtext("Range") for pt in bi.findall("point")] for bi in turn.findall("blendInput")]
+        self.assertEqual(ranges, [["0", "0.5", "1"]] * 3)
 
     def test_undeclared_variables_are_held_at_their_start(self):
         # Flap-like tree: node 0 a blend on a declared variable over [a switch on iInjured, a third clip];

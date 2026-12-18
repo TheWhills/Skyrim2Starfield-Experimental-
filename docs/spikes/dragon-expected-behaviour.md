@@ -613,3 +613,26 @@ idles, still the no-landing combat style. Judged against items 1, 2, 4 and 11 ab
   - **Also found (supported hypothesis):** in the shipped graphs a state's link from itself means "from any state"
     (colorintensitychange.agx: Unpowered / Powered; creature_flying.agx: DeathStart / DeathMovingStart each go into
     their state from itself). Useful for Skyrim's wildcard transitions later.
+- **Why re-entry froze it: blend curves not on one grid (Ghidra trace, agent R, 18 runs, scratch agentR/report.md;
+  key line checked by Claude in Starfield.exe 2026-12-17).**
+  - **Verified:** every transition builds the target state's nodes afresh (new instance number at state-machine
+    instance +0x4c, 0x1422a96b0; the evaluation cache 0x14221d800 misses; GetInstance 0x14226c330), so a re-entered
+    state starts cold. The BlendNodeInstance constructor (0x1422956b0, checked by Claude: the loop at the end) zero-fills
+    the weights, clamps the variable to Range Min / Max, then finds its place by scanning **input 0's points only** and
+    reads every other input's weights at the same point indices. A value past input 0's last point finds nothing and
+    returns with every weight 0; a child with weight 0 is never evaluated (0x14226bff0), so the state plays nothing,
+    sends no markers and gives no motion. The update (0x142295c10) recomputes with the same search.
+  - **Our turn blends broke that:** the three hat curves on TurnDeltaSmoothed (-45..45) put input 0's points only at
+    0 and 0.5. Any blend built while TurnDeltaSmoothed > 0 got weights 0, 0, 0 (5 blends in the cruise graph, 1 in
+    ground locomotion). The start state was built at TurnDeltaSmoothed 0, which is why it played. All 182 shipped
+    multi-input blends have the same Ranges on every input, 0 to 1 (verified by agent R).
+  - **Ruled out (verified):** port `<id>` / `<idx>` and a link's `<output>` are never read by the loader; output 0 of an
+    embedded state is not special; user_id, guid, Sync Only Transition Out, Update Ref Count When Inactive don't affect
+    re-entry. A link's `<node>N` is the 1-based source; a link from the state itself goes into the "from any state"
+    list (+0xb8).
+  - **Rule (writer, general):** agx_write.shared_grid puts every blend's curves on one grid: the union of all inputs'
+    Ranges plus 0 and 1, each input's weight from its own curve (its end weight outside it). Test
+    test_blend_curves_share_one_grid. Full suite: only the three known unrelated failures.
+  - **creatures_auto32:** 2 graph files change (cruise, ground locomotion); all 8 curved multi-input blends in the
+    dragon's 39 graphs are on one grid starting at 0 and ending at 1. Not tested in game.
+  - **Unresolved:** TurnDeltaSmoothed's units (shipped direction blends use radians, ours ±45).
