@@ -829,3 +829,58 @@ style, graph, scripts) plus general knowledge, never from a measured Skyrim run 
   the test profile's skyrimprefs.ini, so it is 0), and the test window starts behind the app - the loader's task
   queue and the menus still ran, AI and animation did not. Next: `bAlwaysActive=1` under [General] in the test
   profile's skyrimprefs.ini (needs the owner's OK).
+
+### Measured: Skyrim's own dragon (run 6, 2026-12-18 10:41, tests\2026-12-18_1041_skyrim_dragon01f) - verified, one run
+
+Vanilla Skyrim SE 1.6.1170, test profile (bAlwaysActive=1 added to its skyrimprefs.ini with the owner's OK; only
+the S2S Dragon Trace mod on), EncDragon01Fire placed 25 m ahead of the player on the plain outside Whiterun (cell
+4, -2). Two Whiterun guards (ACHR 00078781 / 00078782, base GuardWhiterunImperialExterior 001000EC) joined in; the
+dragon split its attention between them and the player, and they killed it at t 93 s, so this is one 93-second
+fight. Times are from the spawn.
+
+| t (s) | What Skyrim's dragon did | Distance from player / height above player |
+|---|---|---|
+| 0-8 | stood on the ground (not in combat) | 25 m / 0 |
+| 7.9 | AI: `TakeOff_Vertical` -> FlightTakeOff; combat from 9.7 | |
+| 11 | climbing, `roarStart` in the air | 44 m / 36 m |
+| 12-17 | cruised away, 24-35 m/s, flapping | out to 128 m / 51 -> 13 m |
+| 17.2 | AI: `HoverStart` -> FlightHovering, flew back in while hovering | 129 -> 87 m / 10 m |
+| 20.8-24.4 | **fire breath while hovering** (shoutStart, shoutRelease, Voice_SpellFire_Event) at a guard | 87 m / 10 m |
+| 24.4-26 | AI: `HoverStop` -> HoverToCruise, roar | |
+| 27-29 | **pass by** (DragonPassByEffect) | closest 22 m / 21 m |
+| 30.8 | AI: `HoverStartSafe`, hover, breath at a guard 34.6-38.2, `HoverStop` 38.3 | 65 -> 55 m / 37 -> 15 m |
+| 40-45 | pass by, cruise | 37-76 m / 11-25 m |
+| 45.1 | AI: `FlyStopHasty` -> FlightLanding, **landed at 46.5** | 29 -> 9.5 m / 15 -> -2 m |
+| 48.9-52.6 | on the ground: weaponDraw, **breath on the ground** at the player | 7.8 m |
+| 53.2 | AI: **`attackStartBite`** (HitFrame 54.8) - on the ground | 7.8 m |
+| 56.9 | AI: `TakeOff_Vertical`, breath while climbing (60.0) | 8 -> 45 m / up to 33 m |
+| 62-65 | pass by, cruise, roar | 35-68 m / 25-28 m |
+| 66.3-77.2 | AI: `HoverStart`, hover 11 s, breath at a guard 69.8-73.3, `injureStart` 75.1 | 67 -> 30 m / 21 m |
+| 78.7-81 | HoverToCruise, roar, pass by | 38-51 m / 19-22 m |
+| 81.3 | AI: **`FlyStopInjured`** at 26 % health -> crash landing (FlightForcefulLandStart) | 38 -> 9.7 m |
+| 86.2, 90.0 | AI: `attackStartBite` twice, on the ground | 7.4-7.8 m |
+| 93.0 | AI: `deathStart`, ragdoll | |
+
+What this settles about Skyrim's dragon (compare items 1-13 above):
+- **It never bit in the air.** All 3 bites (`attackStartBite`) came after landing, at 7.4-7.8 m. In flight it never
+  came closer than 19.6 m (cruise) / 29.8 m (hover) to the player; its flying passes go over at 20-30 m height.
+- **Breath is its flying attack**: 5 breaths, 3 of them while hovering (30-87 m away, 10-21 m up), one while climbing
+  after take-off, one on the ground. Each: shoutStart -> shoutRelease ~0.8 s later -> Voice_SpellFire_Event, about
+  3.5 s, then shoutStop.
+- **Hover**: 3 hovers in 93 s (AI `HoverStart` / `HoverStartSafe`), 7-11 s each, entered from cruise at 65-130 m and
+  closed in to 30-87 m while hovering, height 10-21 m; ended by AI `HoverStop` -> graph HoverToCruise.
+- **Landing**: twice - once by choice (`FlyStopHasty`, t 45, landed 9.5 m from the player, stayed ~11 s: breath +
+  bite, then `TakeOff_Vertical`) and once forced at 26 % health (`FlyStopInjured`, crash landing, fought on the ground
+  until death).
+- **Cruise**: 23-39 m/s, out to 128 m and back; heights 10-51 m above the player.
+- Events the AI sends to the graph (all accepted): TakeOff_Vertical, HoverStart, HoverStartSafe, HoverStop,
+  FlyStopHasty, FlyStopInjured, shoutStart / shoutRelease / shoutStop, roarStart (refused 317 times while busy,
+  accepted 5), attackStartBite, moveStart / moveStop, Equip, IdleBase, deathStart. The graph's own flight events:
+  FlightTakeOff, FlightCruising, FlightHovering, HoverIdle, HoverToCruise, FlightLanding, BeginLand, FlightLanded,
+  FlightLandEnd, FlightForcefulLandStart, Flap / Glide / Feather and the FlapThrust / AllowFlapExit markers.
+
+Against ours in Starfield (runs 14-17): ours circles at 45-64 m, swoops to 1-5 m over and over, never hovers, never
+breathes, never lands. Skyrim's dragon's pattern is: take off, cruise out, hover at range and breathe, pass over high,
+land near the player to breathe and bite, take off again - and crash-land when badly hurt.
+Next yardstick runs: a spot away from the Whiterun guards (or the guards set to ignore), so one run shows a long
+fight against the player alone.
