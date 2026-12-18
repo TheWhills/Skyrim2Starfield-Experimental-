@@ -230,6 +230,7 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
         sg = rep.get("skyrim_graph") or {}
         register.update(e for e in list(sg.get("sent_events", {})) + list(sg.get("events", []))
                         if e and e.lower() not in vanilla_events)
+    write_event_info(profiles, reps, read, index, out or mod)
     if keep_events_from:
         old = os.path.join(keep_events_from, *EVENT_FRAGMENT.split("/"))
         if os.path.isfile(old):
@@ -305,6 +306,31 @@ def compare_set(ours: str, kit: str, sid: str) -> list:
                 elif ka and np.abs(np.array(ka) - np.array(kb)).max() > 2e-3:
                     out.append(f"{family}: {x}: {what} values differ")
     return out
+
+
+def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
+    """AnimEventInfo records for the events our flight idles send (rep["flight_idles"]["clips"], creature_build): the
+    flight AI's path builders look an IDLE's event up there, by the graph its DNAM names, for the clip whose movement
+    shapes the path, and build none without it (animeventinfo). The graph's shipped file is copied under its own name
+    (a second file keyed by the same graph would compete with it) with our records added; the ones it has stay."""
+    from fo4sf import animeventinfo as AEI
+    by_graph = {}
+    for p in profiles:
+        fi = reps.get(p.name, {}).get("flight_idles") or {}
+        for event, clip in (fi.get("clips") or {}).items():
+            by_graph.setdefault(fi["graph"], {}).setdefault(event, clip)
+    for graph, clips in sorted(by_graph.items()):
+        key, table = AEI.shipped_for(graph, index, read)
+        table, added = AEI.with_events(table, graph, clips)
+        key = key or f"{AEI.DIR}{AT.path_hash(graph)}.txt"
+        path = os.path.join(out, *key.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(AEI.to_bytes(table))
+        for p in profiles:
+            fi = reps.get(p.name, {}).get("flight_idles") or {}
+            if fi.get("graph") == graph:
+                reps[p.name]["event_info"] = {"file": key, "graph": graph, "added": {e: clips[e] for e in added}}
 
 
 def main(argv=None):

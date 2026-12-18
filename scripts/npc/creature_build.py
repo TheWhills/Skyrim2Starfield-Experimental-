@@ -997,7 +997,12 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     prog = SX.program(behavior, rep["state_tags"], T.declared_types(variables_xtbl), spec.get("variables") or {}, reads)
     report["program"] = {k: sum(1 for ln in prog.splitlines() if ln.startswith(k + " "))
                          for k in ("assign", "event", "active", "interp", "input", "output", "skip")}
+    # which clip each event the graph waits for starts (animeventinfo: the flight AI plans a hover / landing path from
+    # the clip an IDLE's event names, looked up in Meshes\AnimTextData\AnimEventInfo; with none it plans nothing)
+    from fo4sf import animeventinfo
+    starts = animeventinfo.event_clips(b, events)
     return {"main": main, "graphs": graphs, "clips": clips, "events": events, "report": report, "behavior": behavior,
+            "event_clips": starts,
             "clip_triggers": triggers, "graph_events": keep, "program": prog}
 
 
@@ -1038,7 +1043,10 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: di
         # the names (not every event of the graph: the rest are not Starfield's to send)
         sent = sorted({i.event for i in flight_idles.walk(trees or []) if i.event and i.event in set(sg["events"])})
         rep["flight_idles"] = {"graph": f"AnimTextData\\Tables\\Graphs\\{graph}.agx",
-                               "events": {"skyrim_graph": sent}, "trees": [t.edid for t in trees or []]}
+                               "events": {"skyrim_graph": sent}, "trees": [t.edid for t in trees or []],
+                               # the clip each idle's event starts: creature_tables writes them as AnimEventInfo
+                               # records of the graph the idles name (DNAM), which the flight path builders read
+                               "clips": {e: sg["event_clips"][e] for e in sent if sg["event_clips"].get(e)}}
         rep["graphs"] = {"mode": "rig", "graph": graph, "rig_input": rig_name, "graph_ref_node": ref_index,
                          "copy": child, "skyrim_graph": sg["main"], "replaced_node": src + 1,
                          "dropped_nodes": [i + 1 for i in dropped],

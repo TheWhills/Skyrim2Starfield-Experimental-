@@ -926,3 +926,32 @@ ground after the spawn; it circles 45-64 m out and swoops to 1-5 m. Items 2-5 an
 measured targets, not readings of the data files. The AI-to-graph events above are the exact ones Starfield's AI has
 to send our converted graph (HoverStart / HoverStartSafe / HoverStopVertical / FlyStopHasty / TakeOff_Vertical /
 shoutStart / shoutRelease / shoutStop / attackStartBite).
+
+### Hover: the missing AnimEventInfo record (2026-12-18, offline; agent trace report3, key lines checked by me)
+
+- **How the flight AI finds a hover clip (verified, decompiled 1.15.216):** PathBuilderFlyHoverPath (FUN_140eac9a0)
+  collects the IDLEs under ActionHoverStart that pass their conditions (FUN_14062d840), turns each into a clip
+  (FUN_14062e860) and plans the approach from that clip's movement; with no clip it returns 0 ("NO PATH", runs 16-17,
+  9 of 9). IDLE -> clip is `FUN_14030bbb0(graph = IDLE DNAM, event = IDLE ENAM)`: a table keyed by graph name, filled
+  from every file in `Meshes\AnimTextData\AnimEventInfo\` (the file name is not the key); it returns the matching
+  record's first clip name, or 0 when the graph or event has no record (checked at 0x14030bbb0 myself).
+- **Why ours fails (supported):** vanilla's table for Creature_Flying.agx (1848208465.txt) lists 32 records (attacks,
+  dodges, fire, casts) and **no HoverStart**; our mod shipped no AnimEventInfo. Our HoverStart IDLE (DNAM
+  Creature_Flying.agx, ENAM HoverStart) therefore resolves to no clip.
+- **Also found (verified):** Starfield's own flyers list no hover, landing or take-off clips at all (FlyerA 3 clips,
+  MantaA 4, attacks only) - vanilla flyers apparently never take this path.
+- **Fix (general converter rule, animeventinfo.py):** for each event our flight idles send, the first clip of the
+  Skyrim state that event switches to (HoverStart / HoverStartSafe / FlyStartHover -> CLIP_Hover_Enter_Default,
+  every FlyStop* -> CLIP_Land_Default_Approach (the land machine's start state; Skyrim picks the variant by
+  variables), HoverStop -> CLIP_Hover_Exit_Default, HoverStopVertical -> CLIP_Hover_Exit_Vertical, TakeOff /
+  TakeOff_Vertical -> CLIP_TakeOff_Default_Ground), added as records to a copy of the graph's shipped file under its
+  own name (22 added, the 32 vanilla ones kept). All 22 clips are tags of the dragon's AnimationOffsets set. The
+  reader/writer gives all 45 shipped files back byte for byte.
+- creatures_auto34 (--reuse auto8 --creature dragon, 58 s): against the installed mod only
+  `meshes\animtextdata\animeventinfo\1848208465.txt` is new. Not yet in game.
+- **Still open (verified offline):** none of the dragon's 211 clips carries root motion in AnimationOffsets: the
+  build keeps flyer clips in place, and clips from Skyrim's graph get empty move keys (animtables.py, `timed`
+  branch). Skyrim's DragonProject motion data has it (hover enter 3584 units = 51 m forward over 2 s, landing approach
+  29 m forward and 29 m down, vertical take-off 29 m up). The trace says missing motion does not fail the path
+  build, so this run tests the lookup alone; the motion is the next step if the hover path then plans a zero-length
+  approach.
