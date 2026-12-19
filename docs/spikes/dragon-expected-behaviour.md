@@ -1364,3 +1364,13 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Supported (decompiled by Claude): FUN_1419502b0 builds a singleton (it stores itself in DAT_1461efeb0) and
     registers the handler functor then, at game start, before kPostDataLoad, when v4 patched the lea. S2SFlight v4b
     patches it at plugin load instead and logs whether the manager was already built.
+- **Run 45 (2026-12-19 09:26, S2SFlight v4b + diag v27; clean, no crash, no fall; owner: "Yes").** Milestone.
+  - Verified: the hover-start patch was in time ("manager not built yet") and every hover path started a hover: 4 of 4
+    ("path complete -> HoverStart", fly state 3 in 57 probe samples), each about 38 s apart and 15 - 18 s long. Each
+    played Skyrim's hover enter, hover idle with the neck layer, and hover exit.
+  - Verified: 4 breaths, one per hover, ~5 s into it: shoutStart / shoutRelease / shoutStop all accepted, Skyrim's
+    inhale and exhale states, the flame fired 4, 4, 4 and 3 times (0 failed). Expected ~8 a breath (2.4 s every
+    0.3 s): unresolved, and whether the flame shows on screen is still unchecked.
+  - Hover place, against Skyrim's (21.1 m out, 8 - 21 m up): 10 - 22 m out along the ground, 11 - 22 m up.
+  - Test harness: auto_test.ps1 now restarts the game when the player falls through the ground in the first 20 s
+    (4 of 46 runs had spoiled that way); not needed this run.
