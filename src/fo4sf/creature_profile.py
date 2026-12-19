@@ -24,8 +24,6 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 RECORDS_PER_CREATURE = 4            # race, skin, skin addon, NPC (creature_race.build_plugin)
 STYLE_OBJECTS = 0x400               # a creature's own combat style is object STYLE_OBJECTS + form_slot, past the slots
-MOVEMENT_OBJECTS = 0x600            # its own movement types: MOVEMENT_OBJECTS + form_slot * MOVEMENT_PER_CREATURE ...
-MOVEMENT_PER_CREATURE = 2           # (walking, flying: Skyrim's dragons have Dragon_Default_MT and Dragon_Flying_MT)
 IDLE_OBJECTS = 0x800                # its flight idles (Skyrim's idle trees): IDLE_OBJECTS + form_slot * IDLES_PER_CREATURE ...
 IDLES_PER_CREATURE = 0x40
 # NPC_ AIDT bytes (7 in Starfield): supported hypothesis, the FO4 order read against Starfield.esm (2026-11-30):
@@ -248,10 +246,6 @@ class Profile:
     def form_objects(self) -> List[int]:
         """This creature's object indices in S2SCreatures.esm (race, skin, addon, NPC)."""
         return [self.form_slot * RECORDS_PER_CREATURE + k for k in range(RECORDS_PER_CREATURE)]
-
-    def movement_objects(self) -> List[int]:
-        """The object indices of this creature's own movement types."""
-        return [MOVEMENT_OBJECTS + self.form_slot * MOVEMENT_PER_CREATURE + k for k in range(MOVEMENT_PER_CREATURE)]
 
     def style_object(self) -> int:
         """The object index of this creature's own combat style."""

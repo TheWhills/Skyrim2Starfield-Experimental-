@@ -197,10 +197,10 @@ class RaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             R.set_inventory(npc[:2], [(1, 1)])
 
-    def test_movement_types(self):
-        # a flyer's own movement types: the template's (FlyerA_Default_MT, run 10 m/s) with its forward speeds scaled
-        # so that its run is Skyrim's cruise (Dragon_Flying_MT forward walk 2000 units/s = 28.6 m/s); WKMV and FLMV
-        # point at the Skyrim type each stood for
+    def test_race_speeds(self):
+        # a flyer's own speeds for the template's movement type (FlyerA_Default_MT, run 10 m/s) on its race: an MTYP +
+        # SPED pair after RBPC (as LarvaARace's), the forward speeds scaled so the run is Skyrim's cruise (the dragon's
+        # Dragon_Flying_MT forward walk 2000 units/s = 28.6 m/s); the movement type itself is not copied
         sped = [0.0] * 63
         sped[0:7] = [0.0, 6.0, 9.9, 10.0, 14.0, 1.0, 1.0]
         sped[7:14] = [0.0, 6.0, 9.9, 0.0, 0.0, 1.0, 1.0]
@@ -214,36 +214,39 @@ class RaceTests(unittest.TestCase):
         struct.pack_into("<I", data, 32, 0x780)                                          # Flies, Walks, NotPushable
         self.assertTrue(R.skyrim_flies(bytes(data)))
         self.assertFalse(R.skyrim_flies(bytes(40)))
-        rec, line = R.movement_type(flyer, 2000 / 70, "S2S_Dragon_Dragon_Flying_MT", 0x01000C01)
-        f = struct.unpack("<63f", dict(rec[2])[b"SPED"])
+        table, line = R.scaled_speeds(flyer, 2000 / 70)
+        f = struct.unpack("<63f", table)
         k = 2000 / 70 / 10
         for got, want in zip(f[:7], (0.0, 6 * k, 9.9 * k, 2000 / 70, 14 * k, 1.0, 1.0)):
             self.assertAlmostEqual(got, want, places=3)
         self.assertEqual(f[7:], tuple(struct.unpack("<56f", struct.pack("<56f", *sped[7:]))))   # the rest kept
-        self.assertEqual((sfplugin.edid(rec[2]), dict(rec[2])[b"MNAM"], rec[3]),
-                         ("S2S_Dragon_Dragon_Flying_MT", z("FlyerADefault"), 0x01000C01))
         self.assertIn("-> 17.1 / 28.3 / 28.6 / 40.0 m/s", line)
-        race = (b"RACE", HDR, RACE[2] + [(b"WKMV", u(0xE66A5)), (b"FLMV", u(0xE66A5))], RACE[3])
+        race = (b"RACE", HDR, RACE[2][:3] + [(b"RBPC", bytes(8)), (b"VNAM", bytes(4)), (b"WKMV", u(0xE66A5)),
+                                              (b"FLMV", u(0xE66A5))], RACE[3])
+        npc = (b"NPC_", HDR, NPC[2] + [(b"NAM5", b"\xff\0")], NPC[3])
         info = {"hedr_version": 0.96, "form_version": 555}
-        moves = [((b"WKMV",), flyer, 384 / 70, "Dragon_Default_MT", 0x670),
-                 ((b"FLMV",), flyer, 2000 / 70, "Dragon_Flying_MT", 0x671)]
-        data, rep = R.build_plugin_multi([R.CreatureRecords(race, SKIN, ADDON, NPC, "a", "b", "Dragon", "S2S_Dragon",
-                                                            (24, 25, 26, 27), movement=moves)], info)
-        self.assertEqual((rep["form_ids"]["S2S_Dragon_Dragon_Default_MT"], rep["form_ids"]["S2S_Dragon_Dragon_Flying_MT"]),
-                         ("01000E70", "01000E71"))
-        self.assertIn("WKMV 000E66A5 -> 01000E70", rep["changes"]["S2S_DragonRace"])
-        self.assertIn("FLMV 000E66A5 -> 01000E71", rep["changes"]["S2S_DragonRace"])
-        # with a combat style too: each record from its own template
         sf = (b"CSTY", HDR, [(b"EDID", z("cs_Flyer")), (b"CSFL", struct.pack("<8f", *[0.5] * 8))], 0x295BA3)
-        _d, rep2 = R.build_plugin_multi([R.CreatureRecords(
-            race, SKIN, ADDON, (b"NPC_", HDR, NPC[2] + [(b"NAM5", b"\xff\0")], NPC[3]), "a", "b", "Dragon",
-            "S2S_Dragon", (24, 25, 26, 27), movement=moves, style=(sf, struct.pack("<8f", *[0.1] * 8), 0x406))], info)
-        self.assertEqual(rep2["form_ids"]["S2S_Dragon_CombatStyle"], "01000C06")
-        with self.assertRaisesRegex(ValueError, "movement type object"):
-            R.build_plugin_multi([R.CreatureRecords(race, SKIN, ADDON, NPC, "a", "b", "D", "S2S_D", (24, 25, 26, 27),
-                                                    movement=[((b"FLMV",), flyer, 28.6, "X", 26)])], info)
-        with self.assertRaisesRegex(ValueError, "no \\['FLMV'\\]"):
-            R.set_movement(RACE[2], {b"FLMV": 1})
+        data, rep = R.build_plugin_multi([R.CreatureRecords(
+            race, SKIN, ADDON, npc, "a", "b", "Dragon", "S2S_Dragon", (24, 25, 26, 27), movement=[(flyer, 2000 / 70)],
+            style=(sf, struct.pack("<8f", *[0.1] * 8), 0x406))], info)
+        self.assertEqual(rep["form_ids"]["S2S_Dragon_CombatStyle"], "01000C06")     # with a combat style too
+        self.assertIn(line, rep["changes"]["S2S_DragonRace"])
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "S2SCreatures.esm")
+            open(p, "wb").write(data)
+            recs = {r[0]: r for r in sfplugin.records(p, [b"RACE", b"MOVT"])}
+        self.assertNotIn(b"MOVT", recs)
+        subs = recs[b"RACE"][2]
+        sigs = [s for s, _d in subs]
+        at = sigs.index(b"MTYP")
+        self.assertEqual(sigs[at - 1:at + 3], [b"RBPC", b"MTYP", b"SPED", b"VNAM"])
+        self.assertEqual((bytes(subs[at][1]), bytes(subs[at + 1][1])), (u(0xE66A5), table))
+        self.assertEqual((dict(subs)[b"WKMV"], dict(subs)[b"FLMV"]), (u(0xE66A5), u(0xE66A5)))   # unchanged
+        # a race that has a pair for the type: replaced, not doubled
+        again, _ch = R.set_speeds(subs, [(0xE66A5, bytes(252), "x")])
+        self.assertEqual([s for s, _d in again].count(b"MTYP"), 1)
+        self.assertEqual(bytes(dict(again)[b"SPED"]), bytes(252))
 
     def test_combat_style(self):
         # a flyer without a combat style (as every FlyerA NPC): its own CSTY, Starfield's with Skyrim's CSFL, and ZNAM

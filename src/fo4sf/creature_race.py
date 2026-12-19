@@ -86,8 +86,8 @@ class CreatureRecords(tuple):
     race's height factor (set_height), its bounds ((centre), (half size)) in metres for the NPC's OBND (None keeps
     the copied NPC's) and the wild animal's fields for its NPC (set_wild; None keeps the copied NPC's) and a ranged
     attack (set_ranged's spec; None: none) and the race's flight radius in metres (set_flight_radius; None keeps the
-    template's) and its movement types ([(race fields, template MOVT record, cruise m/s, Skyrim MOVT EditorID, object
-    index)], movement_type; empty keeps the template's)."""
+    template's) and its own speeds ([(template MOVT record, cruise m/s)], scaled_speeds / set_speeds; empty keeps the
+    movement types' own)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
                 graphs=None, style=None, height=1.0, bound=None, wild=None, ranged=None, flight_radius=None,
                 movement=()):
@@ -160,6 +160,7 @@ SPED_WALK, SPED_RUN, SPED_SPRINT = 1, 3, 4
 SKYRIM_SPED_FORWARD_WALK = 4
 SKYRIM_RACE_FLIES = 1 << 7          # Skyrim RACE DATA u32 @32 (xEdit TES5): bit 7 Flies
 MOVEMENT_SIGS = (b"WKMV", b"RNMV", b"SWMV", b"FLMV", b"SNMV")
+SKYRIM_FLYING_SIG = b"FLMV"
 
 
 def skyrim_flies(data: bytes) -> bool:
@@ -177,14 +178,14 @@ def skyrim_cruise(sped: bytes):
     return v if v > 0 else None
 
 
-def movement_type(template, cruise: float, edid: str, fid: int):
-    """(MOVT record of ours, change line): the template's movement type (its MNAM kept: the graph maps that name to a
-    state) under our EditorID and FormID, its forward walk / jog / run / sprint scaled together so that its run is
-    `cruise` m/s. Starfield's combat AI moves a flyer at the run speed (FlyerA_Default_MT forward run 10.0: the dragon
-    flew at exactly 10.0 m/s, runs 47 - 50), and Skyrim's dragon cruised at its forward walk (skyrim_cruise): so the
-    template's run becomes Skyrim's cruise (FlyerA's 6 / 9.9 / 10 / 14 -> 17.1 / 28.3 / 28.6 / 40.0 for the dragon; its
-    measured top speed in Skyrim, 43). The other rows (sideways, up / down, turning) stay the template's."""
-    typ, header, subs, _fid = template
+def scaled_speeds(template, cruise: float):
+    """(SPED bytes, change line): the template movement type's speed table with its forward walk / jog / run / sprint
+    scaled together so that its run is `cruise` m/s. Starfield's combat AI moves a flyer at the run speed
+    (FlyerA_Default_MT forward run 10.0: the dragon flew at exactly 10.0 m/s, runs 47 - 51), and Skyrim's dragon cruised
+    at its forward walk (skyrim_cruise): so the template's run becomes Skyrim's cruise (FlyerA's 6 / 9.9 / 10 / 14 ->
+    17.1 / 28.3 / 28.6 / 40.0 for the dragon; its measured top speed in Skyrim, 43). The other rows (sideways, up /
+    down, turning) stay the template's."""
+    subs = template[2]
     sped = next((bytes(d) for s, d in subs if s == b"SPED"), None)
     if sped is None or len(sped) != 4 * len(SPED_ROWS) * SPED_COLUMNS:
         raise ValueError(f"{sfplugin.edid(subs)} has no {4 * len(SPED_ROWS) * SPED_COLUMNS}-byte SPED")
@@ -196,25 +197,30 @@ def movement_type(template, cruise: float, edid: str, fid: int):
     before = f[SPED_WALK:SPED_SPRINT + 1]
     for c in range(SPED_WALK, SPED_SPRINT + 1):
         f[c] *= k
-    new = struct.pack(f"<{len(f)}f", *f)
-    out = [(s, sfplugin.zs(edid) if s == b"EDID" else new if s == b"SPED" else d) for s, d in subs]
-    line = (f"copy of {sfplugin.edid(subs)}, forward walk / jog / run / sprint "
+    line = (f"MTYP {sfplugin.edid(subs)}: forward walk / jog / run / sprint "
             + " / ".join(f"{x:.1f}" for x in before) + " -> " + " / ".join(f"{x:.1f}" for x in f[SPED_WALK:SPED_SPRINT + 1])
             + " m/s")
-    return (typ, header, out, fid), line
+    return struct.pack(f"<{len(f)}f", *f), line
 
 
-def set_movement(subs, fids: Dict[bytes, int]):
-    """(subs, changes) with the RACE's movement type fields (WKMV, FLMV ...) in fids pointed at our MOVTs."""
-    out, ch = [], []
-    for s, d in subs:
-        if s in fids:
-            ch.append(f"{s.decode()} {struct.unpack('<I', bytes(d))[0]:08X} -> {fids[s]:08X}")
-            d = struct.pack("<I", fids[s])
-        out.append((s, d))
-    missing = set(fids) - {s for s, _d in subs}
-    if missing:
-        raise ValueError(f"the race has no {sorted(m.decode() for m in missing)} to point at our movement types")
+def set_speeds(subs, overrides):
+    """(subs, changes) with the RACE's own speeds for movement types: for each (MOVT FormID, SPED bytes, change line) an
+    MTYP + SPED pair, replacing the race's pair for that type or else added after RBPC (where LarvaARace, the one
+    Starfield.esm race with one, has it), else at the end. Starfield picks an actor's movement type by the name its
+    graph reports (FUN_1418ed290; the dragon's: FlyerADefault -> FlyerA_Default_MT, whatever the race's WKMV / FLMV
+    say) and then takes the race's own speeds for that exact type when the race has them (FUN_140d34920; RACE load
+    FUN_140d30cc0 reads MTYP and the SPED right after it), so only this race's actors change."""
+    out, ch = list(subs), []
+    for fid, sped, line in overrides:
+        mtyp = struct.pack("<I", fid)
+        at = next((i for i, (s, d) in enumerate(out) if s == b"MTYP" and bytes(d) == mtyp), None)
+        if at is not None and at + 1 < len(out) and out[at + 1][0] == b"SPED":
+            out[at + 1] = (b"SPED", sped)
+        else:
+            rb = [i for i, (s, _d) in enumerate(out) if s == b"RBPC"]
+            at = rb[-1] + 1 if rb else len(out)
+            out[at:at] = [(b"MTYP", mtyp), (b"SPED", sped)]
+        ch.append(line)
     return out, ch
 
 
@@ -474,14 +480,7 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 raise ValueError(f"{prefix}: combat style object {obj} is taken")
             used.add(obj)
             style_fid = sfplugin.new_form_id(obj)
-        move_fids, move_recs = {}, []
-        for sigs, mt_template, cruise, sky_edid, obj in movement:
-            if obj in used:
-                raise ValueError(f"{prefix}: movement type object {obj} is taken")
-            used.add(obj)
-            mfid = sfplugin.new_form_id(obj)
-            move_recs.append(movement_type(mt_template, cruise, f"{prefix}_{sky_edid}", mfid))
-            move_fids.update({sig: mfid for sig in sigs})
+        speeds = [(mt[3],) + scaled_speeds(mt, cruise) for mt, cruise in movement]
         olds = [race[3], skin[3], addon[3], npc[3]]
         news = [sfplugin.new_form_id(i) for i in objects]
         fid_map = dict(zip(olds, news))
@@ -498,8 +497,8 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 ch += c2
                 s2, c2 = set_flight_radius(s2, flight_radius)
                 ch += c2
-                if move_fids:
-                    s2, c2 = set_movement(s2, move_fids)
+                if speeds:
+                    s2, c2 = set_speeds(s2, speeds)
                     ch += c2
                 if ranged is not None:
                     s2, c2 = set_ranged_slot(s2, ranged["slot"], ranged["melee"], ranged.get("bone"))
@@ -532,10 +531,6 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
             recs.append((typ, header, s2, new))
             rep["form_ids"][edid] = f"{new:08X}"
             rep["changes"][edid] = ch
-        for rec, line in move_recs:
-            recs.append(rec)
-            rep["form_ids"][sfplugin.edid(rec[2])] = f"{rec[3]:08X}"
-            rep["changes"][sfplugin.edid(rec[2])] = [line]
         if style_fid is not None:
             edid = f"{prefix}_CombatStyle"
             rec = combat_style(template, csfl, edid, style_fid)

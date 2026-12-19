@@ -767,18 +767,18 @@ def flight_radii(profiles, skyrim_data: str) -> dict:
 
 
 def movement_types(profiles, races: dict, starfield_data: str, skyrim_data: str) -> dict:
-    """{creature: CreatureRecords.movement} for the profiles whose Skyrim race flies (creature_race.skyrim_flies):
-    for each Skyrim movement type its race's WKMV / FLMV ... name, one of ours (creature_race.movement_type) in the
-    template race's fields that the Skyrim race fills with it, made from the template's MOVT in those fields and
-    Skyrim's cruise. races: {creature: the template RACE record}. The dragon: WKMV Dragon_Default_MT (5.5 m/s), FLMV
-    Dragon_Flying_MT (28.6 m/s); FlyerARace has FlyerA_Default_MT (run 10 m/s) in both."""
+    """{creature: CreatureRecords.movement} for the profiles whose Skyrim race flies (creature_race.skyrim_flies): each
+    movement type the template race names (WKMV, FLMV ...) gets this race's own speeds, run = the cruise of Skyrim's
+    flying type (FLMV; the dragon's Dragon_Flying_MT: 28.6 m/s). One table for air and ground: Starfield picks the type
+    by the graph's name (FlyerADefault for every FlyerA race), so the race's separate walking type would not be asked.
+    races: {creature: the template RACE record}."""
     from fo4sf import creature_race, sfplugin
     want = {p.name: p for p in profiles if p.skyrim.get("race") and p.name in races}
     if not want or not skyrim_data:
         return {}
     sky_esm = os.path.join(skyrim_data, "Skyrim.esm")
     sky_races = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(sky_esm, [b"RACE"])}
-    sky_movt = {r[3]: r for r in sfplugin.records(sky_esm, [b"MOVT"])}
+    sky_movt = None
     sf_movt = None
     out = {}
     for name, p in want.items():
@@ -786,22 +786,16 @@ def movement_types(profiles, races: dict, starfield_data: str, skyrim_data: str)
         data = next((bytes(d) for s, d in sky[2] if s == b"DATA"), b"") if sky else b""
         if not creature_race.skyrim_flies(data):
             continue
-        if sf_movt is None:
+        if sky_movt is None:
+            sky_movt = {r[3]: r for r in sfplugin.records(sky_esm, [b"MOVT"])}
             sf_movt = {r[3]: r for r in sfplugin.records(os.path.join(starfield_data, "Starfield.esm"), [b"MOVT"])}
-        ours = {s: struct.unpack("<I", bytes(d))[0] for s, d in races[name][2] if s in creature_race.MOVEMENT_SIGS}
-        theirs = {s: struct.unpack("<I", bytes(d))[0] for s, d in sky[2] if s in creature_race.MOVEMENT_SIGS}
-        groups = {}
-        for sig in ours:
-            mt = sky_movt.get(theirs.get(sig))
-            cruise = creature_race.skyrim_cruise(next((bytes(d) for s, d in mt[2] if s == b"SPED"), b"")) if mt else None
-            if cruise is not None and ours[sig] in sf_movt:
-                groups.setdefault((sfplugin.edid(mt[2]), ours[sig]), [cruise, []])[1].append(sig)
-        objs = p.movement_objects()
-        entries = []
-        for i, ((sky_edid, tfid), (cruise, sigs)) in enumerate(sorted(groups.items())):
-            if i >= len(objs):
-                raise ValueError(f"{name}: more than {len(objs)} movement types")
-            entries.append((tuple(sigs), sf_movt[tfid], cruise, sky_edid, objs[i]))
+        fly = next((struct.unpack("<I", bytes(d))[0] for s, d in sky[2] if s == creature_race.SKYRIM_FLYING_SIG), None)
+        mt = sky_movt.get(fly)
+        cruise = creature_race.skyrim_cruise(next((bytes(d) for s, d in mt[2] if s == b"SPED"), b"")) if mt else None
+        if cruise is None:
+            continue
+        ours = sorted({struct.unpack("<I", bytes(d))[0] for s, d in races[name][2] if s in creature_race.MOVEMENT_SIGS})
+        entries = [(sf_movt[f], cruise) for f in ours if f in sf_movt]
         if entries:
             out[name] = entries
     return out
