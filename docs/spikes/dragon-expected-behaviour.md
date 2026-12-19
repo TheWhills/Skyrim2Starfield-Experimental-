@@ -1612,3 +1612,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   path count, and the landing start's own read (0x141946040) is given the finished path, as HoverStart's is. Each
   start swaps only its own kind. Log line "flyers: N landing paths finished (M already replaced, K landing starts
   given the finished path)". Everything else as v5.
+- **Run 54 (2026-12-19 12:30, S2SFlight v6 (v5 in stale\2026-12-19_flight_v5), diag v29, auto46 plugin, Riverwood
+  -Coc; clean, no crash; owner: "Install and run"). FIRST LANDING (verified from the logs; not seen by eye).**
+  - 12:33:13 the dragon finished a landing path whose request was already replaced; v6 gave the landing start the
+    finished path ("1 landing starts given the finished path"), the landing start read a [land] request and the fly
+    state went 2 -> 4.
+  - Skyrim's graph went through its whole landing: ST_Land (S2SSt19) -> ST_Land_Default -> _Approach (12:33:15) ->
+    _TouchDown (12:33:18) -> ST_Ground -> ST_Ground_Default -> ST_Ground_Idle (_Default, _Neck) -> _Standing ->
+    _Standing_Default; FlightLanding twice.
+  - The dragon came down from 67 m above the player to about the player's level and by 12:33:48 stood still 94.7 m
+    from them for the rest of the run (90 s), in Skyrim's standing idle.
+  - Not yet right: the fly state stayed 4 (landing) to the end - Starfield never finished the landing, so no ground
+    combat (no walk, bite or breath on the ground) and no take-off. Next: what ends fly state 4 in Starfield (an
+    animation event from the graph, a callback, or a timer) and whether our graph sends it.
