@@ -1698,3 +1698,9 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   25 s; the dragon circled 14 - 86 m from the player. FlightCruisingHandler ran once (0 -> 2) instead of about 60
   times a second in run 59: the clip copies of FlightCruising are gone. Landings so far: runs 54, 55, 58, 59 landed;
   56 and 60 did not (3 minutes each). Unresolved whether chance or whether the per-frame FlightCruising mattered.
+- **Run 61 (2026-12-19 14:43, same files as run 60; clean, no frame over 50 ms; owner: "Yes").** No landing again:
+  fly state 2 all run (427 samples), no landing path, FlightCruisingHandler once. Two runs in a row without a landing
+  since auto49 (before: 4 of 6 landed within 3 minutes). Supported hypothesis: removing the clip copies changed the
+  AI's choice to land (the per-frame FlightCruising, or another clip-borne flight event); chance is not ruled out
+  (about 1 in 9 at the earlier rate). Next: log the Ground Attack node's starts and exits (event-only) to see whether
+  the AI still picks it.
