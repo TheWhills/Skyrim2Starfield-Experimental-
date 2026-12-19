@@ -121,7 +121,7 @@ try {
     if (Test-Path $toml) { Move-Item -Force $toml "$toml.off" }
     if ($sf -and -not $Keep -and -not $sf.HasExited) { Stop-Process -Id $sf.Id; Start-Sleep 5; Note 'closed the test game' }
 
-    foreach ($f in 'S2SBehavior.log', 'S2SCrashLog.log', 'S2SFlight.log', 'S2SFlightDiag.log', 'S2SCombat.log', 'ConsoleCommandRunner.log', 'sfse.txt') {
+    foreach ($f in 'S2SBehavior.log', 'S2SCrashLog.log', 'S2SFlight.log', 'S2SFlightDiag.log', 'S2SCombat.log', 'S2SFrameRate.log', 'ConsoleCommandRunner.log', 'sfse.txt') {
         $p = Join-Path $sfseLogs $f
         if ((Test-Path $p) -and (Get-Item $p).LastWriteTime -gt (Get-Date).AddMinutes(-60)) { Copy-Item $p $out }
     }

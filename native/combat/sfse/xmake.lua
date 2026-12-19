@@ -148,3 +148,17 @@ target("S2SCrashLog")
     add_files("crashlog/**.cpp")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")
+
+-- S2SFrameRate: frame-rate log for tests (one line per second: fps, average and longest frame). Not built by a plain
+-- `xmake`: `xmake build S2SFrameRate`.
+target("S2SFrameRate")
+    set_default(false)
+    add_rules("commonlibsf.plugin", {
+        name = "S2SFrameRate",
+        author = "Skyrim2Starfield",
+        description = "Frame-rate log for tests"
+    })
+
+    add_files("framerate/**.cpp")
+    add_includedirs("src")
+    set_pcxxheader("src/pch.h")

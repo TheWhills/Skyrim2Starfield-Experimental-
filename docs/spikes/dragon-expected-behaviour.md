@@ -1625,3 +1625,8 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Not yet right: the fly state stayed 4 (landing) to the end - Starfield never finished the landing, so no ground
     combat (no walk, bite or breath on the ground) and no take-off. Next: what ends fly state 4 in Starfield (an
     animation event from the graph, a callback, or a timer) and whether our graph sends it.
+- **Frame-rate drop (2026-12-19; owner: "FPS is TANKED"):** caused by S2SFlightDiag (measured, docs/ai/optimization.md:
+  160 - 260 ms stall every 5 s with it, none without). Taken out of S2S Probe; S2SFrameRate v3 added to every test.
+  Runs 55 - 57 (Riverwood): 55 with diag v29 - landings at 13:11:50 and 13:12:01 (fly state 4 to the end, as run 54);
+  56 without diag - no landing in 3 minutes (fly state 2 throughout). One run each: chance or the diagnostic's
+  stalls changing the timing, unresolved.

@@ -167,3 +167,15 @@ moving it would change textures.py again and cost one more full reconvert.
   **16 s** (creatures_auto9, 35 + 18 clips) -> **81 - 83 s** (creatures_auto13 - 15): the dragon now converts the 192
   clips Skyrim's BHR_Default plays. Still far below the 27.5 min full build. Not optimized yet: 25 of the 192 share a
   Skyrim animation with another tag and are converted twice.
+
+## 2026-12-19 Claude: the flight diagnostic stalls the game every 5 s (measured; owner: "FPS is TANKED")
+- Tool: S2SFrameRate v3 (native/combat/sfse/framerate, in S2S Probe): an SFSE permanent task counts main-loop passes
+  and the longest gap between two, one line a second. The count runs well above the rendered frame rate (it is not
+  fps); the longest gap is the stall a player sees. auto_test.ps1 now collects S2SFrameRate.log.
+- Same command (`auto_test.ps1 -Coc SKY_TamrielRiverwoodSpawn`, auto46 plugin, S2SFlight v6), 170 s after loading:
+  - with S2SFlightDiag v29: a **160 - 260 ms stall every 5 s** (34 seconds of 170 hold a frame over 100 ms), from
+    the dragon's arrival on, before and after it landed; main loop 287 passes/s.
+  - without it: **no frame over 50 ms**, main loop 1202 passes/s.
+- Cause: the diagnostic (its 5-second logging - LogInventory and LogSpeeds run every 5th second - plus per-actor
+  counters behind shared locks on every animation, graph and movement update). Fix: it stays out of the game
+  (stale\2026-12-19_diag_v29_fps_test) and goes in only for a diagnostic run. Unresolved which 5-second part stalls.
