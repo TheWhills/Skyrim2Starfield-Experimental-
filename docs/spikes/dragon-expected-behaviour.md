@@ -1669,3 +1669,10 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - The fly-state writer FUN_141944c20 applies any new state unconditionally (only returns early when it is already
     that state), so either FlightLandHandler did not run for the dragon (response lookup) or something set 4 again
     after it (FlightLanding was heard in the same second). Unresolved; next: log the flight handlers' calls.
+- **The event-order rule undone (2026-12-19; owner: "Yes").** behavior_to_agx and its test back to before 27443056
+  (the S2SSt tag first again; its comment now says the actor's sink hears every enter event). creatures_auto48 (not
+  installed) is byte-identical to creatures_auto46 (diff -rq: no difference).
+- **S2SFlightEvents v1 (built, staged in `C:\Modding\work\s2s\S2S FlightEvents v1`, not installed).** Log only,
+  nothing per frame: each call of the flight handlers' functors (vtable slot 1 of FlightTakeOff / Cruising /
+  Hovering / Landing / Perching / Land / LandEnd Handler; actor, fly state before and after) and each fly-state write
+  from the writer's 13 call sites (by site; old -> asked -> new). auto_test.ps1 collects S2SFlightEvents.log.

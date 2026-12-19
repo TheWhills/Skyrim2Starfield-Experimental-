@@ -1,0 +1,126 @@
+// S2SFlightEvents: flight-state event log for tests (2026-12-19, Claude; owner: "Yes"). Log only, and only when
+// something happens - no per-frame work (S2SFlightDiag's per-frame counters stalled the game, docs/ai/optimization.md).
+//
+// Run 58: the dragon's event sink heard FlightLanded, yet its fly state stayed 4 (landing). Starfield maps FlightLanded
+// to FlightLandHandler through Meshes/Responses/actorresponse.txt, and that handler's functor (FUN_141ae69a0) asks for
+// fly state 0 through FUN_1418c45e0 -> the writer FUN_141944c20, which applies any new state. This logs:
+//   - each call of the flight handlers' functors (vtable slot 1 of FlightTakeOff / Cruising / Hovering / Landing /
+//     Perching / Land / LandEnd Handler): which one, the actor, its fly state before and after;
+//   - each call of the fly-state writer from its 13 call sites (by site): the actor, old -> new state.
+// So one run shows whether FlightLandHandler runs for the dragon and what sets the state to 4 again after it.
+#include <atomic>
+#include <cstring>
+
+namespace {
+
+constexpr std::uintptr_t kImageBase = 0x140000000;
+constexpr std::ptrdiff_t kFlyBits = 0xf8;   // actor +0xf8, bits 0x1c000 >> 14 (docs/spikes/dragon-flight.md)
+constexpr std::uintptr_t kWriter = 0x141944c20 - kImageBase;
+
+std::uint32_t Fly(std::uintptr_t a) {
+    std::uint32_t v;
+    std::memcpy(&v, reinterpret_cast<const void*>(a + kFlyBits), sizeof(v));
+    return (v >> 14) & 7;
+}
+std::uint32_t Id(std::uintptr_t a) { return a ? reinterpret_cast<RE::TESForm*>(a)->GetFormID() : 0; }
+
+// --- handlers ---
+using Functor_t = std::uint8_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+struct Handler {
+    const char* name;
+    std::uintptr_t slot;   // vtable + 8
+    std::uintptr_t want;   // the functor there
+    Functor_t* orig;
+};
+Handler g_handlers[] = {
+    { "FlightTakeOff", 0x144cc63f0, 0x141ae6900, nullptr }, { "FlightCruising", 0x144cc6408, 0x141ae6920, nullptr },
+    { "FlightHovering", 0x144cc6480, 0x141ae6940, nullptr }, { "FlightLanding", 0x144cc6498, 0x141ae6960, nullptr },
+    { "FlightPerching", 0x144cc6450, 0x141ae6980, nullptr }, { "FlightLand", 0x144cc6468, 0x141ae69a0, nullptr },
+    { "FlightLandEnd", 0x144cc64e0, 0x141ae69c0, nullptr },
+};
+template <int I>
+std::uint8_t HandlerHook(std::uintptr_t a, std::uintptr_t actor, std::uintptr_t c, std::uintptr_t d) {
+    const auto before = actor ? Fly(actor) : 9;
+    const auto r = g_handlers[I].orig(a, actor, c, d);
+    REX::INFO("handler {}Handler: actor {:08X} fly state {} -> {} (returned {})", g_handlers[I].name, Id(actor), before,
+              actor ? Fly(actor) : 9, r);
+    return r;
+}
+template <int... I>
+void HookHandlers(std::integer_sequence<int, I...>) {
+    ((void)[] {
+        auto& h = g_handlers[I];
+        const auto slot = REL::Offset(h.slot - kImageBase).address();
+        const auto have = *reinterpret_cast<std::uintptr_t*>(slot);
+        if (have != REL::Offset(h.want - kImageBase).address()) {
+            REX::ERROR("{}Handler: slot holds {:X}; not logged", h.name, have);
+            return;
+        }
+        h.orig = reinterpret_cast<Functor_t*>(have);   // before the write: other threads may call it at once
+        REL::Relocation<std::uintptr_t> at{ REL::Offset(h.slot - kImageBase) };
+        at.write_vfunc(0, &HandlerHook<I>);
+    }(), ...);
+}
+
+// --- the fly-state writer's call sites ---
+using Writer_t = std::uint64_t(std::uintptr_t, std::uint32_t);
+struct Site {
+    std::uintptr_t at;
+    const char* what;
+    Writer_t* orig;
+};
+Site g_sites[] = {
+    { 0x141945d36, "take-off start FUN_141945d10", nullptr }, { 0x141945f6d, "landing start FUN_141945f40", nullptr },
+    { 0x1418c4716, "handler, direct FUN_1418c45e0", nullptr }, { 0x1418ce180, "handler, queued FUN_1418ce170", nullptr },
+    { 0x1419463cb, "flight action FUN_141946320", nullptr }, { 0x141946e2f, "HoverStart FUN_141946c80", nullptr },
+    { 0x1418ccce7, "FUN_1418ccce0", nullptr }, { 0x140ddd080, "procedure FUN_140ddcfb0", nullptr },
+    { 0x140e05833, "procedure FUN_140e055f0 (1)", nullptr }, { 0x140e05c75, "procedure FUN_140e055f0 (2)", nullptr },
+    { 0x140de9fdf, "procedure FUN_140de9ce0", nullptr }, { 0x140ded30c, "procedure FUN_140deceb0", nullptr },
+    { 0x140e03434, "procedure FUN_140e03200", nullptr },
+};
+template <int I>
+std::uint64_t WriterHook(std::uintptr_t actor, std::uint32_t state) {
+    const auto before = actor ? Fly(actor) : 9;
+    const auto r = g_sites[I].orig(actor, state);
+    if (actor && before != state)
+        REX::INFO("writer from {}: actor {:08X} fly state {} -> asked {} -> now {}", g_sites[I].what, Id(actor), before,
+                  state, Fly(actor));
+    return r;
+}
+template <int... I>
+void WrapSites(std::integer_sequence<int, I...>) {
+    ((void)[] {
+        auto& s = g_sites[I];
+        const auto site = REL::Offset(s.at - kImageBase).address();
+        const auto* b = reinterpret_cast<const std::uint8_t*>(site);
+        std::int32_t rel;
+        std::memcpy(&rel, b + 1, sizeof(rel));
+        if (b[0] != 0xE8 || site + 5 + rel != REL::Offset(kWriter).address()) {
+            REX::ERROR("writer call at {:X} is not a plain call to the writer; not logged", s.at);
+            return;
+        }
+        REL::Relocation<std::uintptr_t> at{ REL::Offset(s.at - kImageBase) };
+        s.orig = reinterpret_cast<Writer_t*>(at.write_call<5>(&WriterHook<I>));
+    }(), ...);
+}
+
+void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
+    if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad) {
+        HookHandlers(std::make_integer_sequence<int, std::size(g_handlers)>{});
+        WrapSites(std::make_integer_sequence<int, std::size(g_sites)>{});
+        int h = 0, w = 0;
+        for (auto& x : g_handlers) h += x.orig != nullptr;
+        for (auto& x : g_sites) w += x.orig != nullptr;
+        REX::INFO("logging {} of {} flight handlers and {} of {} fly-state writer calls", h, std::size(g_handlers), w,
+                  std::size(g_sites));
+    }
+}
+
+}  // namespace
+
+SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
+    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });   // 14 bytes per wrapped call, 13 calls
+    REX::INFO("S2SFlightEvents v1 loading (flight-state event log for tests: flight handler calls, fly-state writes)");
+    SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
+    return true;
+}

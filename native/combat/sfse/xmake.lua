@@ -162,3 +162,17 @@ target("S2SFrameRate")
     add_files("framerate/**.cpp")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")
+
+-- S2SFlightEvents: flight-state event log for tests (flight handler calls and fly-state writes, nothing per frame).
+-- Not built by a plain `xmake`: `xmake build S2SFlightEvents`.
+target("S2SFlightEvents")
+    set_default(false)
+    add_rules("commonlibsf.plugin", {
+        name = "S2SFlightEvents",
+        author = "Skyrim2Starfield",
+        description = "Flight-state event log for tests"
+    })
+
+    add_files("flightevents/**.cpp")
+    add_includedirs("src")
+    set_pcxxheader("src/pch.h")
