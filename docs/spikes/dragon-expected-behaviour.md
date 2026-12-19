@@ -1655,3 +1655,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     tags (was 211; renumbered), 10 states found by their own event, 43 states in the behaviour program have no tag
     (the take-offs and touch-downs that share FlightTakeOff / FlightLanded, the kill moves...) and count as always
     active, so 30 modifier lines run on a shorter state path than before.
+- **Run 58 (2026-12-19 13:58, auto47 installed (auto46's 40 files in stale\2026-12-19_creatures_before_auto47),
+  S2SFlight v6, no diagnostic, S2SFrameRate v3, Riverwood -Coc; clean, no crash, no frame over 50 ms; owner: "Yes").**
+  - Landed again: 14:01:12 FlightLanding (ST_Land), approach, 14:01:16 Skyrim's ground idle (ST_Ground_Default,
+    ST_Ground_Idle_Default, _Standing_Default, _Neck), where it stayed to the end. Fly state 4 from 14:01:15 to the
+    end (330 of 413 samples): **still never 0**.
+  - **Correction (verified):** S2SBehavior's animation-event sink heard FlightLanded at 14:01:15 (with BeginLand,
+    FlightLandingEffect, FlightLanding, FlightForcefulLandStart, DragonLandEffect) and at 14:01:16 FlightLandEnd,
+    LandEnd, MTState, EnableBumper, weaponSheathe and the S2SSt tags - several enter events of one state reach the
+    actor (ST_Ground_Default's EnableBumper and MTState both). "Only a state's first enter event reaches the game"
+    is wrong for the actor's event sink (the 2026-12-17 observation was the Papyrus probe's). So the auto47 rule was
+    built on a wrong cause and did not end the landing; it also cost the behaviour program 43 state tags.
+  - The fly-state writer FUN_141944c20 applies any new state unconditionally (only returns early when it is already
+    that state), so either FlightLandHandler did not run for the dragon (response lookup) or something set 4 again
+    after it (FlightLanding was heard in the same second). Unresolved; next: log the flight handlers' calls.
