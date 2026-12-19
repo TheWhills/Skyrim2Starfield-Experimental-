@@ -1584,3 +1584,14 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     Four non-hover requests finished at 12:05:37.8 - 38.0 with the actor's current request already a different one
     ("DIFFERENT"), the pattern that kept hovers from starting before S2SFlight v4 (its fix covers FlyHover requests
     only). Supported hypothesis: the landing is started by the same path-complete handler and is skipped the same way.
+- **The landing start checks the same request twice (2026-12-19, decompiled by Claude).** The path-complete handler
+  FUN_14194fd30 skips everything when the finished request is no longer the actor's current one (0x14194fd57), then
+  starts by the request's type hash: FlyTakeOff -> FUN_141945d10 / FUN_141946eb0, FlyHover -> HoverStart
+  FUN_141946c80, **FlyLand (FUN_140ea63d0, DAT_1461eae04) -> FUN_141945f40(actor, 0)** (call at 0x14194fe4f),
+  FlyAction (FUN_140ea4ff0) -> FUN_141946320. The landing start reads the current request again (0x141946040) and
+  lands only when that is a FlyLand request: the same two checks S2SFlight v4 lets a finished hover pass.
+- **Diagnostic v29 (built, staged in `C:\Modding\work\s2s\S2S FlightDiag v29`, not installed; owner: "Yes").** Log
+  only. Adds: (1) "speed:" every 5 s per flyer - the movement type the game picks (FUN_1418ed290, called), its own
+  forward speeds, the race's MTYP / SPED overrides as loaded, and the movement data cache; (2) completion lines for
+  landing requests too, each request's type by its hash; (3) "land: path complete -> landing start" around
+  FUN_141945f40 and what its own request read returns.

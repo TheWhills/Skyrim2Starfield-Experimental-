@@ -677,6 +677,37 @@ void LogInventory(std::uintptr_t a) {
     REX::INFO("  combat inventory {:X}: slots {}:{} | masks {:X} {:X} | items{} | {}", inv, sn, sl,
               SafeRead<std::uint16_t>(inv + 0x194), SafeRead<std::uint16_t>(inv + 0x196), it.empty() ? " none" : it, rs);
 }
+// v29 (2026-12-19; agent W, the starred parts checked by Claude): *the actor's movement type is FUN_1418ed290(actor):
+// the graph's name looked up by MNAM, else the race's WKMV / FLMV ...; *its speeds are the race's MTYP / SPED override
+// for that exact type (race +0x950 count, +0x958 entries of 0x108 bytes {MOVT*, 63 floats}) or the type's own (+0x40);
+// *the movement data cache is process (actor +0x228) +0x10 -> +0x150 (name), floats after it (agent W: +0x158), valid
+// while +0x581 is 0. Logged every 5 s per flyer: what each of them holds, forward row stand / walk / jog / run / sprint.
+std::string Fwd(std::uintptr_t f) {
+    if (!f) return "-";
+    return std::format("{:.1f} / {:.1f} / {:.1f} / {:.1f} / {:.1f}", SafeRead<float>(f), SafeRead<float>(f + 4),
+                       SafeRead<float>(f + 8), SafeRead<float>(f + 12), SafeRead<float>(f + 16));
+}
+void LogSpeeds(RE::Actor* actor, std::uintptr_t a) {
+    static std::unordered_map<std::uintptr_t, int> tick;
+    if (tick[a]++ % 5) return;
+    using Pick_t = std::uintptr_t(std::uintptr_t);
+    const auto mt = reinterpret_cast<Pick_t*>(REL::Offset(0x1418ed290 - kImageBase).address())(a);
+    const auto vt = Read<std::uintptr_t>(a);
+    const auto race = (*reinterpret_cast<std::uintptr_t (**)(std::uintptr_t)>(vt + 0x580))(a);
+    const auto n = race ? SafeRead<std::uint32_t>(race + 0x950) : 0;
+    const auto ent = race ? SafeRead<std::uintptr_t>(race + 0x958) : 0;
+    std::string over;
+    for (std::uint32_t i = 0; i < n && i < 4 && ent; ++i) {
+        const auto e = ent + i * 0x108;
+        over += std::format(" [{:08X}: {}]", FormId(SafeRead<std::uintptr_t>(e)), Fwd(e + 8));
+    }
+    const auto proc = SafeRead<std::uintptr_t>(a + 0x228);
+    const auto mid = proc ? SafeRead<std::uintptr_t>(proc + 0x10) : 0;
+    REX::INFO("speed: actor {:08X} race {:08X} | movement type in use {:08X}: own {} | race overrides {}{} | cache "
+              "(stale {}) {}", actor->GetFormID(), FormId(race), FormId(mt), Fwd(mt ? mt + 0x40 : 0), n, over,
+              mid ? static_cast<int>(SafeRead<std::uint8_t>(mid + 0x581)) : -1, Fwd(mid ? mid + 0x158 : 0));
+}
+
 void HookDrawVf(std::uintptr_t a);
 void LogFlyers() {
     auto* pl = RE::ProcessLists::GetSingleton();
@@ -708,6 +739,7 @@ void LogFlyers() {
         const auto fly = (Read<std::uint32_t>(a + kActorFlyBits) >> 14) & 7;
         if (fly == 0) continue;
         ++flyers;
+        LogSpeeds(actor.get(), a);
         const auto ctrl = Read<std::uintptr_t>(a + kActorController);
         const auto pos = actor->GetPosition();
         const auto* base = actor->GetBaseObject().get();
@@ -978,6 +1010,43 @@ void HoverStartFn(std::uintptr_t actor) {
 // hover when the finished request (event+0x10) is still the actor's current movement request: it reads the current one
 // with FUN_1412ab340(mover, &current) at 0x14194fd57 and skips everything when they differ; it always ends with
 // FUN_14276cd10(mgr, finished request, 0) at 0x14194ff14. Both calls wrapped (integer arguments only) to log the pair.
+// v29 (2026-12-19, decompiled by Claude): the handler starts by the finished request's type hash (vfunc +8):
+// PathingRequestFlyTakeOff -> FUN_141945d10 / 141946eb0, FlyHover (FUN_140ea5730, DAT_1461eae00) -> HoverStart
+// FUN_141946c80, FlyLand (FUN_140ea63d0, DAT_1461eae04) -> FUN_141945f40(actor, 0) (the landing start, call at
+// 0x14194fe4f; it reads the current request again at 0x141946040 and lands only when that is a FlyLand request),
+// FlyAction (FUN_140ea4ff0, DAT_1461eadfc) -> FUN_141946320.
+std::uint32_t TypeHash(std::uintptr_t a_fill, std::uintptr_t a_global) {
+    reinterpret_cast<void (*)()>(REL::Offset(a_fill - kImageBase).address())();
+    return Read<std::uint32_t>(REL::Offset(a_global - kImageBase).address());
+}
+const char* ReqType(std::uintptr_t a_req) {
+    if (!a_req) return "-";
+    const auto vt = SafeRead<std::uintptr_t>(a_req);
+    if (!vt) return "?";
+    const auto t = (*reinterpret_cast<std::uint32_t (**)(std::uintptr_t)>(vt + 8))(a_req);
+    if (t == TypeHash(0x140ea5730, 0x1461eae00)) return "hover";
+    if (t == TypeHash(0x140ea63d0, 0x1461eae04)) return "land";
+    if (t == TypeHash(0x140ea4ff0, 0x1461eadfc)) return "action";
+    return "other";
+}
+using LandStart_t = void(std::uintptr_t, std::uint8_t);
+LandStart_t* g_landStartFn = nullptr;
+void LandStartFn(std::uintptr_t actor, std::uint8_t b) {
+    REX::INFO("land: path complete -> landing start for {:08X} (fly state {})", reinterpret_cast<RE::Actor*>(actor)->GetFormID(),
+              (Read<std::uint32_t>(actor + kActorFlyBits) >> 14) & 7);
+    g_landStartFn(actor, b);
+    REX::INFO("land: landing start done, fly state {}", (Read<std::uint32_t>(actor + kActorFlyBits) >> 14) & 7);
+}
+using LandCur_t = std::uintptr_t(std::uintptr_t, std::uintptr_t*);
+LandCur_t* g_landCur = nullptr;
+std::uintptr_t LandCur(std::uintptr_t a, std::uintptr_t* out) {
+    const auto r = g_landCur(a, out);
+    const auto cur = out ? *out : 0;
+    REX::INFO("land:   landing start reads the current request {:X} [{}]{}", cur, ReqType(cur),
+              std::strcmp(ReqType(cur), "land") == 0 ? "" : " - not a landing request: no landing");
+    return r;
+}
+
 thread_local std::uintptr_t t_curReq = 0;
 thread_local bool t_curSeen = false;
 using CurReq_t = std::uintptr_t(std::uintptr_t, std::uintptr_t*);
@@ -995,13 +1064,16 @@ std::uintptr_t DoneReq(std::uintptr_t mgr, std::uintptr_t req, std::uintptr_t c)
     const bool seen = t_curSeen;
     t_curSeen = false;
     t_curReq = 0;
+    const char* reqType = ReqType(req);    // v29: by the request's type hash, before the manager may release it
+    const char* curType = ReqType(cur);
     const auto r = g_doneReq(mgr, req, c);
     const bool hov = req && (SafeRead<std::uint8_t>(req + 0x8a) & 0x1c) == 4;
     const bool curHov = cur && (SafeRead<std::uint8_t>(cur + 0x8a) & 0x1c) == 4;
-    if (hov || curHov)
-        REX::INFO("complete: finished request {:X}{} | actor's current request {:X}{}{} -> {}", req, hov ? " (hover)" : "",
-                  cur, curHov ? " (hover)" : "", seen ? "" : " (not read)",
-                  !seen ? "?" : (!cur || cur == req) ? "same: HoverStart should run" : "DIFFERENT: HoverStart skipped");
+    const bool land = std::strcmp(reqType, "land") == 0 || std::strcmp(curType, "land") == 0;
+    if (hov || curHov || land)
+        REX::INFO("complete: finished request {:X}{} [{}] | actor's current request {:X}{} [{}]{} -> {}", req,
+                  hov ? " (hover)" : "", reqType, cur, curHov ? " (hover)" : "", curType, seen ? "" : " (not read)",
+                  !seen ? "?" : (!cur || cur == req) ? "same: its start should run" : "DIFFERENT: its start skipped");
     return r;
 }
 
@@ -1026,6 +1098,8 @@ void HookHover2() {
     g_hoverStartFn = WrapCall<HoverStartFn_t>(0x14194fe2c, 0x141946c80, HoverStartFn, "HoverStart");
     g_curReq = WrapCall<CurReq_t>(0x14194fd57, 0x1412ab340, CurReq, "path-complete: current request");
     g_doneReq = WrapCall<DoneReq_t>(0x14194ff14, 0x14276cd10, DoneReq, "path-complete: finished request");
+    g_landStartFn = WrapCall<LandStart_t>(0x14194fe4f, 0x141945f40, LandStartFn, "landing start");
+    g_landCur = WrapCall<LandCur_t>(0x141946040, 0x1412ab340, LandCur, "landing start: current request");
     REX::INFO("hover follow-up logged (update {}, builder {}, HoverStart {})", g_hoverUpd != nullptr, g_build != nullptr,
               g_hoverStartFn != nullptr);
 }
@@ -1409,7 +1483,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag v28 loading (flying-creature diagnostic, log only: the landing chain - Ground Attack starts / path / exits, crash-land starts, the landing path builder and its clip lookup; the path-complete request check, the flight follower on hover paths, hover node exits, hover path ends and speeds, hover searches, the foot-IK height hold, the Disable Foot IK flag)");
+    REX::INFO("S2SFlightDiag v29 loading (flying-creature diagnostic, log only: the movement speeds in use, the landing start on a finished landing path, the landing chain - Ground Attack starts / path / exits, crash-land starts, the landing path builder and its clip lookup; the path-complete request check, the flight follower on hover paths, hover node exits, hover path ends and speeds, hover searches, the foot-IK height hold, the Disable Foot IK flag)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
