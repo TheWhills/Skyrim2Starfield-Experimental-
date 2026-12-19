@@ -1572,3 +1572,15 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - creatures_auto46 (57 s): against auto44 (= the installed animations; the installed plugin is auto45's) only
     S2SCreatures.esm and the report differ; in the plugin no new record, S2S_DragonRace only: RBPC, MTYP 000E66A5,
     SPED (forward 0 / 17.1 / 28.3 / 28.6 / 40.0 / 1 / 1), VNAM; every other subrecord as auto44's. Not installed.
+- **Run 52 (2026-12-19 12:02, auto46's S2SCreatures.esm installed (auto45's in stale\2026-12-19_creatures_esm_auto45),
+  Riverwood -Coc; clean, no crash; owner: "Yes").**
+  - Speed unchanged (verified): 168 of 194 probe samples 5 - 10 m/s, 24 at 10 - 15, none faster. The race's MTYP / SPED
+    override did not reach the speed either. Unresolved why: the movement data cache (process +0x150, agent W) may
+    hold FlyerA's table, the override may not match (MTYP resolution, actor+0x358 not our race), or the 10 m/s comes
+    from somewhere else. Next: read the dragon's movement data in use in game instead of changing data again.
+  - New (verified): the first landing path reached its end. The follower went to state 2 at 2.2 m from the end
+    (12:05:37.0), the dragon passed 0.9 m from it, then drifted 4.8 - 5.9 m away; follower state 3 at 12:05:38.26 and
+    the Ground Attack node dropped the path (9.6 s after its start). No landing IDLE / FlyStop event, fly state 2.
+    Four non-hover requests finished at 12:05:37.8 - 38.0 with the actor's current request already a different one
+    ("DIFFERENT"), the pattern that kept hovers from starting before S2SFlight v4 (its fix covers FlyHover requests
+    only). Supported hypothesis: the landing is started by the same path-complete handler and is skipped the same way.
