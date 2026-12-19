@@ -1254,3 +1254,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - The experiment did not run: v23 read the graph manager at the wrong level (the holder's vfunc 0x18,
     FUN_1418f0fc0, returns the pointer stored at +0x250), so it never found the foot-IK object. v23b fixes the read
     and logs the graph's vtable if it is not an AnimationManager.
+- **Run 39 (21:28, v23b; clean, no crash; owner: "Yes"). Verified (logs): switching the foot-IK hold off frees the
+  dragon's height.**
+  - Before the experiment (first 60 s) every position write was held once the foot-IK byte came on (from 21:30:18):
+    z stuck at 158.40, then 120.45, then 163.49, up to 44.8 m from where the physics had it.
+  - From 21:31:06 the byte was cleared around each of the dragon's writes (restored after): 0 writes held for the
+    rest of the run (~2,000). The dragon then flew between 0 and 23 m above the player, came down to 8.7 m from them,
+    and climbed and dived smoothly.
+  - Its second hover (after the experiment) was 19.2 - 19.8 m out horizontally and 13 - 22 m up: Skyrim's is 21.1 m
+    out and 8 - 21 m up. It breathed twice in the run (16 flame shots).
+  - The graph had foot-IK nodes (+0x3ba) on every write and the "Disable Foot IK" flag on none; the byte followed the
+    body-LOD bit exactly, with the player 9 - 86 m away.
+  - Next: make it permanent as a general rule - "Disable Foot IK" on a flyer's flight states in the converted graph
+    (how Starfield's own jumping, ladder and mantling graphs turn the hold off), with the plugin clearing the byte in
+    flight only if the flag does not reach the graph.
