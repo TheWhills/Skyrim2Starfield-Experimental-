@@ -1180,3 +1180,20 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     z before / after the step, the flags, supported frames); EXPERIMENT from 60 s after the first flight: bits 0x100
     and 0x40000 are cleared before each of its steps (agent T's candidate fix), so one run shows the hold before and
     after.
+- **Run 34 (19:49, S2SFlightDiag v21; owner: "Yes"; no crash, not spoiled).**
+  - **Ring (verified):** both point searches used 20.1 - 22.1 m and found 48 - 50 candidates (12 with the old ±4 m);
+    3 hovers built their paths and started (HoverStart). The hovering dragon was now 11 - 20 m out horizontally
+    (probe), but still ~41 m up.
+  - **Height (verified):** z stayed at 157.51 to the hundredth from 19:52:07 to the end, while x / y moved freely
+    (hundreds of metres). The lock began in the very second bit 0x40000 first appeared (the climb at ~7 m/s stopped
+    mid-second, z moved in 77 of 120 frames); before it, every step moved z. From then on, 0 frames moved z although
+    the output velocity z ranged -125 to +50 m/s. Bit 0x100 (supported) came and went (0 - 121 frames a second) and
+    is not what locks it.
+  - **Experiment (verified):** clearing 0x100 / 0x40000 before each Floating step (from 19:53:00, 120 a second) changed
+    nothing: the bit was set again before the next step, and z still never moved. So the step is not where the lock
+    acts, or the bit is set again between the clear and the move.
+  - Not the converted graph's events: nothing unusual reached the graph at the lock (Flap / Glide only).
+  - **S2SFlightDiag v22 (built, staged C:\Modding\work\s2s\S2S FlightDiag v22, not installed):** for the flyer, every
+    hooked per-frame function (Floating step, actor move, controller update, animation update, transform delta) reads
+    bit 0x40000 before and after the original and counts sets / clears and frames where z changed; from 60 s the hold
+    bits are also cleared right before the actor's move. One run names the function that sets it.

@@ -113,6 +113,7 @@ std::atomic<std::uintptr_t> g_flyCC{ 0 };
 std::atomic<std::uintptr_t> g_flyActor{ 0 };
 std::atomic<bool> g_unlock{ false };
 constexpr std::uint32_t kHoldBits = 0x40100;
+std::atomic<std::uint32_t> g_moveCleared{ 0 };
 struct StepSeen {
     std::uint32_t frames = 0, cleared = 0, supported = 0, moved = 0;
     float up = 0.0f, down = 0.0f, last_z = 0.0f;
@@ -122,6 +123,43 @@ struct StepSeen {
 };
 std::mutex g_stepLock;
 StepSeen g_step;
+// v22 (2026-12-18): v21's run showed z locked (x / y moving, z unchanged to the hundredth for minutes) from the frame
+// bit 0x40000 first appeared, and clearing it before each Floating step changed nothing: it was set again by the next
+// step. So every hooked per-frame function of the flyer now reads the bit before and after the original runs and counts
+// 0 -> 1 (sets) and 1 -> 0 (clears); and from 60 s on, the bits are cleared right before the actor's move too (the
+// move is what turns the velocity into a position), not only before the Floating step.
+struct BitWatch {
+    const char* name;
+    std::atomic<std::uint32_t> calls{ 0 }, sets{ 0 }, clears{ 0 }, z_moved{ 0 };
+};
+BitWatch g_wFloat{ "floating step" }, g_wMove{ "actor move" }, g_wProxy{ "controller update" }, g_wAnim{ "animation update" },
+    g_wGraph{ "graph update" }, g_wDelta{ "transform delta" };
+std::uint32_t FlyBits() {
+    const auto cc = g_flyCC.load(std::memory_order_relaxed);
+    return cc ? Read<std::uint32_t>(cc + 0x320) : 0;
+}
+float FlyZ() {
+    const auto act = g_flyActor.load(std::memory_order_relaxed);
+    return act ? reinterpret_cast<RE::Actor*>(act)->GetPosition().z : 0.0f;
+}
+void Watch(BitWatch& w, std::uint32_t before, float z0) {
+    const auto after = FlyBits();
+    ++w.calls;
+    if (!(before & 0x40000) && (after & 0x40000)) ++w.sets;
+    if ((before & 0x40000) && !(after & 0x40000)) ++w.clears;
+    if (std::fabs(FlyZ() - z0) > 1e-4f) ++w.z_moved;
+}
+void LogWatch() {
+    std::string line;
+    for (BitWatch* w : { &g_wFloat, &g_wMove, &g_wProxy, &g_wAnim, &g_wGraph, &g_wDelta }) {
+        const auto c = w->calls.exchange(0);
+        const auto se = w->sets.exchange(0);
+        const auto cl = w->clears.exchange(0);
+        const auto zm = w->z_moved.exchange(0);
+        line += std::format(" | {} {} calls, 0x40000 set {} cleared {}, z changed in {}", w->name, c, se, cl, zm);
+    }
+    REX::INFO("  bit watch:{}", line);
+}
 std::uintptr_t FloatHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
     const bool fly = b && b == g_flyCC.load(std::memory_order_relaxed);
     std::uint32_t flags = 0;
@@ -136,8 +174,11 @@ std::uintptr_t FloatHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, s
             cleared = true;
         }
     }
+    const auto wb = fly ? FlyBits() : 0;
+    const auto wz = fly ? FlyZ() : 0.0f;
     const auto r = g_float.orig(a, b, c, d);
     Count(g_float, b);
+    if (fly) Watch(g_wFloat, wb, wz);
     if (fly) {
         const auto act = g_flyActor.load(std::memory_order_relaxed);
         const float z = act ? reinterpret_cast<RE::Actor*>(act)->GetPosition().z : 0.0f;
@@ -179,17 +220,29 @@ void LogSteps() {
               g_unlock.load() ? " (experiment on)" : "");
 }
 std::uintptr_t ProxyHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const bool mine = a && a == g_flyCC.load(std::memory_order_relaxed);
+    const auto wb = mine ? FlyBits() : 0;
+    const auto wz = mine ? FlyZ() : 0.0f;
     const auto r = g_proxy.orig(a, b, c, d);
+    if (mine) Watch(g_wProxy, wb, wz);
     Count(g_proxy, a);
     return r;
 }
 std::uintptr_t AnimHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const bool mine = a && a == g_flyActor.load(std::memory_order_relaxed);
+    const auto wb = mine ? FlyBits() : 0;
+    const auto wz = mine ? FlyZ() : 0.0f;
     const auto r = g_anim.orig(a, b, c, d);
+    if (mine) Watch(g_wAnim, wb, wz);
     Count(g_anim, a);
     return r;
 }
 std::uintptr_t GraphHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const bool mine = false;
+    const auto wb = mine ? FlyBits() : 0;
+    const auto wz = mine ? FlyZ() : 0.0f;
     const auto r = g_graph.orig(a, b, c, d);
+    if (mine) Watch(g_wGraph, wb, wz);
     Count(g_graph, a);
     return r;
 }
@@ -198,7 +251,11 @@ std::uintptr_t GraphHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, s
 std::mutex g_graphOfLock;
 std::unordered_map<std::uintptr_t, std::uintptr_t> g_graphOf;
 std::uintptr_t DeltaHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const bool mine = a && a - 0x38 == g_flyActor.load(std::memory_order_relaxed);
+    const auto wb = mine ? FlyBits() : 0;
+    const auto wz = mine ? FlyZ() : 0.0f;
     const auto r = g_delta.orig(a, b, c, d);
+    if (mine) Watch(g_wDelta, wb, wz);
     Count(g_delta, a - 0x38);
     if (c) {
         std::lock_guard l{ g_graphOfLock };
@@ -207,7 +264,20 @@ std::uintptr_t DeltaHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, s
     return r;
 }
 std::uintptr_t MoveHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const bool mine = a && a == g_flyActor.load(std::memory_order_relaxed);
+    if (mine && g_unlock.load(std::memory_order_relaxed)) {
+        const auto cc = g_flyCC.load(std::memory_order_relaxed);
+        const auto f = cc ? Read<std::uint32_t>(cc + 0x320) : 0;
+        if (f & kHoldBits) {
+            const std::uint32_t nf = f & ~kHoldBits;
+            std::memcpy(reinterpret_cast<void*>(cc + 0x320), &nf, sizeof(nf));
+            ++g_moveCleared;
+        }
+    }
+    const auto wb = mine ? FlyBits() : 0;
+    const auto wz = mine ? FlyZ() : 0.0f;
     const auto r = g_move.orig(a, b, c, d);
+    if (mine) Watch(g_wMove, wb, wz);
     Count(g_move, a);
     return r;
 }
@@ -594,10 +664,12 @@ void LogFlyers() {
             static auto first = std::chrono::steady_clock::now();
             if (!g_unlock.load() && std::chrono::steady_clock::now() - first >= std::chrono::seconds(60)) {
                 g_unlock.store(true);
-                REX::INFO("  EXPERIMENT ON: controller bits 0x100 / 0x40000 now cleared before each Floating step of this flyer");
+                REX::INFO("  EXPERIMENT ON: controller bits 0x100 / 0x40000 now cleared before each Floating step and each actor move of this flyer");
             }
         }
         LogSteps();
+        LogWatch();
+        if (const auto mc = g_moveCleared.exchange(0)) REX::INFO("  hold bits cleared before the actor's move: {}", mc);
         LogLoad(actor->GetFormID(), a, cc);
         LogGround(a, cc);
         LogGate(a);
@@ -1027,7 +1099,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag v21 loading (flying-creature diagnostic; v21 sets Skyrim's hover ring and, after 60 s, clears the controller hold bits)");
+    REX::INFO("S2SFlightDiag v22 loading (flying-creature diagnostic; Skyrim hover ring; watches controller bit 0x40000; after 60 s clears the hold bits before the Floating step and the actor move)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
