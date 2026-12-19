@@ -1374,3 +1374,27 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Hover place, against Skyrim's (21.1 m out, 8 - 21 m up): 10 - 22 m out along the ground, 11 - 22 m up.
   - Test harness: auto_test.ps1 now restarts the game when the player falls through the ground in the first 20 s
     (4 of 46 runs had spoiled that way); not needed this run.
+- **Landing turned on (2026-12-19, owner: "Yes"; creatures_auto43, built, not installed, not tested in game).**
+  Instead of the behaviour plugin deciding landings (the plan before run 45), the converter now carries over the two
+  parts of Skyrim's landing it had left out on purpose, so Starfield's own flight code (which has a FlyLand branch in
+  the path-complete handler FUN_14194fd30, like the hover that now works) can land the dragon.
+  - **Combat style:** the dragon copies Skyrim's `csDragon` instead of `csDragonCharGenNoLand`: CSFL ground-attack
+    chance 0 -> 0.85, ground-attack time 0 -> 1.0 (the rest unchanged). Verified in auto43's S2S_Dragon_CombatStyle.
+  - **Landing idles:** Skyrim's FlyStop tree under ActionFlyStop (FlyStopDefault / Safe, Crash, CrashHasty / Vertical,
+    Injured / Safe) is now written. Its conditions, from SkyrimSE.exe's condition table (verified 2026-12-19): 72
+    GetIsID, 372 IsInList, 613 IsFurnitureAnimType, 633 GetFlyingState, 645 GetIsInjured, 646 / 647 crash / hasty land
+    request. Starfield.exe's table (FUN_1400bfd90, verified): GetIsID 0x1048, IsInList 0x1174, GetFlyingState 0x1279,
+    GetIsHastyLandRequest 0x1287 (same indices); **613 is IsPlayerRadioOn** in Starfield, and IsFurnitureAnimType is
+    not in Starfield.exe at all.
+  - **General rule (flight_idles.settle / resolve):** a condition whose value is known offline for a creature
+    converted from a race is worked out instead of copied: GetIsID(Skyrim form) = 0, IsInList(Skyrim FLST) = 0 unless
+    the creature's own forms are in it (DragonAlwaysCombatLandsList holds only the quest dragons MQ101Alduin ...),
+    IsFurnitureAnimType = 0 (no furniture converted). True ones are dropped, an idle they make false is left out. So
+    the perch idles (GetIsID of perch furniture) and FlyStopHastyAlways (the always-lands list) are left out, and
+    FlyStopDefault keeps only GetIsInjured / crash / hasty == 0.
+  - auto43 against auto42: graphs, clips and animation tables byte-identical (the graph already handled every
+    FlyStop event; FlyStopDefault plays CLIP_Land_Default_Approach). The plugin gains 16 idles; the hover idles shift
+    FormIDs (built in tree order; nothing outside the build names them). Built with --profiles creature_profiles11
+    (profiles10 + the new dragon.json).
+  - Next: one test run judged against items 6 and 7 (lands near the target, fights on the ground 7.5 - 15 s, takes
+    off again).

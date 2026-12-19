@@ -24,8 +24,17 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 ACTIONS = {"ActionFlyStart": 0x3B4E3, "ActionFlyStop": 0x3B4E4, "ActionHoverStart": 0x3B4E5,
            "ActionHoverStop": 0x3B4E6}
 GET_FLYING_STATE = 633
-# condition functions whose index Starfield keeps (verified, agent M); an idle needing another is left out
+# condition functions whose index Starfield keeps (verified, agent M; 2026-12-19 from Starfield.exe's condition table
+# FUN_1400bfd90: GetFlyingState 0x1279, GetIsHastyLandRequest 0x1287 = 0x1000 + index); an idle needing another is
+# left out unless settle() works the condition out
 KNOWN_CONDITIONS = {GET_FLYING_STATE, 594, 645, 646, 647}
+# conditions on a Skyrim form or a function Starfield lacks, whose value for a converted creature is known offline
+# (settle): GetIsID 72 and IsInList 372 keep their index in Starfield (0x1048, 0x1174, verified 2026-12-19) but name
+# Skyrim forms the converter does not bring over; Skyrim's IsFurnitureAnimType 613 is not in Starfield.exe (its 613 is
+# IsPlayerRadioOn, verified 2026-12-19)
+GET_IS_ID, IS_IN_LIST, IS_FURNITURE_ANIM_TYPE = 72, 372, 613
+_OPS = {0: lambda a, b: a == b, 1: lambda a, b: a != b, 2: lambda a, b: a > b, 3: lambda a, b: a >= b,
+        4: lambda a, b: a < b, 5: lambda a, b: a <= b}
 FLY_STATE = {2: "flight", 3: "hover"}            # GetFlyingState value -> the state an ActionFlyStart idle asks for
 ACTION_STATE = {"ActionHoverStart": "hover", "ActionHoverStop": "flight"}
 
@@ -57,6 +66,60 @@ def condition_function(ctda: bytes) -> int:
 
 def condition_value(ctda: bytes) -> float:
     return struct.unpack_from("<f", ctda, 4)[0]
+
+
+def condition_param(ctda: bytes) -> int:
+    return struct.unpack_from("<I", ctda, 12)[0]
+
+
+def settle(ctda: bytes, lists: Dict[int, Iterable[int]] = None, own: Iterable[int] = ()) -> Optional[bool]:
+    """The condition's result for a converted creature when it is known offline, else None. The creature is built
+    from a race, so it is none of Skyrim's own forms except `own` (its Skyrim NPC / race FormIDs, if any); no Skyrim
+    form a condition names is converted with it, and no furniture is:
+      GetIsID(Skyrim form) -> 1 only for `own` (the dragon perches test perch furniture: 0);
+      IsInList(Skyrim FLST) -> 1 only when `own` meets the list (lists: {FLST FormID: member FormIDs}; Skyrim's
+        DragonAlwaysCombatLandsList holds quest dragons only: 0);
+      IsFurnitureAnimType -> 0 (in no furniture; Starfield has no such function).
+    A condition using a global for its value (flag 0x04) is not settled."""
+    if ctda[0] & 0x04:
+        return None
+    f, param, own = condition_function(ctda), condition_param(ctda), set(own)
+    if f == GET_IS_ID:
+        v = 1.0 if param in own else 0.0
+    elif f == IS_IN_LIST and lists is not None and param in lists:
+        v = 1.0 if own & set(lists[param]) else 0.0
+    elif f == IS_FURNITURE_ANIM_TYPE:
+        v = 0.0
+    else:
+        return None
+    op = _OPS.get(ctda[0] >> 5)
+    return None if op is None else op(v, condition_value(ctda))
+
+
+def resolve(conditions: Sequence[bytes], lists=None, own=()) -> Tuple[Optional[bool], List[bytes]]:
+    """(result, conditions to write): False when the settled conditions make the idle never play, else None with the
+    conditions left to test in game (the settled-true OR groups dropped). Bethesda's order: an OR flag (0x01) joins a
+    condition to the next, OR groups are ANDed."""
+    groups, cur = [], []
+    for c in conditions:
+        cur.append(c)
+        if not c[0] & 0x01:
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    keep: List[bytes] = []
+    for g in groups:
+        vals = [settle(c, lists, own) for c in g]
+        if any(v is True for v in vals):
+            continue
+        if all(v is False for v in vals):
+            return False, []
+        rest = [c for c, v in zip(g, vals) if v is None]
+        if rest:
+            rest[-1] = bytes([rest[-1][0] & ~0x01]) + rest[-1][1:]
+        keep += rest
+    return None, keep
 
 
 def read_trees(idle_records: Iterable[Tuple]) -> List[Idle]:
@@ -134,17 +197,27 @@ def state_events(roots: Sequence[Idle]) -> Dict[str, List[str]]:
 
 
 def records(roots: Sequence[Idle], handled: Iterable[str], graph_path: str, header: bytes, first_fid: int,
-            prefix: str, master_actions: Dict[str, int] = None) -> Tuple[List[Tuple], List[str]]:
+            prefix: str, master_actions: Dict[str, int] = None, lists: Dict[int, Iterable[int]] = None,
+            own: Iterable[int] = ()) -> Tuple[List[Tuple], List[str]]:
     """([(b"IDLE", header, subs, FormID)], [notes]): the idles whose event the graph handles, and their ancestors (the
     event-less group nodes), as Starfield IDLEs: EDID prefix + Skyrim's, the CTDAs as they are, DNAM graph_path,
     ENAM the event, ANAM (new parent or the action, previous kept sibling), FNAM 0. FormIDs first_fid upwards in tree
-    order. An idle whose conditions use a function Starfield may not keep is left out (noted)."""
+    order. Conditions settle() works out are dropped when true; an idle they make false is left out (noted), and so is
+    one whose remaining conditions use a function Starfield may not keep."""
     handled = set(handled)
     master_actions = master_actions or ACTIONS
     notes: List[str] = []
 
+    conds: Dict[int, List[bytes]] = {}
+
     def keep(i: Idle) -> bool:
-        bad = [condition_function(c) for c in i.conditions if condition_function(c) not in KNOWN_CONDITIONS]
+        never, rest = resolve(i.conditions, lists, own)
+        conds[i.fid] = rest
+        if never is False:
+            if i.event in handled or any(keep(c) for c in i.children):
+                notes.append(f"{i.edid}: never true for the converted creature (settled offline), left out")
+            return False
+        bad = [condition_function(c) for c in rest if condition_function(c) not in KNOWN_CONDITIONS]
         if bad:
             if i.event in handled or any(keep(c) for c in i.children):
                 notes.append(f"{i.edid}: conditions {bad} not known in Starfield, left out")
@@ -162,7 +235,7 @@ def records(roots: Sequence[Idle], handled: Iterable[str], graph_path: str, head
             fid = nxt[0]
             nxt[0] += 1
             subs = [(b"EDID", (prefix + i.edid).encode("latin-1") + b"\0")]
-            subs += [(b"CTDA", c) for c in i.conditions]
+            subs += [(b"CTDA", c) for c in conds[i.fid]]
             subs += [(b"DNAM", graph_path.encode("latin-1") + b"\0")]
             if i.event:
                 subs.append((b"ENAM", i.event.encode("latin-1") + b"\0"))
@@ -175,4 +248,4 @@ def records(roots: Sequence[Idle], handled: Iterable[str], graph_path: str, head
         by_action.setdefault(r.action, []).append(r)
     for action, nodes in by_action.items():
         emit(nodes, master_actions[action])
-    return out, notes
+    return out, list(dict.fromkeys(notes))

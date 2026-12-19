@@ -97,7 +97,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(own["S2S_HoverTurnRight"], ("idle", "MTFlightHoverTurnRight90"))
         self.assertEqual(own["TurnInPlace_Left30"], ("mantaa/turninplace_left30", "MTFlightHoverTurnLeft90"))  # 3c
         self.assertEqual(d.combat_style, {"template": "cs_CCT_Flyer_Flanking_Balanced",
-                                          "skyrim": "csDragonCharGenNoLand"})
+                                          "skyrim": "csDragon"})
         self.assertEqual(d.own_turns, {"TurnInPlace_Left30": 30, "TurnInPlace_Left180": 180,
                                        "TurnInPlace_Right30": -30, "TurnInPlace_Right180": -180})
         played |= set(hover["tags"])

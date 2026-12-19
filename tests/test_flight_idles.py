@@ -95,6 +95,41 @@ class FlightIdles(unittest.TestCase):
         self.assertEqual(recs, [])                       # GetIsUsedItem-style 372 is not known to carry over
         self.assertTrue(notes and "FlyStopDefault" in notes[0])
 
+    def test_settled_conditions(self):
+        """Skyrim's landing idles: IsInList(always-lands list) == 0 and IsFurnitureAnimType == 0 are true for a
+        creature converted from a race; GetIsID(perch) == 1 ORed is never true, so the perch tree is left out."""
+        def c(function, value, param=0, op=0, flags=0):
+            return bytes([op << 5 | flags, 0, 0, 0]) + struct.pack("<fHHI", value, function, 0, param) + bytes(16)
+        lists = {0xE4CA3: [0x1CA05, 0x32B94]}
+        recs = [idle(0x130, "FlyStopRootDragon", FT),
+                idle(0x131, "FlyStopDefault", 0x130, 0, "FlyStopDefault",
+                     [c(372, 0.0, 0xE4CA3), c(613, 0.0, 1), c(645, 0.0)]),
+                idle(0x132, "FlyStopHastyAlways", 0x130, 0x131, "FlyStopHasty", [c(372, 1.0, 0xE4CA3)]),
+                idle(0x133, "FlyStopPerchRoot", 0x130, 0x132, "",
+                     [c(72, 1.0, 0x6CF46, flags=1), c(72, 1.0, 0x1E595)]),
+                idle(0x134, "FlyStopPerchTower", 0x133, 0, "FlyStopPerchTower")]
+        roots = I.for_folder(I.read_trees(recs), "actors\\dragon")
+        out, notes = I.records(roots, ["FlyStopDefault", "FlyStopHasty", "FlyStopPerchTower"], "g.agx", bytes(24),
+                               0x01000900, "X_", lists=lists)
+        by = {r[2][0][1].rstrip(b"\0").decode(): [d for s, d in r[2] if s == b"CTDA"] for r in out}
+        self.assertEqual(list(by), ["X_FlyStopRootDragon", "X_FlyStopDefault"])
+        self.assertEqual([I.condition_function(d) for d in by["X_FlyStopDefault"]], [645])   # the settled two dropped
+        self.assertTrue(any("FlyStopHastyAlways" in n for n in notes))
+        self.assertTrue(any("FlyStopPerchRoot" in n for n in notes))
+        # one of the creature's own forms in the list: the always-lands idle is written, the default one left out
+        out2, _ = I.records(roots, ["FlyStopDefault", "FlyStopHasty"], "g.agx", bytes(24), 0x01000900, "X_",
+                            lists=lists, own=[0x1CA05])
+        self.assertEqual([r[2][0][1] for r in out2][1:], [b"X_FlyStopHastyAlways\0"])
+
+    def test_resolve_or_groups(self):
+        def c(function, value, param=0, flags=0):
+            return bytes([flags, 0, 0, 0]) + struct.pack("<fHHI", value, function, 0, param) + bytes(16)
+        # (GetIsID(x) == 1 OR GetFlyingState == 2) AND GetIsInjured == 0: the unknown OR member stays, its OR flag off
+        never, rest = I.resolve([c(72, 1.0, 5, flags=1), c(633, 2.0), c(645, 0.0)])
+        self.assertIsNone(never)
+        self.assertEqual([(I.condition_function(x), x[0] & 1) for x in rest], [(633, 0), (645, 0)])
+        self.assertEqual(I.settle(c(72, 1.0, 5, flags=4)), None)                           # value from a global
+
 
 if __name__ == "__main__":
     unittest.main()

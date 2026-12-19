@@ -862,16 +862,19 @@ def idle_records(profiles, starfield_data: str, skyrim_data: str, reps: dict) ->
     for p in want:
         fi = reps[p.name]["flight_idles"]
         handled = [e for v in fi["events"].values() for e in v]
+        # Skyrim's form lists the idles test (IsInList), so flight_idles.settle can work those conditions out; the
+        # creature is built from a race, so it is none of Skyrim's own NPCs (own empty)
+        lists = skyrim_lists(skyrim_data)
         recs, notes = flight_idles.records(flight_trees(p, skyrim_data), handled, fi["graph"], header,
                                            sfplugin.new_form_id(CP.IDLE_OBJECTS + p.form_slot * CP.IDLES_PER_CREATURE),
-                                           p.edid_prefix + "_")
+                                           p.edid_prefix + "_", lists=lists)
         if len(recs) > CP.IDLES_PER_CREATURE:
             raise ValueError(f"{p.name}: {len(recs)} flight idles, room for {CP.IDLES_PER_CREATURE}")
         if fi.get("root_graph"):     # the same trees under the root graph, where the flight path builders look
             more, notes2 = flight_idles.records(flight_trees(p, skyrim_data), handled, fi["root_graph"], header,
                                                 recs[-1][3] + 1 if recs else sfplugin.new_form_id(
                                                     CP.IDLE_OBJECTS + p.form_slot * CP.IDLES_PER_CREATURE),
-                                                p.edid_prefix + "_Root_")
+                                                p.edid_prefix + "_Root_", lists=lists)
             recs, notes = recs + more, notes + notes2
         fi["records"] = {sfplugin.edid(r[2]): f"{r[3]:08X}" for r in recs}
         if notes:
@@ -918,6 +921,17 @@ def ranged_entries(profiles, starfield_data: str, reps: dict = None) -> dict:
 
 
 _IDLE_TREES = {}
+_LISTS = {}
+
+
+def skyrim_lists(skyrim_data: str) -> dict:
+    """{FLST FormID: [member FormIDs]} of Skyrim.esm, read once."""
+    from fo4sf import sfplugin
+    esm = os.path.join(skyrim_data, "Skyrim.esm")
+    if esm not in _LISTS:
+        _LISTS[esm] = {fid: [int.from_bytes(bytes(d[:4]), "little") for sig, d in subs if sig == b"LNAM"]
+                       for _t, _h, subs, fid in sfplugin.records(esm, [b"FLST"])}
+    return _LISTS[esm]
 
 
 def flight_trees(p: CP.Profile, skyrim_data: str) -> list:

@@ -14,7 +14,7 @@
  "ai": {"aggression": 1, "confidence": 4, "assistance": 1},
  "factions": ["PredatorAFaction", "PlayerEnemyFaction"],
  "wild": "predator",
- "combat_style": {"template": "cs_CCT_Flyer_Flanking_Balanced", "skyrim": "csDragonCharGenNoLand"},
+ "combat_style": {"template": "cs_CCT_Flyer_Flanking_Balanced", "skyrim": "csDragon"},
  "breath": {"tag": "FireSingle_Mouth1", "like": "quadrupeda/firesingle_mouth1", "inhale": "Shout_FlightInhale", "exhale": "Shout_FlightExhaleFlame", "base": "MTFastForward_Flap", "slot": "001F680A", "weapon": "000297F6", "ammo": "000297F4", "ranged_style": "cs_CCT_PrimaryRanged", "weights_style": "cs_CCT_Dueling_Balanced_Ranged_Only", "stream_s": 2.4, "every_s": 0.3, "melee": false, "notes": "dragon fire (2026-12-14, owner: \"yes\" to the breath the Skyrim way): Skyrim casts VoiceDragonFire01 (a 2.4 s concentration flame) from the neck branch while the body keeps flying, and has no melee in flight. Here: Starfield's ranged mouth slot (CreatureRangedMouth1) with CreatureRangedAttack_Mouth1_Fire / AmmoCreatureFire (Creature_Flamethrower_Projectile, a cone), the clip an additive neck-only layer, WeaponFire every 0.3 s for 2.4 s, the race's melee attacks removed (they froze it for 3 s in the air)."},
  "own_clips": [
   ["S2S_FlapBankRight", "runforward", "MTBankRight"], ["S2S_FlapBankLeft", "runforward", "MTBankLeft"],
