@@ -1206,3 +1206,22 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   **v22b (built, staged C:\Modding\work\s2s\S2S FlightDiag v22b, not installed):** those hooks call the original first
   again, untouched; the bit watch and the clearing run only around the Floating step and the transform-delta event
   (pointer arguments only; the move and the step run inside it), reading only integer bits before the original.
+- **Run 36 (20:29, v22b; spoiled: a loading screen at 11 s, the player fell 616 m) and its repeat run 37 (20:34, v22b;
+  not spoiled, no crash; owner: "Yes").** Verified (logs):
+  - **Bit 0x40000 is not the cause.** In run 37 it was never set, yet the height still locked for stretches of 3 - 60 s
+    (z unchanged to the hundredth while x / y moved; e.g. 130.95 from 20:37:48 to 20:38:06), and in run 36 it was set
+    and the climb stopped the same second, as in run 34. Clearing it before the transform-delta event (38 - 120 a
+    second from 20:37:13) changed nothing.
+  - **Neither the transform-delta event (which runs the actor's move and the Floating step) nor the Floating step ever
+    changed the dragon's z, nor set the bit**, even while it was climbing 4 m/s: 0 of ~20,000 calls. So the actor's
+    position is written elsewhere (supported: the physics world's step / the sync from the character controller back
+    to the actor).
+  - **The height moves in two ways:** smoothly (most seconds while climbing or descending), or locked and then a jump
+    of 7 - 18 m in one second to near the path goal's height (150.74 -> 132.92; 130.95 -> 138.40 with the goal at z
+    138.00). Supported: the jumps are the engine snapping a stuck flyer along its path (agent O's "detached flight
+    controller").
+  - **Run 37's dragon came down:** it flew between 1.5 and 40 m above the player (z 118 - 157), hovered once 21.8 m
+    up and 12 - 19 m out horizontally (Skyrim: 21.1 m out, 8 - 21 m up) with the 21 m ring, and breathed once
+    (shoutStart accepted, 8 flame shots). Runs 33 / 34 locked at 37 / 41 m for the whole run, so the lock varies per
+    run.
+  - Next: trace where a flying actor's z is written from physics and what holds it (offline, Ghidra).
