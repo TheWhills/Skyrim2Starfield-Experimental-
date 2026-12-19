@@ -29,13 +29,23 @@
 // Where the converter wrote a race's Skyrim hover distance (Data/SFSE/Plugins/S2SFlight/*.txt, "hover_ring <m>"), that
 // zero-range search uses Skyrim's distance +- 1 m instead (Skyrim's dragon: 21.1 m in all 10 measured hovers).
 //
-// Fifth patch: the hover arrival (agent V; the store at 0x140eacb56 checked by Claude). The hover path builder
-// FUN_140eac9a0 (called at 0x140eb4dfe, (request**, arg) -> bool) sets the request's goal speed (+0x98) to 0, so the
-// flight follower eases in to walk x fFlightStopGoalEaseInScale (0.6 m/s for the dragon) over the last 5.7 m and then
-// steers until its heading is within 1 degree of the hover heading: the dragon crawled and its paths were dropped
-// before they completed (run 40: 0 of 6). With a goal speed the follower skips both; the request's own clip speed
-// (+0x1d0, the hover clip's ground travel / its length) is used, or 5 m/s when the clip does not travel.
+// (The hover arrival speed tried in v3 is gone: with it the dragon flew through the hover point and no hover
+// started at all, run 41.)
+//
+// Fifth patch: the hover start (2026-12-19, decompiled by Claude, verified in game with S2SFlightDiag v27, run 43).
+// When a hover path finishes, the actor's path-complete handler FUN_14194fd30(actor, event) starts the hover only if
+// the finished request (event+0x10) is still the actor's current movement request (read with FUN_1412ab340 at
+// 0x14194fd57), and HoverStart FUN_141946c80 reads the current request again (at 0x141946d60) for the hover point, its
+// heading and the hover-enter IDLE. But the combat AI's hover node starts its next path within 0.15 s of the follower
+// finishing, before the completion reaches the handler: in run 43 all three of the dragon's finished hover paths were
+// already replaced, and no hover started. For an actor in fly state 2 whose finished request is a FlyHover request,
+// this plugin lets both reads see the finished request (the handler's current request is released and cleared, so its
+// "same request" test passes; HoverStart's is swapped for the finished one, with the reference counts kept). Nothing
+// changes for any other actor or request. The handler is registered per actor as a functor (lea at 0x1419505fa in
+// FUN_1419502b0); that lea is pointed at a jump to this plugin's handler, which calls the game's.
 #include <array>
+#include <intrin.h>
+#include <climits>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -180,25 +190,6 @@ void LoadRing() {
 }
 
 
-// fifth patch: the hover arrival
-constexpr std::uintptr_t kHoverBuildSite = 0x140eb4dfe - kImageBase;
-constexpr std::uintptr_t kHoverBuild = 0x140eac9a0 - kImageBase;
-constexpr float kHoverGoalSpeed = 5.0f;   // m/s, when the hover clip does not travel
-using HoverBuild_t = std::uint8_t(std::uint8_t** a_req, std::uintptr_t a_arg);
-HoverBuild_t* g_hoverBuild = nullptr;
-std::atomic<std::uint32_t> g_hoverGoals{ 0 };
-std::uint8_t HoverBuild(std::uint8_t** a_req, std::uintptr_t a_arg) {
-    const auto r = g_hoverBuild(a_req, a_arg);
-    if ((r & 1) && g_ring > 0 && a_req && *a_req) {
-        auto* req = *a_req;
-        const float clip = Get<float>(req + 0x1d0);
-        const float v = clip > 0.1f && clip < 100.0f ? clip : kHoverGoalSpeed;
-        std::memcpy(req + 0x98, &v, sizeof(v));
-        g_hoverGoals.fetch_add(1, std::memory_order_relaxed);
-    }
-    return r;
-}
-
 // a 5-byte call at a_site: wrapped whatever it calls now (another plugin may have wrapped it first)
 template <class F>
 F* WrapCall(std::uintptr_t a_site, std::uintptr_t a_target, F* a_fn, const char* a_what) {
@@ -216,6 +207,67 @@ F* WrapCall(std::uintptr_t a_site, std::uintptr_t a_target, F* a_fn, const char*
     return orig;
 }
 
+
+// fifth patch: the hover start
+constexpr std::uintptr_t kRegLea = 0x1419505fa - kImageBase;       // lea rax, [FUN_14194fd30]
+constexpr std::uintptr_t kHandler = 0x14194fd30 - kImageBase;
+constexpr std::uintptr_t kHandlerCurSite = 0x14194fd57 - kImageBase;
+constexpr std::uintptr_t kStartCurSite = 0x141946d60 - kImageBase;
+constexpr std::uintptr_t kCurReq = 0x1412ab340 - kImageBase;
+constexpr std::uintptr_t kHoverTypeFn = 0x140ea5730 - kImageBase;  // fills the "PathingRequestFlyHover" hash
+constexpr std::uintptr_t kHoverType = 0x1461eae00 - kImageBase;
+using Handler_t = std::uint64_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+using CurReq_t = std::uintptr_t(std::uintptr_t, std::uintptr_t*);
+Handler_t* g_handler = nullptr;
+CurReq_t* g_curHandler = nullptr;
+CurReq_t* g_curStart = nullptr;
+thread_local std::uintptr_t t_force = 0;
+std::atomic<std::uint32_t> g_hoverDone{ 0 }, g_hoverCleared{ 0 }, g_hoverSwapped{ 0 };
+
+void Release(std::uintptr_t a_obj) {   // the game's own pattern: int at +0x10, deleted by vfunc 0 (obj, 1) at zero
+    if (_InterlockedDecrement(reinterpret_cast<volatile long*>(a_obj + 0x10)) == 0)
+        (*reinterpret_cast<void (**)(std::uintptr_t, int)>(Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(a_obj))))(a_obj, 1);
+}
+bool IsFlyHover(std::uintptr_t a_req) {
+    reinterpret_cast<void (*)()>(REL::Offset(kHoverTypeFn).address())();
+    const auto want = Get<std::uint32_t>(reinterpret_cast<const std::uint8_t*>(REL::Offset(kHoverType).address()));
+    const auto vt = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(a_req));
+    const auto type = (*reinterpret_cast<std::uint32_t (**)(std::uintptr_t)>(vt + 8))(a_req);
+    return want != 0 && type == want;
+}
+std::uint64_t Handler(std::uintptr_t a_actor, std::uintptr_t a_event, std::uintptr_t c, std::uintptr_t d) {
+    std::uintptr_t force = 0;
+    if (a_actor && a_event) {
+        const auto req = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(a_event + 0x10));
+        const auto fly = (Get<std::uint32_t>(reinterpret_cast<const std::uint8_t*>(a_actor + kFlyState)) >> 14) & 7;
+        if (req && fly == 2 && IsFlyHover(req)) force = req;
+    }
+    t_force = force;
+    const auto r = g_handler(a_actor, a_event, c, d);
+    t_force = 0;
+    if (force) g_hoverDone.fetch_add(1, std::memory_order_relaxed);
+    return r;
+}
+std::uintptr_t CurHandler(std::uintptr_t a, std::uintptr_t* a_out) {
+    const auto r = g_curHandler(a, a_out);
+    if (t_force && a_out && *a_out && *a_out != t_force) {   // replaced by the hover node's next path: let it count
+        Release(*a_out);
+        *a_out = 0;
+        g_hoverCleared.fetch_add(1, std::memory_order_relaxed);
+    }
+    return r;
+}
+std::uintptr_t CurStart(std::uintptr_t a, std::uintptr_t* a_out) {
+    const auto r = g_curStart(a, a_out);
+    if (t_force && a_out && *a_out != t_force) {   // HoverStart reads the hover point / heading / IDLE from it
+        if (*a_out) Release(*a_out);
+        _InterlockedIncrement(reinterpret_cast<volatile long*>(t_force + 0x10));
+        *a_out = t_force;
+        g_hoverSwapped.fetch_add(1, std::memory_order_relaxed);
+    }
+    return r;
+}
+
 void InstallHoldAndRing() {
     g_posWrite = WrapCall<PosWrite_t>(kPosWriteSite, kPosWrite, PosWrite, "foot-IK height hold off for flyers");
     LoadRing();
@@ -223,10 +275,37 @@ void InstallHoldAndRing() {
         g_points[0] = WrapCall<Points_t>(0x141d30d4b - kImageBase, 0x140bc2400 - kImageBase, Points<0>, "hover ring");
         g_points[1] = WrapCall<Points_t>(0x141d31fbe - kImageBase, 0x140bc2400 - kImageBase, Points<1>, "hover strafe ring");
         if (!g_points[0] || !g_points[1]) g_ring = 0;
-        g_hoverBuild = WrapCall<HoverBuild_t>(kHoverBuildSite, kHoverBuild, HoverBuild, "hover arrival speed");
     } else {
         REX::INFO("no hover ring in Data/SFSE/Plugins/S2SFlight: Starfield's own hover ring");
     }
+}
+
+
+void InstallHoverStart() {
+    const auto lea = REL::Offset(kRegLea).address();
+    const auto* b = reinterpret_cast<const std::uint8_t*>(lea);
+    const auto target = lea + 7 + static_cast<std::intptr_t>(Get<std::int32_t>(b + 3));
+    if (b[0] != 0x48 || b[1] != 0x8D || b[2] != 0x05 || target != REL::Offset(kHandler).address()) {
+        REX::ERROR("hover start: the handler's registration at {:X} is not the 1.16.244 code; not patched", kRegLea + kImageBase);
+        return;
+    }
+    auto* stub = static_cast<std::uint8_t*>(REL::GetTrampoline().allocate(14));
+    const auto disp = reinterpret_cast<std::intptr_t>(stub) - static_cast<std::intptr_t>(lea + 7);
+    if (disp < INT32_MIN || disp > INT32_MAX) {
+        REX::ERROR("hover start: no jump room near the game code; not patched");
+        return;
+    }
+    g_curHandler = WrapCall<CurReq_t>(kHandlerCurSite, kCurReq, CurHandler, "hover start: path-complete request check");
+    g_curStart = WrapCall<CurReq_t>(kStartCurSite, kCurReq, CurStart, "hover start: HoverStart's request");
+    if (!g_curHandler || !g_curStart) return;
+    g_handler = reinterpret_cast<Handler_t*>(REL::Offset(kHandler).address());
+    const std::uint8_t jmp[6]{ 0xFF, 0x25, 0, 0, 0, 0 };   // jmp [rip+0]; dq Handler
+    const auto fn = reinterpret_cast<std::uintptr_t>(&Handler);
+    std::memcpy(stub, jmp, 6);
+    std::memcpy(stub + 6, &fn, 8);
+    const auto d32 = static_cast<std::int32_t>(disp);
+    REL::WriteSafe(lea + 3, &d32, sizeof(d32));
+    REX::INFO("hover start: path-complete handler registered through S2SFlight (lea at {:X})", kRegLea + kImageBase);
 }
 
 void LogKept() {
@@ -238,10 +317,11 @@ void LogKept() {
             REX::INFO("kept a flyer on full update: {} frames asked for minimal update ({} frames fully occluded)", kept, occ);
         const auto ik = g_ikCleared.exchange(0);
         const auto ring = g_ringUsed.exchange(0);
-        const auto goals = g_hoverGoals.exchange(0);
-        if (ik || ring || goals)
+        const auto done = g_hoverDone.exchange(0), cleared = g_hoverCleared.exchange(0), swapped = g_hoverSwapped.exchange(0);
+        if (ik || ring || done)
             REX::INFO("flyers: foot-IK hold switched off for {} position writes, Skyrim hover ring used in {} searches, "
-                      "{} hover paths given an arrival speed", ik, ring, goals);
+                      "{} hover paths finished ({} already replaced, {} hover starts given the finished path)",
+                      ik, ring, done, cleared, swapped);
     }
 }
 
@@ -289,6 +369,7 @@ bool Install() {
     REX::INFO("flying character state step installed (pending states now commit, as in every other state)");
     InstallMinimal();
     InstallHoldAndRing();
+    InstallHoverStart();
     return true;
 }
 

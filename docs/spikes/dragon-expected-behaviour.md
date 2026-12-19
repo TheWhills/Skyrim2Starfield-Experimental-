@@ -1344,3 +1344,15 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     HoverStart at 0x14194fe2c). It is registered as a functor in FUN_1419502b0 (lea at 0x1419505fa).
   - Supported: the hover node's new combat path replaces the dragon's movement request before the completion reaches
     the handler, so HoverStart is skipped. Diagnostic v27 logs the finished and the current request in that handler.
+- **Run 43 (2026-12-19 08:46, diag v27, S2SFlight v2; clean, no crash; owner: "Yes").**
+  - Verified: the path-complete handler runs for every actor (945 lines; most are other NPCs' requests). For each of
+    the dragon's 3 hover paths (matched by request pointer from the follower lines) the finished request was not the
+    dragon's current request when the handler ran, 0.2 - 0.9 s after the follower finished: "DIFFERENT: HoverStart
+    skipped" all 3 times. Cause of no hover found.
+  - Verified (decompiled by Claude): HoverStart FUN_141946c80 reads the actor's current request again (FUN_1412ab340
+    at 0x141946d60) and takes the hover IDLE (+0x1c8), heading (+0x50) and point (+0x1e0) only from a FlyHover request.
+  - S2SFlight v4 (built): the fifth patch lets both reads see the finished FlyHover request for an actor in fly state 2
+    (handler's current request released and cleared; HoverStart's swapped with reference counts kept). The handler is
+    reached by pointing its per-actor registration (lea at 0x1419505fa in FUN_1419502b0, called from FUN_141893ee0)
+    at a jump to S2SFlight. v3's arrival speed is removed. Bytes checked in Starfield.exe: the lea targets
+    0x14194fd30; 0x14194fd57 and 0x141946d60 call 0x1412ab340.
