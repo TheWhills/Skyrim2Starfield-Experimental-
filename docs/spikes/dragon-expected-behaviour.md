@@ -1676,3 +1676,19 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   nothing per frame: each call of the flight handlers' functors (vtable slot 1 of FlightTakeOff / Cruising /
   Hovering / Landing / Perching / Land / LandEnd Handler; actor, fly state before and after) and each fly-state write
   from the writer's 13 call sites (by site; old -> asked -> new). auto_test.ps1 collects S2SFlightEvents.log.
+- **Run 59 (2026-12-19 14:15, auto48 = auto46 installed (auto47's files in stale\2026-12-19_creatures_auto47_files),
+  S2SFlightEvents v1, S2SFlight v6, S2SFrameRate, no diagnostic, Riverwood -Coc; clean; owner: "Yes"). Cause found
+  (verified).** The flight handlers run for the dragon (FlightCruisingHandler -> writer, queued, 0 -> 2 at 14:17:35;
+  12 of 13 writer sites logged, 0x1418ccce7 is not a plain call). The landing: 14:18:14 landing start 2 -> 4, ST_Land
+  (FlightLanding, 4 -> 4); **14:18:17.659 FlightLandHandler and then FlightLandingHandler in the same frame; queued
+  writes 4 -> 0, then 0 -> 4**; 14:18:18 FlightLandEndHandler; fly state 4 to the end. The probe heard ST_Land's
+  FlightLanding at 14:18:14 and another FlightLanding right after S2SSt55 (ST_Land_Default_TouchDown) with no state of
+  its own: the clip's. creature_build.with_flight_event (written for clips under Starfield's graph, which has no enter
+  events) gave 131 of the dragon's own clips their state's flight event at frame 0, mtland45approach FlightLanding
+  among them, so the clip repeated FlightLanding after the touch-down's FlightLanded.
+- **Converter rule: no clip copy of a flight event for clips Skyrim's translated graph plays (2026-12-19).**
+  with_flight_event(graph_plays=True) leaves the clip unchanged (report flight_events_from_graph); used for the own
+  clips the translated graph plays (sg clip_triggers). Test: test_with_flight_event. 125 creature tests, guard ok.
+  creatures_auto49 (not installed): 152 files differ from auto48 (the own clips' descriptors and the animation
+  tables); 131 clips left to the graph, 22 template-slot clips keep FlightCruising (mtascend_climb, mtbankleft ...);
+  the landing clip's FlightLanding is gone from the tables.

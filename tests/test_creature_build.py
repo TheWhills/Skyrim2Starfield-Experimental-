@@ -544,6 +544,11 @@ class FlightEventTests(unittest.TestCase):
         self.assertEqual(names, [(b"0", b"FlightHovering"), (b"5", b"FootLeft")])
         self.assertEqual(rep, {"flight_events": {"mtidle_hover": "FlightHovering"}})
         self.assertEqual(B.with_flight_event(afx, "a\\MTIdle.hkx", {"mtidle_hover": "FlightHovering"}, {}), afx)
+        # a clip the translated Skyrim graph plays: its state sends the event, a frame-0 copy would repeat it (run 59)
+        rep = {}
+        self.assertEqual(B.with_flight_event(afx, "a\\MTLand45Approach.hkx", {"mtland45approach": "FlightLanding"}, rep,
+                                             graph_plays=True), afx)
+        self.assertEqual(rep, {"flight_events_from_graph": {"mtland45approach": "FlightLanding"}})
 
 
 class BreathTests(unittest.TestCase):

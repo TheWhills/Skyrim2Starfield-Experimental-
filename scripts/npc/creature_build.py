@@ -519,7 +519,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             vaf = agx.read_descriptor(vafx)["filename"]
             vaf_key = posixpath.dirname(key) + "/" + vaf.lower() if vaf else None
             vframes = af_writer.af_frames(sf_read(vaf_key) if vaf_key in index else None)
-            own_afx = with_flight_event(own_afx, src_clip, entry, rep)
+            own_afx = with_flight_event(own_afx, src_clip, entry, rep, graph_plays=sg_trig is not None)
             r = af_writer.write(a.calumi, anim_out, tag, cr.names, cr.parents, cr.t, cr.q, lt, lq, rig_path=rig_file,
                                 rig_name=rig_name, like_afx=own_afx,
                                 like_last=None if vframes is None else vframes - 1, file_name=tag,
@@ -1533,12 +1533,19 @@ def project_graphs(sky, folder: str, behaviors=None) -> dict:
     return out
 
 
-def with_flight_event(afx: bytes, src_clip: str, entry: dict, rep: dict) -> bytes:
+def with_flight_event(afx: bytes, src_clip: str, entry: dict, rep: dict, graph_plays: bool = False) -> bytes:
     """The descriptor with the flight-state event Skyrim's graph sends on entering the state that plays src_clip
-    (creature_auto.state_entry_events), at frame 0; unchanged when the clip's state announces none."""
+    (creature_auto.state_entry_events), at frame 0; unchanged when the clip's state announces none.
+    graph_plays: the clip is played by the translated Skyrim graph, whose states send those events themselves, so the
+    clip is left unchanged (report flight_events_from_graph). A second copy is harmful: run 59 (2026-12-19) the
+    landing approach clip's frame-0 FlightLanding came right after the touch-down state's FlightLanded, so
+    FlightLandHandler's fly state 0 was replaced by FlightLandingHandler's 4 and the dragon never finished landing."""
     stem = posixpath.basename(src_clip.replace("\\", "/"))[:-len(".hkx")].lower()
     ev = entry.get(stem)
     if not ev:
+        return afx
+    if graph_plays:
+        rep.setdefault("flight_events_from_graph", {})[stem] = ev
         return afx
     from fo4sf import af_writer
     rep.setdefault("flight_events", {})[stem] = ev
