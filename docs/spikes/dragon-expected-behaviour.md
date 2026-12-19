@@ -1630,3 +1630,28 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   Runs 55 - 57 (Riverwood): 55 with diag v29 - landings at 13:11:50 and 13:12:01 (fly state 4 to the end, as run 54);
   56 without diag - no landing in 3 minutes (fly state 2 throughout). One run each: chance or the diagnostic's
   stalls changing the timing, unresolved.
+- **What ends the landing (2026-12-19, decompiled by Claude, verified; owner: "Yes" to the offline trace).** Starfield
+  maps graph events to code by `Meshes/Responses/*.txt` ("event : handler" lines, parsed by FUN_141ade620 with
+  strtok " : "; prefix string at FUN_1401cd4a0). Starfield's actorresponse.txt (Starfield - Animations.ba2) has the
+  same flight lines as Skyrim's (Skyrim - Animations.bsa): FlightTakeOff / Cruising / Hovering / Landing / Perching ->
+  their handlers, **FlightLanded -> FlightLandHandler**, FlightLandEnd -> FlightLandEndHandler, FlightAction...,
+  FlightCrashLandStart. The handlers' functors (vtable slot 1): FlightTakeOff FUN_141ae6900 -> fly state 1, Cruising
+  FUN_141ae6920 -> 2, Hovering FUN_141ae6940 -> 3, Landing FUN_141ae6960 -> 4, Perching FUN_141ae6980 -> 5,
+  **FlightLand FUN_141ae69a0 -> 0 (on the ground)**, each through FUN_1418c45e0 -> the writer FUN_141944c20;
+  FlightLandEnd FUN_141ae69c0 only resets a process value (FUN_141a09630(process, 0, actor)).
+  - Skyrim's graph sends FlightLanded on entering 7 states (ST_Land_Default_TouchDown and the other touch-downs). Ours
+    did too, but **second**, after the S2SSt test tag we put first (auto23 onward) - and only a state's first enter
+    event reaches the game (supported, 2026-12-17; run 54 again: S2SSt55 arrived, FlightLanded never set state 0). The
+    tag took the first place in 37 states: FlightLanded x7, FlightTakeOff x9, FlightCruising, FlightHovering,
+    FlightLanding, FlightPerching, FlightAction, HeadTrackingOff x5, IdleStop x2, WeaponDraw / Sheathe, ... were unheard.
+- **Converter rule: Skyrim's enter events first (2026-12-19).** behavior_to_agx: a state keeps Skyrim's own enter
+  events in Skyrim's order; the S2SSt test tag goes only on states without one; a state with one is found by its
+  first event where no other state's first event is the same (report state_tags_by_event); events after the first are
+  reported (enter_events_unheard). Tests: test_skyrim_state_events_and_state_tags, test_first_enter_event_is_skyrims;
+  creature, Skyrim and behaviour tests pass, guard ok.
+  - creatures_auto47 (57 s, not installed): 41 files differ from auto46, graphs, tables and the behaviour program
+    only (S2SCreatures.esm unchanged). FlightLanded is now the first (only) enter event of all 7 touch-down states;
+    still unheard: idleChairGetUp x7, idleChairSitting, MTState (second of two Skyrim events). Trade-off: 185 S2SSt
+    tags (was 211; renumbered), 10 states found by their own event, 43 states in the behaviour program have no tag
+    (the take-offs and touch-downs that share FlightTakeOff / FlightLanded, the kill moves...) and count as always
+    active, so 30 modifier lines run on a shorter state path than before.

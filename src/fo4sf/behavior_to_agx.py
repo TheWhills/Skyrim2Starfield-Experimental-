@@ -86,7 +86,9 @@ class Translator:
                        "links": 0, "wildcard_links": 0, "events": Counter(), "conditions": 0, "blend_default": 0,
                        "tags": {}, "blends": 0, "switches": 0, "blends_without_variable": 0, "graph_refs": 0,
                        "behavior_refs": Counter(), "sent_events": Counter(), "state_tags": {}, "state_names": [],
-                       "no_foot_ik_states": 0}
+                       "no_foot_ik_states": 0, "state_tags_by_event": 0, "enter_events_unheard": Counter()}
+        self._tag_n = 0
+        self._first_events = []   # (first own enter event, state name) of the states that keep Skyrim's events
 
     def _blend(self, effect) -> float:
         if effect is not None and self.r is not None and self.N.get(effect, {}).get("class") == "hkbBlendingTransitionEffect":
@@ -156,13 +158,19 @@ class Translator:
         enter, leave = self._notify(st.get("enter_events")), self._notify(st.get("exit_events"))
         if st.get("name") not in self.report["state_names"]:
             self.report["state_names"].append(st.get("name") or "")
+        # Only a state's first enter event reaches the game (supported: in game 2026-12-17 a state's FlightCruising
+        # arrived and the S2SSt tag after it never did; run 54, 2026-12-19, the touch-down state's S2SSt55 arrived and
+        # its FlightLanded after it never put the dragon back on the ground). So Skyrim's own events keep the first
+        # place, and the ones after it are counted (report["enter_events_unheard"]).
+        self.report["enter_events_unheard"].update(enter[1:])
         if self.state_tags:
-            tag = f"S2SSt{len(self.report['state_tags'])}"
-            self.report["state_tags"][tag] = st.get("name") or ""
-            # first: in game (2026-12-17) a state's FlightCruising arrived and its S2SSt tag after it never did
-            # (supported hypothesis: only the first enter event reaches the actor; auto23's tags arrived while the
-            # Skyrim event before them was unregistered)
-            enter.insert(0, tag)
+            if enter:   # the state is told apart by its own first event where no other state sends it (translate())
+                self._first_events.append((enter[0], st.get("name") or ""))
+            else:
+                tag = f"S2SSt{self._tag_n}"
+                self._tag_n += 1
+                self.report["state_tags"][tag] = st.get("name") or ""
+                enter.insert(0, tag)
         if enter:
             node["enter_events"] = enter
         if leave:
@@ -369,8 +377,11 @@ def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, 
     """(.agx model, report) for the state machine object `machine` (default: the graph's root, unwrapped).
     report["extra_graphs"] = {graph name: model} holds the shared parts, each its own .agx (<name>.agx).
     starts: {state machine name: state name} to start in instead of the machine's own start state.
-    Each state keeps Skyrim's enter / exit events (report["sent_events"]: name -> count); state_tags adds an S2SSt<n>
-    enter event to every state (report["state_tags"]: S2SSt<n> -> state name), for test builds that log the states."""
+    Each state keeps Skyrim's enter / exit events (report["sent_events"]: name -> count; the game hears only a
+    state's first enter event, report["enter_events_unheard"] counts the others); state_tags gives every state that
+    has no enter event of its own an S2SSt<n> enter event, and a state that has one is told apart by its first event
+    where no other state's first event is the same (report["state_tags"]: event -> state name, for test builds that
+    log the states and for the behaviour program, which finds states by these events)."""
     t = Translator(b, reader, prefix=name.rsplit(".", 1)[0], starts=starts, state_tags=state_tags)
     root = machine
     if root is None:
@@ -392,6 +403,12 @@ def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, 
         sub["name"] = GRAPH_DIR + gname + ".agx"
         t.extra[gname] = sub
     rep = t.report
+    firsts = Counter(ev for ev, _ in t._first_events)
+    for ev, state in t._first_events:
+        if firsts[ev] == 1 and ev not in rep["state_tags"]:
+            rep["state_tags"][ev] = state
+            rep["state_tags_by_event"] += 1
+    rep["enter_events_unheard"] = dict(rep["enter_events_unheard"].most_common())
     rep["no_foot_ik_states"] = mark_airborne(g, t.extra)
     rep["empty_states"], rep["modifiers"] = dict(rep["empty_states"]), dict(rep["modifiers"].most_common(20))
     rep["events"], rep["behavior_refs"] = dict(rep["events"].most_common()), dict(rep["behavior_refs"])

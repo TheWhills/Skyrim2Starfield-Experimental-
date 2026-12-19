@@ -400,12 +400,41 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         self.assertEqual(rep["state_names"], ["ST_Flight", "ST_Bite"])
         g, rep = T.translate(b, name="D.agx", state_tags=True)
         fly, bite = g["nodes"]
-        self.assertEqual((fly["enter_events"], bite["enter_events"]), (["S2SSt0", "FlightCruising"], ["S2SSt1"]))
-        self.assertEqual(rep["state_tags"], {"S2SSt0": "ST_Flight", "S2SSt1": "ST_Bite"})
+        # only a state's first enter event reaches the game: Skyrim's own event stays first and the state is found by
+        # it; the state without one gets the S2SSt tag
+        self.assertEqual((fly["enter_events"], bite["enter_events"]), (["FlightCruising"], ["S2SSt0"]))
+        self.assertEqual(rep["state_tags"], {"S2SSt0": "ST_Bite", "FlightCruising": "ST_Flight"})
+        self.assertEqual(rep["state_tags_by_event"], 1)
         root = ET.fromstring(agx_write.write(g).decode())
         enter = root.findall("node")[0].findall("property_sheet")[-2]
-        self.assertEqual([r.findall("prop")[2].findtext("value") for r in enter.findall("row")],
-                         ["S2SSt0", "FlightCruising"])
+        self.assertEqual([r.findall("prop")[2].findtext("value") for r in enter.findall("row")], ["FlightCruising"])
+
+    def test_first_enter_event_is_skyrims(self):
+        # run 54: the touch-down state sent S2SSt55 first and its FlightLanded never reached the game; Skyrim's events
+        # keep their order and come first, events after the first are reported, a first event two states share tags
+        # neither (the behaviour program then counts both as always active)
+        def node(c, name=None, children=(), **kw):
+            return dict({"class": c, "name": name, "children": list(children)}, **kw)
+        N = {
+            1: node("hkbStateMachine", "Root", [10, 11, 12], states=[10, 11, 12], start_state=0, wildcard=None),
+            10: node("hkbStateMachineStateInfo", "ST_TouchDown", [20], state_id=0, generator=20, transitions=None,
+                     enter_events=30, exit_events=None),
+            11: node("hkbStateMachineStateInfo", "ST_Landed2", [20], state_id=1, generator=20, transitions=None,
+                     enter_events=31, exit_events=None),
+            12: node("hkbStateMachineStateInfo", "ST_TakeOff", [20], state_id=2, generator=20, transitions=None,
+                     enter_events=32, exit_events=None),
+            20: node("hkbClipGenerator", "Land", [], animation="Animations\\Land.hkx"),
+            30: node("hkbStateMachineEventPropertyArray", None, [], events=[{"event": 0, "payload": None}]),
+            31: node("hkbStateMachineEventPropertyArray", None, [], events=[{"event": 0, "payload": None}]),
+            32: node("hkbStateMachineEventPropertyArray", None, [], events=[{"event": 1, "payload": None},
+                                                                            {"event": 2, "payload": None}]),
+        }
+        b = {"nodes": N, "events": ["FlightLanded", "FlightTakeOff", "idleChairGetUp"], "variables": [], "root": 1}
+        g, rep = T.translate(b, name="D.agx", state_tags=True)
+        self.assertEqual([n.get("enter_events") for n in g["nodes"]],
+                         [["FlightLanded"], ["FlightLanded"], ["FlightTakeOff", "idleChairGetUp"]])
+        self.assertEqual(rep["state_tags"], {"FlightTakeOff": "ST_TakeOff"})
+        self.assertEqual(rep["enter_events_unheard"], {"idleChairGetUp": 1})
     def test_airborne_states_disable_foot_ik(self):
         # a state entered with one of Skyrim's flight-state events is airborne, and so are the states nested in it until
         # one reports the flyer landed: they get "Disable Foot IK" (Starfield holds an actor's height while foot IK
