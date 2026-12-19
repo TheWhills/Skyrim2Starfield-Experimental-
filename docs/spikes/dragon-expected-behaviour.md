@@ -1764,3 +1764,26 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   and nothing settles it onto the ground (probe: z held at 187.1 for 3 min); (2) no ground movement: speed 0 on the
   ground, the AI's Ground Attack node exits at touch-down (a second one gets NO PATH) and nothing walks it toward the
   player; (3) no body pitch in climbs and dives; (4) brief backward moves in flight; plus (5) no flame (0 shots).
+- **After landing: the AI's own ground visit was cut off (2026-12-19, offline; agent trace, the update's code checked
+  by Claude in the decompile).**
+  - Verified: the Ground Attack node's update FUN_141d33410 does Skyrim's whole visit. With no path request: fly
+    state 0 -> (no take-off request current, FUN_141945c00) a ground phase of random(fCombatGroundAttackTimeMin,
+    Min + (Max - Min) x style+0x124) s (+0x124: CSFL ground attack time, supported; our dragon keeps csDragon's 1.0);
+    in it, while the target is farther than CombatController+0x160, a ground path FUN_141e43000(actor, target,
+    +0x164, 4) (the walk); when the time is up and FUN_14198be00 false and CanFly (FUN_1418db1e0) true, take-off
+    FUN_1419459e0. Fly state 2 with no request: FUN_140fbed50, the node ends as a success. A request whose state
+    (+0x14) leaves 1 - 4 is released; 6 ends the node as failed.
+  - Supported: run 65's node ended because the landing path finished (request released) one update before the
+    path-complete handler's landing start (2 ms later), with the fly state still 2. Its exit FUN_141d36d60 never takes
+    off. The flight tree's Attack Sequence runs only in fly state 2 and the Flight Link is `CanFly || fly != 0`
+    (constant 0, verified), so a landed dragon that can fly stays on the flight tree with nothing to run: run 65's
+    3 minutes standing still.
+  - Height: S2SFlight v6 lifted the foot-IK height hold only in fly states != 0; landed, the hold was back, so z stayed
+    where the landing ended (4 m up) and could never follow the ground. None of Creature_Root.agx's foot-IK leg sets
+    (QuadrupedA/B/C, BipedA, HexapodA, HopperA, MantidA, Terrormorph, OctopedeA; casts 0.5 - 3 m) is the dragon's.
+- **S2SFlight v7 (built, staged C:\Modding\work\s2s\S2S Flight v7, not installed):** (1) the Ground Attack update
+  (vtable 0x144cec1e0 slot 4) is skipped, at most 1 s, while the node's landing path has just been released and the
+  actor still cruises, so the landing start comes first and the node's own ground phase and take-off follow; logged
+  each second. (2) The foot-IK hold is also off for actors of a flying race (actor+0x4b0 bit 0x80) in fly state 0.
+  Skyrim's measured target: on the ground 10 - 18 s, 7 - 9 m from the player, breath and 1 - 4 bites, few steps, then
+  TakeOff_Vertical.

@@ -22,7 +22,9 @@
 // the actor's height (x / y still apply) while the active graph's foot IK is on - an AnimationManager whose
 // BGSFootIkImplementation (+0x2b8) has byte +0x15 set - unless an active node carries "Disable Foot IK". A flyer has no
 // ground for foot IK, so its height froze for minutes. The converter flags a flyer's airborne states (behavior_to_agx);
-// as a backup, the byte is cleared around the write for an actor in a fly state (and put back after).
+// as a backup, the byte is cleared around the write for an actor in a fly state (and put back after), and for a
+// landed actor of a flying race too: its rig matches none of the root graph's foot-IK leg sets, so with the hold on
+// it stayed where the landing ended, 4 m up, and could never follow the ground (run 65, 2026-12-19).
 //
 // Fourth patch: the hover ring. Starfield searches hover points at a ground distance in [min - 4, max + 4] m, from the
 // chosen combat item's range (agent T); a flyer whose AI picks no item gets [-4, 4] and hovers on top of its target.
@@ -69,7 +71,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <mutex>
 #include <thread>
+#include <unordered_map>
 
 namespace {
 
@@ -97,6 +101,7 @@ bool Matches(std::uintptr_t a_addr, const std::array<std::uint8_t, N>& a_bytes) 
 constexpr std::uintptr_t kMinimalSite = 0x141a85408 - kImageBase;  // cmp byte [setting],dil ... call FUN_14195acd0
 constexpr std::ptrdiff_t kMinimalCall = 0x1c;                       // the call's offset in the checked bytes
 constexpr std::uintptr_t kSetMinimal = 0x14195acd0 - kImageBase;
+constexpr std::ptrdiff_t kFlyerRace = 0x4b0;                        // bit 0x80: the race flies (FUN_1418db1e0)
 constexpr std::ptrdiff_t kFlyState = 0xf8;                          // bits 0x1c000 >> 14: 0 not flying
 constexpr std::ptrdiff_t kOccluded = 0x4d8;
 constexpr std::array<std::uint8_t, 33> kMinimalSiteBytes{ 0x40, 0x38, 0x3D, 0x21, 0xF1, 0x4B, 0x04, 0x74, 0x11, 0x8B, 0x81,
@@ -160,7 +165,7 @@ std::uint8_t* FootIk(std::uint8_t* a_actor) {
 void PosWrite(std::uint8_t* a_actor, const float* a_xyz) {   // pointer arguments only
     std::uint8_t* fik = nullptr;
     std::uint8_t was = 0;
-    if (a_actor && ((U32(a_actor + kFlyState) >> 14) & 7) != 0) {
+    if (a_actor && (((U32(a_actor + kFlyState) >> 14) & 7) != 0 || (U32(a_actor + kFlyerRace) & 0x80))) {
         fik = FootIk(a_actor);
         was = fik ? fik[0x15] : 0;
         if (was) {
@@ -367,6 +372,79 @@ void InstallHoverStart() {
               kRegLea + kImageBase, mgr ? "ALREADY BUILT: too late, the game keeps its own handler" : "not built yet (in time)");
 }
 
+// seventh patch (2026-12-19, agent trace checked by Claude): the flight AI's Ground Attack node
+// (CombatBehaviorTreeNodeObject<CombatBehaviorGroundAttack>, vtable 0x144cec1e0) does Skyrim's whole ground visit:
+// landing path -> fly state 0 -> a ground phase of random(fCombatGroundAttackTimeMin, ... CSFL ground attack time)
+// seconds in which it walks to the target (FUN_141e43000) -> take-off (FUN_1419459e0). But its update FUN_141d33410
+// ends the node as a success when it has no path request and the fly state is still 2, which is the case for the one
+// tick between the landing path finishing (request released) and the path-complete handler starting the landing
+// (run 65: the node ended 2 ms before the landing start, so no ground phase and no take-off ever ran). While a
+// landing path has just finished and the actor still cruises, its update is skipped (at most 1 s), so the landing
+// start comes first and the node's own ground phase follows.
+constexpr std::uintptr_t kGroundAttackUpdateSlot = 0x144cec200 - kImageBase;   // slot 4 -> FUN_141d36de0
+constexpr std::uintptr_t kGroundAttackUpdate = 0x141d36de0 - kImageBase;
+using NodeUpd_t = void(std::uintptr_t, std::uintptr_t);
+NodeUpd_t* g_gaUpdate = nullptr;
+std::mutex g_gaLock;
+std::unordered_map<std::uintptr_t, std::chrono::steady_clock::time_point> g_gaWait;   // actor -> landing path finished
+std::atomic<std::uint32_t> g_gaHeld{ 0 }, g_gaArmed{ 0 }, g_gaNoActor{ 0 };
+std::uint8_t* CombatActor() {   // as FUN_141d33410: TLS +0x1e0 -> +0x160 -> +0x60 = the CombatController, +0x1c0 its actor
+    const auto tlsArray = __readgsqword(0x58);
+    const auto tls = tlsArray ? Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(tlsArray)) : 0;
+    if (!tls || !Get<std::uint8_t>(reinterpret_cast<const std::uint8_t*>(tls + 0xbc))) return nullptr;
+    const auto a = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(tls + 0x1e0));
+    const auto b = a ? Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(a + 0x160)) : 0;
+    const auto ctrl = b ? Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(b + 0x60)) : 0;
+    return ctrl ? Get<std::uint8_t*>(reinterpret_cast<const std::uint8_t*>(ctrl + 0x1c0)) : nullptr;
+}
+void GroundAttackUpdate(std::uintptr_t a, std::uintptr_t b) {
+    const auto node = b ? Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(b)) +
+                              Get<std::uint32_t>(reinterpret_cast<const std::uint8_t*>(b + 0x120)) : 0;
+    auto* actor = CombatActor();
+    if (!node || !actor) {
+        g_gaNoActor.fetch_add(1, std::memory_order_relaxed);
+        g_gaUpdate(a, b);
+        return;
+    }
+    const auto fly = [&] { return (U32(actor + kFlyState) >> 14) & 7; };
+    const auto req = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(node));
+    const auto key = reinterpret_cast<std::uintptr_t>(actor);
+    const auto now = std::chrono::steady_clock::now();
+    if (!req && fly() == 2) {
+        std::lock_guard l{ g_gaLock };
+        const auto it = g_gaWait.find(key);
+        if (it != g_gaWait.end()) {
+            if (now - it->second < std::chrono::seconds(1)) {
+                g_gaHeld.fetch_add(1, std::memory_order_relaxed);
+                return;   // the landing start is due: do not end the node yet
+            }
+            g_gaWait.erase(it);   // no landing came: let the node end as before
+        }
+    }
+    g_gaUpdate(a, b);
+    const bool released = req && !Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(node));
+    std::lock_guard l{ g_gaLock };
+    if (released && fly() == 2) {
+        g_gaWait[key] = now;
+        g_gaArmed.fetch_add(1, std::memory_order_relaxed);
+    } else if (fly() != 2) {
+        g_gaWait.erase(key);
+    }
+}
+void InstallGroundAttack() {
+    const auto slot = REL::Offset(kGroundAttackUpdateSlot).address();
+    const auto have = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(slot));
+    if (have != REL::Offset(kGroundAttackUpdate).address()) {
+        REX::ERROR("ground attack: update slot holds {:X}, not the 1.16.244 code; not patched", have);
+        return;
+    }
+    g_gaUpdate = reinterpret_cast<NodeUpd_t*>(have);
+    REL::Relocation<std::uintptr_t> vt{ REL::Offset(kGroundAttackUpdateSlot) };
+    vt.write_vfunc(0, GroundAttackUpdate);
+    REX::INFO("ground attack: the node waits for the landing start after its landing path finishes (slot {:X})",
+              kGroundAttackUpdateSlot + kImageBase);
+}
+
 void LogKept() {
     for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -382,6 +460,10 @@ void LogKept() {
         if (ld)
             REX::INFO("flyers: {} landing paths finished ({} already replaced, {} landing starts given the finished path)",
                       ld, lc, lw);
+        const auto gh = g_gaHeld.exchange(0), ga = g_gaArmed.exchange(0), gn = g_gaNoActor.exchange(0);
+        if (gh || ga)
+            REX::INFO("ground attack: {} landing paths finished while cruising, the node waited {} updates for the "
+                      "landing start ({} updates without an actor)", ga, gh, gn);
         const auto lg = g_landGoals.exchange(0), ls = g_landStill.exchange(0);
         if (lg || ls)
             REX::INFO("landing paths: {} given the landing clip's speed as arrival speed (last {:.2f} m/s), {} left at 0 "
@@ -438,6 +520,7 @@ bool Install() {
     InstallMinimal();
     InstallHoldAndRing();
     g_landBuild = WrapCall<LandBuild_t>(kLandBuildSite, kLandBuild, LandBuild, "landing arrival speed");
+    InstallGroundAttack();
     return true;
 }
 
@@ -449,8 +532,9 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });
-    REX::INFO("S2SFlight v6 loading (fly-state step, full update for flyers, foot-IK hold off, Skyrim hover ring, "
-              "hover start on the finished path, landing arrival speed, landing start on the finished path)");
+    REX::INFO("S2SFlight v7 loading (fly-state step, full update for flyers, foot-IK hold off (landed flyers too), "
+              "Skyrim hover ring, hover start on the finished path, landing arrival speed, landing start on the "
+              "finished path, ground attack kept through the landing)");
     InstallHoverStart();   // at load: the handler is registered once, when its manager is built (run 44)
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
