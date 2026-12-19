@@ -1493,3 +1493,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     CLIP_Land_Default_Approach 29.3 m forward and 29.3 m down over 3.33 s, Land_Hasty_Approach the same over 1.33 s,
     Hover_Enter_Default 51.2 m forward, TakeOff_Default 58.5 m forward / 29.3 m up, TakeOff_Vertical 29.3 m up. The
     glide and flap clips stay without travel. Not installed.
+- **Run 49 (2026-12-19 10:48, auto44 installed (77 files; the auto43 ones in stale\2026-12-19_creatures_before_auto44),
+  Riverwood -Coc; clean, no crash; owner: "Yes").** The landing path now ends where Skyrim's starts, but the dragon
+  still does not land:
+  - Verified: 3 Ground Attack starts; each landing path now ends 29.3 m up and 29 m short of the landing point
+    (end 2643.9 -1352.8 212.2, point 2663.3 -1374.7, ground 182.9) - the landing clip's travel. Hover and other
+    paths unchanged.
+  - The dragon flies there at 10 m/s, then the follower eases in (goal speed 0: 0.6 m/s over the last ~6 m, from
+    8 m out at 10:51:13 to 0.7 m at 10:51:19.8). The Ground Attack node drops the path ~12 s after it started
+    (10:51:19.88; also 12 s and 15 s for the other two), 0.7 - 1 m before its end, so the path never completes and
+    the landing clip never starts. No crash, fly state 2 throughout.
+  - So two things stand between the path and the landing: the arrival crawl (the builders set the goal speed to 0;
+    the clip speed they compute, 29.3 m / 3.33 s = 8.8 m/s for the landing approach, is stored at +0x1d0), and the
+    node's time limit (unresolved where it comes from). Skyrim's dragon arrives at speed and the landing clip carries
+    it down.
