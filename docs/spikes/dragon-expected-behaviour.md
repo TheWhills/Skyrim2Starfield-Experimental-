@@ -1549,3 +1549,18 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     by its MNAM name (the graph names it; ours keep FlyerADefault, which finds FlyerA_Default_MT first), or the
     speed comes from elsewhere (the Floating character state S2SFlight puts flyers in, a cap in the follower).
     Next: trace where the flight follower / controller takes the actor's speed (Ghidra), before changing data again.
+- **Where a flyer's speed comes from (2026-12-19, agent W, Ghidra; the starred claims checked by Claude).**
+  - *The actor's movement type is picked by FUN_1418ed290: first by the name the animation graph reports
+    (FUN_1419267c0) looked up in a name -> MOVT map (FUN_140c9e5d0, map DAT_145ed3078 keyed by MNAM, filled at each
+    MOVT's init; on a duplicate name the last one wins); only when the graph reports no name or an unknown one, the
+    race's WKMV / FLMV ... by the actor's state (FUN_141926910: 2 = FLMV when a fly state is set).
+  - *Its speeds: FUN_140d34920(race, movt, out) copies the race's own override for that exact MOVT when the race has
+    one (race+0x950 count, +0x958 entries of 0x108 bytes {MOVT*, 9 x 7 floats}), else the MOVT's SPED.
+  - *RACE load FUN_140d30cc0 reads MTYP (0x140d32f99) and requires SPED right after it (0x140d33034). Starfield.esm
+    has one such race: LarvaARace, MTYP 000177E7 + SPED (252 bytes) after RBPC.
+  - The flight follower FUN_142771e80 takes forward walk (FUN_1426ccf80) or run (FUN_1426cd000), or a blend by speed
+    index (FUN_1426cd920), from that table; no other speed cap there (agent W, not re-checked).
+  - So run 51: the dragon's graph reports "FlyerADefault", the map returns FlyerA_Default_MT (supported: our copies
+    with the same name would otherwise have given 28.6 or 5.5, never 10), and our race's WKMV / FLMV were never asked.
+  - Smallest fix (data, this race only): an MTYP FlyerA_Default_MT + SPED pair on our race with Skyrim's flying
+    speeds; FlyerA creatures keep theirs. Limit: while the graph's name wins, one table serves air and ground.
