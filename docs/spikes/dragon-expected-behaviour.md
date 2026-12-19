@@ -1749,3 +1749,11 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   inverted in Skyrim's use). Test: test_skyrim_animation_driven_states_get_the_flag; 21 + 125 + 261 tests, guard ok.
   creatures_auto51 (not installed): Animation Driven on 137 states, Allow Rotation on 6; 28 graph files differ from
   auto50 (mt_land_state_behavior: 30 of 38 nodes flagged).
+- **Run 65 (2026-12-19 15:18, auto51 installed (auto50's 28 graph files in stale\2026-12-19_creatures_before_auto51),
+  4 min, the owner watching; clean, no crash; owner: "Yes"). The landing comes down (verified in the probe).**
+  Landing start 15:21:22 28.7 m above the player's height; during the 3.3 s approach the dragon dropped 24.6 m at
+  20 -> 1.4 m/s, Skyrim's braking curve (run 64: 5.6 m), and touched down at 15:21:25 4.1 m above the player's height
+  and 13.5 m away; fly state 0, IsFlying false to the end (433 samples, 3 min). So "Animation Driven" on the states
+  makes Starfield move the dragon by the clip's travel (supported: one run). On the ground: weaponDraw, then 12 x
+  ST_Ground_Combat_Default_Standing_Shout (fire-breath inhale / exhale); no bite, tail or wing attack, no move toward
+  the player, no take-off in 3 min. S2SBehavior: 12 breaths, 0 flame shots ("waiting: pacing").
