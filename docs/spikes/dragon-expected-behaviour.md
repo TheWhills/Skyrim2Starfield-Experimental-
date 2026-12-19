@@ -1398,3 +1398,14 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     (profiles10 + the new dragon.json).
   - Next: one test run judged against items 6 and 7 (lands near the target, fights on the ground 7.5 - 15 s, takes
     off again).
+- **Run 46 (2026-12-19 10:03, auto43 installed: csDragon + landing idles; clean, no crash; owner: "Yes").**
+  - Verified: **no landing**. Fly state stayed 2 / 3 (77 / 16 probe samples), no FlyStop* idle event, no Land / Ground
+    graph state, no landing line in any log. 2 hovers (run 45: 4) and 1 breath (run 45: 4) in the same 3 minutes.
+  - Player hold (probe): in place, 0 put-backs (the ground was ready this time).
+  - Starfield.exe has the whole landing chain (strings / RTTI, verified): CombatBehaviorGroundAttack, CombatBehaviorLand,
+    CombatBehaviorLandNearby, CombatPathRequestLanding, PathingRequestFlyLand / PathBuilderFlyLandPath,
+    FlightLandingHandler, SearchForLandingSite, fCombatLandingSearchDistance / ZoneDistance / AvoidActorRadius,
+    fDragonLandingZoneClearRadius, iFlightLandingSearchMaxAttempts, fFlightLandingSearchStartDist.
+  - Supported hypothesis, not checked: the ground attack is now picked (fewer hovers in the same time) but finds no
+    landing site, because the site search needs navmesh and the test spot by Whiterun has none (the converted
+    exterior navmesh covers only Riverwood's 5 x 5 Skyrim cells, docs/terrain/exterior-navmesh.md).
