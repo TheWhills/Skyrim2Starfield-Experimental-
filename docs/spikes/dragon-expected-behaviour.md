@@ -1356,3 +1356,11 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     reached by pointing its per-actor registration (lea at 0x1419505fa in FUN_1419502b0, called from FUN_141893ee0)
     at a jump to S2SFlight. v3's arrival speed is removed. Bytes checked in Starfield.exe: the lea targets
     0x14194fd30; 0x14194fd57 and 0x141946d60 call 0x1412ab340.
+- **Run 44 (09:12, S2SFlight v4 + diag v27; spoiled: loading screen and a 616 m player fall; repeated once at 09:16,
+  clean, no crash; owner: "Yes").**
+  - Not reached: the three hover paths finished (follower state 3) and the handler still saw a different current
+    request: no hover. S2SFlight's handler was never called (0 hover paths finished through it), although its
+    patch installed.
+  - Supported (decompiled by Claude): FUN_1419502b0 builds a singleton (it stores itself in DAT_1461efeb0) and
+    registers the handler functor then, at game start, before kPostDataLoad, when v4 patched the lea. S2SFlight v4b
+    patches it at plugin load instead and logs whether the manager was already built.

@@ -216,13 +216,14 @@ constexpr std::uintptr_t kStartCurSite = 0x141946d60 - kImageBase;
 constexpr std::uintptr_t kCurReq = 0x1412ab340 - kImageBase;
 constexpr std::uintptr_t kHoverTypeFn = 0x140ea5730 - kImageBase;  // fills the "PathingRequestFlyHover" hash
 constexpr std::uintptr_t kHoverType = 0x1461eae00 - kImageBase;
+constexpr std::uintptr_t kHandlerMgr = 0x1461efeb0 - kImageBase;   // FUN_1419502b0 stores its manager here (a singleton)
 using Handler_t = std::uint64_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
 using CurReq_t = std::uintptr_t(std::uintptr_t, std::uintptr_t*);
 Handler_t* g_handler = nullptr;
 CurReq_t* g_curHandler = nullptr;
 CurReq_t* g_curStart = nullptr;
 thread_local std::uintptr_t t_force = 0;
-std::atomic<std::uint32_t> g_hoverDone{ 0 }, g_hoverCleared{ 0 }, g_hoverSwapped{ 0 };
+std::atomic<std::uint32_t> g_hoverDone{ 0 }, g_hoverCleared{ 0 }, g_hoverSwapped{ 0 }, g_handlerCalls{ 0 };
 
 void Release(std::uintptr_t a_obj) {   // the game's own pattern: int at +0x10, deleted by vfunc 0 (obj, 1) at zero
     if (_InterlockedDecrement(reinterpret_cast<volatile long*>(a_obj + 0x10)) == 0)
@@ -242,6 +243,7 @@ std::uint64_t Handler(std::uintptr_t a_actor, std::uintptr_t a_event, std::uintp
         const auto fly = (Get<std::uint32_t>(reinterpret_cast<const std::uint8_t*>(a_actor + kFlyState)) >> 14) & 7;
         if (req && fly == 2 && IsFlyHover(req)) force = req;
     }
+    g_handlerCalls.fetch_add(1, std::memory_order_relaxed);
     t_force = force;
     const auto r = g_handler(a_actor, a_event, c, d);
     t_force = 0;
@@ -305,7 +307,9 @@ void InstallHoverStart() {
     std::memcpy(stub + 6, &fn, 8);
     const auto d32 = static_cast<std::int32_t>(disp);
     REL::WriteSafe(lea + 3, &d32, sizeof(d32));
-    REX::INFO("hover start: path-complete handler registered through S2SFlight (lea at {:X})", kRegLea + kImageBase);
+    const auto mgr = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(REL::Offset(kHandlerMgr).address()));
+    REX::INFO("hover start: path-complete handler registered through S2SFlight (lea at {:X}); its manager {}",
+              kRegLea + kImageBase, mgr ? "ALREADY BUILT: too late, the game keeps its own handler" : "not built yet (in time)");
 }
 
 void LogKept() {
@@ -318,10 +322,11 @@ void LogKept() {
         const auto ik = g_ikCleared.exchange(0);
         const auto ring = g_ringUsed.exchange(0);
         const auto done = g_hoverDone.exchange(0), cleared = g_hoverCleared.exchange(0), swapped = g_hoverSwapped.exchange(0);
+        const auto calls = g_handlerCalls.exchange(0);
         if (ik || ring || done)
             REX::INFO("flyers: foot-IK hold switched off for {} position writes, Skyrim hover ring used in {} searches, "
-                      "{} hover paths finished ({} already replaced, {} hover starts given the finished path)",
-                      ik, ring, done, cleared, swapped);
+                      "{} hover paths finished ({} already replaced, {} hover starts given the finished path; "
+                      "{} paths finished by any actor through S2SFlight)", ik, ring, done, cleared, swapped, calls);
     }
 }
 
@@ -369,7 +374,6 @@ bool Install() {
     REX::INFO("flying character state step installed (pending states now commit, as in every other state)");
     InstallMinimal();
     InstallHoldAndRing();
-    InstallHoverStart();
     return true;
 }
 
@@ -382,6 +386,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });
     REX::INFO("S2SFlight loading");
+    InstallHoverStart();   // at load: the handler is registered once, when its manager is built (run 44)
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
