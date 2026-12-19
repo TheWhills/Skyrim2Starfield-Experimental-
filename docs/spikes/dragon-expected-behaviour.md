@@ -1787,3 +1787,13 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   each second. (2) The foot-IK hold is also off for actors of a flying race (actor+0x4b0 bit 0x80) in fly state 0.
   Skyrim's measured target: on the ground 10 - 18 s, 7 - 9 m from the player, breath and 1 - 4 bites, few steps, then
   TakeOff_Vertical.
+- **Run 66 (2026-12-19 15:45, S2SFlight v7 installed (v6 in stale\2026-12-19_flight_v6), auto51, 4 min, the owner
+  watching; clean, no crash; owner: "Yes"). First full ground visit (verified in the logs).** Ground Attack #1
+  15:47:39 -> landing start 15:47:44 (this time the node needed no wait: "waited 0 updates") -> touch-down 15:47:48
+  on the ground (z 183.0 = the player's, 1.2 m from the player) -> ground combat idle, one fire-breath shout
+  (15:47:53) -> 15:47:57 ST_TakeOff_Default_Ground, FlightTakeOff (0 -> 1) -> 5 s still in fly state 1 at speed 0 ->
+  15:48:03 cruising (1 -> 2), the node ends; climbs away at 10 m/s. Ground time 9.5 s (Skyrim 10 - 18 s). No walk
+  (it landed on the player), no bite. Then Ground Attack #2 - #6 got NO PATH; #7 (15:49:35) built a path, but the
+  dragon stopped 75.6 m out and 20.3 m up at a constant position from 15:49:51 to 15:50:43 (speed variable 6) until
+  the node gave up (15:50:45); #8 at the end. Open: the landing point is on the player (Skyrim: 7 - 9 m away); the
+  take-off waits 5 s on the ground; a landing path that stalls in the air.
