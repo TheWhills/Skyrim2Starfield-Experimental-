@@ -1514,3 +1514,14 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   clip speed is 0.1 - 100 m/s, sets the goal speed to it: the dragon should arrive at the landing approach's 8.8 m/s
   instead of crawling. Clips without travel keep 0. Logged once a second: "landing paths: N given the landing clip's
   speed ...". Everything else as v4b.
+- **Run 50 (2026-12-19 11:16, S2SFlight v5 installed (v4b in stale\2026-12-19_flight_v4b), Riverwood -Coc; clean,
+  no crash; owner: "Yes").** The crawl is gone; the landing still runs out of time:
+  - Verified: 4 landing paths given the landing clip's speed (8.78 m/s) as goal speed; each ends 29.3 m up and
+    ~29 m from the point. The follower flies the first at ~10 m/s from 101.6 m out to 5.5 m from its end in 12.4 s
+    (11:19:01.9 -> 11:19:14.1, no slow-down), then the Ground Attack node drops it (12.5 s after its start; the
+    others after 9.3, 10.7 s). Still no landing, fly state 2 throughout.
+  - Why it is slow: the dragon flies at FlyerA's speed. Its race uses FlyerA_Default_MT for walking and flying
+    (forward walk 6.0, run 9.9 m/s; probed today with flight_probe.py). Skyrim's DragonRace flies on
+    Dragon_Flying_MT: forward walk 2000, run 7400 units/s (28.5 / 105 m/s) - the measured cruise median 30 m/s, max
+    43 m/s (Skyrim trace). At 28.5 m/s the 100 m path takes ~3.5 s instead of 12.
+  - Still unresolved: what ends the Ground Attack node after 9 - 15 s.
