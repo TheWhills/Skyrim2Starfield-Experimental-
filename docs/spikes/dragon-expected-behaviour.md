@@ -1481,3 +1481,15 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     out and 22 - 28 m up.
   - Not known: whether Starfield then moves the actor along the clip's travel while it plays (animation-driven
     movement in flight). If it does not, the dragon would play the landing ~29 m short and up. One run shows it.
+- **Converter rule: in-place flyers keep travel on play-once clips (2026-12-19, bd4dfa8a; owner: "Yes").**
+  - Skyrim's graph says how each clip plays (hkbClipGenerator mode): of the dragon's 74 clips that travel, 68 play
+    once (landing, take-off, hover enter, crash landing) and 6 loop (glide, glide hurt, ground walk). New
+    creature_build.one_shot_clips: an `in_place` template keeps its loops in place (as before) but its play-once clips
+    keep Skyrim's travel on Root; added AnimationOffsets lines now carry their clip's travel too (animtables, `timed`
+    branch). Tests: test_one_shot_clips, test_retarget_set_added_clip_keeps_travel; 124 creature tests and guard pass.
+  - creatures_auto44 (C:\Modding\work\s2s\creatures_auto44, 57 s; --reuse auto8 --creature dragon --profiles
+    creature_profiles11). Against the installed auto43 only the 75 travelling clips (.af), the two AnimationOffsets
+    tables and creature_build.json differ. The dragon's table: 72 of 211 clips with move keys (auto43: 0) -
+    CLIP_Land_Default_Approach 29.3 m forward and 29.3 m down over 3.33 s, Land_Hasty_Approach the same over 1.33 s,
+    Hover_Enter_Default 51.2 m forward, TakeOff_Default 58.5 m forward / 29.3 m up, TakeOff_Vertical 29.3 m up. The
+    glide and flap clips stay without travel. Not installed.
