@@ -1427,3 +1427,10 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     shown**; downgraded from supported hypothesis to unresolved.
   - Unresolved: whether run 46's dragon ever picked Ground Attack, and if so which step failed. The diagnostic logs the
     clip lookup only inside the hover builder, so a landing lookup would not show.
+- **Diagnostic v28 (2026-12-19, owner: "Yes"; built, staged in `C:\Modding\work\s2s\S2S FlightDiag v28`, not
+  installed).** Logs the landing chain, lines "land: ...": each Ground Attack start (the ground-attack / landing
+  counters before and after, the landing path it got or "none (gave up)"), its path state changes and exit; the
+  crash-land nodes' starts; the landing path builder FUN_140eb0340 (wrapped at 0x140eb4c1e) and its result, path end
+  and point; its two clip lookups for action 0x51 (0x140eb06c3 FUN_14062fc20, 0x140eb0710 FUN_14062f4e0), and the
+  IDLE / AnimEventInfo / clip data steps inside them (the v14 lines, labelled "hover:" but under a "land:" builder line).
+  One run says whether Ground Attack is picked at all and which step stops the landing.

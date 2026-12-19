@@ -947,7 +947,7 @@ void HoverUpd(std::uintptr_t a, std::uintptr_t b) {
         it->second = st;
     }
 }
-thread_local bool t_inBuild = false;   // v14: the hover builder is running on this thread
+thread_local bool t_inBuild = false;   // v14: the hover builder is running on this thread (v28: or the landing builder)
 using Build_t = std::uint8_t(std::uintptr_t, std::uintptr_t);
 Build_t* g_build = nullptr;
 std::uint8_t Build(std::uintptr_t req, std::uintptr_t arg) {
@@ -1270,6 +1270,106 @@ void HookHover3() {
               g_pick != nullptr, g_toClip != nullptr, g_eventClip != nullptr, g_clipData != nullptr);
 }
 
+// v28 (2026-12-19, decompiled by Claude after run 46): how Starfield lands a flyer. The flight combat tree's Attack
+// Selector (FUN_141d2ea70) picks Ground Attack by weight (CSFL ground-attack chance, style+0x11c). Its node
+// (CombatBehaviorTreeNodeObject<CombatBehaviorGroundAttack>, vtable 0x144cec1e0: slot 2 start FUN_141d36d00 ->
+// FUN_141d32de0, slot 3 exit FUN_141d36d60, slot 4 update FUN_141d36de0 -> FUN_141d33410) gives up when more than one
+// actor is in a ground attack / land (counters DAT_1461f2b10 / b14), else asks for a CombatPathRequestLanding. That
+// becomes a PathingRequestFlyLand whose builder FUN_140eb0340 (called at 0x140eb4c1e) looks the landing clips up for
+// action 0x51 (FUN_14062fc20 at 0x140eb06c3, FUN_14062f4e0 at 0x140eb0710). The crash-land nodes (CombatBehaviorLand,
+// vtables 0x144cec290 / 0x144cec080, slot 2 start) are logged too. Log only.
+using Node_t = void(std::uintptr_t, std::uintptr_t);
+using Node4_t = void(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+Node_t* g_gaStart = nullptr;
+Node4_t* g_gaExit = nullptr;
+Node_t* g_gaUpd = nullptr;
+Node_t* g_landStart[2] = {};
+std::atomic<std::uint32_t> g_gaStarts{ 0 }, g_landStarts{ 0 };
+std::int32_t Landers(int which) { return Read<std::int32_t>(REL::Offset((which ? 0x1461f2b14 : 0x1461f2b10) - kImageBase).address()); }
+std::uintptr_t NodeOf(std::uintptr_t b) { return b ? Read<std::uint32_t>(b + 0x120) + Read<std::uintptr_t>(b) : 0; }
+void GaStart(std::uintptr_t a, std::uintptr_t b) {
+    const auto n = ++g_gaStarts;
+    REX::INFO("land: Ground Attack start #{} (in ground attack {}, landing {})", n, Landers(0), Landers(1));
+    g_gaStart(a, b);
+    const auto node = NodeOf(b);
+    const auto path = node ? SafeRead<std::uintptr_t>(node) : 0;
+    REX::INFO("land: Ground Attack start #{} returned: landing path {:X}{} (in ground attack {}, landing {})", n, path,
+              path ? std::format(" state {}", SafeRead<std::int32_t>(path + 0x14)) : std::string{ " - none (gave up)" },
+              Landers(0), Landers(1));
+}
+std::mutex g_gaLock;
+std::unordered_map<std::uintptr_t, std::int32_t> g_gaState;
+void GaUpd(std::uintptr_t a, std::uintptr_t b) {
+    g_gaUpd(a, b);
+    const auto node = NodeOf(b);
+    const auto path = node ? SafeRead<std::uintptr_t>(node) : 0;
+    const auto st = path ? SafeRead<std::int32_t>(path + 0x14) : -99;
+    std::lock_guard l{ g_gaLock };
+    auto [it, fresh] = g_gaState.try_emplace(node, st);
+    if (fresh || it->second != st) {
+        REX::INFO("land: Ground Attack node {:X} landing path {:X} state {}", node, path, st);
+        it->second = st;
+    }
+}
+void GaExit(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    g_gaExit(a, b, c, d);
+    REX::INFO("land: Ground Attack node exits (in ground attack {}, landing {})", Landers(0), Landers(1));
+}
+template <int I>
+void LandStart(std::uintptr_t a, std::uintptr_t b) {
+    const auto n = ++g_landStarts;
+    REX::INFO("land: Land{} start #{} (landing {})", I ? " (near)" : "", n, Landers(1));
+    g_landStart[I](a, b);
+}
+using LandBuild_t = std::uint64_t(std::uintptr_t, std::uintptr_t);
+LandBuild_t* g_landBuild = nullptr;
+std::uint64_t LandBuild(std::uintptr_t req, std::uintptr_t arg) {
+    REX::INFO("land: landing path builder starts");
+    t_inBuild = true;
+    const auto r = g_landBuild(req, arg);
+    t_inBuild = false;
+    REX::INFO("land: landing path builder -> {}", r & 1 ? "built" : "NO PATH (0)");
+    if ((r & 1) && req) {
+        const auto q = SafeRead<std::uintptr_t>(req);
+        if (q)
+            REX::INFO("land:   path end {:.1f} {:.1f} {:.1f} | point {:.1f} {:.1f} {:.1f}", SafeRead<float>(q + 0x60),
+                      SafeRead<float>(q + 0x64), SafeRead<float>(q + 0x68), SafeRead<float>(q + 0x1e0),
+                      SafeRead<float>(q + 0x1e4), SafeRead<float>(q + 0x1e8));
+    }
+    return r;
+}
+ClipList_t* g_landClipList[2] = {};
+template <int I>
+std::uint8_t LandClipList(std::uintptr_t a1, std::uintptr_t a2, std::uintptr_t a3, std::uintptr_t a4, std::uintptr_t a5,
+                          std::uintptr_t a6, std::uintptr_t a7, std::uintptr_t a8, std::uintptr_t a9) {
+    const auto r = g_landClipList[I](a1, a2, a3, a4, a5, a6, a7, a8, a9);
+    REX::INFO("land:   clip list ({}) for action 0x{:X} -> {}", I ? "plain" : "with a second key", a5 & 0xFFFF, r & 1);
+    return r;
+}
+template <class F>
+F* HookVf(std::uintptr_t a_slot, std::uintptr_t a_want, F* a_fn, const char* a_what) {
+    const auto slot = REL::Offset(a_slot - kImageBase).address();
+    if (Read<std::uintptr_t>(slot) != REL::Offset(a_want - kImageBase).address()) {
+        REX::ERROR("{}: slot {:X} holds {:X}; not logged", a_what, a_slot, Read<std::uintptr_t>(slot));
+        return nullptr;
+    }
+    REL::Relocation<std::uintptr_t> at{ REL::Offset(a_slot - kImageBase) };
+    return reinterpret_cast<F*>(at.write_vfunc(0, a_fn));
+}
+void HookLand() {
+    g_gaStart = HookVf<Node_t>(0x144cec1f0, 0x141d36d00, GaStart, "Ground Attack start");
+    g_gaExit = HookVf<Node4_t>(0x144cec1f8, 0x141d36d60, GaExit, "Ground Attack exit");
+    g_gaUpd = HookVf<Node_t>(0x144cec200, 0x141d36de0, GaUpd, "Ground Attack update");
+    g_landStart[0] = HookVf<Node_t>(0x144cec2a0, 0x141d37a80, LandStart<0>, "Land start");
+    g_landStart[1] = HookVf<Node_t>(0x144cec090, 0x141d37900, LandStart<1>, "Land (near) start");
+    g_landBuild = WrapCall<LandBuild_t>(0x140eb4c1e, 0x140eb0340, LandBuild, "landing path builder");
+    g_landClipList[0] = WrapCall<ClipList_t>(0x140eb06c3, 0x14062fc20, LandClipList<0>, "landing clip list (2 keys)");
+    g_landClipList[1] = WrapCall<ClipList_t>(0x140eb0710, 0x14062f4e0, LandClipList<1>, "landing clip list");
+    REX::INFO("landing logged (ground attack {} {} {}, land {} {}, builder {}, clip lists {} {})", g_gaStart != nullptr,
+              g_gaExit != nullptr, g_gaUpd != nullptr, g_landStart[0] != nullptr, g_landStart[1] != nullptr,
+              g_landBuild != nullptr, g_landClipList[0] != nullptr, g_landClipList[1] != nullptr);
+}
+
 bool InstallHook() {
     REL::Relocation<std::uintptr_t> vtbl{ REL::Offset(kFollowerVtbl) };
     const auto slot = Read<std::uintptr_t>(vtbl.address() + sizeof(void*) * kUpdateSlot);
@@ -1300,6 +1400,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
         HookFik();
         HookHover2();
         HookHover3();
+        HookLand();
         StartLogger();
     }
 }
@@ -1308,7 +1409,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag v27 loading (flying-creature diagnostic, log only: the path-complete request check, the flight follower on hover paths, hover node exits, hover path ends and speeds, hover searches, the foot-IK height hold, the Disable Foot IK flag)");
+    REX::INFO("S2SFlightDiag v28 loading (flying-creature diagnostic, log only: the landing chain - Ground Attack starts / path / exits, crash-land starts, the landing path builder and its clip lookup; the path-complete request check, the flight follower on hover paths, hover node exits, hover path ends and speeds, hover searches, the foot-IK height hold, the Disable Foot IK flag)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
