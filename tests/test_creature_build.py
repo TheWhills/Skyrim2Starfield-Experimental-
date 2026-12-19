@@ -146,6 +146,17 @@ class BuildTests(unittest.TestCase):
         self.assertAlmostEqual(rootmotion.yaw_degrees(q[-1]), 90.0, places=3)
         self.assertEqual([k for k, x in CP.TEMPLATES.items() if x.in_place], ["flyera"])
 
+    def test_one_shot_clips(self):
+        # an in_place flyer keeps the travel of the clips Skyrim only plays once (the dragon's landing approach),
+        # not of its loops (glide); a file played both ways counts as a loop
+        gen = lambda anim, mode: {"class": "hkbClipGenerator", "name": anim, "animation": anim, "mode": mode}
+        graphs = {"dragonbehavior": {"nodes": {
+            1: gen("Animations\\mtLand45Approach.hkx", 0), 2: gen("Animations\\mtForward_Glide.hkx", 1),
+            3: gen("Animations/mtTakeOffVertical.HKX", 4), 4: gen("Animations\\Both.hkx", 0),
+            5: gen("Animations\\Both.hkx", 3), 6: {"class": "hkbStateMachine", "name": "x"}}}}
+        self.assertEqual(B.one_shot_clips(graphs), {"mtland45approach", "mttakeoffvertical"})
+        self.assertEqual(B.one_shot_clips({}), set())
+
 
 class MainTests(unittest.TestCase):
     def test_main_with_fake_games(self):

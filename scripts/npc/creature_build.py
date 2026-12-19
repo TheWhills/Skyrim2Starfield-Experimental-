@@ -320,6 +320,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                                                           and n.endswith(".hkx"))
     clips_by_stem = CP.clip_index(clip_paths)
     motion = motion_blocks(sky, folder, sk_side["project"], rep, sk_side.get("behaviors"))
+    one_shot = one_shot_clips(project_graphs(sky, folder, sk_side.get("behaviors"))) if t.in_place else set()
     from fo4sf import creature_auto
     entry, entry_clash = creature_auto.state_entry_events(project_graphs(sky, folder, sk_side.get("behaviors")))
     if entry_clash:
@@ -373,7 +374,10 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         clip = retarget.resample(skyrimhkx.decode_clip(sky._read(src_clip), sk_desc["bones"]))
         lt, lq = creature.clip_locals(clip, sk, cr)
         clip_stem = posixpath.basename(src_clip.replace("\\", "/"))[:-len(".hkx")].lower()
-        rt, rq = root_motion(motion.get(clip_stem), lt.shape[0], rootmotion, in_place=t.in_place)
+        rt, rq = root_motion(motion.get(clip_stem), lt.shape[0], rootmotion,
+                             in_place=t.in_place and clip_stem not in one_shot)
+        if t.in_place and clip_stem in one_shot and rt is not None and rootmotion.moves(rt, rq):
+            rep.setdefault("one_shot_travel", []).append(clip_stem)
         moving = rt is not None and rootmotion.moves(rt, rq)
         if moving:
             lt[:, 0], lq[:, 0] = rt, rq
@@ -1512,6 +1516,24 @@ def solid_shapes(src, shapes):
         return shapes, []
     return [s for s in shapes if s not in glow], [
         s.name.decode("latin-1", "replace") if isinstance(s.name, bytes) else str(s.name) for s in glow]
+
+
+def one_shot_clips(graphs) -> set:
+    """Clip file stems (lower case) that Skyrim's graphs only ever play once (every hkbClipGenerator of the file in
+    single-play or count mode, none looping or ping-pong). An `in_place` template keeps its loops in place (the dragon's
+    glide carried its body 29 m ahead of the actor and back) but these keep Skyrim's travel: Starfield's landing and
+    hover path builders end the path the clip's travel short of the point (the dragon's landing approach: 29 m forward
+    and 29 m down; with none, the path ended on the player and it never landed: runs 47, 48, 2026-12-19)."""
+    modes = {}
+    for g in graphs.values():
+        for n in g.get("nodes", {}).values():
+            if n.get("class") == "hkbClipGenerator" and n.get("animation"):
+                stem = re.split(r"[\\/]", str(n["animation"]))[-1].rsplit(".", 1)[0].lower()
+                modes.setdefault(stem, set()).add(n.get("mode"))
+    return {s for s, m in modes.items() if m and not m & LOOPING_MODES}
+
+
+LOOPING_MODES = {1, 3}          # hkbClipGenerator mode: 0 single play, 1 looping, 2 user controlled, 3 ping-pong, 4 count
 
 
 def root_motion(block, frames: int, rootmotion, fps: float = 30.0, in_place: bool = False):

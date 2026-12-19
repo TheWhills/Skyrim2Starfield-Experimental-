@@ -343,7 +343,10 @@ def retarget_set(graph: str, folders: Sequence[str], old_prefix: str, new_prefix
             if not named or norm(path) in listed:
                 continue
             tags.append((clip.stem, path))
-            clips.append(ClipData(path, (clip.frames - 1) / FPS, NEW_CLIP_FLAGS, (), (), clip_events(clip.events)))
+            # its own travel too: Starfield's landing / hover path builders end the path the clip's travel short of
+            # the point (FUN_140eb0340, FUN_140eac9a0), so a landing clip without move keys lands on the target itself
+            moves, turns = root_keys(*clip.root()) if clip.root else ((), ())
+            clips.append(ClipData(path, (clip.frames - 1) / FPS, NEW_CLIP_FLAGS, moves, turns, clip_events(clip.events)))
             timed_added.append(clip.stem)
         out[table_key(OFFSETS, sid)] = offsets_bytes(Offsets(t.graph, [x for x in tags if x[1]], clips))
         rep.update(offset_clips=len(clips), offset_clips_left_out=lost, offset_clips_added=timed_added)
