@@ -1449,3 +1449,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Supported hypothesis: no navmesh at the test spot -> no site search -> the landing point stays on the player.
     The converted exterior navmesh covers only Starfield cells x 1..4, y -9..-6 around Riverwood
     (riverwood_doors\navmesh\exterior_navmesh.json); the test spot (2590, -807) is outside it.
+- **Run 48 (2026-12-19 10:31, Riverwood: new auto_test.ps1 -Coc SKY_TamrielRiverwoodSpawn, no save; clean; owner:
+  "Can u coc riverwood for this test").** Same result as run 47 where the exterior has navmesh (Riverwood's villagers
+  walk on it), so **navmesh is not shown to be the reason** (back to unresolved):
+  - 6 Ground Attack starts in 3 minutes, every one built a landing path whose end is the player's own spot (2663.3
+    -1374.7 182.9 = the player's position; Papyrus coordinates, not the console's).
+  - The dragon flies it right onto the player: 64 m -> 1.2 m away, 6 m up -> 0, then creeps; fly state 2 throughout,
+    no landing event, path dropped after 8 - 13 s. No hover at all this run.
+  - Against Skyrim (trace above): Skyrim's dragon starts its landing (FlyStopHasty) 38 - 47 m out and 22 - 28 m up and
+    the landing animation carries it down to 7 - 9 m from the player. Ours: the path end sits on the player instead of
+    the landing animation's travel short of a spot 7 - 9 m away, so the landing animation never gets its start.
+  - Next to check (offline): how the landing builder places the path end against the landing point and the landing
+    clip's travel (the hover builder ends its path the clip's root travel short of the hover point, agent V), and
+    whether our converted CLIP_Land_Default_Approach carries that travel.
