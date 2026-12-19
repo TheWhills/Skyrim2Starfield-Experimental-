@@ -4,7 +4,11 @@ Every 0.25 s: real time, position, distance and height to the player, flying, co
 Every animation event in EVENTS the graph sends (re-registered after each one), and combat state changes.
 Freeze check: when the creature is in a fly state and has not moved for 3 s, it sends the graph AttackEnd (the probe
 plugin's IDLE 000800, via PlayIdle), then FlyStartCruise (000801) 5 s later if it is still stuck, logging whether it
-moves again - the dragon's freezes (docs/spikes/dragon-flight.md, 2026-12-15).}
+moves again - the dragon's freezes (docs/spikes/dragon-flight.md, 2026-12-15).
+Player hold (2026-12-19): now and then the player falls through the ground within 2 s of the test save's load (the
+ground's collision is not ready yet; 4 of 46 runs, 616 m to the world's floor, then the game's rescue loading screen).
+For the first 15 s after the creature appears, the player is put back where they stood whenever they drop more than
+0.3 m, checked every 0.05 s; the count is logged ("player hold").}
 
 float t0
 int ticks
@@ -14,6 +18,11 @@ float lastZ
 int still      ; ticks without moving while flying
 int stage      ; 0 watching, 1 AttackEnd sent, 2 FlyStartCruise sent, 3 both sent
 int freezes
+float holdX
+float holdY
+float holdZ
+int holds
+float lastHold
 
 Function SendEvent(int offset, string name)
 	Idle i = Game.GetFormFromFile(0x800 + offset, "S2SProbe.esm") as Idle
@@ -122,8 +131,32 @@ EndFunction
 Event OnInit()
 	t0 = Utility.GetCurrentRealTime()
 	Log("init " + self)
+	Actor p = Game.GetPlayer()
+	holdX = p.GetPositionX()
+	holdY = p.GetPositionY()
+	holdZ = p.GetPositionZ()
+	Log("player hold: at " + holdX + " " + holdY + " " + holdZ + " for 15 s")
 	StartTimer(0.25, 1)
+	StartTimer(0.05, 2)
 EndEvent
+
+Function HoldPlayer()
+	Actor p = Game.GetPlayer()
+	float pz = p.GetPositionZ()
+	if pz < holdZ - 0.3
+		p.SetPosition(holdX, holdY, holdZ)
+		holds += 1
+		lastHold = Utility.GetCurrentRealTime() - t0
+		if holds == 1 || holds % 20 == 0
+			Log("player hold: put back from z " + pz + " (" + holds + " so far)")
+		endif
+	endif
+	if Utility.GetCurrentRealTime() - t0 < 15.0
+		StartTimer(0.05, 2)
+	else
+		Log("player hold: done, " + holds + " put-backs, the last at " + lastHold + " s, player z now " + p.GetPositionZ())
+	endif
+EndFunction
 
 Event OnLoad()
 	Actor p = Game.GetPlayer()
@@ -136,6 +169,10 @@ Event OnUnload()
 EndEvent
 
 Event OnTimer(int aiTimerID)
+	if aiTimerID == 2
+		HoldPlayer()
+		return
+	endif
 	Actor p = Game.GetPlayer()
 	ticks += 1
 	Log("pos " + GetPositionX() + " " + GetPositionY() + " " + GetPositionZ() + " dist " + GetDistance(p) + " up " + (GetPositionZ() - p.GetPositionZ()) + " fly " + IsFlying() + " combat " + GetCombatState() + " target " + GetCombatTarget() + " 3D " + Is3DLoaded() + " speed " + GetAnimationVariableFloat("Speed") + " fstate " + GetFlyingState() + " allowed " + IsAllowedToFly() + " canfly " + CanFlyHere())
