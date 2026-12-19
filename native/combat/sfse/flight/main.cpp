@@ -28,6 +28,13 @@
 // chosen combat item's range (agent T); a flyer whose AI picks no item gets [-4, 4] and hovers on top of its target.
 // Where the converter wrote a race's Skyrim hover distance (Data/SFSE/Plugins/S2SFlight/*.txt, "hover_ring <m>"), that
 // zero-range search uses Skyrim's distance +- 1 m instead (Skyrim's dragon: 21.1 m in all 10 measured hovers).
+//
+// Fifth patch: the hover arrival (agent V; the store at 0x140eacb56 checked by Claude). The hover path builder
+// FUN_140eac9a0 (called at 0x140eb4dfe, (request**, arg) -> bool) sets the request's goal speed (+0x98) to 0, so the
+// flight follower eases in to walk x fFlightStopGoalEaseInScale (0.6 m/s for the dragon) over the last 5.7 m and then
+// steers until its heading is within 1 degree of the hover heading: the dragon crawled and its paths were dropped
+// before they completed (run 40: 0 of 6). With a goal speed the follower skips both; the request's own clip speed
+// (+0x1d0, the hover clip's ground travel / its length) is used, or 5 m/s when the clip does not travel.
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -172,6 +179,26 @@ void LoadRing() {
     }
 }
 
+
+// fifth patch: the hover arrival
+constexpr std::uintptr_t kHoverBuildSite = 0x140eb4dfe - kImageBase;
+constexpr std::uintptr_t kHoverBuild = 0x140eac9a0 - kImageBase;
+constexpr float kHoverGoalSpeed = 5.0f;   // m/s, when the hover clip does not travel
+using HoverBuild_t = std::uint8_t(std::uint8_t** a_req, std::uintptr_t a_arg);
+HoverBuild_t* g_hoverBuild = nullptr;
+std::atomic<std::uint32_t> g_hoverGoals{ 0 };
+std::uint8_t HoverBuild(std::uint8_t** a_req, std::uintptr_t a_arg) {
+    const auto r = g_hoverBuild(a_req, a_arg);
+    if ((r & 1) && g_ring > 0 && a_req && *a_req) {
+        auto* req = *a_req;
+        const float clip = Get<float>(req + 0x1d0);
+        const float v = clip > 0.1f && clip < 100.0f ? clip : kHoverGoalSpeed;
+        std::memcpy(req + 0x98, &v, sizeof(v));
+        g_hoverGoals.fetch_add(1, std::memory_order_relaxed);
+    }
+    return r;
+}
+
 // a 5-byte call at a_site: wrapped whatever it calls now (another plugin may have wrapped it first)
 template <class F>
 F* WrapCall(std::uintptr_t a_site, std::uintptr_t a_target, F* a_fn, const char* a_what) {
@@ -196,6 +223,7 @@ void InstallHoldAndRing() {
         g_points[0] = WrapCall<Points_t>(0x141d30d4b - kImageBase, 0x140bc2400 - kImageBase, Points<0>, "hover ring");
         g_points[1] = WrapCall<Points_t>(0x141d31fbe - kImageBase, 0x140bc2400 - kImageBase, Points<1>, "hover strafe ring");
         if (!g_points[0] || !g_points[1]) g_ring = 0;
+        g_hoverBuild = WrapCall<HoverBuild_t>(kHoverBuildSite, kHoverBuild, HoverBuild, "hover arrival speed");
     } else {
         REX::INFO("no hover ring in Data/SFSE/Plugins/S2SFlight: Starfield's own hover ring");
     }
@@ -210,7 +238,10 @@ void LogKept() {
             REX::INFO("kept a flyer on full update: {} frames asked for minimal update ({} frames fully occluded)", kept, occ);
         const auto ik = g_ikCleared.exchange(0);
         const auto ring = g_ringUsed.exchange(0);
-        if (ik || ring) REX::INFO("flyers: foot-IK hold switched off for {} position writes, Skyrim hover ring used in {} searches", ik, ring);
+        const auto goals = g_hoverGoals.exchange(0);
+        if (ik || ring || goals)
+            REX::INFO("flyers: foot-IK hold switched off for {} position writes, Skyrim hover ring used in {} searches, "
+                      "{} hover paths given an arrival speed", ik, ring, goals);
     }
 }
 

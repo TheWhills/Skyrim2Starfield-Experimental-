@@ -884,6 +884,14 @@ std::uint8_t Build(std::uintptr_t req, std::uintptr_t arg) {
     const auto r = g_build(req, arg);
     t_inBuild = false;
     REX::INFO("hover: hover path builder -> {}", r & 1 ? "built" : "NO PATH (0)");
+    if ((r & 1) && req) {   // v25: what the path was given (agent V: +0x60 path end, +0x1e0 hover point, +0x98 goal speed, +0x1d0 clip speed)
+        const auto q = SafeRead<std::uintptr_t>(req);
+        if (q)
+            REX::INFO("hover:   path end {:.1f} {:.1f} {:.1f} | hover point {:.1f} {:.1f} {:.1f} | goal speed {:.2f} | clip speed {:.2f}",
+                      SafeRead<float>(q + 0x60), SafeRead<float>(q + 0x64), SafeRead<float>(q + 0x68),
+                      SafeRead<float>(q + 0x1e0), SafeRead<float>(q + 0x1e4), SafeRead<float>(q + 0x1e8),
+                      SafeRead<float>(q + 0x98), SafeRead<float>(q + 0x1d0));
+    }
     return r;
 }
 using HoverStartFn_t = void(std::uintptr_t);
@@ -1186,7 +1194,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag v24 loading (flying-creature diagnostic, log only: hover searches, the foot-IK height hold, the Disable Foot IK flag)");
+    REX::INFO("S2SFlightDiag v25 loading (flying-creature diagnostic, log only: hover path ends and speeds, hover searches, the foot-IK height hold, the Disable Foot IK flag)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

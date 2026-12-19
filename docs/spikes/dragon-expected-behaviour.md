@@ -1294,3 +1294,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     2.5 m in 1.6 s) until the path was dropped ~15 s after it started. So no hover, no breath (0 shots).
   - Next: the hover arrival. Skyrim's dragon comes in at ~20 m/s and brakes over ~50 m with the hover-enter clip's
     own root motion (51 m); ours brakes on Starfield's path approach and times out.
+- **Why hovers rarely start: the hover path ends in a full stop (2026-12-18, agent V; the store checked by Claude).**
+  - Verified (code): the hover path builder FUN_140eac9a0 (called at 0x140eb4dfe) samples the hover clip's root
+    motion (T over its length D) and ends the path T short of the hover point ("the clip carries the actor in"); it
+    stores the clip speed |T.xy| / D at +0x1d0 and sets the goal speed +0x98 to 0 (0x140eacb56). With goal speed 0 the
+    flight follower (MovementAgentPathFollowerFlight) eases in to walk x fFlightStopGoalEaseInScale (0.1) over the
+    last fFlightDistToStopGoalForEaseIn (5.715 m), then turns until within 1 degree of the hover heading. That is run
+    40's 0.6 m/s crawl. There is no arrival radius: progress must reach the spline's end.
+  - Our hover clip has no root motion (the converter keeps flyer clips in place), so T = 0: the path ends on the hover
+    point itself. Skyrim's mtfeatherstop carries its dragon ~51 m in 2 s.
+  - Unresolved: what drops a running hover path after ~15 s (no timer in the follower or the combat path).
+  - Step 1 (built, S2SFlight v3): hover paths get a goal speed (the clip speed, or 5 m/s when the clip does not
+    travel), so the follower skips the crawl and the heading wait. Diagnostic v25 logs each path's end, hover point,
+    goal speed and clip speed. Step 2 (next): Skyrim's hover-enter root motion in the clip data, with the state
+    animation-driven, so the path ends ~51 m out and the clip brakes the dragon into the hover as in Skyrim.
