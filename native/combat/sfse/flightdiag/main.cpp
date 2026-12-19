@@ -973,6 +973,38 @@ void HoverStartFn(std::uintptr_t actor) {
     g_hoverStartFn(actor);
     REX::INFO("hover: HoverStart done, fly state {}", (Read<std::uint32_t>(actor + kActorFlyBits) >> 14) & 7);
 }
+
+// v27 (2026-12-19, decompiled by Claude): the actor's path-complete handler FUN_14194fd30(actor, event) only starts the
+// hover when the finished request (event+0x10) is still the actor's current movement request: it reads the current one
+// with FUN_1412ab340(mover, &current) at 0x14194fd57 and skips everything when they differ; it always ends with
+// FUN_14276cd10(mgr, finished request, 0) at 0x14194ff14. Both calls wrapped (integer arguments only) to log the pair.
+thread_local std::uintptr_t t_curReq = 0;
+thread_local bool t_curSeen = false;
+using CurReq_t = std::uintptr_t(std::uintptr_t, std::uintptr_t*);
+CurReq_t* g_curReq = nullptr;
+std::uintptr_t CurReq(std::uintptr_t a, std::uintptr_t* out) {
+    const auto r = g_curReq(a, out);
+    t_curSeen = true;
+    t_curReq = out ? *out : 0;
+    return r;
+}
+using DoneReq_t = std::uintptr_t(std::uintptr_t, std::uintptr_t, std::uintptr_t);
+DoneReq_t* g_doneReq = nullptr;
+std::uintptr_t DoneReq(std::uintptr_t mgr, std::uintptr_t req, std::uintptr_t c) {
+    const auto cur = t_curReq;
+    const bool seen = t_curSeen;
+    t_curSeen = false;
+    t_curReq = 0;
+    const auto r = g_doneReq(mgr, req, c);
+    const bool hov = req && (SafeRead<std::uint8_t>(req + 0x8a) & 0x1c) == 4;
+    const bool curHov = cur && (SafeRead<std::uint8_t>(cur + 0x8a) & 0x1c) == 4;
+    if (hov || curHov)
+        REX::INFO("complete: finished request {:X}{} | actor's current request {:X}{}{} -> {}", req, hov ? " (hover)" : "",
+                  cur, curHov ? " (hover)" : "", seen ? "" : " (not read)",
+                  !seen ? "?" : (!cur || cur == req) ? "same: HoverStart should run" : "DIFFERENT: HoverStart skipped");
+    return r;
+}
+
 void HookHover2() {
     const auto slot = REL::Offset(0x144cec1a8 - kImageBase).address();
     if (Read<std::uintptr_t>(slot) == REL::Offset(0x141d370a0 - kImageBase).address()) {
@@ -992,6 +1024,8 @@ void HookHover2() {
     }
     g_build = WrapCall<Build_t>(0x140eb4dfe, 0x140eac9a0, Build, "hover path builder");
     g_hoverStartFn = WrapCall<HoverStartFn_t>(0x14194fe2c, 0x141946c80, HoverStartFn, "HoverStart");
+    g_curReq = WrapCall<CurReq_t>(0x14194fd57, 0x1412ab340, CurReq, "path-complete: current request");
+    g_doneReq = WrapCall<DoneReq_t>(0x14194ff14, 0x14276cd10, DoneReq, "path-complete: finished request");
     REX::INFO("hover follow-up logged (update {}, builder {}, HoverStart {})", g_hoverUpd != nullptr, g_build != nullptr,
               g_hoverStartFn != nullptr);
 }
@@ -1274,7 +1308,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag v26 loading (flying-creature diagnostic, log only: the flight follower on hover paths, hover node exits, hover path ends and speeds, hover searches, the foot-IK height hold, the Disable Foot IK flag)");
+    REX::INFO("S2SFlightDiag v27 loading (flying-creature diagnostic, log only: the path-complete request check, the flight follower on hover paths, hover node exits, hover path ends and speeds, hover searches, the foot-IK height hold, the Disable Foot IK flag)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

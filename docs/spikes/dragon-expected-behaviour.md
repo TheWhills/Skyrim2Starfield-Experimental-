@@ -1331,3 +1331,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - The hover node's exit (vtable 0x144cec188 slot 3, FUN_141d36f50, four integer arguments as decompiled): the
     combat path's state and the node's float at +0x14 (compared with a constant at the exit's start), read with
     integer moves before the game's exit runs and logged after it.
+- **Run 42 (2026-12-19 08:05, diag v26, S2SFlight v2; clean, no crash; owner: "Yes").**
+  - Verified: the flight follower does finish hover paths. 3 hover paths; in two of them the follower reached state 3
+    (done) after the usual 0.6 m/s crawl, with the dragon 2.9 and 4.1 m from the path end and 6 - 10 degrees off the
+    hover heading (+0xb0 was non-zero, so the follower's 1-degree wait does not apply). Within 0.15 s the hover node
+    dropped its combat path and started a new one (state 1 -> 2), held it ~10 s, and exited. HoverStart never ran.
+  - Wrong readings in v26 (not used): the spline-sample and chunk-point layouts (B+0x78 .. +0x90 are not begin / end
+    pointers), and the speed step's second argument is not a float pointer.
+  - Verified (decompiled by Claude, 2026-12-19): the actor's path-complete handler FUN_14194fd30(actor, event) reads
+    the actor's current movement request (FUN_141994ed0 -> FUN_1412ab340, at 0x14194fd57) and skips everything when
+    the finished request (event+0x10) is not that one; only then does it pick the branch by request type (FlyHover ->
+    HoverStart at 0x14194fe2c). It is registered as a functor in FUN_1419502b0 (lea at 0x1419505fa).
+  - Supported: the hover node's new combat path replaces the dragon's movement request before the completion reaches
+    the handler, so HoverStart is skipped. Diagnostic v27 logs the finished and the current request in that handler.
