@@ -297,8 +297,10 @@ std::unordered_map<std::uintptr_t, std::uint32_t> Take(Counter& c) {
     return out;
 }
 
+void HoverFollow(std::uintptr_t a_this, std::uintptr_t a_out);   // v26, defined after SafeRead
 void FollowerUpdate(std::uintptr_t a_this, std::uintptr_t a_out) {
     g_update(a_this, a_out);
+    HoverFollow(a_this, a_out);
     ++g_total_calls;
     std::lock_guard l{ g_lock };
     auto& s = g_followers[a_this];
@@ -571,6 +573,75 @@ T SafeRead(std::uintptr_t a_addr) {
     return Read<T>(a_addr);
 }
 std::uint32_t FormId(std::uintptr_t f) { return f ? SafeRead<std::uint32_t>(f + 0x28) : 0; }
+
+// v26 (2026-12-18): the flight follower on hover paths (agent V's layout, B = this - 0x38 of the speed step
+// FUN_142771e80 hooked above: B+0x50 state, +0x54 progress, +0x58 request, +0x70 next node, +0x78/+0x80 chunk points,
+// +0x88/+0x90 spline samples {x, y, z, length so far}, +0xb0). A hover request has (req+0x8a & 0x1c) == 4. Logged
+// after the game's own step (nothing runs before it), on a state change, a new request and every half second.
+struct HoverFollowSeen {
+    std::uintptr_t req = 0;
+    std::int32_t state = -1;
+    std::chrono::steady_clock::time_point last{};
+    std::uint32_t frames = 0;
+};
+std::mutex g_hfLock;
+std::unordered_map<std::uintptr_t, HoverFollowSeen> g_hf;
+float Wrap(float a) { const float t = 6.2831853f; a = std::fmod(a, t); return a < 0 ? a + t : a; }
+void HoverFollow(std::uintptr_t a_this, std::uintptr_t a_out) {
+    const auto req = SafeRead<std::uintptr_t>(a_this + 0x20);
+    if (!req || (SafeRead<std::uint8_t>(req + 0x8a) & 0x1c) != 4) return;
+    const auto B = a_this - 0x38;
+    const auto state = SafeRead<std::int32_t>(B + 0x50);
+    const auto now = std::chrono::steady_clock::now();
+    {
+        std::lock_guard l{ g_hfLock };
+        auto& h = g_hf[a_this];
+        ++h.frames;
+        const bool fresh = h.req != req, changed = h.state != state;
+        if (!fresh && !changed && now - h.last < std::chrono::milliseconds(500)) return;
+        h.req = req; h.state = state; h.last = now;
+        if (fresh) REX::INFO("follow: new hover request {:X} on follower {:X}", req, a_this);
+        h.frames = 0;
+    }
+    const float prog = SafeRead<float>(B + 0x54);
+    const auto s0 = SafeRead<std::uintptr_t>(B + 0x88), s1 = SafeRead<std::uintptr_t>(B + 0x90);
+    const auto c0 = SafeRead<std::uintptr_t>(B + 0x78), c1 = SafeRead<std::uintptr_t>(B + 0x80);
+    const bool sp = s1 > s0 && s1 - s0 < 0x100000;   // begin / end pointers (else logged raw)
+    const float len = sp ? SafeRead<float>(s1 - 4) : -1.0f;
+    const float gx = SafeRead<float>(req + 0x60), gy = SafeRead<float>(req + 0x64), gz = SafeRead<float>(req + 0x68);
+    const float goalYaw = SafeRead<float>(req + 0x50);
+    float lx = 0, ly = 0, lz = 0;
+    if (c1 > c0 && c1 - c0 < 0x100000) {   // the last chunk point: 12- or 16-byte entries, both logged as the end - 16
+        lx = SafeRead<float>(c1 - 16); ly = SafeRead<float>(c1 - 12); lz = SafeRead<float>(c1 - 8);
+    }
+    const auto act = g_flyActor.load(std::memory_order_relaxed);
+    const float ax = act ? SafeRead<float>(act + 0x8c) : 0, ay = act ? SafeRead<float>(act + 0x90) : 0,
+                az = act ? SafeRead<float>(act + 0x94) : 0, yaw = act ? SafeRead<float>(act + 0x88) : 0;
+    float dyaw = std::fabs(Wrap(yaw) - Wrap(goalYaw));
+    if (dyaw > 3.14159265f) dyaw = 6.2831853f - dyaw;
+    const float d = std::sqrt((ax - gx) * (ax - gx) + (ay - gy) * (ay - gy) + (az - gz) * (az - gz));
+    REX::INFO("follow: state {} | progress {:.1f} of {:.1f} m (samples {} {:X}..{:X}) | next node {} | goal speed {:.2f} | "
+              "speed out {:.2f} | dragon {:.1f} m from the path end | yaw off the hover heading {:.1f} deg | "
+              "last chunk point {:.1f} {:.1f} {:.1f} vs end {:.1f} {:.1f} {:.1f} | +0xb0 {:X}",
+              state, prog, len, sp ? (s1 - s0) / 16 : 0, s0, s1, SafeRead<std::uint32_t>(B + 0x70),
+              SafeRead<float>(req + 0x98), a_out > 0x10000 ? SafeRead<float>(a_out) : -1.0f, d, dyaw * 57.29578f,
+              lx, ly, lz, gx, gy, gz, SafeRead<std::uintptr_t>(B + 0xb0));
+}
+
+// v26: the hover node's exit (vtable 0x144cec188 slot 3, FUN_141d36f50; agent V), with its combat path's state
+using HoverExit_t = void(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);   // (?, context, ?, ?) as decompiled
+HoverExit_t* g_hoverExit = nullptr;
+void HoverExit(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    // integer reads only before the game's own exit runs; the line is written after it
+    const auto node = b ? Read<std::uint32_t>(b + 0x120) + Read<std::uintptr_t>(b) : 0;
+    const auto path = node ? Read<std::uintptr_t>(node) : 0;
+    const auto st = path ? Read<std::int32_t>(path + 0x14) : -99;
+    const auto t = node ? Read<std::uint32_t>(node + 0x14) : 0;
+    g_hoverExit(a, b, c, d);
+    float tf; std::memcpy(&tf, &t, sizeof(tf));
+    REX::INFO("hover: node {:X} exits (combat path {:X} state {}, node timer {:.2f})", node, path, st, tf);
+}
+
 void LogInventory(std::uintptr_t a) {
     static int tick = 0;
     if (tick++ % 5) return;
@@ -910,6 +981,15 @@ void HookHover2() {
     } else {
         REX::ERROR("hover node update slot holds {:X}; not logged", Read<std::uintptr_t>(slot));
     }
+    {
+        const auto ex = REL::Offset(0x144cec1a0 - kImageBase).address();
+        if (Read<std::uintptr_t>(ex) == REL::Offset(0x141d36f50 - kImageBase).address()) {
+            REL::Relocation<std::uintptr_t> at{ REL::Offset(0x144cec1a0 - kImageBase) };
+            g_hoverExit = reinterpret_cast<HoverExit_t*>(at.write_vfunc(0, HoverExit));
+        } else {
+            REX::ERROR("hover node exit slot holds {:X}; not logged", Read<std::uintptr_t>(ex));
+        }
+    }
     g_build = WrapCall<Build_t>(0x140eb4dfe, 0x140eac9a0, Build, "hover path builder");
     g_hoverStartFn = WrapCall<HoverStartFn_t>(0x14194fe2c, 0x141946c80, HoverStartFn, "HoverStart");
     REX::INFO("hover follow-up logged (update {}, builder {}, HoverStart {})", g_hoverUpd != nullptr, g_build != nullptr,
@@ -1194,7 +1274,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag v25 loading (flying-creature diagnostic, log only: hover path ends and speeds, hover searches, the foot-IK height hold, the Disable Foot IK flag)");
+    REX::INFO("S2SFlightDiag v26 loading (flying-creature diagnostic, log only: the flight follower on hover paths, hover node exits, hover path ends and speeds, hover searches, the foot-IK height hold, the Disable Foot IK flag)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

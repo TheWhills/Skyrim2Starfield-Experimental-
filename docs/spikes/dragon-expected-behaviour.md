@@ -1322,3 +1322,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     why it never reports complete. Next: log the flight follower itself for hover paths (state, progress, spline
     length, goal speed, yaw against the hover heading), with the arrival speed off.
   - The height followed the flight all run (dz at the points within 1 m); the ring kept the points 20 - 22 m out.
+- **Diagnostic v26 (built 2026-12-18, log only; S2SFlight v2 back in place, v3's arrival speed off; owner: "Yes").**
+  - The flight follower on hover paths: on the speed step already hooked (FUN_142771e80, this = B + 0x38), after the
+    game's own step, for requests with (req+0x8a & 0x1c) == 4: state, progress against the spline length, next node,
+    goal speed, the speed out, the dragon's distance to the path end, its yaw off the hover heading (actor +0x88,
+    supported), and the last chunk point against the path end (agent V: the follower only finishes when they are
+    exactly equal). On a state change, a new request and every half second.
+  - The hover node's exit (vtable 0x144cec188 slot 3, FUN_141d36f50, four integer arguments as decompiled): the
+    combat path's state and the node's float at +0x14 (compared with a constant at the exit's start), read with
+    integer moves before the game's exit runs and logged after it.
