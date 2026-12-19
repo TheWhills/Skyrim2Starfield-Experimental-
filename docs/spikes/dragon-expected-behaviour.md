@@ -1717,3 +1717,13 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   (211 / 6 clips); the only difference is the dropped Flight* event copies (CLIP_Land_Default_Approach: no
   FlightLanding, keeps FlightLandingEffect and BeginLand, 20 move keys). auto50 vs auto49: the two offsets tables and
   the report. 125 creature + 21 table tests, guard ok.
+- **Run 63 (2026-12-19 14:59, auto50 tables installed (auto49's in stale\2026-12-19_creatures_before_auto50),
+  S2SFlightEvents v2, S2SFlight v6, Riverwood -Coc; clean, no frame over 50 ms; owner: "Yes"). First full landing
+  (verified in the logs).** 15:02:04 Ground Attack, landing path built; 15:02:20 landing start (2 -> 4);
+  15:02:23 FlightLandHandler 4 -> 0 and nothing set it back (no clip FlightLanding); 15:02:24 FlightLandEnd. Then
+  fly state 0, IsFlying false, speed 0 for the remaining 2 min 10 s (302 samples), and Skyrim's ground combat:
+  ST_Ground_Combat_Default_Standing_Idle, weaponDraw, 8 x ST_Shout_Inhale / Exhale_Firebreath. Still open: the
+  dragon stood 23.8 m above the player's spot and 5 m beside it (z 206.7 against 182.9: a rock or roof, or not on the
+  ground; unresolved without a look); S2SBehavior counted 8 breaths but 0 flame shots ("waiting: pacing"); no
+  take-off again in 2 minutes; a second Ground Attack while on the ground asked for a landing path (built, then NO PATH).
+  Earlier "landings" (runs 54 - 59) all ended flying with fly state 4; this is the first that stays landed.
