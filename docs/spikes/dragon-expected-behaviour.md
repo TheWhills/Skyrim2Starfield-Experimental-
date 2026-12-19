@@ -1564,3 +1564,11 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     with the same name would otherwise have given 28.6 or 5.5, never 10), and our race's WKMV / FLMV were never asked.
   - Smallest fix (data, this race only): an MTYP FlyerA_Default_MT + SPED pair on our race with Skyrim's flying
     speeds; FlyerA creatures keep theirs. Limit: while the graph's name wins, one table serves air and ground.
+- **Converter rule changed: a flyer's speeds as a race override (2026-12-19, 82e74695; owner: "Yes").** Instead of
+  movement types of its own (never asked, run 51), a creature whose Skyrim race flies gets, on its race, an MTYP + SPED
+  pair for each movement type the template race names (FlyerA_Default_MT): the template's table with its forward walk /
+  jog / run / sprint scaled so the run is the cruise of Skyrim's FLMV type (creature_race.scaled_speeds / set_speeds;
+  after RBPC, as LarvaARace's). One table for air and ground. Test: test_race_speeds; 125 creature tests, guard ok.
+  - creatures_auto46 (57 s): against auto44 (= the installed animations; the installed plugin is auto45's) only
+    S2SCreatures.esm and the report differ; in the plugin no new record, S2S_DragonRace only: RBPC, MTYP 000E66A5,
+    SPED (forward 0 / 17.1 / 28.3 / 28.6 / 40.0 / 1 / 1), VNAM; every other subrecord as auto44's. Not installed.
