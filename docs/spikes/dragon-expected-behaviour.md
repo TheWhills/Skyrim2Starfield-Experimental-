@@ -1409,3 +1409,21 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Supported hypothesis, not checked: the ground attack is now picked (fewer hovers in the same time) but finds no
     landing site, because the site search needs navmesh and the test spot by Whiterun has none (the converted
     exterior navmesh covers only Riverwood's 5 x 5 Skyrim cells, docs/terrain/exterior-navmesh.md).
+- **How Starfield lands a flyer (Ghidra, 2026-12-19, after run 46; owner: "Yes").**
+  - Verified: the flight combat tree FUN_141d2ea70 has an "Attack Selector" (weighted random) with Ground Attack,
+    Hover, Dive Bomb, Perch Attack and Flying Attack. Ground Attack's weight FUN_141e7e220 = lerp(fCombatGroundAttack
+    ChanceMin, Max, CSFL ground-attack chance at style+0x11c), the same form as Hover's (style+0x114). With csDragon it
+    can now be picked. "Land Selector" (Land Nearby / Land Far / Wait to Land) belongs to the Crash Land Sequence only.
+  - Verified: Ground Attack's start FUN_141d32de0 gives up when more than one actor is already in a ground attack or
+    a land (counters DAT_1461f2b10 / b14), else asks FUN_141e61ee0(actor, ..., 0x404) for a
+    **CombatPathRequestLanding** and adds the other combat actors (FUN_141d32c30) as places to avoid.
+  - Verified: the landing path is a PathingRequestFlyLand (built in FUN_1419e8fe0 with the SearchForLandingSite flag,
+    radius fFlightLandingSearchRadiusBaseDefault, iFlightLandingSearchMaxAttempts 5). Its builder
+    PathBuilderFlyLandPath FUN_140eb0340 (factory FUN_140eb4b90) looks up the landing clips with the same IDLE / clip
+    lookup as the hover builder, but for action **0x51** (FUN_14062f4e0 / FUN_14062fc20 in FUN_140eb0340; hover: 0x52), so it needs the
+    landing idles under the root graph, which auto43 now has.
+  - Navmesh: FUN_1419e8fe0 looks for a navmesh triangle at the landing point (FindTriangleForLocation filters) but
+    falls back to the plain position when there is none (FUN_142672e80). So "no navmesh = no landing" is **not
+    shown**; downgraded from supported hypothesis to unresolved.
+  - Unresolved: whether run 46's dragon ever picked Ground Attack, and if so which step failed. The diagnostic logs the
+    clip lookup only inside the hover builder, so a landing lookup would not show.
