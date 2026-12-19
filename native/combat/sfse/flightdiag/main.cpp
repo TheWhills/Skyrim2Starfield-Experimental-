@@ -132,26 +132,30 @@ struct BitWatch {
     const char* name;
     std::atomic<std::uint32_t> calls{ 0 }, sets{ 0 }, clears{ 0 }, z_moved{ 0 };
 };
-BitWatch g_wFloat{ "floating step" }, g_wMove{ "actor move" }, g_wProxy{ "controller update" }, g_wAnim{ "animation update" },
-    g_wGraph{ "graph update" }, g_wDelta{ "transform delta" };
+BitWatch g_wFloat{ "floating step" }, g_wDelta{ "transform delta (move + step)" };
 std::uint32_t FlyBits() {
     const auto cc = g_flyCC.load(std::memory_order_relaxed);
     return cc ? Read<std::uint32_t>(cc + 0x320) : 0;
 }
-float FlyZ() {
+// The hooks pass the first four arguments through as integers, so any float argument of the original (xmm0-xmm3)
+// only survives if nothing before the call touches the xmm registers: v22's first build read the position as a float
+// before calling the original and crashed the game within a second (2026-12-18 20:09). Everything read before the
+// original is therefore read as raw integer bits: z = TESObjectREFR data.location.z at +0x80 + 0x0c + 8.
+constexpr std::ptrdiff_t kRefZ = 0x94;
+std::uint32_t FlyZ() {
     const auto act = g_flyActor.load(std::memory_order_relaxed);
-    return act ? reinterpret_cast<RE::Actor*>(act)->GetPosition().z : 0.0f;
+    return act ? Read<std::uint32_t>(act + kRefZ) : 0u;
 }
-void Watch(BitWatch& w, std::uint32_t before, float z0) {
+void Watch(BitWatch& w, std::uint32_t before, std::uint32_t z0) {
     const auto after = FlyBits();
     ++w.calls;
     if (!(before & 0x40000) && (after & 0x40000)) ++w.sets;
     if ((before & 0x40000) && !(after & 0x40000)) ++w.clears;
-    if (std::fabs(FlyZ() - z0) > 1e-4f) ++w.z_moved;
+    if (FlyZ() != z0) ++w.z_moved;
 }
 void LogWatch() {
     std::string line;
-    for (BitWatch* w : { &g_wFloat, &g_wMove, &g_wProxy, &g_wAnim, &g_wGraph, &g_wDelta }) {
+    for (BitWatch* w : { &g_wDelta, &g_wFloat }) {
         const auto c = w->calls.exchange(0);
         const auto se = w->sets.exchange(0);
         const auto cl = w->clears.exchange(0);
@@ -163,11 +167,11 @@ void LogWatch() {
 std::uintptr_t FloatHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
     const bool fly = b && b == g_flyCC.load(std::memory_order_relaxed);
     std::uint32_t flags = 0;
-    float vz_in = 0.0f;
+    std::uint32_t vz_in_bits = 0;                    // integer bits: see FlyZ
     bool cleared = false;
     if (fly) {
         flags = Read<std::uint32_t>(b + 0x320);
-        vz_in = Read<float>(b + 0xd8);
+        vz_in_bits = Read<std::uint32_t>(b + 0xd8);
         if (g_unlock.load(std::memory_order_relaxed) && (flags & kHoldBits)) {
             const std::uint32_t f = flags & ~kHoldBits;
             std::memcpy(reinterpret_cast<void*>(b + 0x320), &f, sizeof(f));
@@ -175,7 +179,7 @@ std::uintptr_t FloatHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, s
         }
     }
     const auto wb = fly ? FlyBits() : 0;
-    const auto wz = fly ? FlyZ() : 0.0f;
+    const auto wz = fly ? FlyZ() : 0u;
     const auto r = g_float.orig(a, b, c, d);
     Count(g_float, b);
     if (fly) Watch(g_wFloat, wb, wz);
@@ -183,6 +187,8 @@ std::uintptr_t FloatHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, s
         const auto act = g_flyActor.load(std::memory_order_relaxed);
         const float z = act ? reinterpret_cast<RE::Actor*>(act)->GetPosition().z : 0.0f;
         const float vz_out = Read<float>(b + 0xd8);
+        float vz_in;
+        std::memcpy(&vz_in, &vz_in_bits, sizeof(vz_in));
         std::lock_guard l{ g_stepLock };
         auto& s = g_step;
         ++s.frames;
@@ -220,29 +226,19 @@ void LogSteps() {
               g_unlock.load() ? " (experiment on)" : "");
 }
 std::uintptr_t ProxyHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
-    const bool mine = a && a == g_flyCC.load(std::memory_order_relaxed);
-    const auto wb = mine ? FlyBits() : 0;
-    const auto wz = mine ? FlyZ() : 0.0f;
-    const auto r = g_proxy.orig(a, b, c, d);
-    if (mine) Watch(g_wProxy, wb, wz);
+    const auto r = g_proxy.orig(a, b, c, d);    // v22b: nothing first (a float frame time is possible)
     Count(g_proxy, a);
     return r;
 }
 std::uintptr_t AnimHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
-    const bool mine = a && a == g_flyActor.load(std::memory_order_relaxed);
-    const auto wb = mine ? FlyBits() : 0;
-    const auto wz = mine ? FlyZ() : 0.0f;
+    // v22b: nothing before the original - the animation update probably takes a float (the frame time) in xmm1,
+    // which these integer pass-throughs only keep if no float register is touched first (v22 crashed the game)
     const auto r = g_anim.orig(a, b, c, d);
-    if (mine) Watch(g_wAnim, wb, wz);
     Count(g_anim, a);
     return r;
 }
 std::uintptr_t GraphHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
-    const bool mine = false;
-    const auto wb = mine ? FlyBits() : 0;
-    const auto wz = mine ? FlyZ() : 0.0f;
-    const auto r = g_graph.orig(a, b, c, d);
-    if (mine) Watch(g_wGraph, wb, wz);
+    const auto r = g_graph.orig(a, b, c, d);    // v22b: nothing first (a float frame time is possible)
     Count(g_graph, a);
     return r;
 }
@@ -252,8 +248,17 @@ std::mutex g_graphOfLock;
 std::unordered_map<std::uintptr_t, std::uintptr_t> g_graphOf;
 std::uintptr_t DeltaHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
     const bool mine = a && a - 0x38 == g_flyActor.load(std::memory_order_relaxed);
+    if (mine && g_unlock.load(std::memory_order_relaxed)) {   // only pointers are passed here, so integer work first is safe
+        const auto cc = g_flyCC.load(std::memory_order_relaxed);
+        const auto f = cc ? Read<std::uint32_t>(cc + 0x320) : 0;
+        if (f & kHoldBits) {
+            const std::uint32_t nf = f & ~kHoldBits;
+            std::memcpy(reinterpret_cast<void*>(cc + 0x320), &nf, sizeof(nf));
+            ++g_moveCleared;
+        }
+    }
     const auto wb = mine ? FlyBits() : 0;
-    const auto wz = mine ? FlyZ() : 0.0f;
+    const auto wz = mine ? FlyZ() : 0u;
     const auto r = g_delta.orig(a, b, c, d);
     if (mine) Watch(g_wDelta, wb, wz);
     Count(g_delta, a - 0x38);
@@ -264,20 +269,9 @@ std::uintptr_t DeltaHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, s
     return r;
 }
 std::uintptr_t MoveHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
-    const bool mine = a && a == g_flyActor.load(std::memory_order_relaxed);
-    if (mine && g_unlock.load(std::memory_order_relaxed)) {
-        const auto cc = g_flyCC.load(std::memory_order_relaxed);
-        const auto f = cc ? Read<std::uint32_t>(cc + 0x320) : 0;
-        if (f & kHoldBits) {
-            const std::uint32_t nf = f & ~kHoldBits;
-            std::memcpy(reinterpret_cast<void*>(cc + 0x320), &nf, sizeof(nf));
-            ++g_moveCleared;
-        }
-    }
-    const auto wb = mine ? FlyBits() : 0;
-    const auto wz = mine ? FlyZ() : 0.0f;
+    // v22b: nothing before the original (a float frame time is likely); the watch and the clearing are in DeltaHook,
+    // the transform-delta event this move runs from (agent P)
     const auto r = g_move.orig(a, b, c, d);
-    if (mine) Watch(g_wMove, wb, wz);
     Count(g_move, a);
     return r;
 }
@@ -669,7 +663,7 @@ void LogFlyers() {
         }
         LogSteps();
         LogWatch();
-        if (const auto mc = g_moveCleared.exchange(0)) REX::INFO("  hold bits cleared before the actor's move: {}", mc);
+        if (const auto mc = g_moveCleared.exchange(0)) REX::INFO("  hold bits cleared before the transform-delta event (the actor's move): {}", mc);
         LogLoad(actor->GetFormID(), a, cc);
         LogGround(a, cc);
         LogGate(a);
@@ -1099,7 +1093,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag v22 loading (flying-creature diagnostic; Skyrim hover ring; watches controller bit 0x40000; after 60 s clears the hold bits before the Floating step and the actor move)");
+    REX::INFO("S2SFlightDiag v22b loading (flying-creature diagnostic; Skyrim hover ring; watches controller bit 0x40000; after 60 s clears the hold bits before the Floating step and the actor move)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

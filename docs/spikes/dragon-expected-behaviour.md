@@ -1197,3 +1197,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     hooked per-frame function (Floating step, actor move, controller update, animation update, transform delta) reads
     bit 0x40000 before and after the original and counts sets / clears and frames where z changed; from 60 s the hold
     bits are also cleared right before the actor's move. One run names the function that sets it.
+- **Run 35 (20:07, S2SFlightDiag v22; owner: "Yes"): the game closed 5 s after the spawn - my diagnostic's fault.**
+  The last log line came at the first logging tick (when the hooks went live); no crash record. Cause (supported):
+  the hooks pass the first four arguments through as integers, which keeps a float argument (xmm0-xmm3) only if
+  nothing touches the float registers before the original is called; v22 read the position as a float before calling
+  the animation update / actor move / graph update originals, which probably take a float frame time. v21 was put
+  back at once (the crashed build in stale\2026-12-18_flightdiag_v22_crashed).
+  **v22b (built, staged C:\Modding\work\s2s\S2S FlightDiag v22b, not installed):** those hooks call the original first
+  again, untouched; the bit watch and the clearing run only around the Floating step and the transform-delta event
+  (pointer arguments only; the move and the step run inside it), reading only integer bits before the original.
