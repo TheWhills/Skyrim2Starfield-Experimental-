@@ -1434,3 +1434,18 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   and point; its two clip lookups for action 0x51 (0x140eb06c3 FUN_14062fc20, 0x140eb0710 FUN_14062f4e0), and the
   IDLE / AnimEventInfo / clip data steps inside them (the v14 lines, labelled "hover:" but under a "land:" builder line).
   One run says whether Ground Attack is picked at all and which step stops the landing.
+- **Run 47 (2026-12-19 10:19, diagnostic v28; clean, no crash; owner: "Yes").** The landing chain, verified:
+  - **Ground Attack is picked**: 4 starts in 3 minutes (10:22:10, :30, :48, 10:23:52), each time with no other actor
+    landing. Each start got a landing path: the builder found the landing clip (action 0x51 clip list -> 1) and built
+    the path (state 1 -> 2, running).
+  - **The landing path ends on the player's own spot** (path end 2590.0 -807.5 116.6 = the player's position; later
+    2592.8 -806.8, 2588.8 -808.8, 2592.3 -809.5 as the player was nudged).
+  - The dragon flies it: down from 93 m / 18 m up to 1.9 - 3.8 m from the player and ~1 m up, slowing to 0.6 m/s (the
+    follower's ease-in), still in flight (fly state 2, flight glide / flap graph states, no FlyStop event, no landing
+    clip). After 10 - 13 s the node drops the path (path 0) and the Ground Attack ends; back to flying.
+  - So it never reaches the end (the player is standing on it) and never lands. In Skyrim the dragon lands at a clear
+    spot near the target. Starfield's landing request carries SearchForLandingSite and FUN_1419e8fe0 looks for a
+    navmesh triangle around the point, falling back to the plain point when there is none.
+  - Supported hypothesis: no navmesh at the test spot -> no site search -> the landing point stays on the player.
+    The converted exterior navmesh covers only Starfield cells x 1..4, y -9..-6 around Riverwood
+    (riverwood_doors\navmesh\exterior_navmesh.json); the test spot (2590, -807) is outside it.
