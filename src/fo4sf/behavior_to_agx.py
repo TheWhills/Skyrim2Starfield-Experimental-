@@ -47,6 +47,12 @@ EFFECT_DURATION = 80
 AIRBORNE_EVENTS = frozenset({"FlightTakeOff", "FlightCruising", "FlightHovering", "FlightLanding", "FlightPerching",
                              "FlightAction"})
 LANDED_EVENTS = frozenset({"FlightLanded"})
+# Skyrim marks states whose clip moves the actor (root motion) with bools its BSIsActiveModifiers set while the state
+# runs (bIsActive0..4 bound to the variable), or a state machine's isActive bound to it; Starfield marks such graph nodes
+# with flags (vanilla graphs: Animation Driven on 159 nodes, Allow Rotation on 40). The dragon's ST_Land (its whole
+# landing), hover idle, ground attacks, stagger and perches are animation-driven in Skyrim; without the flag Starfield
+# moved our landing dragon forward but not down and it touched down 23.5 m up (run 64, 2026-12-19)
+SKYRIM_FLAG_VARIABLES = {"bAnimationDriven": "Animation Driven", "bAllowRotation": "Allow Rotation"}
 # Starfield keeps an actor's height while its graph's foot IK is on (the position write FUN_141b031f0 holds z unless an
 # active node carries this flag; verified in game 2026-12-18, run 39: with the hold off the dragon's height followed its
 # flight). Starfield's own jumping, ladder and mantling graphs set it; a flyer's airborne states get it here
@@ -86,7 +92,7 @@ class Translator:
                        "links": 0, "wildcard_links": 0, "events": Counter(), "conditions": 0, "blend_default": 0,
                        "tags": {}, "blends": 0, "switches": 0, "blends_without_variable": 0, "graph_refs": 0,
                        "behavior_refs": Counter(), "sent_events": Counter(), "state_tags": {}, "state_names": [],
-                       "no_foot_ik_states": 0}
+                       "no_foot_ik_states": 0, "skyrim_flag_states": {}}
 
     def _blend(self, effect) -> float:
         if effect is not None and self.r is not None and self.N.get(effect, {}).get("class") == "hkbBlendingTransitionEffect":
@@ -112,6 +118,26 @@ class Translator:
             nxt = [ch for ch in gens if "Modifier" not in self.N[ch]["class"]]
             o = nxt[0] if nxt else None
         return o, mods
+
+    def _skyrim_flags(self, st) -> List[str]:
+        """Starfield flags (SKYRIM_FLAG_VARIABLES) for Skyrim state st: the bools that its wrapper modifiers'
+        BSIsActiveModifiers set while it runs, and its state machine's isActive binding."""
+        found, stack, seen = [], [st.get("generator")], set()
+        while stack:
+            o = stack.pop()
+            if o is None or o in seen or o not in self.N:
+                continue
+            seen.add(o)
+            c = self.N[o]["class"]
+            if c == "BSIsActiveModifier":
+                found += [self.b["variables"][b["variable"]] for b in self.N[o].get("bindings", [])
+                          if b["member"].startswith("bIsActive") and b["kind"] == "variable"
+                          and 0 <= b["variable"] < len(self.b["variables"])]
+            elif c in WRAPPERS or c == "hkbModifierList":
+                stack += self.N[o]["children"]
+            elif c == "hkbStateMachine":
+                found.append(self._bound(o, "isActive"))
+        return sorted({SKYRIM_FLAG_VARIABLES[v] for v in found if v in SKYRIM_FLAG_VARIABLES})
 
     def _bound(self, o, member):
         for b in self.N[o].get("bindings", []):
@@ -300,6 +326,9 @@ class Translator:
                 nodes.append({"kind": "empty"})
                 self.report["empty_states"][c or "none"] += 1
             self._state_events(st, nodes[-1])
+            own_flags = self._skyrim_flags(st)
+            if own_flags:
+                nodes[-1]["skyrim_flags"] = own_flags
 
         def add(frm, t):
             to = index.get(t["to_state"])
@@ -364,6 +393,44 @@ def mark_airborne(g: Dict, extra: Dict[str, Dict]) -> int:
     return count
 
 
+def mark_skyrim_flags(g: Dict, extra: Dict[str, Dict]) -> Dict[str, int]:
+    """Give each state Skyrim marked (its node's "skyrim_flags", Translator._skyrim_flags) those flags, and every state
+    inside it too; a shared graph (NT_GRAPH_REF) gets a flag when every reference to it carries it. Removes the
+    "skyrim_flags" keys; returns {flag: states given it}."""
+    count: Counter = Counter()
+
+    def walk(graph, have, refs, mark):
+        state_level = graph.get("type") != "blendtree"
+        for n in graph.get("nodes", []):
+            here = (have | set(n.get("skyrim_flags") or ())) if state_level else have
+            if mark:
+                n.pop("skyrim_flags", None)
+                if state_level and n["kind"] != "blend":
+                    for f in sorted(here):
+                        if f not in n.get("flags", []):
+                            n.setdefault("flags", []).append(f)
+                            count[f] += 1
+            if n["kind"] in ("sm", "blendtree") and n.get("graph"):
+                walk(n["graph"], here, refs, mark)
+            elif n["kind"] == "ref" and n.get("graph_ref") in extra:
+                refs.setdefault(n["graph_ref"], []).append(frozenset(here))
+
+    have_of = {name: frozenset() for name in extra}
+    for _ in range(len(extra) + 1):          # flags only grow, so this settles
+        refs: Dict[str, List[frozenset]] = {}
+        walk(g, frozenset(), refs, False)
+        for name, sub in extra.items():
+            walk(sub, have_of[name], refs, False)
+        new = {name: frozenset.intersection(*refs[name]) if refs.get(name) else frozenset() for name in extra}
+        if new == have_of:
+            break
+        have_of = new
+    walk(g, frozenset(), {}, True)
+    for name, sub in extra.items():
+        walk(sub, have_of[name], {}, True)
+    return dict(count)
+
+
 def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, starts: Optional[Dict[str, str]] = None,
               state_tags: bool = False):
     """(.agx model, report) for the state machine object `machine` (default: the graph's root, unwrapped).
@@ -393,6 +460,7 @@ def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, 
         t.extra[gname] = sub
     rep = t.report
     rep["no_foot_ik_states"] = mark_airborne(g, t.extra)
+    rep["skyrim_flag_states"] = mark_skyrim_flags(g, t.extra)
     rep["empty_states"], rep["modifiers"] = dict(rep["empty_states"]), dict(rep["modifiers"].most_common(20))
     rep["events"], rep["behavior_refs"] = dict(rep["events"].most_common()), dict(rep["behavior_refs"])
     rep["sent_events"] = dict(rep["sent_events"].most_common())

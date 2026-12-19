@@ -443,6 +443,51 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         self.assertEqual([f.text for f in root.findall("node")[1].find("flags")], ["Disable Foot IK"])
         self.assertIsNone(root.findall("node")[0].find("flags"))
 
+    def test_skyrim_animation_driven_states_get_the_flag(self):
+        # Skyrim's ST_Land wraps its machine in a modifier generator whose BSIsActiveModifier sets bAnimationDriven while
+        # it runs: it and the states inside get "Animation Driven"; a state machine whose isActive is bound to
+        # bAllowRotation gets "Allow Rotation"; other states get neither (run 64: the landing touched down 23.5 m up)
+        def node(c, name=None, children=(), **kw):
+            return dict({"class": c, "name": name, "children": list(children)}, **kw)
+
+        def st(o, name, sid, gen):
+            return node("hkbStateMachineStateInfo", name, [gen], state_id=sid, generator=gen, transitions=None,
+                        enter_events=None, exit_events=None)
+        N = {
+            1: node("hkbStateMachine", "Root", [10, 11, 14], states=[10, 11, 14], start_state=0, wildcard=None),
+            10: st(10, "ST_Ground", 0, 20),
+            11: st(11, "ST_Land", 1, 40),
+            14: st(14, "ST_Hover", 2, 3),
+            40: node("hkbModifierGenerator", "MG_Land", [41, 2]),
+            41: node("hkbModifierList", "ML_Land", [42]),
+            42: node("BSIsActiveModifier", "BSIsActiveModifier_bAnimationDriven", [],
+                     bindings=[{"member": "bIsActive0", "variable": 0, "kind": "variable"}]),
+            2: node("hkbStateMachine", "Land", [12, 13], states=[12, 13], start_state=0, wildcard=None),
+            12: st(12, "ST_Approach", 0, 21),
+            13: st(13, "ST_TouchDown", 1, 22),
+            3: node("hkbStateMachine", "Hover", [15], states=[15], start_state=0, wildcard=None,
+                    bindings=[{"member": "isActive", "variable": 1, "kind": "variable"}]),
+            15: st(15, "ST_HoverIdle", 0, 23),
+            20: node("hkbClipGenerator", "Idle", [], animation="Animations\\Idle.hkx"),
+            21: node("hkbClipGenerator", "Approach", [], animation="Animations\\Approach.hkx"),
+            22: node("hkbClipGenerator", "TouchDown", [], animation="Animations\\TouchDown.hkx"),
+            23: node("hkbClipGenerator", "HoverIdle", [], animation="Animations\\HoverIdle.hkx"),
+        }
+        b = {"nodes": N, "events": [], "variables": ["bAnimationDriven", "bAllowRotation"], "root": 1}
+        g, rep = T.translate(b, name="D.agx")
+        ground, land, hover = g["nodes"]
+        self.assertNotIn("flags", ground)
+        # the modifier generator and the state both reach Land, so it is a shared graph (its own file, as the dragon's
+        # MT_Land_State_Behavior): its states get the flag through the reference
+        self.assertEqual(land["kind"], "ref")
+        inner = rep["extra_graphs"][land["graph_ref"]]["nodes"]
+        self.assertEqual([n.get("flags") for n in [land] + inner], [["Animation Driven"]] * 3)
+        self.assertEqual([n.get("flags") for n in [hover] + hover["graph"]["nodes"]], [["Allow Rotation"]] * 2)
+        self.assertEqual(rep["skyrim_flag_states"], {"Animation Driven": 3, "Allow Rotation": 2})
+        self.assertFalse(any("skyrim_flags" in n for n in [ground, land, hover] + inner))
+        root = ET.fromstring(agx_write.write(g).decode())
+        self.assertEqual([f.text for f in root.findall("node")[1].find("flags")], ["Animation Driven"])
+
     def test_shared_graph_used_only_in_flight_disables_foot_ik(self):
         # a machine used by two airborne states becomes its own file (NT_GRAPH_REF): its states are airborne too
         def node(c, name=None, children=(), **kw):

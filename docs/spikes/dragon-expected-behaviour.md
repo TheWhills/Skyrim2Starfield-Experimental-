@@ -1727,3 +1727,25 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   ground; unresolved without a look); S2SBehavior counted 8 breaths but 0 flame shots ("waiting: pacing"); no
   take-off again in 2 minutes; a second Ground Attack while on the ground asked for a landing path (built, then NO PATH).
   Earlier "landings" (runs 54 - 59) all ended flying with fly state 4; this is the first that stays landed.
+- **Run 64 (2026-12-19 15:06, same files as run 63, 4 min, the owner watching; clean; owner: "Yes").** Same landing
+  (Ground Attack, path built, landing start 15:08:59 29.5 m above the ground = the approach clip's drop, touch-down
+  15:09:02, fly state 0 to the end). Owner (screenshot): "the dragon started landing but stopped in the air and then
+  froze, never saw breathe attack" - the dragon hangs in its landing pose above the trees. Probe, 0.4 s samples:
+  during the 3.33 s approach (clip travel 29.3 m forward, 29.3 m down) it moved ~22 m forward at 6 - 10 m/s but only
+  5.6 m down (212.9 -> 207.3); FlightLanded came on time with the clip, 23.5 m up; then IsFlying false, speed 0 and
+  no fall. Breath: 0 breaths ("out of range"). So Starfield did not move the actor by the clip's vertical travel.
+- **Verified (Skyrim - Animations.bsa, dragonbehavior.hkx):** Skyrim marks the states whose clips move the dragon
+  with BSIsActiveModifier_bAnimationDriven (bIsActive0 -> bAnimationDriven) in their modifier lists: ML_Land (ST_Land,
+  the whole MT_Land_State_Behavior), ML_Hover_Idle / Injured / Stagger, ML_Stagger, ML_Ground_Injure, the 9 ground
+  attacks, KillMove, Mount, BleedOut2, Summon, Perch, Furniture; BHR_BleedOut1's isActive -> bAnimationDriven;
+  BHR_Hover_Idle's isActive and BSIsActiveModifier_bAllowRotation -> bAllowRotation. Starfield marks graph nodes with
+  flags instead (vanilla .agx: Animation Driven 159 nodes, Allow Rotation 40, Motion Driven 8); FlyerA's one clip that
+  travels (power attack, 19.8 m) is Animation Driven. Our landing clip and its states had only Motion Driven.
+- **Converter rule (2026-12-19):** behavior_to_agx gives a state Skyrim marks with bAnimationDriven / bAllowRotation
+  (Translator._skyrim_flags: its wrapper modifiers' BSIsActiveModifiers, its machine's isActive binding) Starfield's
+  "Animation Driven" / "Allow Rotation", and every state inside it (mark_skyrim_flags; a shared graph when every
+  reference carries the flag). Supported hypothesis, to test in game: the flag makes Starfield move the dragon by the
+  clip's travel, down included. Unhandled: BSIsActiveModifier's bInvertActive (not read; the dragon's are not
+  inverted in Skyrim's use). Test: test_skyrim_animation_driven_states_get_the_flag; 21 + 125 + 261 tests, guard ok.
+  creatures_auto51 (not installed): Animation Driven on 137 states, Allow Rotation on 6; 28 graph files differ from
+  auto50 (mt_land_state_behavior: 30 of 38 nodes flagged).
