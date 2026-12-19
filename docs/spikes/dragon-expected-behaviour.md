@@ -1692,3 +1692,9 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   creatures_auto49 (not installed): 152 files differ from auto48 (the own clips' descriptors and the animation
   tables); 131 clips left to the graph, 22 template-slot clips keep FlightCruising (mtascend_climb, mtbankleft ...);
   the landing clip's FlightLanding is gone from the tables.
+- **Run 60 (2026-12-19 14:37, auto49 installed (auto48's 151 files in stale\2026-12-19_creatures_before_auto49),
+  S2SFlightEvents v1, S2SFlight v6, Riverwood -Coc; clean, no crash, no frame over 50 ms; owner: "Yes"). Not a test of
+  the fix: no landing.** Fly state 2 all run (434 samples), no landing path built, no Ground Attack, combat from about
+  25 s; the dragon circled 14 - 86 m from the player. FlightCruisingHandler ran once (0 -> 2) instead of about 60
+  times a second in run 59: the clip copies of FlightCruising are gone. Landings so far: runs 54, 55, 58, 59 landed;
+  56 and 60 did not (3 minutes each). Unresolved whether chance or whether the per-frame FlightCruising mattered.
