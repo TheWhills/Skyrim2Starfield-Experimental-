@@ -1757,3 +1757,10 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   makes Starfield move the dragon by the clip's travel (supported: one run). On the ground: weaponDraw, then 12 x
   ST_Ground_Combat_Default_Standing_Shout (fire-breath inhale / exhale); no bite, tail or wing attack, no move toward
   the player, no take-off in 3 min. S2SBehavior: 12 breaths, 0 flame shots ("waiting: pacing").
+- **Run 65, owner's view (screenshot: the dragon standing in its ground pose with its feet above the rocks):** "it
+  lands a bit above the ground here, and then sometimes plays the dragon breath animation, but there's no walking
+  animation, also sometimes the flying is clunky bc the dragon doesn't lean up or down when it does the up or down
+  flying anim and sometimes it goes backwards a bit". Open, in the owner's order: (1) touch-down ends a few metres up
+  and nothing settles it onto the ground (probe: z held at 187.1 for 3 min); (2) no ground movement: speed 0 on the
+  ground, the AI's Ground Attack node exits at touch-down (a second one gets NO PATH) and nothing walks it toward the
+  player; (3) no body pitch in climbs and dives; (4) brief backward moves in flight; plus (5) no flame (0 shots).
