@@ -1308,3 +1308,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     travel), so the follower skips the crawl and the heading wait. Diagnostic v25 logs each path's end, hover point,
     goal speed and clip speed. Step 2 (next): Skyrim's hover-enter root motion in the clip data, with the state
     animation-driven, so the path ends ~51 m out and the clip brakes the dragon into the hover as in Skyrim.
+- **Run 41 (23:04, S2SFlight v3 + diag v25; spoiled: loading screen and a 617 m player fall; repeated once at 23:09,
+  clean, no crash; owner: "Yes").**
+  - Verified: all 5 hover paths were given the 5 m/s arrival speed (the hover clip has no travel: clip speed 0), and
+    each path ends on its hover point (path end = hover point), as agent V found.
+  - Not reached: 0 of 5 completed, no hover, no breath. With the arrival speed the dragon no longer crawls into the
+    point: it flies straight through it (0.2 m from it at 8.4 m/s), overshoots 30 - 40 m, then crawls at 0.6 m/s for
+    ~5 s and speeds up on the next path. In run 39 the two hovers that did complete came after the dragon had stopped
+    on the point and crawled there for 4 - 5 s (the heading turn), so the arrival speed took away the one way they
+    completed, and the crawl now comes after the point.
+  - Supported: the follower's progress is not tied to where the dragon is (agent V: it advances by speed x dt), so
+    the path's end is not reached when the dragon passes the point. Unresolved: what ends the path past the point and
+    why it never reports complete. Next: log the flight follower itself for hover paths (state, progress, spline
+    length, goal speed, yaw against the hover heading), with the arrival speed off.
+  - The height followed the flight all run (dz at the points within 1 m); the ring kept the points 20 - 22 m out.
