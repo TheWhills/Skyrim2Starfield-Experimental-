@@ -86,12 +86,15 @@ class CreatureRecords(tuple):
     race's height factor (set_height), its bounds ((centre), (half size)) in metres for the NPC's OBND (None keeps
     the copied NPC's) and the wild animal's fields for its NPC (set_wild; None keeps the copied NPC's) and a ranged
     attack (set_ranged's spec; None: none) and the race's flight radius in metres (set_flight_radius; None keeps the
-    template's)."""
+    template's) and its movement types ([(race fields, template MOVT record, cruise m/s, Skyrim MOVT EditorID, object
+    index)], movement_type; empty keeps the template's)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
-                graphs=None, style=None, height=1.0, bound=None, wild=None, ranged=None, flight_radius=None):
+                graphs=None, style=None, height=1.0, bound=None, wild=None, ranged=None, flight_radius=None,
+                movement=()):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
-                                     dict(graphs or {}), style, float(height), bound, wild, ranged, flight_radius))
+                                     dict(graphs or {}), style, float(height), bound, wild, ranged, flight_radius,
+                                     tuple(movement or ())))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -145,6 +148,74 @@ def skyrim_flight_radius(data: bytes):
         return None
     r = struct.unpack_from("<f", data, SKYRIM_FLIGHT_RADIUS_AT)[0]
     return r / SKYRIM_UNITS_PER_M if r > 0 else None
+
+
+# Starfield MOVT SPED: 9 rows (forward, left, right, back, up, down, pitch, roll, yaw) of 7 floats (stand, walk, jog,
+# run, sprint and two more); m/s and rad/s (supported: Human_Default_MT forward 0 / 1.09 / 3.05 / 5.0 / 7.7, docs/npc/
+# creatures.md). Skyrim's (xEdit TES5, 40 / 44 bytes): left walk / run, right walk / run, forward walk / run, back
+# walk / run, rotate in place walk / run, game units per second.
+SPED_ROWS = ("forward", "left", "right", "back", "up", "down", "pitch", "roll", "yaw")
+SPED_COLUMNS = 7
+SPED_WALK, SPED_RUN, SPED_SPRINT = 1, 3, 4
+SKYRIM_SPED_FORWARD_WALK = 4
+SKYRIM_RACE_FLIES = 1 << 7          # Skyrim RACE DATA u32 @32 (xEdit TES5): bit 7 Flies
+MOVEMENT_SIGS = (b"WKMV", b"RNMV", b"SWMV", b"FLMV", b"SNMV")
+
+
+def skyrim_flies(data: bytes) -> bool:
+    """Whether a Skyrim RACE DATA has the Flies flag (DragonRace, AlduinRace, UndeadDragonRace)."""
+    return len(data) >= 36 and bool(struct.unpack_from("<I", data, 32)[0] & SKYRIM_RACE_FLIES)
+
+
+def skyrim_cruise(sped: bytes):
+    """A Skyrim MOVT SPED's forward walk speed in m/s, or None when it does not walk forward (the dragon's hovering
+    and perching types). A flyer's cruise: Skyrim's dragon flew at its Dragon_Flying_MT forward walk (2000 units/s =
+    28.6 m/s; measured in Skyrim: median 30 m/s, max 43), not its run (7400)."""
+    if len(sped) < 4 * (SKYRIM_SPED_FORWARD_WALK + 1):
+        return None
+    v = struct.unpack_from("<f", sped, 4 * SKYRIM_SPED_FORWARD_WALK)[0] / SKYRIM_UNITS_PER_M
+    return v if v > 0 else None
+
+
+def movement_type(template, cruise: float, edid: str, fid: int):
+    """(MOVT record of ours, change line): the template's movement type (its MNAM kept: the graph maps that name to a
+    state) under our EditorID and FormID, its forward walk / jog / run / sprint scaled together so that its run is
+    `cruise` m/s. Starfield's combat AI moves a flyer at the run speed (FlyerA_Default_MT forward run 10.0: the dragon
+    flew at exactly 10.0 m/s, runs 47 - 50), and Skyrim's dragon cruised at its forward walk (skyrim_cruise): so the
+    template's run becomes Skyrim's cruise (FlyerA's 6 / 9.9 / 10 / 14 -> 17.1 / 28.3 / 28.6 / 40.0 for the dragon; its
+    measured top speed in Skyrim, 43). The other rows (sideways, up / down, turning) stay the template's."""
+    typ, header, subs, _fid = template
+    sped = next((bytes(d) for s, d in subs if s == b"SPED"), None)
+    if sped is None or len(sped) != 4 * len(SPED_ROWS) * SPED_COLUMNS:
+        raise ValueError(f"{sfplugin.edid(subs)} has no {4 * len(SPED_ROWS) * SPED_COLUMNS}-byte SPED")
+    f = list(struct.unpack(f"<{len(SPED_ROWS) * SPED_COLUMNS}f", sped))
+    run = f[SPED_RUN]
+    if run <= 0:
+        raise ValueError(f"{sfplugin.edid(subs)} has no forward run speed to scale")
+    k = cruise / run
+    before = f[SPED_WALK:SPED_SPRINT + 1]
+    for c in range(SPED_WALK, SPED_SPRINT + 1):
+        f[c] *= k
+    new = struct.pack(f"<{len(f)}f", *f)
+    out = [(s, sfplugin.zs(edid) if s == b"EDID" else new if s == b"SPED" else d) for s, d in subs]
+    line = (f"copy of {sfplugin.edid(subs)}, forward walk / jog / run / sprint "
+            + " / ".join(f"{x:.1f}" for x in before) + " -> " + " / ".join(f"{x:.1f}" for x in f[SPED_WALK:SPED_SPRINT + 1])
+            + " m/s")
+    return (typ, header, out, fid), line
+
+
+def set_movement(subs, fids: Dict[bytes, int]):
+    """(subs, changes) with the RACE's movement type fields (WKMV, FLMV ...) in fids pointed at our MOVTs."""
+    out, ch = [], []
+    for s, d in subs:
+        if s in fids:
+            ch.append(f"{s.decode()} {struct.unpack('<I', bytes(d))[0]:08X} -> {fids[s]:08X}")
+            d = struct.pack("<I", fids[s])
+        out.append((s, d))
+    missing = set(fids) - {s for s, _d in subs}
+    if missing:
+        raise ValueError(f"the race has no {sorted(m.decode() for m in missing)} to point at our movement types")
+    return out, ch
 
 
 def set_flight_radius(subs, metres):
@@ -392,7 +463,7 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
     for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound, \
-            wild, ranged, flight_radius in creatures:
+            wild, ranged, flight_radius, movement in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -403,6 +474,14 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 raise ValueError(f"{prefix}: combat style object {obj} is taken")
             used.add(obj)
             style_fid = sfplugin.new_form_id(obj)
+        move_fids, move_recs = {}, []
+        for sigs, template, cruise, sky_edid, obj in movement:
+            if obj in used:
+                raise ValueError(f"{prefix}: movement type object {obj} is taken")
+            used.add(obj)
+            mfid = sfplugin.new_form_id(obj)
+            move_recs.append(movement_type(template, cruise, f"{prefix}_{sky_edid}", mfid))
+            move_fids.update({sig: mfid for sig in sigs})
         olds = [race[3], skin[3], addon[3], npc[3]]
         news = [sfplugin.new_form_id(i) for i in objects]
         fid_map = dict(zip(olds, news))
@@ -419,6 +498,9 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 ch += c2
                 s2, c2 = set_flight_radius(s2, flight_radius)
                 ch += c2
+                if move_fids:
+                    s2, c2 = set_movement(s2, move_fids)
+                    ch += c2
                 if ranged is not None:
                     s2, c2 = set_ranged_slot(s2, ranged["slot"], ranged["melee"], ranged.get("bone"))
                     ch += c2
@@ -450,6 +532,10 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
             recs.append((typ, header, s2, new))
             rep["form_ids"][edid] = f"{new:08X}"
             rep["changes"][edid] = ch
+        for rec, line in move_recs:
+            recs.append(rec)
+            rep["form_ids"][sfplugin.edid(rec[2])] = f"{rec[3]:08X}"
+            rep["changes"][sfplugin.edid(rec[2])] = [line]
         if style_fid is not None:
             edid = f"{prefix}_CombatStyle"
             rec = combat_style(template, csfl, edid, style_fid)

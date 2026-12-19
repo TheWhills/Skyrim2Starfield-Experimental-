@@ -766,6 +766,47 @@ def flight_radii(profiles, skyrim_data: str) -> dict:
     return out
 
 
+def movement_types(profiles, races: dict, starfield_data: str, skyrim_data: str) -> dict:
+    """{creature: CreatureRecords.movement} for the profiles whose Skyrim race flies (creature_race.skyrim_flies):
+    for each Skyrim movement type its race's WKMV / FLMV ... name, one of ours (creature_race.movement_type) in the
+    template race's fields that the Skyrim race fills with it, made from the template's MOVT in those fields and
+    Skyrim's cruise. races: {creature: the template RACE record}. The dragon: WKMV Dragon_Default_MT (5.5 m/s), FLMV
+    Dragon_Flying_MT (28.6 m/s); FlyerARace has FlyerA_Default_MT (run 10 m/s) in both."""
+    from fo4sf import creature_race, sfplugin
+    want = {p.name: p for p in profiles if p.skyrim.get("race") and p.name in races}
+    if not want or not skyrim_data:
+        return {}
+    sky_esm = os.path.join(skyrim_data, "Skyrim.esm")
+    sky_races = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(sky_esm, [b"RACE"])}
+    sky_movt = {r[3]: r for r in sfplugin.records(sky_esm, [b"MOVT"])}
+    sf_movt = None
+    out = {}
+    for name, p in want.items():
+        sky = sky_races.get(p.skyrim["race"].lower())
+        data = next((bytes(d) for s, d in sky[2] if s == b"DATA"), b"") if sky else b""
+        if not creature_race.skyrim_flies(data):
+            continue
+        if sf_movt is None:
+            sf_movt = {r[3]: r for r in sfplugin.records(os.path.join(starfield_data, "Starfield.esm"), [b"MOVT"])}
+        ours = {s: struct.unpack("<I", bytes(d))[0] for s, d in races[name][2] if s in creature_race.MOVEMENT_SIGS}
+        theirs = {s: struct.unpack("<I", bytes(d))[0] for s, d in sky[2] if s in creature_race.MOVEMENT_SIGS}
+        groups = {}
+        for sig in ours:
+            mt = sky_movt.get(theirs.get(sig))
+            cruise = creature_race.skyrim_cruise(next((bytes(d) for s, d in mt[2] if s == b"SPED"), b"")) if mt else None
+            if cruise is not None and ours[sig] in sf_movt:
+                groups.setdefault((sfplugin.edid(mt[2]), ours[sig]), [cruise, []])[1].append(sig)
+        objs = p.movement_objects()
+        entries = []
+        for i, ((sky_edid, tfid), (cruise, sigs)) in enumerate(sorted(groups.items())):
+            if i >= len(objs):
+                raise ValueError(f"{name}: more than {len(objs)} movement types")
+            entries.append((tuple(sigs), sf_movt[tfid], cruise, sky_edid, objs[i]))
+        if entries:
+            out[name] = entries
+    return out
+
+
 def wild_fields(profiles, starfield_data: str) -> dict:
     """{creature: creature_race.set_wild's fields} for the profiles with a `wild` kind (creature_profile.WILD)."""
     from fo4sf import sfplugin
@@ -830,9 +871,12 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     ranged = ranged_entries(profiles, starfield_data, reps)
     wild = wild_fields(profiles, starfield_data)
     radii = flight_radii(profiles, skyrim_data)
+    chains = {p.name: creature_race.find_chain(by_type, CP.TEMPLATES[p.template].race, CP.TEMPLATES[p.template].npc)
+              for p in profiles}
+    moves = movement_types(profiles, {n: c[0] for n, c in chains.items()}, starfield_data, skyrim_data)
     for p in profiles:
         t = CP.TEMPLATES[p.template]
-        race, skin, addon, npc = creature_race.find_chain(by_type, t.race, t.npc)
+        race, skin, addon, npc = chains[p.name]
         mod2 = next((bytes(d).split(b"\0", 1)[0].decode("latin-1") for s, d in addon[2] if s == b"MOD2"), "")
         if ("meshes/" + mod2.replace("\\", "/")).lower() != t.model:
             reps[p.name]["notes"].append(f"the template skin's model {mod2} is not {t.model}: the race would point "
@@ -846,7 +890,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
             graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height,
             bound=reps[p.name].get("bound_m"), wild=wild.get(p.name), ranged=ranged.get(p.name),
-            flight_radius=radii.get(p.name)))
+            flight_radius=radii.get(p.name), movement=moves.get(p.name, ())))
     idles = idle_records(profiles, starfield_data, skyrim_data, reps)
     return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm), extra=idles)
 
