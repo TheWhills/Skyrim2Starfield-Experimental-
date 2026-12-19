@@ -1595,3 +1595,14 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   forward speeds, the race's MTYP / SPED overrides as loaded, and the movement data cache; (2) completion lines for
   landing requests too, each request's type by its hash; (3) "land: path complete -> landing start" around
   FUN_141945f40 and what its own request read returns.
+- **Run 53 (2026-12-19 12:19, diagnostic v29 (v28 in stale\2026-12-19_diag_v28), auto46 plugin, S2SFlight v5,
+  Riverwood -Coc; clean, no crash; owner: "Yes").** Both questions answered (verified):
+  - **Landing: the dragon finished its landing path 8 times in 3 minutes** (12:22:06 - 12:24:08), and every time the
+    actor's current request was already another one ("DIFFERENT"), so the handler skipped the landing start: the
+    landing start FUN_141945f40 was never called. 18 Ground Attack starts. The same race that kept hovers from
+    starting before S2SFlight v4; its fix covers FlyHover requests only.
+  - **Speed: the game uses FlyerA_Default_MT's own table** (000E66A5: 0 / 6.0 / 9.9 / 10.0 / 14.0, the cache the
+    same) and our race (17000818 in this load order) has **0 speed overrides loaded**: the MTYP / SPED pair in
+    S2SCreatures.esm was not taken in. Unresolved why (LarvaARace has the same pair in Starfield.esm).
+  - Also: diag v27's "(hover)" tag (request +0x8a & 0x1c == 4) also marks landing requests; v29's type by hash is the
+    reliable one.
