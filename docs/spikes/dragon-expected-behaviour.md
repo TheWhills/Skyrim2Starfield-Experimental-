@@ -1156,3 +1156,27 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   Flight_Default_Cruise_Neck_Idle); not seen on screen. Unresolved: whether the flame is visible, where it starts, and
   whether it reaches the player - the dragon breathed from 37 m straight overhead (probe: dist 37.6, up 37.4), beyond
   Skyrim's 28.6 m breath range. Next: the hover position (Skyrim: 22-30 m away, 8-21 m up, facing the target).
+- **Hover position: Skyrim measured, Starfield traced (2026-12-18, owner: "Yes").**
+  - **Skyrim (run 9 trace, 10 hovers, verified):** the dragon stops exactly 21.1 m from the player horizontally in
+    every hover (7.9 - 20.9 m up; 3D 22.5 - 29.7 m). It arrives at ~20 m/s and slides ~50 m while braking (the
+    hover-enter clip's own root motion: mtfeatherstop 3584 units = 51 m forward in 2 s, animationdatasinglefile), and
+    climbs away to 30 - 40 m after HoverStopVertical.
+  - **Ours (run 33, verified):** hover points within 2 - 4 m of the player horizontally, 10 - 16 m up; the dragon
+    hovered at 37 m. It never went below 37 m after take-off (357 of 386 probe samples at 37 m, the rest climbing).
+  - **Ring (agent T, Ghidra; loads checked by Claude, r19):** hover init FUN_141d30880 reads the CombatInventory
+    (CombatController+0xa8) +0x164 / +0x168 and fCombatHoverOptimalRangeBufferDistance (4): min = +0x164 - 4 at
+    0x141d30b1a, max = +0x168 + 4 at 0x141d30b1e; both 0 for the dragon (no combat item chosen). The point search
+    FUN_140bc2400 (calls at 0x141d30d4b and the strafe re-search 0x141d31fbe; XMM3 min, 5th argument max) keeps MHDT
+    samples whose horizontal distance to the target is in [min, max]; point z = max(rand(tz + fCombatHoverHeightMin,
+    tz + Max), sample z) = 0 - 24 m up.
+  - **Height hold (agent T, supported; the log values checked by Claude):** the flight AI asks the dragon down (path
+    goals 121 - 131 m, output velocity z -70 to -113 m/s in hovers) but the actor stays at z 153.93. The hold began
+    with controller flag cc+0x320 bit 0x40000 (18:48:13); from 18:48:22 bit 0x100 (supported) too, with a changing
+    contact normal. No setting holds a cruise or minimum altitude (all 10,297 registered settings checked).
+  - Not a cause: the converter zeroes flyer clips' travel on purpose (root_motion in_place; the glide carried the
+    body 29 m ahead), so the 51 m braking slide is missing - to revisit once the hover spot is right.
+  - **S2SFlightDiag v21 (built, staged C:\Modding\work\s2s\S2S FlightDiag v21, not installed):** both point searches
+    get Skyrim's ring 21.1 +- 1 m; per second it logs the dragon's Floating steps (z moved up / down, output velocity
+    z before / after the step, the flags, supported frames); EXPERIMENT from 60 s after the first flight: bits 0x100
+    and 0x40000 are cleared before each of its steps (agent T's candidate fix), so one run shows the hold before and
+    after.

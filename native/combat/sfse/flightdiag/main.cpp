@@ -102,10 +102,81 @@ void Count(Counter& c, std::uintptr_t key) {
     std::lock_guard l{ c.lock };
     ++c.calls[key];
 }
+// v21 (2026-12-18, agent T report; checked by Claude in the log): after take-off the dragon never leaves z 153.93
+// although its path goals are 5-15 m above the player and the Floating step's output velocity (cc+0xd0) points down
+// at up to 113 m/s; the hold began with controller flag cc+0x320 bit 0x40000, and from 9 s later bit 0x100
+// (supported) is set too, with a contact normal that changes every second. Per frame of the flyer's Floating step:
+// its z change since the last step, the output velocity's z before / after the step, and the flags. EXPERIMENT (not
+// read-only): from 60 s after the dragon first flies, bits 0x100 and 0x40000 are cleared before each of its steps
+// (agent T's candidate fix, a hypothesis), so one run shows the hold before and after.
+std::atomic<std::uintptr_t> g_flyCC{ 0 };
+std::atomic<std::uintptr_t> g_flyActor{ 0 };
+std::atomic<bool> g_unlock{ false };
+constexpr std::uint32_t kHoldBits = 0x40100;
+struct StepSeen {
+    std::uint32_t frames = 0, cleared = 0, supported = 0, moved = 0;
+    float up = 0.0f, down = 0.0f, last_z = 0.0f;
+    bool have_z = false;
+    float vz_in_min = 1e9f, vz_in_max = -1e9f, vz_out_min = 1e9f, vz_out_max = -1e9f;
+    std::uint32_t flags_or = 0, flags_and = ~0u;
+};
+std::mutex g_stepLock;
+StepSeen g_step;
 std::uintptr_t FloatHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const bool fly = b && b == g_flyCC.load(std::memory_order_relaxed);
+    std::uint32_t flags = 0;
+    float vz_in = 0.0f;
+    bool cleared = false;
+    if (fly) {
+        flags = Read<std::uint32_t>(b + 0x320);
+        vz_in = Read<float>(b + 0xd8);
+        if (g_unlock.load(std::memory_order_relaxed) && (flags & kHoldBits)) {
+            const std::uint32_t f = flags & ~kHoldBits;
+            std::memcpy(reinterpret_cast<void*>(b + 0x320), &f, sizeof(f));
+            cleared = true;
+        }
+    }
     const auto r = g_float.orig(a, b, c, d);
     Count(g_float, b);
+    if (fly) {
+        const auto act = g_flyActor.load(std::memory_order_relaxed);
+        const float z = act ? reinterpret_cast<RE::Actor*>(act)->GetPosition().z : 0.0f;
+        const float vz_out = Read<float>(b + 0xd8);
+        std::lock_guard l{ g_stepLock };
+        auto& s = g_step;
+        ++s.frames;
+        if (cleared) ++s.cleared;
+        if (flags & 0x100) ++s.supported;
+        if (s.have_z) {
+            const float dz = z - s.last_z;
+            if (dz > 0) s.up += dz; else s.down -= dz;
+            if (std::fabs(dz) > 1e-4f) ++s.moved;
+        }
+        s.last_z = z;
+        s.have_z = true;
+        s.vz_in_min = (std::min)(s.vz_in_min, vz_in);
+        s.vz_in_max = (std::max)(s.vz_in_max, vz_in);
+        s.vz_out_min = (std::min)(s.vz_out_min, vz_out);
+        s.vz_out_max = (std::max)(s.vz_out_max, vz_out);
+        s.flags_or |= flags;
+        s.flags_and &= flags;
+    }
     return r;
+}
+void LogSteps() {
+    StepSeen s;
+    {
+        std::lock_guard l{ g_stepLock };
+        s = g_step;
+        g_step = StepSeen{};
+        g_step.last_z = s.last_z;
+        g_step.have_z = s.have_z;
+    }
+    if (!s.frames) return;
+    REX::INFO("  steps: {} frames, z moved in {} (up {:.2f} down {:.2f}) | vz before {:.1f}..{:.1f} after {:.1f}..{:.1f} | "
+              "flags or {:X} and {:X} | supported {} | hold bits cleared {}{}", s.frames, s.moved, s.up, s.down,
+              s.vz_in_min, s.vz_in_max, s.vz_out_min, s.vz_out_max, s.flags_or, s.flags_and, s.supported, s.cleared,
+              g_unlock.load() ? " (experiment on)" : "");
 }
 std::uintptr_t ProxyHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
     const auto r = g_proxy.orig(a, b, c, d);
@@ -517,6 +588,16 @@ void LogFlyers() {
                       Read<float>(cc + 0xd8));
         else
             REX::INFO("  no character controller");
+        g_flyCC.store(cc);
+        g_flyActor.store(a);
+        {
+            static auto first = std::chrono::steady_clock::now();
+            if (!g_unlock.load() && std::chrono::steady_clock::now() - first >= std::chrono::seconds(60)) {
+                g_unlock.store(true);
+                REX::INFO("  EXPERIMENT ON: controller bits 0x100 / 0x40000 now cleared before each Floating step of this flyer");
+            }
+        }
+        LogSteps();
         LogLoad(actor->GetFormID(), a, cc);
         LogGround(a, cc);
         LogGate(a);
@@ -559,12 +640,30 @@ void HoverInit(std::uintptr_t a, std::uintptr_t b) {
 }
 using Points_t = void(std::uintptr_t, float*, float, float, float, float, std::uint32_t*);
 Points_t* g_points = nullptr;
+// v21: Skyrim's hover ring. Starfield searches hover points at a horizontal distance from the target in
+// [inv+0x164 - 4, inv+0x168 + 4] (agent T; the loads at 0x141d30b0a..0x141d30b1e checked by Claude): XMM3 = min, the
+// 5th argument = max; both inventory ranges are 0 for the dragon (no combat item chosen), so it hovered on top of the
+// player. Skyrim's dragon stood exactly 21.1 m away horizontally in all 10 hovers of the Skyrim trace (run 9, 7.9 -
+// 20.9 m up), so the search gets 21.1 +- 1 m here (an experiment in the diagnostic; the converter will carry it).
+constexpr float kHoverRingM = 21.1f;
+constexpr float kHoverRingTolM = 1.0f;
 void Points(std::uintptr_t ws, float* c, float r, float p4, float p5, float p6, std::uint32_t* out) {
+    REX::INFO("hover: ring {:.2f}..{:.2f} replaced by Skyrim's {:.1f}..{:.1f}", p4, p5, kHoverRingM - kHoverRingTolM,
+              kHoverRingM + kHoverRingTolM);
+    p4 = kHoverRingM - kHoverRingTolM;
+    p5 = kHoverRingM + kHoverRingTolM;
     g_points(ws, c, r, p4, p5, p6, out);
     REX::INFO("hover: point search world {:X} centre {:.1f} {:.1f} {:.1f} clearance {:.2f} args {:.2f} {:.2f} {:.2f} -> "
               "{} candidates", ws, c[0], c[1], c[2], r, p4, p5, p6, out ? out[0] : 0);
 }
 using Accept_t = std::uint8_t(std::uintptr_t, float*);
+Points_t* g_points2 = nullptr;
+void Points2(std::uintptr_t ws, float* c, float r, float p4, float p5, float p6, std::uint32_t* out) {
+    p4 = kHoverRingM - kHoverRingTolM;
+    p5 = kHoverRingM + kHoverRingTolM;
+    g_points2(ws, c, r, p4, p5, p6, out);
+    REX::INFO("hover: strafe point search (ring {:.1f}..{:.1f}) -> {} candidates", p4, p5, out ? out[0] : 0);
+}
 Accept_t* g_accept = nullptr;
 std::uint8_t Accept(std::uintptr_t a, float* p) {
     const auto r = g_accept(a, p);
@@ -592,6 +691,7 @@ void HookHover() {
     g_hoverInit = reinterpret_cast<HoverInit_t*>(at.write_vfunc(0, HoverInit));
     g_points = WrapCall<Points_t>(0x141d30d4b, 0x140bc2400, Points, "hover point search");
     g_accept = WrapCall<Accept_t>(0x141d31006, 0x1410f0640, Accept, "hover point check");
+    g_points2 = WrapCall<Points_t>(0x141d31fbe, 0x140bc2400, Points2, "hover strafe point search");
     REX::INFO("hover attempts logged (start {}, search {}, check {})", g_hoverInit != nullptr, g_points != nullptr,
               g_accept != nullptr);
 }
@@ -927,7 +1027,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag loading (read-only flying-creature diagnostic)");
+    REX::INFO("S2SFlightDiag v21 loading (flying-creature diagnostic; v21 sets Skyrim's hover ring and, after 60 s, clears the controller hold bits)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
