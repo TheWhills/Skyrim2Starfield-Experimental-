@@ -20,6 +20,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Tag,
     [string]$Spawn = '1700081B',            # base form to place (the converted dragon)
     [string]$Save = 'S2SDragonTest',
+    [string]$Coc = '',                      # start in this cell from the main menu instead of loading $Save
+                                            # (e.g. SKY_TamrielRiverwoodSpawn: Riverwood, where the exterior has navmesh)
     [int]$Secs = 180,                       # how long to watch after the spawn
     [int]$LoadTimeout = 300,                # from launch to the spawn
     [switch]$Keep,                          # leave the game running at the end
@@ -41,14 +43,15 @@ $papyrus = Join-Path $docs 'Logs\Script\Papyrus.0.log'
 $out = Join-Path 'C:\Modding\work\s2s\tests' ((Get-Date -Format 'yyyy-MM-dd_HHmm') + "_$Tag")
 
 if (Get-Process Starfield -ErrorAction SilentlyContinue) { throw 'Starfield is running: close it first' }
-if (-not (Test-Path (Join-Path $docs "Saves\$Save.sfs"))) { Write-Warning "no save $Save.sfs yet: LoadGame will fail" }
+if (-not $Coc -and -not (Test-Path (Join-Path $docs "Saves\$Save.sfs"))) { Write-Warning "no save $Save.sfs yet: LoadGame will fail" }
+$startCmd = if ($Coc) { "coc $Coc" } else { "LoadGame $Save" }
 New-Item -ItemType Directory -Force $out, $ccrDir | Out-Null
 
 @"
 # S2S auto test ($Tag): written by scripts/game/auto_test.ps1, renamed to .off when the test ends
 [[Event]]
     EventType  = "DataLoaded"
-    Commands   = ['LoadGame $Save']
+    Commands   = ['$startCmd']
 
 [[Event]]
     EventType  = "OnMenuOpenCloseEvent"
@@ -125,7 +128,7 @@ try {
     if (Test-Path $papyrus) { Select-String -Path $papyrus -Pattern 'S2SProbe' -SimpleMatch | ForEach-Object Line | Set-Content -Encoding utf8 (Join-Path $out 'probe.txt') }
 
     $sum = [System.Collections.Generic.List[string]]::new()
-    $sum.Add("auto test $Tag, spawn $Spawn from save $Save, watch $Secs s"); $sum.Add('')
+    $sum.Add("auto test $Tag, spawn $Spawn $(if ($Coc) { "after coc $Coc" } else { "from save $Save" }), watch $Secs s"); $sum.Add('')
     $sum.AddRange($events); $sum.Add('')
     $menus = Join-Path $out 'S2SCombat.log'
     if (Test-Path $menus) { $sum.Add('menus:'); Select-String -Path $menus -Pattern "menu: '(MainMenu|LoadingMenu|HUDMenu)'" | ForEach-Object { $sum.Add('  ' + $_.Line) } }
