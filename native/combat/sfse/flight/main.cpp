@@ -16,7 +16,23 @@
 // recomputed every frame at 0x141a85424. A flyer put there mid-air can never move out again (the dragon froze at its
 // pull-out points). The call is wrapped: an actor in a fly state is never put on minimal update; everything else as
 // before. Each override is counted and logged once a second.
+//
+// Third patch (2026-12-18, agent U; checked by Claude, verified in game in run 39): physics writes an actor's position
+// in one place, FUN_141b031f0(actor, xyz), called only at 0x141954484 from the actor's MoveFinish event sink. It keeps
+// the actor's height (x / y still apply) while the active graph's foot IK is on - an AnimationManager whose
+// BGSFootIkImplementation (+0x2b8) has byte +0x15 set - unless an active node carries "Disable Foot IK". A flyer has no
+// ground for foot IK, so its height froze for minutes. The converter flags a flyer's airborne states (behavior_to_agx);
+// as a backup, the byte is cleared around the write for an actor in a fly state (and put back after).
+//
+// Fourth patch: the hover ring. Starfield searches hover points at a ground distance in [min - 4, max + 4] m, from the
+// chosen combat item's range (agent T); a flyer whose AI picks no item gets [-4, 4] and hovers on top of its target.
+// Where the converter wrote a race's Skyrim hover distance (Data/SFSE/Plugins/S2SFlight/*.txt, "hover_ring <m>"), that
+// zero-range search uses Skyrim's distance +- 1 m instead (Skyrim's dragon: 21.1 m in all 10 measured hovers).
 #include <array>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -78,6 +94,113 @@ void SetMinimal(std::uint8_t* a_actor, bool a_minimal) {
     g_setMinimal(a_actor, a_minimal);
 }
 
+
+// third patch: the foot-IK height hold
+constexpr std::uintptr_t kPosWriteSite = 0x141954484 - kImageBase;
+constexpr std::uintptr_t kPosWrite = 0x141b031f0 - kImageBase;
+constexpr std::uintptr_t kAnimManagerVtbl = 0x144d4e678 - kImageBase;
+using PosWrite_t = void(std::uint8_t* a_actor, const float* a_xyz);
+PosWrite_t* g_posWrite = nullptr;
+std::atomic<std::uint32_t> g_ikCleared{ 0 };
+
+template <class T>
+T Get(const std::uint8_t* a_at) {
+    T v;
+    std::memcpy(&v, a_at, sizeof(v));
+    return v;
+}
+
+// the actor's active graph when it is an AnimationManager (FUN_141b04850's walk), else null
+std::uint8_t* FootIk(std::uint8_t* a_actor) {
+    const auto* p1 = Get<std::uint8_t*>(a_actor + 0x228);
+    const auto* p2 = p1 ? Get<std::uint8_t*>(p1 + 0x8) : nullptr;
+    auto* mgr = p2 ? Get<std::uint8_t*>(p2 + 0x250) : nullptr;
+    if (!mgr) return nullptr;
+    const auto count = U32(mgr + 0x30), idx = U32(mgr + 0x78);
+    if (idx >= count || count > 64) return nullptr;
+    auto* arr = static_cast<std::int32_t>(U32(mgr + 0x38)) < 0 ? mgr + 0x40 : Get<std::uint8_t*>(mgr + 0x40);
+    auto* g = arr ? Get<std::uint8_t*>(arr + 8 * idx) : nullptr;
+    if (!g || Get<std::uintptr_t>(g) != REL::Offset(kAnimManagerVtbl).address()) return nullptr;
+    return Get<std::uint8_t*>(g + 0x2b8);
+}
+
+void PosWrite(std::uint8_t* a_actor, const float* a_xyz) {   // pointer arguments only
+    std::uint8_t* fik = nullptr;
+    std::uint8_t was = 0;
+    if (a_actor && ((U32(a_actor + kFlyState) >> 14) & 7) != 0) {
+        fik = FootIk(a_actor);
+        was = fik ? fik[0x15] : 0;
+        if (was) {
+            fik[0x15] = 0;
+            g_ikCleared.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    g_posWrite(a_actor, a_xyz);
+    if (was) fik[0x15] = was;
+}
+
+// fourth patch: the hover ring
+float g_ring = 0;
+std::atomic<std::uint32_t> g_ringUsed{ 0 };
+using Points_t = void(std::uintptr_t, float*, float, float, float, float, std::uint32_t*);
+std::array<Points_t*, 2> g_points{};
+template <int I>
+void Points(std::uintptr_t a_ws, float* a_c, float a_r, float a_min, float a_max, float a_ceil, std::uint32_t* a_out) {
+    if (g_ring > 0 && a_min > -4.01f && a_min < -3.99f && a_max > 3.99f && a_max < 4.01f) {   // no combat item range
+        a_min = g_ring - 1.0f;
+        a_max = g_ring + 1.0f;
+        g_ringUsed.fetch_add(1, std::memory_order_relaxed);
+    }
+    g_points[I](a_ws, a_c, a_r, a_min, a_max, a_ceil, a_out);
+}
+
+void LoadRing() {
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(std::filesystem::path{ "Data/SFSE/Plugins/S2SFlight" }, ec)) {
+        if (e.path().extension() != ".txt") continue;
+        std::ifstream f(e.path());
+        std::string line;
+        while (std::getline(f, line)) {
+            std::istringstream w(line);
+            std::string k;
+            float v = 0;
+            if (w >> k && k == "hover_ring" && w >> v && v > 0 && v < 200) {
+                REX::INFO("{}: hover ring {:.1f} m", e.path().filename().string(), v);
+                g_ring = (std::max)(g_ring, v);
+            }
+        }
+    }
+}
+
+// a 5-byte call at a_site: wrapped whatever it calls now (another plugin may have wrapped it first)
+template <class F>
+F* WrapCall(std::uintptr_t a_site, std::uintptr_t a_target, F* a_fn, const char* a_what) {
+    const auto site = REL::Offset(a_site).address();
+    const auto* b = reinterpret_cast<const std::uint8_t*>(site);
+    if (b[0] != 0xE8) {
+        REX::ERROR("{}: {:X} is not a call; not patched", a_what, a_site + kImageBase);
+        return nullptr;
+    }
+    const auto now = site + 5 + static_cast<std::intptr_t>(Get<std::int32_t>(b + 1));
+    REL::Relocation<std::uintptr_t> at{ REL::Offset(a_site) };
+    auto* orig = reinterpret_cast<F*>(at.write_call<5>(a_fn));
+    REX::INFO("{}: call at {:X} wrapped{}", a_what, a_site + kImageBase,
+              now == REL::Offset(a_target).address() ? "" : " (it was already wrapped by another plugin)");
+    return orig;
+}
+
+void InstallHoldAndRing() {
+    g_posWrite = WrapCall<PosWrite_t>(kPosWriteSite, kPosWrite, PosWrite, "foot-IK height hold off for flyers");
+    LoadRing();
+    if (g_ring > 0) {
+        g_points[0] = WrapCall<Points_t>(0x141d30d4b - kImageBase, 0x140bc2400 - kImageBase, Points<0>, "hover ring");
+        g_points[1] = WrapCall<Points_t>(0x141d31fbe - kImageBase, 0x140bc2400 - kImageBase, Points<1>, "hover strafe ring");
+        if (!g_points[0] || !g_points[1]) g_ring = 0;
+    } else {
+        REX::INFO("no hover ring in Data/SFSE/Plugins/S2SFlight: Starfield's own hover ring");
+    }
+}
+
 void LogKept() {
     for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -85,6 +208,9 @@ void LogKept() {
         const auto occ = g_occluded.exchange(0);
         if (kept || occ)
             REX::INFO("kept a flyer on full update: {} frames asked for minimal update ({} frames fully occluded)", kept, occ);
+        const auto ik = g_ikCleared.exchange(0);
+        const auto ring = g_ringUsed.exchange(0);
+        if (ik || ring) REX::INFO("flyers: foot-IK hold switched off for {} position writes, Skyrim hover ring used in {} searches", ik, ring);
     }
 }
 
@@ -131,6 +257,7 @@ bool Install() {
     vtbl.write_vfunc(kStepSlot, FlyingStep);
     REX::INFO("flying character state step installed (pending states now commit, as in every other state)");
     InstallMinimal();
+    InstallHoldAndRing();
     return true;
 }
 
@@ -141,7 +268,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 }  // namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
-    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 64 });
+    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });
     REX::INFO("S2SFlight loading");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;

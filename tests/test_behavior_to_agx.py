@@ -406,6 +406,71 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         enter = root.findall("node")[0].findall("property_sheet")[-2]
         self.assertEqual([r.findall("prop")[2].findtext("value") for r in enter.findall("row")],
                          ["S2SSt0", "FlightCruising"])
+    def test_airborne_states_disable_foot_ik(self):
+        # a state entered with one of Skyrim's flight-state events is airborne, and so are the states nested in it until
+        # one reports the flyer landed: they get "Disable Foot IK" (Starfield holds an actor's height while foot IK
+        # is on); ground states keep foot IK
+        def node(c, name=None, children=(), **kw):
+            return dict({"class": c, "name": name, "children": list(children)}, **kw)
+
+        def ev(i):
+            return node("hkbStateMachineEventPropertyArray", None, [], events=[{"event": i, "payload": None}])
+        N = {
+            1: node("hkbStateMachine", "Root", [10, 11], states=[10, 11], start_state=0, wildcard=None),
+            10: node("hkbStateMachineStateInfo", "ST_Ground", [20], state_id=0, generator=20, transitions=None,
+                     enter_events=None, exit_events=None),
+            11: node("hkbStateMachineStateInfo", "ST_Flight", [2], state_id=1, generator=2, transitions=None,
+                     enter_events=30, exit_events=None),
+            2: node("hkbStateMachine", "Flight", [12, 13], states=[12, 13], start_state=0, wildcard=None),
+            12: node("hkbStateMachineStateInfo", "ST_Hover", [21], state_id=0, generator=21, transitions=None,
+                     enter_events=31, exit_events=None),
+            13: node("hkbStateMachineStateInfo", "ST_Touchdown", [22], state_id=1, generator=22, transitions=None,
+                     enter_events=32, exit_events=None),
+            20: node("hkbClipGenerator", "Idle", [], animation="Animations\\Idle.hkx"),
+            21: node("hkbClipGenerator", "Hover", [], animation="Animations\\Hover.hkx"),
+            22: node("hkbClipGenerator", "Land", [], animation="Animations\\Land.hkx"),
+            30: ev(0), 31: ev(1), 32: ev(2),
+        }
+        b = {"nodes": N, "events": ["FlightCruising", "FlightHovering", "FlightLanded"], "variables": [], "root": 1}
+        g, rep = T.translate(b, name="D.agx")
+        ground, flight = g["nodes"]
+        hover, touchdown = flight["graph"]["nodes"]
+        self.assertNotIn("flags", ground)
+        self.assertEqual((flight["flags"], hover["flags"]), (["Disable Foot IK"], ["Disable Foot IK"]))
+        self.assertNotIn("flags", touchdown)                 # FlightLanded: back on the ground, foot IK on
+        self.assertEqual(rep["no_foot_ik_states"], 2)
+        root = ET.fromstring(agx_write.write(g).decode())
+        self.assertEqual([f.text for f in root.findall("node")[1].find("flags")], ["Disable Foot IK"])
+        self.assertIsNone(root.findall("node")[0].find("flags"))
+
+    def test_shared_graph_used_only_in_flight_disables_foot_ik(self):
+        # a machine used by two airborne states becomes its own file (NT_GRAPH_REF): its states are airborne too
+        def node(c, name=None, children=(), **kw):
+            return dict({"class": c, "name": name, "children": list(children)}, **kw)
+        ev = node("hkbStateMachineEventPropertyArray", None, [], events=[{"event": 0, "payload": None}])
+        N = {
+            1: node("hkbStateMachine", "Root", [10, 11, 12], states=[10, 11, 12], start_state=0, wildcard=None),
+            10: node("hkbStateMachineStateInfo", "ST_Ground", [20], state_id=0, generator=20, transitions=None,
+                     enter_events=None, exit_events=None),
+            11: node("hkbStateMachineStateInfo", "ST_Cruise", [2], state_id=1, generator=2, transitions=None,
+                     enter_events=30, exit_events=None),
+            12: node("hkbStateMachineStateInfo", "ST_Glide", [2], state_id=2, generator=2, transitions=None,
+                     enter_events=30, exit_events=None),
+            2: node("hkbStateMachine", "Wings", [13], states=[13], start_state=0, wildcard=None),
+            13: node("hkbStateMachineStateInfo", "ST_Flap", [21], state_id=0, generator=21, transitions=None,
+                     enter_events=None, exit_events=None),
+            20: node("hkbClipGenerator", "Idle", [], animation="Animations\\Idle.hkx"),
+            21: node("hkbClipGenerator", "Flap", [], animation="Animations\\Flap.hkx"),
+            30: ev,
+        }
+        b = {"nodes": N, "events": ["FlightCruising"], "variables": [], "root": 1}
+        g, rep = T.translate(b, name="D.agx")
+        (sub,) = rep["extra_graphs"].values()
+        self.assertEqual(g["nodes"][1]["kind"], "ref")
+        self.assertEqual(sub["nodes"][0]["flags"], ["Disable Foot IK"])
+        self.assertNotIn("flags", g["nodes"][0])
+        self.assertEqual(rep["no_foot_ik_states"], 3)
+
     def test_one_link_per_input(self):
         # three states, each reachable from the other two: each incoming transition gets its own input (shipped
         # graphs never hold two links in one input; in game only the first of ours worked)

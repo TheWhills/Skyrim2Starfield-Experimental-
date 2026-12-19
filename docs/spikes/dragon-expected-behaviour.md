@@ -1268,3 +1268,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Next: make it permanent as a general rule - "Disable Foot IK" on a flyer's flight states in the converted graph
     (how Starfield's own jumping, ladder and mantling graphs turn the hold off), with the plugin clearing the byte in
     flight only if the flag does not reach the graph.
+- **The height and hover fixes made permanent (2026-12-18, built, not yet in game; owner: "Yes").**
+  - Converter (behavior_to_agx.mark_airborne, general rule): a state that sends one of Skyrim's flight-state events on
+    entry (FlightTakeOff / Cruising / Hovering / Landing / Perching / Action) is airborne, and so is everything inside
+    it until a state sends FlightLanded; a shared graph is airborne when every reference to it is. Airborne states get
+    Starfield's "Disable Foot IK" node flag. Dragon (auto42): 117 states in 21 graph files; the ground graphs keep foot
+    IK. Nothing else in the build changed (plugin, clips, tables byte-identical to auto41).
+  - Converter: a race whose Skyrim graph hovers (sends FlightHovering) gets SFSE/Plugins/S2SFlight/<race>.txt with
+    `hover_ring 21.1` (Skyrim's measured hover distance; no record holds it).
+  - S2SFlight (flight v2): the foot-IK hold switched off around the position write for any actor in a fly state (backup
+    in case the flag does not reach the active graph), and the hover point search uses the data's ring +- 1 m when the
+    search has no combat-item range ([-4, 4]: no item chosen). Both wrap call sites whatever already wraps them.
+  - S2SFlightDiag v24: log only (hover searches, the hold, the "Disable Foot IK" flag on the active graph); its ring
+    and foot-IK experiments are gone, and it logs around S2SFlight's wraps.

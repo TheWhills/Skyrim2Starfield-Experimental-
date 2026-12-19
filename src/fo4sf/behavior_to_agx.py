@@ -25,6 +25,7 @@ Mapping (both are nested state machines whose transitions fire on events, with c
   a state machine / blend / selector used from more than one place -> its own graph (file), referenced by name with
      NT_GRAPH_REF where it is used (.agx has no in-file instancing; copying it everywhere blew the dragon graph up
      from 66 to 742 machines). A blend tree can be a whole graph: Player_Melee's root is one.
+Airborne states (a Skyrim flight-state event on entry, see AIRBORNE_EVENTS) get Starfield's "Disable Foot IK" flag.
 Not translated yet (reported): blend-weight variables that are not bound, modifiers (look-at, foot IK, ragdoll,
 timers, expressions), clip triggers (they belong in the clip's .afx), nested-state transitions.
 Condition spelling verified on vanilla graphs (2026-10-19): `=`, `!=`, `!greaterthan!`, `!greaterthan!=`,
@@ -41,6 +42,15 @@ WRAPPERS = {"hkbModifierGenerator": "generator", "BSiStateTaggingGenerator": "de
 TERMINAL = ("hkbClipGenerator", "hkbStateMachine", "hkbBlenderGenerator", "hkbManualSelectorGenerator",
             "hkbBehaviorReferenceGenerator")
 EFFECT_DURATION = 80
+# Skyrim's engine learns a flyer's flight state from these state-entry events (the dragon's ST_Flight sends
+# FlightCruising, ST_Hover FlightHovering, ...); FlightLanded tells it the flyer is back on the ground
+AIRBORNE_EVENTS = frozenset({"FlightTakeOff", "FlightCruising", "FlightHovering", "FlightLanding", "FlightPerching",
+                             "FlightAction"})
+LANDED_EVENTS = frozenset({"FlightLanded"})
+# Starfield keeps an actor's height while its graph's foot IK is on (the position write FUN_141b031f0 holds z unless an
+# active node carries this flag; verified in game 2026-12-18, run 39: with the hold off the dragon's height followed its
+# flight). Starfield's own jumping, ladder and mantling graphs set it; a flyer's airborne states get it here
+NO_FOOT_IK = "Disable Foot IK"
 
 
 def condition(expr: Optional[str]) -> str:
@@ -75,7 +85,8 @@ class Translator:
         self.report = {"states": 0, "clip_states": 0, "machines": 0, "empty_states": Counter(), "modifiers": Counter(),
                        "links": 0, "wildcard_links": 0, "events": Counter(), "conditions": 0, "blend_default": 0,
                        "tags": {}, "blends": 0, "switches": 0, "blends_without_variable": 0, "graph_refs": 0,
-                       "behavior_refs": Counter(), "sent_events": Counter(), "state_tags": {}, "state_names": []}
+                       "behavior_refs": Counter(), "sent_events": Counter(), "state_tags": {}, "state_names": [],
+                       "no_foot_ik_states": 0}
 
     def _blend(self, effect) -> float:
         if effect is not None and self.r is not None and self.N.get(effect, {}).get("class") == "hkbBlendingTransitionEffect":
@@ -316,6 +327,43 @@ class Translator:
 GRAPH_DIR = "Data\\Meshes\\AnimTextData\\Tables\\Graphs\\"
 
 
+def mark_airborne(g: Dict, extra: Dict[str, Dict]) -> int:
+    """Give a flyer's airborne states "Disable Foot IK" (NO_FOOT_IK); returns how many got it. A state is airborne when it
+    sends one of Skyrim's flight-state events on entry (AIRBORNE_EVENTS), or sits inside an airborne state, until a
+    state reports the flyer landed (LANDED_EVENTS). A shared graph (its own file, used through NT_GRAPH_REF) is airborne
+    when every reference to it is."""
+    count = 0
+
+    def walk(graph, air, refs, mark):
+        nonlocal count
+        state_level = graph.get("type") != "blendtree"
+        for n in graph.get("nodes", []):
+            ev = set(n.get("enter_events") or [])
+            a = ((air or bool(ev & AIRBORNE_EVENTS)) and not (ev & LANDED_EVENTS)) if state_level else air
+            if mark and a and state_level and n["kind"] != "blend" and NO_FOOT_IK not in n.get("flags", []):
+                n.setdefault("flags", []).append(NO_FOOT_IK)
+                count += 1
+            if n["kind"] in ("sm", "blendtree") and n.get("graph"):
+                walk(n["graph"], a, refs, mark)
+            elif n["kind"] == "ref" and n.get("graph_ref") in extra:
+                refs.setdefault(n["graph_ref"], []).append(a)
+
+    air_of = {name: False for name in extra}
+    for _ in range(len(extra) + 1):          # airborne-ness only grows, so this settles
+        refs: Dict[str, List[bool]] = {}
+        walk(g, False, refs, False)
+        for name, sub in extra.items():
+            walk(sub, air_of[name], refs, False)
+        new = {name: bool(refs.get(name)) and all(refs[name]) for name in extra}
+        if new == air_of:
+            break
+        air_of = new
+    walk(g, False, {}, True)
+    for name, sub in extra.items():
+        walk(sub, air_of[name], {}, True)
+    return count
+
+
 def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, starts: Optional[Dict[str, str]] = None,
               state_tags: bool = False):
     """(.agx model, report) for the state machine object `machine` (default: the graph's root, unwrapped).
@@ -344,6 +392,7 @@ def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, 
         sub["name"] = GRAPH_DIR + gname + ".agx"
         t.extra[gname] = sub
     rep = t.report
+    rep["no_foot_ik_states"] = mark_airborne(g, t.extra)
     rep["empty_states"], rep["modifiers"] = dict(rep["empty_states"]), dict(rep["modifiers"].most_common(20))
     rep["events"], rep["behavior_refs"] = dict(rep["events"].most_common()), dict(rep["behavior_refs"])
     rep["sent_events"] = dict(rep["sent_events"].most_common())

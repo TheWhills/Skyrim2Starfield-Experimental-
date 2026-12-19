@@ -658,7 +658,7 @@ void LogFlyers() {
         g_flyActor.store(a);
         {
             static auto first = std::chrono::steady_clock::now();
-            if (!g_fikOff.load() && std::chrono::steady_clock::now() - first >= std::chrono::seconds(60)) {
+            if (false && std::chrono::steady_clock::now() - first >= std::chrono::seconds(60)) {   // v24: no experiment
                 g_fikOff.store(true);   // v23: the bit clearing (g_unlock) stays off - it changed nothing in runs 34 / 37
                 REX::INFO("  EXPERIMENT ON: the foot-IK byte is now cleared around each position write of this flyer");
             }
@@ -717,10 +717,7 @@ Points_t* g_points = nullptr;
 constexpr float kHoverRingM = 21.1f;
 constexpr float kHoverRingTolM = 1.0f;
 void Points(std::uintptr_t ws, float* c, float r, float p4, float p5, float p6, std::uint32_t* out) {
-    REX::INFO("hover: ring {:.2f}..{:.2f} replaced by Skyrim's {:.1f}..{:.1f}", p4, p5, kHoverRingM - kHoverRingTolM,
-              kHoverRingM + kHoverRingTolM);
-    p4 = kHoverRingM - kHoverRingTolM;
-    p5 = kHoverRingM + kHoverRingTolM;
+    // v24: log only - S2SFlight now sets Skyrim's ring (from the converted data) when the search has no item range
     g_points(ws, c, r, p4, p5, p6, out);
     REX::INFO("hover: point search world {:X} centre {:.1f} {:.1f} {:.1f} clearance {:.2f} args {:.2f} {:.2f} {:.2f} -> "
               "{} candidates", ws, c[0], c[1], c[2], r, p4, p5, p6, out ? out[0] : 0);
@@ -728,10 +725,8 @@ void Points(std::uintptr_t ws, float* c, float r, float p4, float p5, float p6, 
 using Accept_t = std::uint8_t(std::uintptr_t, float*);
 Points_t* g_points2 = nullptr;
 void Points2(std::uintptr_t ws, float* c, float r, float p4, float p5, float p6, std::uint32_t* out) {
-    p4 = kHoverRingM - kHoverRingTolM;
-    p5 = kHoverRingM + kHoverRingTolM;
     g_points2(ws, c, r, p4, p5, p6, out);
-    REX::INFO("hover: strafe point search (ring {:.1f}..{:.1f}) -> {} candidates", p4, p5, out ? out[0] : 0);
+    REX::INFO("hover: strafe point search (ring as asked {:.1f}..{:.1f}) -> {} candidates", p4, p5, out ? out[0] : 0);
 }
 Accept_t* g_accept = nullptr;
 std::uint8_t Accept(std::uintptr_t a, float* p) {
@@ -785,7 +780,7 @@ void SetPos(std::uintptr_t actor, const float* xyz) {   // pointer arguments onl
     const auto g = FikGraph(actor);
     const auto fik = g ? SafeRead<std::uintptr_t>(g + 0x2b8) : 0;
     const auto on = fik ? SafeRead<std::uint8_t>(fik + 0x15) : 0;
-    const bool clear = on && g_fikOff.load(std::memory_order_relaxed) && SafeRead<std::uintptr_t>(fik) != 0;
+    const bool clear = false;   // v24: log only - S2SFlight switches the hold off for flyers
     if (clear) *reinterpret_cast<std::uint8_t*>(fik + 0x15) = 0;
     const float want = xyz ? xyz[2] : 0.0f;
     g_setPos(actor, xyz);
@@ -831,10 +826,12 @@ template <class F>
 F* WrapCall(std::uintptr_t a_site, std::uintptr_t a_target, F* a_fn, const char* a_what) {
     const auto site = REL::Offset(a_site - kImageBase).address();
     const auto want = REL::Offset(a_target - kImageBase).address();
-    if (Read<std::uint8_t>(site) != 0xE8 || site + 5 + Read<std::int32_t>(site + 1) != want) {
-        REX::ERROR("{}: call site {:X} is not a call to {:X}; not logged", a_what, a_site, a_target);
+    if (Read<std::uint8_t>(site) != 0xE8) {
+        REX::ERROR("{}: call site {:X} is not a call; not logged", a_what, a_site);
         return nullptr;
     }
+    if (site + 5 + Read<std::int32_t>(site + 1) != want)   // v24: S2SFlight may have wrapped it first
+        REX::INFO("{}: call site {:X} already wrapped by another plugin ({:X}); logged around it", a_what, a_site, a_target);
     REL::Relocation<std::uintptr_t> at{ REL::Offset(a_site - kImageBase) };
     return reinterpret_cast<F*>(at.write_call<5>(a_fn));
 }
@@ -1189,7 +1186,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag v23b loading (flying-creature diagnostic; Skyrim hover ring; watches the foot-IK height hold; after 60 s clears the foot-IK byte around the dragon's position writes)");
+    REX::INFO("S2SFlightDiag v24 loading (flying-creature diagnostic, log only: hover searches, the foot-IK height hold, the Disable Foot IK flag)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

@@ -466,6 +466,11 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                                     sg["events"])
         rep["breath_decision"] = dict(br or {}, written=bool(extra))
         put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", skyrim_breath.into_program(sg["program"], extra).encode("utf-8"))
+        # a flyer that hovers in Skyrim (a state sends FlightHovering) hovers at Skyrim's distance (S2SFlight)
+        if sg["report"]["sent_events"].get("FlightHovering"):
+            put(FLIGHT_DIR + p.edid_prefix + "Race.txt",
+                f"S2SFlight 1\nrace {p.edid_prefix}Race\nhover_ring {SKYRIM_HOVER_RING_M}\nend\n".encode("utf-8"))
+            rep["flight_settings"] = {"hover_ring_m": SKYRIM_HOVER_RING_M}
     own = list(p.own_clips) + (sg["clips"] if sg else [])
     if own and a.own_race:
         rep["own_clips"] = []
@@ -929,6 +934,11 @@ def flight_trees(p: CP.Profile, skyrim_data: str) -> list:
 
 
 BEHAVIOR_DIR = "SFSE/Plugins/S2SBehavior/"                            # per race: Skyrim's graph logic, as data
+FLIGHT_DIR = "SFSE/Plugins/S2SFlight/"                                # per race: flight settings for S2SFlight
+# Skyrim's dragon hovers exactly this far from its target, measured along the ground (2026-12-18, Skyrim run 9: all 10
+# hovers 21.1 m out, 8 - 21 m up); no Skyrim record holds it. Starfield sets the ring from the combat item's range, which
+# is 0 for a flyer whose AI picks no weapon, so S2SFlight uses this instead (verified in game: run 39, 19 - 20 m out)
+SKYRIM_HOVER_RING_M = 21.1
 VARIABLES_TABLE = "meshes/animtextdata/tables/anim_variables.xtbl"     # the graph variables Starfield has
 
 
