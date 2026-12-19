@@ -1704,3 +1704,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   AI's choice to land (the per-frame FlightCruising, or another clip-borne flight event); chance is not ruled out
   (about 1 in 9 at the earlier rate). Next: log the Ground Attack node's starts and exits (event-only) to see whether
   the AI still picks it.
+- **Run 62 (2026-12-19 14:51, auto49, S2SFlightEvents v2 (adds the AI: Ground Attack start / exit, crash-land
+  starts, the landing path builder's result), Riverwood -Coc; clean; owner: "Yes"). Cause of the missing landings
+  (verified).** The AI picked Ground Attack 3 times (14:55:16, :46, :55); each time the landing path builder returned
+  NO PATH and the node exited 7 ms later. auto49's animation offsets tables had lost the dragon's own clips (flying
+  table 211 -> 63 clips, root table 6 -> 0): animtables.retarget_set lists an own clip there only when it is named
+  (`timed`) or carries a flight-state event (`timed_events`), and the clip copies of the flight events, removed in
+  auto49, were what qualified them. The landing path builder reads the landing clips' travel from that table.
+- **Fix (2026-12-19):** creature_build names the clips of Skyrim's flight states (the translated graph's clips whose
+  state sends a flight event; flight_event_of) in rep table_clips.timed; creature_tables passes them to retarget_set
+  as `timed`. creatures_auto50 (not installed): both offsets tables have auto48's clip paths, tags, travel and flags
+  (211 / 6 clips); the only difference is the dropped Flight* event copies (CLIP_Land_Default_Approach: no
+  FlightLanding, keeps FlightLandingEffect and BeginLand, 20 move keys). auto50 vs auto49: the two offsets tables and
+  the report. 125 creature + 21 table tests, guard ok.

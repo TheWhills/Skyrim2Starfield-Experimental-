@@ -549,6 +549,10 @@ class FlightEventTests(unittest.TestCase):
         self.assertEqual(B.with_flight_event(afx, "a\\MTLand45Approach.hkx", {"mtland45approach": "FlightLanding"}, rep,
                                              graph_plays=True), afx)
         self.assertEqual(rep, {"flight_events_from_graph": {"mtland45approach": "FlightLanding"}})
+        # flight_event_of names those clips for the offsets table (creature_tables timed; run 62 lost them there)
+        self.assertEqual(B.flight_event_of("a\\MTLand45Approach.hkx", {"mtland45approach": "FlightLanding"}),
+                         "FlightLanding")
+        self.assertIsNone(B.flight_event_of("a\\MTIdle.hkx", {"mtland45approach": "FlightLanding"}))
 
 
 class BreathTests(unittest.TestCase):

@@ -104,10 +104,84 @@ void WrapSites(std::integer_sequence<int, I...>) {
     }(), ...);
 }
 
+// --- v2: the flight combat AI's choice to land (decompiled for S2SFlightDiag v28; run 61: no landing in two runs) ---
+// Ground Attack node (CombatBehaviorTreeNodeObject<CombatBehaviorGroundAttack>, vtable 0x144cec1e0): slot 2 start
+// FUN_141d36d00, slot 3 exit FUN_141d36d60 (the update, slot 4, runs every frame: not hooked). It gives up when another
+// actor is in a ground attack / landing (counters DAT_1461f2b10 / b14), else asks for a landing path, built by
+// FUN_140eb0340 (called at 0x140eb4c1e, which S2SFlight wraps too: this wraps whatever is there). The crash-land nodes
+// (CombatBehaviorLand, vtables 0x144cec290 / 0x144cec080, slot 2 start) are logged too.
+using Node_t = void(std::uintptr_t, std::uintptr_t);
+using Node4_t = void(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+Node_t* g_gaStart = nullptr;
+Node4_t* g_gaExit = nullptr;
+Node_t* g_landStart[2] = {};
+std::atomic<std::uint32_t> g_gaStarts{ 0 }, g_landStarts{ 0 };
+std::int32_t Landers(int which) {
+    std::int32_t v;
+    std::memcpy(&v, reinterpret_cast<const void*>(REL::Offset((which ? 0x1461f2b14 : 0x1461f2b10) - kImageBase).address()), 4);
+    return v;
+}
+void GaStart(std::uintptr_t a, std::uintptr_t b) {
+    const auto n = ++g_gaStarts;
+    REX::INFO("ai: Ground Attack start #{} (in ground attack {}, landing {})", n, Landers(0), Landers(1));
+    g_gaStart(a, b);
+    REX::INFO("ai: Ground Attack start #{} returned (in ground attack {}, landing {})", n, Landers(0), Landers(1));
+}
+void GaExit(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    g_gaExit(a, b, c, d);
+    REX::INFO("ai: Ground Attack exits (in ground attack {}, landing {})", Landers(0), Landers(1));
+}
+template <int I>
+void LandStart(std::uintptr_t a, std::uintptr_t b) {
+    REX::INFO("ai: Land{} start #{} (landing {})", I ? " (near)" : "", ++g_landStarts, Landers(1));
+    g_landStart[I](a, b);
+}
+using LandBuild_t = std::uint64_t(std::uintptr_t, std::uintptr_t);
+LandBuild_t* g_landBuild = nullptr;
+std::uint64_t LandBuild(std::uintptr_t req, std::uintptr_t arg) {
+    const auto r = g_landBuild(req, arg);
+    REX::INFO("ai: landing path builder -> {}", r & 1 ? "built" : "NO PATH");
+    return r;
+}
+template <class F>
+F* VSlot(std::uintptr_t a_slot, std::uintptr_t a_want, F* a_fn, const char* a_what) {
+    const auto slot = REL::Offset(a_slot - kImageBase).address();
+    const auto have = *reinterpret_cast<std::uintptr_t*>(slot);
+    if (have != REL::Offset(a_want - kImageBase).address()) {
+        REX::ERROR("{}: slot holds {:X}; not logged", a_what, have);
+        return nullptr;
+    }
+    auto* orig = reinterpret_cast<F*>(have);
+    REL::Relocation<std::uintptr_t> at{ REL::Offset(a_slot - kImageBase) };
+    at.write_vfunc(0, a_fn);
+    return orig;
+}
+void HookAi() {
+    // the originals are stored before each write (other threads may call at once): VSlot returns the old pointer
+    // only after writing, so set the globals from the slots first
+    g_gaStart = *reinterpret_cast<Node_t**>(REL::Offset(0x144cec1f0 - kImageBase).address());
+    g_gaExit = *reinterpret_cast<Node4_t**>(REL::Offset(0x144cec1f8 - kImageBase).address());
+    g_landStart[0] = *reinterpret_cast<Node_t**>(REL::Offset(0x144cec2a0 - kImageBase).address());
+    g_landStart[1] = *reinterpret_cast<Node_t**>(REL::Offset(0x144cec090 - kImageBase).address());
+    const bool ga = VSlot<Node_t>(0x144cec1f0, 0x141d36d00, GaStart, "Ground Attack start") != nullptr;
+    const bool gx = VSlot<Node4_t>(0x144cec1f8, 0x141d36d60, GaExit, "Ground Attack exit") != nullptr;
+    for (auto [slot, fn] : { std::pair{ 0x144cec2a0ull, &LandStart<0> }, std::pair{ 0x144cec090ull, &LandStart<1> } }) {
+        REL::Relocation<std::uintptr_t> at{ REL::Offset(slot - kImageBase) };   // whatever they hold (originals above)
+        at.write_vfunc(0, fn);
+    }
+    const auto site = REL::Offset(0x140eb4c1e - kImageBase).address();
+    if (*reinterpret_cast<const std::uint8_t*>(site) == 0xE8) {
+        REL::Relocation<std::uintptr_t> at{ REL::Offset(0x140eb4c1e - kImageBase) };
+        g_landBuild = reinterpret_cast<LandBuild_t*>(at.write_call<5>(LandBuild));
+    }
+    REX::INFO("AI logged: Ground Attack start {} / exit {}, landing path builder {}", ga, gx, g_landBuild != nullptr);
+}
+
 void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
     if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad) {
         HookHandlers(std::make_integer_sequence<int, std::size(g_handlers)>{});
         WrapSites(std::make_integer_sequence<int, std::size(g_sites)>{});
+        HookAi();
         int h = 0, w = 0;
         for (auto& x : g_handlers) h += x.orig != nullptr;
         for (auto& x : g_sites) w += x.orig != nullptr;
@@ -119,8 +193,8 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 }  // namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
-    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });   // 14 bytes per wrapped call, 13 calls
-    REX::INFO("S2SFlightEvents v1 loading (flight-state event log for tests: flight handler calls, fly-state writes)");
+    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 14 calls
+    REX::INFO("S2SFlightEvents v2 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts and landing paths)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

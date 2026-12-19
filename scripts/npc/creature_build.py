@@ -478,6 +478,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
     own = list(p.own_clips) + (sg["clips"] if sg else [])
     if own and a.own_race:
         rep["own_clips"] = []
+        timed_tags = []
         for tag, like, sky_clip in own:
             other = "/" in like                          # another creature's descriptor: "<folder>/<stem>"
             key = "meshes/actors/{}/animations/{}.afx".format(*like.split("/")) if other else anims + like + ".afx"
@@ -520,6 +521,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             vaf_key = posixpath.dirname(key) + "/" + vaf.lower() if vaf else None
             vframes = af_writer.af_frames(sf_read(vaf_key) if vaf_key in index else None)
             own_afx = with_flight_event(own_afx, src_clip, entry, rep, graph_plays=sg_trig is not None)
+            if sg_trig is not None and flight_event_of(src_clip, entry):
+                timed_tags.append(tag)     # a flight state's clip: in the offsets table without the event copy
             r = af_writer.write(a.calumi, anim_out, tag, cr.names, cr.parents, cr.t, cr.q, lt, lq, rig_path=rig_file,
                                 rig_name=rig_name, like_afx=own_afx,
                                 like_last=None if vframes is None else vframes - 1, file_name=tag,
@@ -550,6 +553,12 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         # skips them, animinfo_add_clips.py does)
         rep["table_clips"] = {"folder": dest["anims"][len("meshes/"):].strip("/").replace("/", "\\"),
                               "clips": [t for t, _l, _c in own]}
+        if timed_tags:
+            # the clips of Skyrim's flight states, listed in the animation offsets table with their travel and timing
+            # (animtables.retarget_set `timed`): Starfield's landing / hover path builders read them there. They used
+            # to qualify by the flight event copied onto them; without the copy (with_flight_event) they are named
+            # here, or the table loses them and no landing path is built (run 62, 2026-12-19)
+            rep["table_clips"]["timed"] = timed_tags
     if p.breath and a.own_race:
         rep["breath"] = breath_clip(p, cr, sk, sk_desc, sky, clips_by_stem, sf_read, put, dest, anim_out, a.calumi,
                                     rig_file, rig_name)
@@ -1533,6 +1542,11 @@ def project_graphs(sky, folder: str, behaviors=None) -> dict:
     return out
 
 
+def flight_event_of(src_clip: str, entry: dict):
+    """The flight-state event Skyrim's graph sends on entering the state that plays src_clip, or None."""
+    return entry.get(posixpath.basename(src_clip.replace("\\", "/"))[:-len(".hkx")].lower())
+
+
 def with_flight_event(afx: bytes, src_clip: str, entry: dict, rep: dict, graph_plays: bool = False) -> bytes:
     """The descriptor with the flight-state event Skyrim's graph sends on entering the state that plays src_clip
     (creature_auto.state_entry_events), at frame 0; unchanged when the clip's state announces none.
@@ -1541,7 +1555,7 @@ def with_flight_event(afx: bytes, src_clip: str, entry: dict, rep: dict, graph_p
     landing approach clip's frame-0 FlightLanding came right after the touch-down state's FlightLanded, so
     FlightLandHandler's fly state 0 was replaced by FlightLandingHandler's 4 and the dragon never finished landing."""
     stem = posixpath.basename(src_clip.replace("\\", "/"))[:-len(".hkx")].lower()
-    ev = entry.get(stem)
+    ev = flight_event_of(src_clip, entry)
     if not ev:
         return afx
     if graph_plays:
