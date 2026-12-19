@@ -1225,3 +1225,23 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     (shoutStart accepted, 8 flame shots). Runs 33 / 34 locked at 37 / 41 m for the whole run, so the lock varies per
     run.
   - Next: trace where a flying actor's z is written from physics and what holds it (offline, Ghidra).
+- **Where the height is held: the foot-IK hold (2026-12-18, agent U; the hold's instructions checked by Claude).**
+  - Verified (code): physics writes an actor's position in one place, FUN_141b031f0(actor, xyz), called only at
+    0x141954484 by the actor's bhkCharacterMoveFinishEvent sink FUN_141953f60. It stores x / y at +0x8c and z at
+    +0x94 (0x141b033a0 / 0x141b033a8).
+  - Verified (code, 0x141b0321c - 0x141b03301): it replaces the event's z with the actor's current z, while x / y still
+    apply, when the controller is not keyframed (cc+0x320 bit 0x20000 clear), the active graph's foot-IK object
+    (AnimationManager +0x2b8, BGSFootIkImplementation) reports "on" (byte +0x15) and the graph flags lack 0x200000000.
+    Agent U: that bit is the AGX node flag "Disable Foot IK" (FUN_140202360), OR-ed in from the active nodes.
+  - Supported: this is the lock. Grounded actors get z from the foot-IK solver; a flyer has none under it, so z stays.
+    The z jumps are the hold dropping (the proxy kept integrating toward the goal). The byte is rewritten every graph
+    update as "graph has foot-IK nodes (+0x3ba) and the body-LOD IK gate" (actor+0x208 bit 25, cleared beyond
+    fActorFootIKDistanceSqr:IK = 625, 25 m from the camera). Creature_Root.agx, the dragon race's root graph, has
+    NT_MULTI_FOOT_IK nodes (verified in the file). Unresolved: runs 33 / 34 locked with the dragon ~40 m above the
+    player, beyond that 25 m - v23 logs the gate.
+  - Vanilla: 11 graphs set "Disable Foot IK" (jumping, npc_jumping, gravdash, ladder, mantling, ...: on their embedded
+    blend-tree nodes, verified); Starfield's flyer graphs (creature_flying*, floatera) set none.
+  - v23 (staged): wraps the call at 0x141954484 for the dragon; logs per second the position writes, how often z was
+    held and by how much, the foot-IK byte, the graph's IK nodes, the Disable Foot IK flag, the body-LOD bit and the
+    player distance; 60 s after the first flight it clears the byte around each write (the v21 / v22 bit clearing is
+    off). If z then follows the controller, the converter rule is "Disable Foot IK" on a flyer's flight states.

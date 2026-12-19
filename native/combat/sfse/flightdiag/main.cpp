@@ -112,6 +112,8 @@ void Count(Counter& c, std::uintptr_t key) {
 std::atomic<std::uintptr_t> g_flyCC{ 0 };
 std::atomic<std::uintptr_t> g_flyActor{ 0 };
 std::atomic<bool> g_unlock{ false };
+extern std::atomic<bool> g_fikOff;   // v23, defined with the foot-IK probe
+void LogFik(std::uintptr_t a);
 constexpr std::uint32_t kHoldBits = 0x40100;
 std::atomic<std::uint32_t> g_moveCleared{ 0 };
 struct StepSeen {
@@ -657,11 +659,12 @@ void LogFlyers() {
         {
             static auto first = std::chrono::steady_clock::now();
             if (!g_unlock.load() && std::chrono::steady_clock::now() - first >= std::chrono::seconds(60)) {
-                g_unlock.store(true);
-                REX::INFO("  EXPERIMENT ON: controller bits 0x100 / 0x40000 now cleared before each Floating step and each actor move of this flyer");
+                g_fikOff.store(true);   // v23: the bit clearing (g_unlock) stays off - it changed nothing in runs 34 / 37
+                REX::INFO("  EXPERIMENT ON: the foot-IK byte is now cleared around each position write of this flyer");
             }
         }
         LogSteps();
+        LogFik(a);
         LogWatch();
         if (const auto mc = g_moveCleared.exchange(0)) REX::INFO("  hold bits cleared before the transform-delta event (the actor's move): {}", mc);
         LogLoad(actor->GetFormID(), a, cc);
@@ -736,6 +739,85 @@ std::uint8_t Accept(std::uintptr_t a, float* p) {
     REX::INFO("hover: candidate {:.1f} {:.1f} {:.1f} -> {}", p[0], p[1], p[2], r & 1 ? "accepted" : "refused");
     return r;
 }
+
+// v23 (2026-12-18): the foot-IK height hold (agent U; the hold at 0x141b0321c..0x141b03301 checked by Claude). The
+// actor's MoveFinish sink FUN_141953f60 calls FUN_141b031f0(actor, xyz) at 0x141954484, the one place physics writes a
+// flying actor's position (data.location +0x8c..+0x94). It keeps the actor's current z (x / y still apply) when the
+// controller is not keyframed, the active graph is an AnimationManager whose BGSFootIkImplementation (+0x2b8) has
+// byte +0x15 set, and the graph flags (+0x350) lack 0x200000000 ("Disable Foot IK"). Logged per second; 60 s after the
+// first flight the byte is cleared around the call for the dragon (restored after) - the experiment.
+using SetPos_t = void(std::uintptr_t, const float*);
+SetPos_t* g_setPos = nullptr;
+std::atomic<bool> g_fikOff{ false };
+struct FikSeen {
+    std::uint32_t calls = 0, held = 0, fik = 0, has3ba = 0, noIkFlag = 0, lod = 0, fc = 0, noGraph = 0, cleared = 0;
+    float maxHeld = 0;
+};
+std::mutex g_fikLock;
+FikSeen g_fik;
+std::uintptr_t FikGraph(std::uintptr_t actor) {
+    const auto p1 = SafeRead<std::uintptr_t>(actor + 0x228);
+    const auto p2 = p1 ? SafeRead<std::uintptr_t>(p1 + 0x8) : 0;
+    if (!p2) return 0;
+    const auto mgr = p2 + 0x250;
+    const auto cnt = SafeRead<std::uint32_t>(mgr + 0x30);
+    const auto idx = SafeRead<std::uint32_t>(mgr + 0x78);
+    if (idx >= cnt || cnt > 64) return 0;
+    const auto arr = SafeRead<std::int32_t>(mgr + 0x38) < 0 ? mgr + 0x40 : SafeRead<std::uintptr_t>(mgr + 0x40);
+    const auto g = arr ? SafeRead<std::uintptr_t>(arr + 8 * idx) : 0;
+    if (!g || SafeRead<std::uintptr_t>(g) != REL::Offset(0x144d4e678 - kImageBase).address()) return 0;
+    return g;
+}
+void SetPos(std::uintptr_t actor, const float* xyz) {   // pointer arguments only: work before the original is safe
+    if (!actor || actor != g_flyActor.load(std::memory_order_relaxed)) {
+        g_setPos(actor, xyz);
+        return;
+    }
+    const auto g = FikGraph(actor);
+    const auto fik = g ? SafeRead<std::uintptr_t>(g + 0x2b8) : 0;
+    const auto on = fik ? SafeRead<std::uint8_t>(fik + 0x15) : 0;
+    const bool clear = on && g_fikOff.load(std::memory_order_relaxed) && SafeRead<std::uintptr_t>(fik) != 0;
+    if (clear) *reinterpret_cast<std::uint8_t*>(fik + 0x15) = 0;
+    const float want = xyz ? xyz[2] : 0.0f;
+    g_setPos(actor, xyz);
+    if (clear) *reinterpret_cast<std::uint8_t*>(fik + 0x15) = static_cast<std::uint8_t>(on);
+    const float z = Read<float>(actor + 0x94);
+    std::lock_guard l{ g_fikLock };
+    auto& s = g_fik;
+    ++s.calls;
+    if (!g) ++s.noGraph;
+    if (on) ++s.fik;
+    if (clear) ++s.cleared;
+    if (g && SafeRead<std::uint8_t>(g + 0x3ba)) ++s.has3ba;
+    if (g && (SafeRead<std::uint64_t>(g + 0x350) & 0x200000000ull)) ++s.noIkFlag;
+    if (SafeRead<std::uint32_t>(actor + 0x208) & 0x2000000) ++s.lod;
+    if (SafeRead<std::uint32_t>(actor + 0xfc) & 0x4000) ++s.fc;
+    const float d = want - z;
+    if (d > 0.001f || d < -0.001f) {
+        ++s.held;
+        s.maxHeld = (std::max)(s.maxHeld, d < 0 ? -d : d);
+    }
+}
+void LogFik(std::uintptr_t a) {
+    FikSeen s;
+    {
+        std::lock_guard l{ g_fikLock };
+        s = g_fik;
+        g_fik = FikSeen{};
+    }
+    const auto pl = RE::PlayerCharacter::GetSingleton();
+    float dist = -1;
+    if (pl) {
+        const auto pp = pl->GetPosition();
+        const float dx = Read<float>(a + 0x8c) - pp.x, dy = Read<float>(a + 0x90) - pp.y, dz = Read<float>(a + 0x94) - pp.z;
+        dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    REX::INFO("  foot IK: {} position writes, z held in {} (max {:.2f} m) | foot-IK byte on {} | graph has IK nodes {} | "
+              "'Disable Foot IK' flag {} | body-LOD IK bit {} | fc bit {} | no graph {} | byte cleared {} | player {:.1f} m{}",
+              s.calls, s.held, s.maxHeld, s.fik, s.has3ba, s.noIkFlag, s.lod, s.fc, s.noGraph, s.cleared, dist,
+              g_fikOff.load() ? " (experiment on)" : "");
+}
+
 template <class F>
 F* WrapCall(std::uintptr_t a_site, std::uintptr_t a_target, F* a_fn, const char* a_what) {
     const auto site = REL::Offset(a_site - kImageBase).address();
@@ -746,6 +828,10 @@ F* WrapCall(std::uintptr_t a_site, std::uintptr_t a_target, F* a_fn, const char*
     }
     REL::Relocation<std::uintptr_t> at{ REL::Offset(a_site - kImageBase) };
     return reinterpret_cast<F*>(at.write_call<5>(a_fn));
+}
+void HookFik() {
+    g_setPos = WrapCall<SetPos_t>(0x141954484, 0x141b031f0, SetPos, "position write (foot-IK hold)");
+    REX::INFO("foot-IK hold watched: {}", g_setPos != nullptr);
 }
 void HookHover() {
     const auto slot = REL::Offset(0x144cec198 - kImageBase).address();
@@ -1083,6 +1169,7 @@ void StartLogger() {
 void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
     if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad && InstallHook()) {
         HookHover();
+        HookFik();
         HookHover2();
         HookHover3();
         StartLogger();
@@ -1093,7 +1180,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag v22b loading (flying-creature diagnostic; Skyrim hover ring; watches controller bit 0x40000; after 60 s clears the hold bits before the Floating step and the actor move)");
+    REX::INFO("S2SFlightDiag v23 loading (flying-creature diagnostic; Skyrim hover ring; watches the foot-IK height hold; after 60 s clears the foot-IK byte around the dragon's position writes)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
