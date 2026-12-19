@@ -1462,3 +1462,22 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Next to check (offline): how the landing builder places the path end against the landing point and the landing
     clip's travel (the hover builder ends its path the clip's root travel short of the hover point, agent V), and
     whether our converted CLIP_Land_Default_Approach carries that travel.
+- **Why the landing path ends on the player: the landing clip has no travel (2026-12-19, offline; owner: "Yes").**
+  - Verified (code): the landing path builder FUN_140eb0340 does what the hover builder does: for each landing clip
+    it reads the playback scale (FUN_140b380b0 at 0x140eb0788), the clip length (FUN_140ef6910, 0x140eb0794) and the
+    clip's root travel from 0 to its end (FUN_140ef6080 -> FUN_140ef5b70, 0x140eb07b9), and ends the path that travel
+    short of the landing point (hover: 0x140eaccf9 / cd05 / cd2a). The travel comes from the clip's move keys in
+    AnimationOffsets.
+  - Verified (data): in creatures_auto43's dragon table (animationoffsets\14572916692505685073.txt, Creature_Flying)
+    none of the 211 clips has a move key, the 70 landing / hover-enter / take-off clips included: the FlyerA template
+    is `in_place` (creature_profile.py: vanilla flyer clips never carry the body), so the build zeroes every clip's
+    Root travel (creature_build.root_motion), and the clips added to the table get none (animtables `timed` branch).
+    So the travel is 0 and the path ends on the landing point itself, the player's spot (runs 47, 48).
+  - Skyrim's travel (animationdatasinglefile, DragonProject; 74 of the dragon's clips travel more than 0.5 m):
+    land45approach 29.3 m forward and 29.3 m down; the turning variants the same with the turn (left90: 29.3 m left);
+    landverticalapproach 29.3 m down; crashshortapproach 29.3 / -29.3, crashlongapproach 58.5 m / -29.3; takeoff45
+    58.5 m forward and 29.3 m up, takeoffvertical 29.3 m up; hover enter (featherstop) 51 m forward. With it the path
+    would end ~29 m before and ~29 m above the landing point, which is Skyrim's trace: the landing starts 38 - 47 m
+    out and 22 - 28 m up.
+  - Not known: whether Starfield then moves the actor along the clip's travel while it plays (animation-driven
+    movement in flight). If it does not, the dragon would play the landing ~29 m short and up. One run shows it.
