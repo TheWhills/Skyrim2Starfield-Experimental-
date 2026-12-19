@@ -1525,3 +1525,18 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     Dragon_Flying_MT: forward walk 2000, run 7400 units/s (28.5 / 105 m/s) - the measured cruise median 30 m/s, max
     43 m/s (Skyrim trace). At 28.5 m/s the 100 m path takes ~3.5 s instead of 12.
   - Still unresolved: what ends the Ground Attack node after 9 - 15 s.
+- **Converter rule: flyers get Skyrim's speeds (2026-12-19, 4c312211 + 22e3026b; owner: "Yes").** A creature whose
+  Skyrim race has the Flies flag gets its own movement types: for each Skyrim movement type its race's WKMV / FLMV
+  name, a copy of the template's MOVT (MNAM kept: the graph maps that name to a state) with its forward walk / jog /
+  run / sprint scaled together so the run is Skyrim's forward walk speed (creature_race.movement_type). Why walk ->
+  run: Starfield's combat AI flew the dragon at FlyerA's forward run (exactly 10.0 m/s, runs 47 - 50); Skyrim's
+  dragon cruised at its Dragon_Flying_MT forward walk (2000 units/s = 28.6 m/s; measured median 30, max 43), not its
+  run (7400). Starfield's SPED layout (9 rows x stand / walk / jog / run / sprint / 2 more) is a supported hypothesis
+  (Human_Default_MT); only the forward row changes. Objects 0x600 + 2 x form_slot (FormIDs 0x01000E00 + ...).
+  Tests: test_movement_types (with a combat style: the first build crashed on a variable name clash, fixed).
+  - creatures_auto45 (57 s): against auto44 only S2SCreatures.esm and the report differ; in the plugin two new
+    records, S2S_Dragon_Dragon_Default_MT 01000E0C (FlyerA 6 / 9.9 / 10 / 14 -> 3.3 / 5.4 / 5.5 / 7.7 m/s) and
+    S2S_Dragon_Dragon_Flying_MT 01000E0D (-> 17.1 / 28.3 / 28.6 / 40.0 m/s), and S2S_DragonRace's WKMV / FLMV
+    (000E66A5 -> 01000E0C / 01000E0D). Nothing else changed. Not installed.
+  - Unresolved until a run: whether Starfield moves a flying actor with FLMV (FlyerARace has the same type in both,
+    so it never told). If it uses WKMV, the dragon will fly at 5.5 m/s.
