@@ -7,7 +7,8 @@ and when that loading screen closes it raises the player's health and spawns the
 window that pops up in front of the game can't break the run, and nothing types into the game. This script:
   1. writes that config into the S2S Probe mod (a test-only mod) as S2S_AutoTest.toml;
   2. starts Starfield through MO2;
-  3. watches the game for -Secs seconds after the spawn (or until it closes), noting when each step happened;
+  3. watches the game for -Secs seconds after the spawn (or until it closes), noting when each step happened; when
+     the player falls through the ground in the first -FallWindow seconds, closes the game and starts it again;
   4. copies every log the test needs into C:\Modding\work\s2s\tests\<date>_<tag>\ and writes summary.txt there;
   5. closes the Starfield it started (unless -Keep) and turns the config off again (renamed to .off).
 
@@ -22,6 +23,9 @@ param(
     [int]$Secs = 180,                       # how long to watch after the spawn
     [int]$LoadTimeout = 300,                # from launch to the spawn
     [switch]$Keep,                          # leave the game running at the end
+    [int]$Tries = 2,                        # launches when the player falls through the ground right after the load
+    [int]$FallWindow = 20,                  # seconds after the spawn in which such a fall restarts the run
+    [double]$FallLimit = 20,                # metres of drop that count as a fall
     [switch]$FallGuard                      # run 'tcl' after the load (the player fell through the ground in 2 of 6
                                             # runs). Off by default: with tcl on, the spawned dragon's controller
                                             # never ran its flight step and it never moved (all 4 tcl runs, every
@@ -61,12 +65,29 @@ function Note([string]$what) { $line = "$(Get-Date -Format 'HH:mm:ss') $what"; $
 $other = Get-Process ModOrganizer -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle -notlike 'Starfield*' }
 if ($other) { throw "another MO2 instance is open ('$($other[0].MainWindowTitle)'): close it first" }
 $sf = $null
+# the player now and then falls through the ground within 2 s of the load (2026-12-17 .. 19: 4 of 46 runs, 616 m each,
+# to the world's floor, then the game's rescue loading screen; the ground's collision is not ready yet). Console Command
+# Runner has no delay, so the spawn cannot wait for it; instead a fall in the first $FallWindow s closes the game and
+# starts it again, up to $Tries launches, before any of the dragon's logs count.
+function PlayerFell([datetime]$since) {
+    if (-not (Test-Path $papyrus) -or (Get-Item $papyrus).LastWriteTime -lt $since) { return $null }
+    $pz = @(Select-String -Path $papyrus -Pattern ' pos \S+ \S+ (\S+) dist \S+ up (\S+)' |
+            ForEach-Object { [double]$_.Matches[0].Groups[1].Value - [double]$_.Matches[0].Groups[2].Value })
+    if ($pz.Count -lt 2) { return $null }
+    $drop = $pz[0] - ($pz | Measure-Object -Minimum).Minimum
+    if ($drop -gt $FallLimit) { return $drop }
+    return $null
+}
 try {
+  for ($try = 1; $try -le $Tries; $try++) {
+    $retry = $false
+    if ($try -gt 1) { @(Get-Content "$toml.off") | Set-Content -Encoding ascii $toml }   # the config, on again
     Start-Process 'C:\Modding\MO2\ModOrganizer.exe' -ArgumentList 'moshortcut://Starfield:sfse_loader'
+    $sf = $null
     $deadline = (Get-Date).AddSeconds(150)
     while (-not $sf -and (Get-Date) -lt $deadline) { Start-Sleep 2; $sf = Get-Process Starfield -ErrorAction SilentlyContinue | Select-Object -First 1 }
     if (-not $sf) { throw 'Starfield did not start' }
-    Note "started (pid $($sf.Id))"
+    Note "started (pid $($sf.Id))$(if ($try -gt 1) { " - launch $try" })"
 
     $spawned = $null; $closed = $null; $start = $sf.StartTime
     while ($true) {
@@ -81,8 +102,18 @@ try {
                        (Select-String -Path $beh -Pattern 'first step' -SimpleMatch -Quiet)
             if ($probe -or $stepped) { $spawned = Get-Date; Note "creature seen (probe $probe, S2SBehavior $stepped)" }
             elseif (((Get-Date) - $start).TotalSeconds -gt $LoadTimeout) { Note "no creature after $LoadTimeout s"; break }
+        } elseif (((Get-Date) - $spawned).TotalSeconds -le $FallWindow) {
+            $fell = PlayerFell $start
+            if ($fell -and $try -lt $Tries) {
+                Note ('player fell through the ground ({0:N0} m) right after the load: closing the game and starting again' -f $fell)
+                Move-Item -Force $toml "$toml.off"
+                Stop-Process -Id $sf.Id; $sf.WaitForExit(30000) | Out-Null; Start-Sleep 5
+                $retry = $true; break
+            }
         } elseif (((Get-Date) - $spawned).TotalSeconds -ge $Secs) { Note "watched $Secs s"; break }
     }
+    if (-not $retry) { break }
+  }
 } finally {
     if (Test-Path $toml) { Move-Item -Force $toml "$toml.off" }
     if ($sf -and -not $Keep -and -not $sf.HasExited) { Stop-Process -Id $sf.Id; Start-Sleep 5; Note 'closed the test game' }
