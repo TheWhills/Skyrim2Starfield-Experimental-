@@ -1507,3 +1507,10 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     the clip speed they compute, 29.3 m / 3.33 s = 8.8 m/s for the landing approach, is stored at +0x1d0), and the
     node's time limit (unresolved where it comes from). Skyrim's dragon arrives at speed and the landing clip carries
     it down.
+- **S2SFlight v5: landing arrival speed (2026-12-19, built, staged in `C:\Modding\work\s2s\S2S Flight v5`, not
+  installed; owner: "Yes").** The landing path builder FUN_140eb0340 stores the same fields as the hover builder
+  (verified: goal speed `mov [rax+0x98], esi` at 0x140eb0586, clip speed `vmovss [rcx+0x1d0]` at 0x140eb1740). v5
+  wraps its call at 0x140eb4c1e (diagnostic v28 wraps the same call; the wrappers chain) and, when the built path's
+  clip speed is 0.1 - 100 m/s, sets the goal speed to it: the dragon should arrive at the landing approach's 8.8 m/s
+  instead of crawling. Clips without travel keep 0. Logged once a second: "landing paths: N given the landing clip's
+  speed ...". Everything else as v4b.

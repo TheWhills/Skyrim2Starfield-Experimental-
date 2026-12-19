@@ -43,6 +43,15 @@
 // "same request" test passes; HoverStart's is swapped for the finished one, with the reference counts kept). Nothing
 // changes for any other actor or request. The handler is registered per actor as a functor (lea at 0x1419505fa in
 // FUN_1419502b0); that lea is pointed at a jump to this plugin's handler, which calls the game's.
+//
+// Sixth patch: the landing arrival (2026-12-19, decompiled by Claude; runs 47 - 49). The landing path builder
+// FUN_140eb0340 (called at 0x140eb4c1e, (request**, arg) -> bool) ends the path the landing clip's travel short of the
+// landing point, stores the clip's speed (its ground travel / its length) at +0x1d0 (0x140eb1740) and sets the goal
+// speed +0x98 to 0 (0x140eb0586). With goal speed 0 the flight follower crawls the last ~6 m at 0.6 m/s, and the
+// Ground Attack node dropped the path ~12 s after it started, 1 m short (run 49): the landing clip never started.
+// A landing path whose clip travels (0.1 - 100 m/s) is given that clip speed as its goal speed, so the flyer arrives
+// at the speed the landing clip carries on (Skyrim's dragon: 29.3 m in 3.33 s, 8.8 m/s). A clip that does not
+// travel keeps the game's 0.
 #include <array>
 #include <intrin.h>
 #include <climits>
@@ -208,6 +217,30 @@ F* WrapCall(std::uintptr_t a_site, std::uintptr_t a_target, F* a_fn, const char*
 }
 
 
+// sixth patch: the landing arrival
+constexpr std::uintptr_t kLandBuildSite = 0x140eb4c1e - kImageBase;
+constexpr std::uintptr_t kLandBuild = 0x140eb0340 - kImageBase;
+using LandBuild_t = std::uint8_t(std::uint8_t** a_req, std::uintptr_t a_arg);
+LandBuild_t* g_landBuild = nullptr;
+std::atomic<std::uint32_t> g_landGoals{ 0 }, g_landStill{ 0 };
+std::atomic<float> g_landSpeed{ 0.0f };
+std::uint8_t LandBuild(std::uint8_t** a_req, std::uintptr_t a_arg) {
+    const auto r = g_landBuild(a_req, a_arg);
+    if ((r & 1) && a_req && *a_req) {
+        auto* req = *a_req;
+        const float clip = Get<float>(req + 0x1d0);
+        if (clip > 0.1f && clip < 100.0f) {
+            std::memcpy(req + 0x98, &clip, sizeof(clip));
+            g_landSpeed.store(clip, std::memory_order_relaxed);
+            g_landGoals.fetch_add(1, std::memory_order_relaxed);
+        } else {
+            g_landStill.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    return r;
+}
+
+
 // fifth patch: the hover start
 constexpr std::uintptr_t kRegLea = 0x1419505fa - kImageBase;       // lea rax, [FUN_14194fd30]
 constexpr std::uintptr_t kHandler = 0x14194fd30 - kImageBase;
@@ -323,6 +356,10 @@ void LogKept() {
         const auto ring = g_ringUsed.exchange(0);
         const auto done = g_hoverDone.exchange(0), cleared = g_hoverCleared.exchange(0), swapped = g_hoverSwapped.exchange(0);
         const auto calls = g_handlerCalls.exchange(0);
+        const auto lg = g_landGoals.exchange(0), ls = g_landStill.exchange(0);
+        if (lg || ls)
+            REX::INFO("landing paths: {} given the landing clip's speed as arrival speed (last {:.2f} m/s), {} left at 0 "
+                      "(their clip does not travel)", lg, g_landSpeed.load(), ls);
         if (ik || ring || done)
             REX::INFO("flyers: foot-IK hold switched off for {} position writes, Skyrim hover ring used in {} searches, "
                       "{} hover paths finished ({} already replaced, {} hover starts given the finished path; "
@@ -374,6 +411,7 @@ bool Install() {
     REX::INFO("flying character state step installed (pending states now commit, as in every other state)");
     InstallMinimal();
     InstallHoldAndRing();
+    g_landBuild = WrapCall<LandBuild_t>(kLandBuildSite, kLandBuild, LandBuild, "landing arrival speed");
     return true;
 }
 
@@ -385,7 +423,8 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });
-    REX::INFO("S2SFlight loading");
+    REX::INFO("S2SFlight v5 loading (fly-state step, full update for flyers, foot-IK hold off, Skyrim hover ring, "
+              "hover start on the finished path, landing arrival speed)");
     InstallHoverStart();   // at load: the handler is registered once, when its manager is built (run 44)
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
