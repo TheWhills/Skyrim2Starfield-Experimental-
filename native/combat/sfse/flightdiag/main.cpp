@@ -658,7 +658,7 @@ void LogFlyers() {
         g_flyActor.store(a);
         {
             static auto first = std::chrono::steady_clock::now();
-            if (!g_unlock.load() && std::chrono::steady_clock::now() - first >= std::chrono::seconds(60)) {
+            if (!g_fikOff.load() && std::chrono::steady_clock::now() - first >= std::chrono::seconds(60)) {
                 g_fikOff.store(true);   // v23: the bit clearing (g_unlock) stays off - it changed nothing in runs 34 / 37
                 REX::INFO("  EXPERIMENT ON: the foot-IK byte is now cleared around each position write of this flyer");
             }
@@ -759,13 +759,22 @@ std::uintptr_t FikGraph(std::uintptr_t actor) {
     const auto p1 = SafeRead<std::uintptr_t>(actor + 0x228);
     const auto p2 = p1 ? SafeRead<std::uintptr_t>(p1 + 0x8) : 0;
     if (!p2) return 0;
-    const auto mgr = p2 + 0x250;
+    // v23b: the holder's vfunc 0x18 (FUN_1418f0fc0) returns the pointer stored at +0x250, not its address (v23 missed)
+    const auto mgr = SafeRead<std::uintptr_t>(p2 + 0x250);
+    if (!mgr) return 0;
     const auto cnt = SafeRead<std::uint32_t>(mgr + 0x30);
     const auto idx = SafeRead<std::uint32_t>(mgr + 0x78);
     if (idx >= cnt || cnt > 64) return 0;
     const auto arr = SafeRead<std::int32_t>(mgr + 0x38) < 0 ? mgr + 0x40 : SafeRead<std::uintptr_t>(mgr + 0x40);
     const auto g = arr ? SafeRead<std::uintptr_t>(arr + 8 * idx) : 0;
-    if (!g || SafeRead<std::uintptr_t>(g) != REL::Offset(0x144d4e678 - kImageBase).address()) return 0;
+    if (!g) return 0;
+    if (SafeRead<std::uintptr_t>(g) != REL::Offset(0x144d4e678 - kImageBase).address()) {
+        static std::atomic<int> told{ 0 };
+        if (told++ < 3)
+            REX::INFO("  foot IK: active graph {:X} has vtable {:X}, not AnimationManager's (manager {:X}, {} of {})", g,
+                      SafeRead<std::uintptr_t>(g) - REL::Offset(0).address() + kImageBase, mgr, idx, cnt);
+        return 0;
+    }
     return g;
 }
 void SetPos(std::uintptr_t actor, const float* xyz) {   // pointer arguments only: work before the original is safe
@@ -1180,7 +1189,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 1024 });  // 14 bytes per wrapped call; v17 ran out at 128 (2026-12-18)
-    REX::INFO("S2SFlightDiag v23 loading (flying-creature diagnostic; Skyrim hover ring; watches the foot-IK height hold; after 60 s clears the foot-IK byte around the dragon's position writes)");
+    REX::INFO("S2SFlightDiag v23b loading (flying-creature diagnostic; Skyrim hover ring; watches the foot-IK height hold; after 60 s clears the foot-IK byte around the dragon's position writes)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

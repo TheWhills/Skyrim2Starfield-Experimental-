@@ -1245,3 +1245,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     held and by how much, the foot-IK byte, the graph's IK nodes, the Disable Foot IK flag, the body-LOD bit and the
     player distance; 60 s after the first flight it clears the byte around each write (the v21 / v22 bit clearing is
     off). If z then follows the controller, the converter rule is "Disable Foot IK" on a flyer's flight states.
+- **Run 38 (21:13, v23; clean, no crash; owner: "Yes"). Verified (logs): the foot-IK hold is the height lock.**
+  - From 21:16:13 every one of the dragon's position writes (20 - 30 a second) kept its old z (149.89) while the
+    physics' z moved away from it, by up to 34 m below (the controller was taking it down toward the player); before
+    that, 0 of ~800 writes were held. Held writes matched the body-LOD foot-IK bit (actor+0x208 bit 25) one for one.
+  - The bit was set with the player 33 - 161 m away, so the 25 m camera-distance gate is not what clears it here
+    (unresolved: which distance it measures).
+  - The experiment did not run: v23 read the graph manager at the wrong level (the holder's vfunc 0x18,
+    FUN_1418f0fc0, returns the pointer stored at +0x250), so it never found the foot-IK object. v23b fixes the read
+    and logs the graph's vtable if it is not an AnimationManager.
