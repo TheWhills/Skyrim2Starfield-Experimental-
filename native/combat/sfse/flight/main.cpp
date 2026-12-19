@@ -52,6 +52,13 @@
 // A landing path whose clip travels (0.1 - 100 m/s) is given that clip speed as its goal speed, so the flyer arrives
 // at the speed the landing clip carries on (Skyrim's dragon: 29.3 m in 3.33 s, 8.8 m/s). A clip that does not
 // travel keeps the game's 0.
+//
+// Seventh patch: the landing start (2026-12-19, decompiled by Claude; run 53). A finished FlyLand request goes the same
+// way as a hover: the path-complete handler skips it when the request was already replaced (all 8 finished landing
+// paths in run 53 were), and the landing start FUN_141945f40 (called at 0x14194fe4f) reads the current request again
+// at 0x141946040 and lands only on a FlyLand request. The fifth patch's handling now covers FlyLand requests too
+// (type hash FUN_140ea63d0 / DAT_1461eae04), for an actor in fly state 2; the landing start's read is swapped like
+// HoverStart's.
 #include <array>
 #include <intrin.h>
 #include <climits>
@@ -246,6 +253,9 @@ constexpr std::uintptr_t kRegLea = 0x1419505fa - kImageBase;       // lea rax, [
 constexpr std::uintptr_t kHandler = 0x14194fd30 - kImageBase;
 constexpr std::uintptr_t kHandlerCurSite = 0x14194fd57 - kImageBase;
 constexpr std::uintptr_t kStartCurSite = 0x141946d60 - kImageBase;
+constexpr std::uintptr_t kLandStartCurSite = 0x141946040 - kImageBase;   // FUN_141945f40's own current-request read
+constexpr std::uintptr_t kLandTypeFn = 0x140ea63d0 - kImageBase;         // fills the "PathingRequestFlyLand" hash
+constexpr std::uintptr_t kLandType = 0x1461eae04 - kImageBase;
 constexpr std::uintptr_t kCurReq = 0x1412ab340 - kImageBase;
 constexpr std::uintptr_t kHoverTypeFn = 0x140ea5730 - kImageBase;  // fills the "PathingRequestFlyHover" hash
 constexpr std::uintptr_t kHoverType = 0x1461eae00 - kImageBase;
@@ -255,32 +265,41 @@ using CurReq_t = std::uintptr_t(std::uintptr_t, std::uintptr_t*);
 Handler_t* g_handler = nullptr;
 CurReq_t* g_curHandler = nullptr;
 CurReq_t* g_curStart = nullptr;
+CurReq_t* g_curLandStart = nullptr;
 thread_local std::uintptr_t t_force = 0;
+thread_local bool t_forceLand = false;
 std::atomic<std::uint32_t> g_hoverDone{ 0 }, g_hoverCleared{ 0 }, g_hoverSwapped{ 0 }, g_handlerCalls{ 0 };
+std::atomic<std::uint32_t> g_landDone{ 0 }, g_landCleared{ 0 }, g_landSwapped{ 0 };
 
 void Release(std::uintptr_t a_obj) {   // the game's own pattern: int at +0x10, deleted by vfunc 0 (obj, 1) at zero
     if (_InterlockedDecrement(reinterpret_cast<volatile long*>(a_obj + 0x10)) == 0)
         (*reinterpret_cast<void (**)(std::uintptr_t, int)>(Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(a_obj))))(a_obj, 1);
 }
-bool IsFlyHover(std::uintptr_t a_req) {
-    reinterpret_cast<void (*)()>(REL::Offset(kHoverTypeFn).address())();
-    const auto want = Get<std::uint32_t>(reinterpret_cast<const std::uint8_t*>(REL::Offset(kHoverType).address()));
+bool IsType(std::uintptr_t a_req, std::uintptr_t a_fill, std::uintptr_t a_global) {
+    reinterpret_cast<void (*)()>(REL::Offset(a_fill).address())();
+    const auto want = Get<std::uint32_t>(reinterpret_cast<const std::uint8_t*>(REL::Offset(a_global).address()));
     const auto vt = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(a_req));
     const auto type = (*reinterpret_cast<std::uint32_t (**)(std::uintptr_t)>(vt + 8))(a_req);
     return want != 0 && type == want;
 }
+bool IsFlyHover(std::uintptr_t a_req) { return IsType(a_req, kHoverTypeFn, kHoverType); }
+bool IsFlyLand(std::uintptr_t a_req) { return IsType(a_req, kLandTypeFn, kLandType); }
 std::uint64_t Handler(std::uintptr_t a_actor, std::uintptr_t a_event, std::uintptr_t c, std::uintptr_t d) {
     std::uintptr_t force = 0;
     if (a_actor && a_event) {
         const auto req = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(a_event + 0x10));
         const auto fly = (Get<std::uint32_t>(reinterpret_cast<const std::uint8_t*>(a_actor + kFlyState)) >> 14) & 7;
-        if (req && fly == 2 && IsFlyHover(req)) force = req;
+        if (req && fly == 2) {
+            if (IsFlyHover(req)) force = req;
+            else if (IsFlyLand(req)) { force = req; t_forceLand = true; }
+        }
     }
     g_handlerCalls.fetch_add(1, std::memory_order_relaxed);
     t_force = force;
     const auto r = g_handler(a_actor, a_event, c, d);
     t_force = 0;
-    if (force) g_hoverDone.fetch_add(1, std::memory_order_relaxed);
+    if (force) (t_forceLand ? g_landDone : g_hoverDone).fetch_add(1, std::memory_order_relaxed);
+    t_forceLand = false;
     return r;
 }
 std::uintptr_t CurHandler(std::uintptr_t a, std::uintptr_t* a_out) {
@@ -288,17 +307,19 @@ std::uintptr_t CurHandler(std::uintptr_t a, std::uintptr_t* a_out) {
     if (t_force && a_out && *a_out && *a_out != t_force) {   // replaced by the hover node's next path: let it count
         Release(*a_out);
         *a_out = 0;
-        g_hoverCleared.fetch_add(1, std::memory_order_relaxed);
+        (t_forceLand ? g_landCleared : g_hoverCleared).fetch_add(1, std::memory_order_relaxed);
     }
     return r;
 }
+template <bool Land>
 std::uintptr_t CurStart(std::uintptr_t a, std::uintptr_t* a_out) {
-    const auto r = g_curStart(a, a_out);
+    const auto r = (Land ? g_curLandStart : g_curStart)(a, a_out);
+    if (t_forceLand != Land) return r;   // HoverStart swaps only a hover, the landing start only a landing
     if (t_force && a_out && *a_out != t_force) {   // HoverStart reads the hover point / heading / IDLE from it
         if (*a_out) Release(*a_out);
         _InterlockedIncrement(reinterpret_cast<volatile long*>(t_force + 0x10));
         *a_out = t_force;
-        g_hoverSwapped.fetch_add(1, std::memory_order_relaxed);
+        (Land ? g_landSwapped : g_hoverSwapped).fetch_add(1, std::memory_order_relaxed);
     }
     return r;
 }
@@ -331,8 +352,9 @@ void InstallHoverStart() {
         return;
     }
     g_curHandler = WrapCall<CurReq_t>(kHandlerCurSite, kCurReq, CurHandler, "hover start: path-complete request check");
-    g_curStart = WrapCall<CurReq_t>(kStartCurSite, kCurReq, CurStart, "hover start: HoverStart's request");
-    if (!g_curHandler || !g_curStart) return;
+    g_curStart = WrapCall<CurReq_t>(kStartCurSite, kCurReq, CurStart<false>, "hover start: HoverStart's request");
+    g_curLandStart = WrapCall<CurReq_t>(kLandStartCurSite, kCurReq, CurStart<true>, "landing start: its request");
+    if (!g_curHandler || !g_curStart || !g_curLandStart) return;
     g_handler = reinterpret_cast<Handler_t*>(REL::Offset(kHandler).address());
     const std::uint8_t jmp[6]{ 0xFF, 0x25, 0, 0, 0, 0 };   // jmp [rip+0]; dq Handler
     const auto fn = reinterpret_cast<std::uintptr_t>(&Handler);
@@ -356,6 +378,10 @@ void LogKept() {
         const auto ring = g_ringUsed.exchange(0);
         const auto done = g_hoverDone.exchange(0), cleared = g_hoverCleared.exchange(0), swapped = g_hoverSwapped.exchange(0);
         const auto calls = g_handlerCalls.exchange(0);
+        const auto ld = g_landDone.exchange(0), lc = g_landCleared.exchange(0), lw = g_landSwapped.exchange(0);
+        if (ld)
+            REX::INFO("flyers: {} landing paths finished ({} already replaced, {} landing starts given the finished path)",
+                      ld, lc, lw);
         const auto lg = g_landGoals.exchange(0), ls = g_landStill.exchange(0);
         if (lg || ls)
             REX::INFO("landing paths: {} given the landing clip's speed as arrival speed (last {:.2f} m/s), {} left at 0 "
@@ -423,8 +449,8 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });
-    REX::INFO("S2SFlight v5 loading (fly-state step, full update for flyers, foot-IK hold off, Skyrim hover ring, "
-              "hover start on the finished path, landing arrival speed)");
+    REX::INFO("S2SFlight v6 loading (fly-state step, full update for flyers, foot-IK hold off, Skyrim hover ring, "
+              "hover start on the finished path, landing arrival speed, landing start on the finished path)");
     InstallHoverStart();   // at load: the handler is registered once, when its manager is built (run 44)
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;

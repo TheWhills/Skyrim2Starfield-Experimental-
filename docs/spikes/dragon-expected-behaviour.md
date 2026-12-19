@@ -1606,3 +1606,9 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     S2SCreatures.esm was not taken in. Unresolved why (LarvaARace has the same pair in Starfield.esm).
   - Also: diag v27's "(hover)" tag (request +0x8a & 0x1c == 4) also marks landing requests; v29's type by hash is the
     reliable one.
+- **S2SFlight v6 (built, staged in `C:\Modding\work\s2s\S2S Flight v6`, not installed; owner: "Yes").** Seventh
+  patch: the fifth patch's finished-hover handling now covers FlyLand requests too (type hash FUN_140ea63d0 /
+  DAT_1461eae04), for an actor in fly state 2: the handler's request check (0x14194fd57) lets the finished landing
+  path count, and the landing start's own read (0x141946040) is given the finished path, as HoverStart's is. Each
+  start swaps only its own kind. Log line "flyers: N landing paths finished (M already replaced, K landing starts
+  given the finished path)". Everything else as v5.
