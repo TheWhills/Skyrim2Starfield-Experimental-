@@ -233,6 +233,12 @@ class RaceTests(unittest.TestCase):
                          ("01000E70", "01000E71"))
         self.assertIn("WKMV 000E66A5 -> 01000E70", rep["changes"]["S2S_DragonRace"])
         self.assertIn("FLMV 000E66A5 -> 01000E71", rep["changes"]["S2S_DragonRace"])
+        # with a combat style too: each record from its own template
+        sf = (b"CSTY", HDR, [(b"EDID", z("cs_Flyer")), (b"CSFL", struct.pack("<8f", *[0.5] * 8))], 0x295BA3)
+        _d, rep2 = R.build_plugin_multi([R.CreatureRecords(
+            race, SKIN, ADDON, (b"NPC_", HDR, NPC[2] + [(b"NAM5", b"\xff\0")], NPC[3]), "a", "b", "Dragon",
+            "S2S_Dragon", (24, 25, 26, 27), movement=moves, style=(sf, struct.pack("<8f", *[0.1] * 8), 0x406))], info)
+        self.assertEqual(rep2["form_ids"]["S2S_Dragon_CombatStyle"], "01000C06")
         with self.assertRaisesRegex(ValueError, "movement type object"):
             R.build_plugin_multi([R.CreatureRecords(race, SKIN, ADDON, NPC, "a", "b", "D", "S2S_D", (24, 25, 26, 27),
                                                     movement=[((b"FLMV",), flyer, 28.6, "X", 26)])], info)

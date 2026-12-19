@@ -475,12 +475,12 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
             used.add(obj)
             style_fid = sfplugin.new_form_id(obj)
         move_fids, move_recs = {}, []
-        for sigs, template, cruise, sky_edid, obj in movement:
+        for sigs, mt_template, cruise, sky_edid, obj in movement:
             if obj in used:
                 raise ValueError(f"{prefix}: movement type object {obj} is taken")
             used.add(obj)
             mfid = sfplugin.new_form_id(obj)
-            move_recs.append(movement_type(template, cruise, f"{prefix}_{sky_edid}", mfid))
+            move_recs.append(movement_type(mt_template, cruise, f"{prefix}_{sky_edid}", mfid))
             move_fids.update({sig: mfid for sig in sigs})
         olds = [race[3], skin[3], addon[3], npc[3]]
         news = [sfplugin.new_form_id(i) for i in objects]
