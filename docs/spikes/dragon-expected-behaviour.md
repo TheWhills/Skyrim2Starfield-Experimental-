@@ -1540,3 +1540,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     (000E66A5 -> 01000E0C / 01000E0D). Nothing else changed. Not installed.
   - Unresolved until a run: whether Starfield moves a flying actor with FLMV (FlyerARace has the same type in both,
     so it never told). If it uses WKMV, the dragon will fly at 5.5 m/s.
+- **Run 51 (2026-12-19 11:35, auto45's S2SCreatures.esm installed (the previous one, = auto43 / auto44, in
+  stale\2026-12-19_creatures_esm_before_auto45), Riverwood -Coc; clean, no crash; owner: "Yes").** No speed change:
+  - Verified: the probe's speed stays 9 - 10 m/s (155 of 186 samples; none above 15), neither the new flying type's
+    run (28.6) nor the walking type's (5.5). 4 Ground Attack starts, landing paths as in run 50 (end 29.3 m up,
+    goal speed 8.78), each dropped 6 - 9.4 s after its start; no landing, fly state 2 throughout.
+  - So the race's WKMV / FLMV do not set this actor's flying speed. Supported hypothesis: the movement type is found
+    by its MNAM name (the graph names it; ours keep FlyerADefault, which finds FlyerA_Default_MT first), or the
+    speed comes from elsewhere (the Floating character state S2SFlight puts flyers in, a cap in the follower).
+    Next: trace where the flight follower / controller takes the actor's speed (Ghidra), before changing data again.
