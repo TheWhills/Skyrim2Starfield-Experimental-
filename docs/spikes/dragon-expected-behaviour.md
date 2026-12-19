@@ -1281,3 +1281,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     search has no combat-item range ([-4, 4]: no item chosen). Both wrap call sites whatever already wraps them.
   - S2SFlightDiag v24: log only (hover searches, the hold, the "Disable Foot IK" flag on the active graph); its ring
     and foot-IK experiments are gone, and it logs around S2SFlight's wraps.
+- **Run 40 (22:03, auto42 graphs + S2SFlight v2 + diag v24, no experiments; clean, no crash; owner: "Yes").**
+  - Verified (logs): the converter's "Disable Foot IK" flag reached the dragon's active graph on every position write
+    (2,600 of 2,600; graph flags +0x350 bit 0x200000000), and no write held the height all run (0). The dragon flew
+    between z 117 and 154 (0 - 37 m above the player) from take-off on, came down to 4.5 m from the player, and
+    climbed and dived freely. S2SFlight also cleared the foot-IK byte (13 - 15 writes a second) as its backup, so this
+    run does not show the flag working alone; the code (the hold needs the flag missing) says it does.
+  - Verified: every hover search used Skyrim's ring from the converted data (S2SFlight "hover ring used"; the
+    candidates 20 - 22 m from the player).
+  - Not reached: no hover this run. 2 hover starts and 4 strafes built paths; none completed (0 of 6; runs 37 and 39:
+    1 of 10 and 2 of 10). The dragon braked from 10 m/s to 0.6 m/s about 5 m before the point and crawled (3.7 m ->
+    2.5 m in 1.6 s) until the path was dropped ~15 s after it started. So no hover, no breath (0 shots).
+  - Next: the hover arrival. Skyrim's dragon comes in at ~20 m/s and brakes over ~50 m with the hover-enter clip's
+    own root motion (51 m); ours brakes on Starfield's path approach and times out.
