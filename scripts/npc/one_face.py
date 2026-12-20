@@ -46,6 +46,16 @@ import hkx_to_af  # noqa: E402
 BLEND = re.compile(r"^(male|female)_([a-z]+)_([a-z]+\d)_(\w+)$", re.I)
 EURO_RACES = ("NordRace", "ImperialRace", "BretonRace")
 SKIP_SLIDERS = ("left - right",)   # as fo4sf.featurefit: sideways moves (Skyrim heads are symmetric)
+# the whole-face phenotype dials (female_eu_yo1, male_af_md1 ...): full scanned faces, the most lopsided controls
+# Starfield has (about 1 mm left-right per unit against 0.16 for the next slider) and used by none of its NPCs
+# (0 of 1652 women); 2026-12-20 Hulda and Olfina had two of them at 1.0 and came out visibly asymmetric in game
+# (1.8 / 1.7 mm against a vanilla maximum of 1.1)
+WHOLE_FACE_DIAL = re.compile(r"^(fe)?male_[a-z]{2}_(yo|md|ol)\d+$", re.I)
+
+
+def fit_slider(name):
+    """True for a slider the fit may use: not sideways, not a whole-face phenotype dial."""
+    return not any(k in name.lower() for k in SKIP_SLIDERS) and not WHOLE_FACE_DIAL.match(name.strip())
 
 
 # ----------------------------------------------------------------------------------------------- Starfield's faces
@@ -279,7 +289,7 @@ def main(argv=None):
     # Skyrim's heads are symmetric (2026-12-20: "Mouth: Left - Right" at -0.92 / -1.0 shifted Balgruuf's mouth;
     # featurefit.SKIP_SLIDERS)
     all_sliders = sliders
-    sliders = [x for x in sliders if not any(k in x.name.lower() for k in SKIP_SLIDERS)]
+    sliders = [x for x in sliders if fit_slider(x.name)]
     mask = facefit.face_weights(head) > 0
     print(f"Starfield head: {len(head.vertices)} vertices ({int(mask.sum())} on face bones), {len(names)} blends, "
           f"{len(sliders)} sliders")

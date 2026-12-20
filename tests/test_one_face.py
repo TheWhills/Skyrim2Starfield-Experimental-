@@ -84,6 +84,13 @@ class RecordTest(unittest.TestCase):
         out, _parts = one_face_plugin.with_parts(subs, {one_face_plugin.BROW: 9}, {1: 2, 2: 6}.get)
         self.assertEqual([struct.unpack("<I", d)[0] for _s, d in out], [1, 9])
 
+    def test_fit_skips_whole_face_and_sideways_dials(self):
+        self.assertFalse(one_face.fit_slider("female_eu_yo1"))
+        self.assertFalse(one_face.fit_slider("male_af_md1"))
+        self.assertFalse(one_face.fit_slider("Left - Right"))
+        self.assertTrue(one_face.fit_slider("narrow - wide"))
+        self.assertTrue(one_face.fit_slider("Narrow"))
+
     def test_derma_and_voice_age(self):
         subs = [(b"TNAM", b"Accents\0"), (b"QNAM", b"Freckles\0"), (b"TNAM", b"Dermaesthetic\0"),
                 (b"QNAM", b"European_Female_md1_Sk3\0")]

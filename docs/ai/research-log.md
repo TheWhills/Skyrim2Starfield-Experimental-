@@ -902,3 +902,9 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
 - Correction (2026-12-20): one_face_plugin.py swapped head part type 2 as the brow; type 2 is the eyes, 6 the
   eyebrows (npc_records.EYEBROWS). The two Balgruuf fits seen in game had a brow mesh in place of their eyes part
   and the template's brows. Fixed, with a test.
+- In game, batch (owner's screenshots, 2026-12-20): the six read as different people ("it is solving the every NPC
+  looks like same"), but the women's two face sides looked uneven. Cause: the fit used Starfield's whole-face
+  phenotype dials (female_eu_yo1 ...), whole scanned faces and its most lopsided controls (about 1 mm left-right per
+  unit; the next slider 0.16), used by no vanilla NPC (0 of 1652 women). Hulda and Olfina had two at 1.0: 1.78 /
+  1.66 mm mean left-right difference against 0.64 median / 1.13 max for 80 vanilla women: **verified** (offline).
+  The fit now leaves them out (one_face.fit_slider); refitted, all eight are 0.56 - 0.70 mm.
