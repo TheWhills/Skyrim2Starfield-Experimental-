@@ -15,7 +15,7 @@ is a <value> too and is renamed with the file; it names nothing outside it (supp
 """
 import re
 import uuid
-from typing import Dict, Tuple
+from typing import Optional, Dict, Tuple
 
 GRAPH_DIR = "meshes/animtextdata/tables/graphs/"           # archive keys (lower case)
 RECORD_DIR = "AnimTextData\\Tables\\Graphs\\"                 # as RACE NAM6 / SGNM write it
@@ -411,6 +411,30 @@ def _own_parts(block: str):
 
 
 _LINK = re.compile(r"<node>(\d+)</node>( <output>)")
+
+
+EQUIP_GRAPH = "Creature_EquipUnequip"
+
+
+def equip_merge_body(data: bytes, merge: int) -> Optional[int]:
+    """When top-level node `merge` is a Merge node one of whose inputs is a graph ref to Creature_EquipUnequip (the
+    vanilla creature roots' "EquipMerge": Creature_Flying's node 3 merges the body, node 14, with that ref, node 2;
+    verified, Starfield - Animations.ba2), the 0-based index of its other input - the body. Else None.
+    Creature_EquipUnequip answers the draw / sheathe actions: on "Equip" it enters a state sending WeaponDraw and
+    ReadyStart, on "Unequip" one sending WeaponSheathe and RelaxedStart. A creature graph without it never finishes a
+    weapon draw, and Starfield's combat movement waits for the draw before any flight step (runs 72 / 73)."""
+    text = data.decode("utf-8")
+    spans = top_nodes(text)
+    block = text[spans[merge][0]:spans[merge][1]]
+    if "<node_type>NT_MERGE_NODE</node_type>" not in block:
+        return None
+    ins = links_from(block)
+    def is_equip(i):
+        b = text[spans[i][0]:spans[i][1]]
+        return "<node_type>NT_GRAPH_REF</node_type>" in b and f"<value>{EQUIP_GRAPH}</value>" in b
+    equip = [i for i in ins if is_equip(i)]
+    body = [i for i in ins if not is_equip(i)]
+    return body[0] if len(equip) == 1 and len(body) == 1 else None
 
 
 def links_from(block: str):

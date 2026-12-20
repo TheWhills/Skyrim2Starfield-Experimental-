@@ -1187,6 +1187,12 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: di
         data = graph_fork.self_named(vanilla, child)
         node, name = spec["skyrim_graph"].get("replace", [0, "Alive"])
         src = graph_fork.input_source(data, node, name)
+        # keep Starfield's draw / sheathe handling: replace only the body input of the vanilla EquipMerge, not the
+        # merge (the dragon until 2026-12-20: no draw in flight, so its combat movement never reached the flight tree)
+        body = graph_fork.equip_merge_body(data, src)
+        kept_equip = body is not None
+        if kept_equip:
+            src = body
         nl = "\r\n" if b"\r\n" in data else "\n"
         out_nodes = graph_fork.sinks(data)          # a shipped blend tree has one node no other links to: its output
         if len(out_nodes) != 1:
@@ -1215,6 +1221,7 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: di
             rep["flight_idles"]["root_graph"] = f"AnimTextData\\Tables\\Graphs\\{chain[0]}.agx"
         rep["graphs"] = {"mode": "rig", "graph": graph, "rig_input": rig_name, "graph_ref_node": ref_index,
                          "copy": child, "skyrim_graph": sg["main"], "replaced_node": src + 1,
+                         "kept_equip_unequip": kept_equip,
                          "dropped_nodes": [i + 1 for i in dropped],
                          "graph_files": len(sg["graphs"])}
         return

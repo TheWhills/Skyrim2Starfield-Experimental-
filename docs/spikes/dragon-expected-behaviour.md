@@ -2003,3 +2003,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   -AllowProbeOverride with it. The converter's attack rule is now `--skyrim-attacks`, off by default (test
   SkyrimAttacksDefaultTests). creatures_auto55 = the converter as it stands (Flies on, vanilla flame and unarmed, own
   speeds and 5.71 m flight radius): not installed, never run - speeds and radius with the old weapons are untested.
+- **Why the dragon can't draw in flight (Claude, 2026-12-20, offline; verified from the game's files).** Starfield's
+  creature roots merge the body with a graph ref to Creature_EquipUnequip ("EquipMerge": Creature_Flying node 3 =
+  Merge(node 14 body, node 2 ref); Starfield - Animations.ba2). That small graph answers the draw / sheathe: on the
+  event "Equip" it enters a state that sends WeaponDraw, ReadyStart, EnableBumper; on "Unequip" one sending
+  WeaponSheathe, RelaxedStart, DisableBumper (no clips). Our converter put Skyrim's graph in place of EquipMerge
+  itself (rig_graph: the Alive input's source), so S2S_Dragon_Flying lost it: nothing answers "Equip" in any state.
+  Only Skyrim's own ST_Ground_Combat sends WeaponDraw (on enter; ST_Ground_Idle sends WeaponSheathe), which is why the
+  dragon drew on the ground (run 67) and never in the air. Supported (agent Y tracing): "Equip" is what the draw
+  action sends and WeaponDraw is what finishes it.
+  - Converter rule (graph_fork.equip_merge_body, used by rig_graph): when the replaced node is a Merge of the body and
+    the Creature_EquipUnequip ref, only the body input is replaced; the merge and the ref stay (report
+    graphs.kept_equip_unequip). Test test_equip_merge_body. creatures_auto56 = auto55 + this: only
+    S2S_Dragon_Flying.agx differs (Alive -> Merge(S2S_Dragon_BHR_Default ref, Creature_EquipUnequip ref)).
+    creatures_auto57 = auto56 built with --skyrim-attacks (its esm = auto54's). Neither installed.

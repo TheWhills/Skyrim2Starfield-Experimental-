@@ -223,6 +223,33 @@ class RigBranchTests(unittest.TestCase):
         self.assertEqual(G.links_from(blocks[3]), [0])
         self.assertIn("<node>7</node>", blocks[2])                      # the embedded graph's own links untouched
 
+    def test_equip_merge_body(self):
+        def node(kind, name, links=(), ref=""):
+            ins = "".join(f"\t<input> <name>Input{k + 1}</name> <id>{k}</id> <idx>{k}</idx>\n\n\t\t<link>\n"
+                          f"\t\t\t<node>{j}</node> <output>0</output> <hidden>False</hidden>\n\t\t</link>\n </input>\n"
+                          for k, j in enumerate(links))
+            val = f"\t<prop> <type>2</type> <value>{ref}</value> </prop>\n" if ref else ""
+            return f"<node>\n\t<node_type>{kind}</node_type>\n\t<name>{name}</name>\n{ins}{val}</node>\n"
+        def graph(*nodes):
+            return ("<root>\n<Link_Style>0</Link_Style>\n" + "".join(nodes) + "</root>\n").encode()
+        # 1: alive switch -> 2 (EquipMerge); 2: merge of 3 (body) and 4 (equip ref)
+        g = graph(node("NT_SWITCH_NODE", "Switch", [2]), node("NT_MERGE_NODE", "Merge", [3, 4]),
+                  node("NT_SWITCH_NODE", "Switch"), node("NT_GRAPH_REF", "SM", ref=G.EQUIP_GRAPH))
+        self.assertEqual(G.input_source(g, 0, "Input1"), 1)
+        self.assertEqual(G.equip_merge_body(g, 1), 2)
+        swapped = graph(node("NT_SWITCH_NODE", "Switch", [2]), node("NT_MERGE_NODE", "Merge", [4, 3]),
+                        node("NT_SWITCH_NODE", "Switch"), node("NT_GRAPH_REF", "SM", ref=G.EQUIP_GRAPH))
+        self.assertEqual(G.equip_merge_body(swapped, 1), 2)
+        self.assertIsNone(G.equip_merge_body(g, 0))                     # not a merge
+        other = graph(node("NT_SWITCH_NODE", "Switch", [2]), node("NT_MERGE_NODE", "Merge", [3, 4]),
+                      node("NT_SWITCH_NODE", "Switch"), node("NT_GRAPH_REF", "SM", ref="Creature_Flinches"))
+        self.assertIsNone(G.equip_merge_body(other, 1))                 # no equip ref: replace the merge as before
+        # replacing the body keeps the merge and the equip ref reachable
+        out = G.replace_node(g, 2, G.graph_ref_node("S2S_X", "guid", "\n"))
+        kept, dropped = G.keep_reachable(out, 0)
+        self.assertEqual(dropped, [])
+        self.assertIn(G.EQUIP_GRAPH, kept.decode())
+
     def test_input_source_and_replace_node(self):
         # the rig switch's default input links node 1 (1-based), the FlyerA one node 2
         self.assertEqual(G.input_source(FLYING, 3, ""), 0)
