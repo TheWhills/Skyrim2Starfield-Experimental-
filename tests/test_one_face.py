@@ -162,6 +162,12 @@ class RecordTest(unittest.TestCase):
         dark = {b"HCOL": b"Black\0", b"BCOL": b"Black\0"}
         self.assertEqual(one_face_plugin.darker_brow(dark), dark)
 
+    def test_race_cap_keeps_own_difference(self):
+        got = one_face.race_capped({"eye": 23.0, "nose": 10.5}, {"eye": 17.0, "nose": 10.0}, {"eye": 21.0, "nose": 10.2},
+                                   {"eye": 2.0, "nose": 1.0}, 1.0)
+        self.assertAlmostEqual(got["eye"], 21.0)     # race part 4 cut to 2, own part 2 kept
+        self.assertAlmostEqual(got["nose"], 10.5)    # within the cap: unchanged
+
     def test_derma_and_voice_age(self):
         subs = [(b"TNAM", b"Accents\0"), (b"QNAM", b"Freckles\0"), (b"TNAM", b"Dermaesthetic\0"),
                 (b"QNAM", b"European_Female_md1_Sk3\0")]

@@ -229,6 +229,17 @@ def feature_fit(head, sliders, names, D, groups, target, wv, measure, f_target, 
     return {k: v for k, v in dials.items() if abs(v) > 1e-3}, blends
 
 
+def race_capped(f_target, f_avg, f_race, f_sd, cap):
+    """f_target with the race's part of each feature (f_race - f_avg) cut to at most cap Starfield spreads; the NPC's
+    own difference is kept whole."""
+    out = dict(f_target)
+    for f, v in f_target.items():
+        dev, lim = f_race[f] - f_avg[f], cap * f_sd[f]
+        if abs(dev) > lim:
+            out[f] = v - (dev - np.sign(dev) * lim)
+    return out
+
+
 def features_report(head, heads):
     """{feature: {name: value, ...}} of each head (facefeatures.StarfieldMeasure, mm / degrees), {} if it fails."""
     try:
@@ -258,6 +269,11 @@ def main(argv=None):
                          "vertex counts 1 + emphasis x (how far the target moves it from Starfield's average, over the "
                          "largest) x (2 on the eyes, brow and nose: where the Eyes / Forehead / Nose blends move it); "
                          "0 = every face vertex alike (default)")
+    ap.add_argument("--race-cap", type=float, default=None,
+                    help="with --feature-weight: the race shape moves each measured feature at most this many Starfield "
+                         "spreads from Starfield's average (2026-12-20: Nord men's race shape asked for deeper eyes and a "
+                         "lower brow than the sliders reach, so 27 of 30 men sat at the same slider limit and looked "
+                         "alike; capping leaves room for each man's own difference)")
     ap.add_argument("--feature-weight", type=float, default=0.0,
                     help="fit the named features too (fo4sf.facefeatures: eye depth, brow height, nose width ...): one "
                          "Starfield spread of a feature off counts as much as this many mm RMS of surface (feature_fit; "
@@ -383,7 +399,9 @@ def fit_npc(a, st, npc, sky_npcs, cache):
             pop_cache["meas"] = meas
             pop_cache["f_sd"] = {f: float(np.std([p[f] for p in pop_f])) for f in pop_f[0]}
         meas, f_sd = pop_cache["meas"], pop_cache["f_sd"]
-        values, fb = feature_fit(head, sliders, names, D, groups, target, wv, meas, meas(target), f_sd,
+        f_target = race_capped(meas(target), meas(sf_mean), meas(full(a.race_shape * sky_modes[0], sf_mean)),
+                               f_sd, a.race_cap) if a.race_cap is not None else meas(target)
+        values, fb = feature_fit(head, sliders, names, D, groups, target, wv, meas, f_target, f_sd,
                                  a.feature_weight ** 2)
         rep = {"blends": {k: round(v, 4) for k, v in fb.items()}, "method": "feature_fit",
                "feature_spread_starfield": {k: round(v, 2) for k, v in f_sd.items()}}
@@ -429,6 +447,7 @@ def fit_npc(a, st, npc, sky_npcs, cache):
         "sliders": {f"{s.region}: {s.name} ({s.id})": round(values[s.id], 3) for s in sliders if s.id in values},
     }
     tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
+        + (f"_cap{a.race_cap:g}" if a.race_cap is not None else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
     with open(os.path.join(a.out, f"{npc}_one_face{tag}.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)
@@ -447,6 +466,7 @@ def fit_npc(a, st, npc, sky_npcs, cache):
     sf_img = facepreview.mesh_sheet([(tom(v), head.triangles) for v in (plain, sf_mean, fitted)], size=320)
     img = np.hstack([sky_img, np.full((sky_img.shape[0], 8, 3), 255, np.uint8), sf_img])
     tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
+        + (f"_cap{a.race_cap:g}" if a.race_cap is not None else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
     png = os.path.join(a.out, f"{npc}_sheet{tag}.png")
     hair_probe.write_png(png, img)
