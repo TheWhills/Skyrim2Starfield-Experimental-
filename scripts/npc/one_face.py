@@ -188,7 +188,7 @@ def recolour(d, sky_modes, sf_modes, z_clip=3.0):
 
 
 def feature_fit(head, sliders, names, D, groups, target, wv, measure, f_target, f_sd, lam, passes=3,
-                region_max=facefit.BLEND_REGION_MAX, ridge=1e-4):
+                region_max=facefit.BLEND_REGION_MAX, ridge=1e-4, per_region=None):
     """Blends (0..1, each region's together at most region_max) and slider directions (0..1) that move the head
     towards the target surface AND the target's named features (2026-12-20: a surface fit alone kept Balgruuf's brow
     and made his eyes shallower; the features that make a face its own are small next to the cheeks and skull).
@@ -206,6 +206,32 @@ def feature_fit(head, sliders, names, D, groups, target, wv, measure, f_target, 
     base = head.vertices.reshape(-1)
     x = np.zeros(C.shape[1])
     upper = np.ones(C.shape[1])
+    # per_region: then keep each region's per_region largest blends and fit again with only those (vanilla:
+    # 3122 Starfield NPCs, the top two blends of a region carry a median 94% of the eyes, 100% of the nose, 87% of the
+    # mouth, and half the jaws are one blend; mixing three or four evenly averages the scanned shapes away)
+    rounds = [passes] + ([passes] if per_region else [])
+    for rnd, n_pass in enumerate(rounds):
+        if rnd:
+            keep_top_blends(x, upper, groups, per_region)
+        x = _feature_passes(x, upper, n_pass, C, base, measure, feats, ft, sd, lam, w3, target, ridge, groups,
+                            region_max)
+    blends = {n: float(x[i]) for i, n in enumerate(names) if x[i] > 1e-3}
+    dials = {}
+    for (k, sgn), xi in zip(keys, x[nb:]):
+        dials[k] = dials.get(k, 0.0) + sgn * float(xi)
+    return {k: v for k, v in dials.items() if abs(v) > 1e-3}, blends
+
+
+def keep_top_blends(x, upper, groups, n):
+    """In place: each region's blends (x[i], groups[i]) beyond its n largest set to 0 and closed (upper 0)."""
+    for g in set(groups):
+        idx = sorted((i for i, gg in enumerate(groups) if gg == g), key=lambda i: -x[i])
+        for i in idx[n:]:
+            upper[i] = 0.0
+            x[i] = 0.0
+
+
+def _feature_passes(x, upper, passes, C, base, measure, feats, ft, sd, lam, w3, target, ridge, groups, region_max):
     for _ in range(passes):
         v = (base + C @ x).reshape(-1, 3)
         f0 = np.array([measure(v)[f] for f in feats])
@@ -223,11 +249,7 @@ def feature_fit(head, sliders, names, D, groups, target, wv, measure, f_target, 
             tot = float(x[idx].sum())
             if tot > region_max:
                 x[idx] *= region_max / tot
-    blends = {n: float(x[i]) for i, n in enumerate(names) if x[i] > 1e-3}
-    dials = {}
-    for (k, sgn), xi in zip(keys, x[nb:]):
-        dials[k] = dials.get(k, 0.0) + sgn * float(xi)
-    return {k: v for k, v in dials.items() if abs(v) > 1e-3}, blends
+    return x
 
 
 def feature_reach(head, sliders, names, D, groups, measure, region_max=facefit.BLEND_REGION_MAX, step=0.25):
@@ -332,6 +354,9 @@ def main(argv=None):
     ap.add_argument("--eye-weight", type=float, default=1.0,
                     help="with --feature-weight: the eye and brow features weigh this many times more (2026-12-20: the "
                          "fits carried about two-thirds of each NPC's eye difference, men's eyes looked alike)")
+    ap.add_argument("--blends-per-region", type=int, default=None,
+                    help="with --feature-weight: keep each region's N largest blends and fit again with only those "
+                         "(vanilla's top two carry 87 - 100%% of a region; ours spread over 3 - 4, averaging the eyes)")
     ap.add_argument("--feature-weight", type=float, default=0.0,
                     help="fit the named features too (fo4sf.facefeatures: eye depth, brow height, nose width ...): one "
                          "Starfield spread of a feature off counts as much as this many mm RMS of surface (feature_fit; "
@@ -473,7 +498,8 @@ def fit_npc(a, st, npc, sky_npcs, cache):
             f_target = {f: cache[key][f][0] + cache[key][f][1] * v for f, v in f_target.items()}
         lam = {f: a.feature_weight ** 2 * (a.eye_weight ** 2 if f.startswith(("eye_", "brow_")) else 1.0)
                for f in f_target}
-        values, fb = feature_fit(head, sliders, names, D, groups, target, wv, meas, f_target, f_sd, lam)
+        values, fb = feature_fit(head, sliders, names, D, groups, target, wv, meas, f_target, f_sd, lam,
+                                 per_region=a.blends_per_region)
         rep = {"blends": {k: round(v, 4) for k, v in fb.items()}, "method": "feature_fit",
                "feature_target_used": {k: round(float(v), 3) for k, v in f_target.items()},
                "feature_spread_starfield": {k: round(v, 2) for k, v in f_sd.items()}}
@@ -522,6 +548,7 @@ def fit_npc(a, st, npc, sky_npcs, cache):
         + (f"_cap{a.race_cap:g}" if a.race_cap is not None else "") \
         + (f"_rng{a.fit_range:g}" if a.fit_range else "") \
         + (f"_eye{a.eye_weight:g}" if a.eye_weight != 1 else "") \
+        + (f"_top{a.blends_per_region}" if a.blends_per_region else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
     with open(os.path.join(a.out, f"{npc}_one_face{tag}.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)
@@ -543,6 +570,7 @@ def fit_npc(a, st, npc, sky_npcs, cache):
         + (f"_cap{a.race_cap:g}" if a.race_cap is not None else "") \
         + (f"_rng{a.fit_range:g}" if a.fit_range else "") \
         + (f"_eye{a.eye_weight:g}" if a.eye_weight != 1 else "") \
+        + (f"_top{a.blends_per_region}" if a.blends_per_region else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
     png = os.path.join(a.out, f"{npc}_sheet{tag}.png")
     hair_probe.write_png(png, img)

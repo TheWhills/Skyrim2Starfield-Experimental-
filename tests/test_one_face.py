@@ -178,6 +178,14 @@ class RecordTest(unittest.TestCase):
         self.assertLessEqual(hi, 20.0 + 1e-9)
         self.assertEqual(one_face.range_map(np.linspace(15, 17, 11), 14.0, 20.0), (0.0, 1.0))   # inside: untouched
 
+    def test_keep_top_blends_per_region(self):
+        x = np.array([0.3, 0.3, 0.25, 0.15, 0.9, 0.1, 0.5])      # 4 eye blends, 2 nose blends, then a slider column
+        upper = np.ones(7)
+        one_face.keep_top_blends(x, upper, ["Eyes", "Eyes", "Eyes", "Eyes", "Nose", "Nose"], 2)
+        self.assertEqual(list(upper[:6]), [1, 1, 0, 0, 1, 1])
+        self.assertEqual(list(x[:4]), [0.3, 0.3, 0.0, 0.0])
+        self.assertEqual(x[6], 0.5)                              # sliders untouched
+
     def test_derma_and_voice_age(self):
         subs = [(b"TNAM", b"Accents\0"), (b"QNAM", b"Freckles\0"), (b"TNAM", b"Dermaesthetic\0"),
                 (b"QNAM", b"European_Female_md1_Sk3\0")]
