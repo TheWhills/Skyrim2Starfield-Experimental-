@@ -1816,3 +1816,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     +0x150 - +0x17c at each Ground Attack start, so one run gives the radius.
   - Landing settings defaults (Starfield.exe initialisers): fCombatLandingAvoidActorRadius 1.0, fCombatLanding
     SearchDistance 96, ZoneDistance 96, fDragonLandingZoneClearRadius 256, fFlightLandingSearchStartDist 100.
+- **Run 67 (2026-12-20 01:19, auto52 take-off graph + S2SFlightEvents v3 installed (auto51's file and v2 in
+  stale\2026-12-20_before_auto52), S2SFlight v7, Riverwood, 4 min, unattended; clean; owner: "Yes").** Verified in the
+  logs:
+  - **Take-off now animation-driven:** fly state 1 at 01:22:26, the dragon rose 30 m in 4 s (up 1.0 -> 30.4, 12 - 18
+    m/s) before cruising (run 66: 5 s still, then path speed). Matches Skyrim's vertical take-off.
+  - **Landing radius:** combat inventory +0x16c = **5.34**, +0x160 = +0x164 = +0x168 = 0 (+0x158 34.05, +0x15c 1.0,
+    +0x170 - +0x17c 1.59 8.00 8.00 10.80). Touch-down 4.8 m from the player (run 66: 1.2 m; Skyrim 7 - 9 m). The
+    walk ranges are 0, so the ground phase's walk (target farther than +0x160) would aim at the target itself.
+  - One full ground visit: landing start 01:22:07 (43 m out, 29 m up; Skyrim 38 - 47 m, 22 - 28 m), touch-down
+    01:22:11, weapon draw, one fire-breath shout (01:22:16), 15.5 s on the ground (Skyrim 10 - 18 s), take-off.
+    No bite, no walk.
+  - After take-off the dragon flew 300 - 370 m away and stayed there; the probe saw it out of combat (combat 0) in 282
+    of 386 samples after 01:22:40. Only one Ground Attack in 4 minutes. Unresolved: why it leaves combat.
