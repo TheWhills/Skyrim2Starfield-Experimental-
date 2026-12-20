@@ -887,3 +887,8 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   mouth level 31.7 (28.9); brow height still 11.7 (no looks-menu control reaches it): **verified** (offline).
 - S2SOneFace.esm now holds three Balgruufs: the first fit, the feature fit, and the town's own head with the
   template's skin (face layers, STON, baked face) instead of the painted tint. In game: **unresolved**.
+- In game, round 2 (owner's screenshots, 2026-12-20, sideways sliders removed): "one face, features" (blends +
+  sliders only, feature-aware fit) has Balgruuf's long, narrow face, deep-set eyes and stern brow and still reads as
+  a real Starfield person; "own head, vanilla skin" looks natural, unlike the town's painted own head (orange,
+  high-contrast): **supported** (one NPC, by eye). So the painted Skyrim tint is a large part of the "painted-on"
+  look, and Starfield's own sliders and blends can carry a likeness when the fit aims at named features.
