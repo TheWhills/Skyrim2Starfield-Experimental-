@@ -892,3 +892,13 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   a real Starfield person; "own head, vanilla skin" looks natural, unlike the town's painted own head (orange,
   high-contrast): **supported** (one NPC, by eye). So the painted Skyrim tint is a large part of the "painted-on"
   look, and Starfield's own sliders and blends can carry a likeness when the fit aims at named features.
+- Six Whiterun NPCs the same way (Carlotta, Olfina, Njada, Hulda, Ria, Brenuin; race shape, 1.5x, --feature-weight 2;
+  scripts/npc/one_face_plugin.py --npc-fit): skin template per NPC by its converted Dermaesthetic shade, race
+  (Redguard: African) and Skyrim voice type's age, each template used once where a near one exists. Offline: the
+  women's fits differ from each other by a median 9.0 Starfield spreads over the 16 features (4.6 - 16.7), and sit
+  at 7.6 - 12.8 Mahalanobis in Starfield's population (median vanilla face 6.1) while the Skyrim NPCs are typical
+  in theirs (4.4 - 6.0 vs 4.8): the 1.5x makes them more unusual than vanilla faces, Olfina and Hulda most:
+  **verified** (offline); how that reads in game: **unresolved**.
+- Correction (2026-12-20): one_face_plugin.py swapped head part type 2 as the brow; type 2 is the eyes, 6 the
+  eyebrows (npc_records.EYEBROWS). The two Balgruuf fits seen in game had a brow mesh in place of their eyes part
+  and the template's brows. Fixed, with a test.

@@ -70,6 +70,29 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(pn, [10, 99, 77])               # one hair kept (swapped), a beard added
         self.assertEqual([s for s, _d in out][-1], b"STON")
 
+    def test_part_type_removed_with_none(self):
+        import struct
+        subs = [(b"PNAM", struct.pack("<I", 10)), (b"PNAM", struct.pack("<I", 20))]
+        out, _parts = one_face_plugin.with_parts(subs, {4: None}, {10: 1, 20: 4}.get)
+        self.assertEqual([struct.unpack("<I", d)[0] for _s, d in out], [10])
+
+    def test_brow_type_is_eyebrows_not_eyes(self):
+        # Starfield head part types: 2 eyes, 6 eyebrows; the brow swap must leave the eyes part alone
+        import struct
+        self.assertEqual(one_face_plugin.BROW, 6)
+        subs = [(b"PNAM", struct.pack("<I", 1)), (b"PNAM", struct.pack("<I", 2))]
+        out, _parts = one_face_plugin.with_parts(subs, {one_face_plugin.BROW: 9}, {1: 2, 2: 6}.get)
+        self.assertEqual([struct.unpack("<I", d)[0] for _s, d in out], [1, 9])
+
+    def test_derma_and_voice_age(self):
+        subs = [(b"TNAM", b"Accents\0"), (b"QNAM", b"Freckles\0"), (b"TNAM", b"Dermaesthetic\0"),
+                (b"QNAM", b"European_Female_md1_Sk3\0")]
+        self.assertEqual(one_face_plugin.derma(subs), ("european", True, "md", 3))
+        self.assertIsNone(one_face_plugin.derma([(b"TNAM", b"Accents\0")]))
+        self.assertEqual(one_face_plugin.voice_age("MaleOldGrumpy"), "ol")
+        self.assertEqual(one_face_plugin.voice_age("FemaleYoungEager"), "yo")
+        self.assertEqual(one_face_plugin.voice_age("FemaleEvenToned"), "md")
+
     def test_colours_without_ston_go_before_pron(self):
         out = one_face_plugin.with_colours([(b"EDID", b"x\0"), (b"PRON", b"\0")], {b"HCOL": b"Grey\0"})
         self.assertEqual([s for s, _d in out], [b"EDID", b"HCOL", b"PRON"])

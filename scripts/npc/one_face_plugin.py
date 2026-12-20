@@ -24,6 +24,7 @@ Masters: the source plugin's (or the hairs plugin's) and that plugin. Nothing el
 import argparse
 import json
 import os
+import re
 import struct
 import sys
 
@@ -35,9 +36,12 @@ sys.path.insert(0, HERE)
 
 from fo4sf import ba2, fo4land, sfplugin  # noqa: E402
 import face_fit  # noqa: E402
+import npc_records  # noqa: E402
 
 PLUGIN = "S2SOneFace.esm"
-HAIR, BEARD, BROW = 3, 4, 2           # head part types (xEdit: 3 hair, 4 facial hair, 2 eyebrows)
+# head part types, as npc_records (2026-12-20: 2 here, which is the eyes, put each NPC's brow in place of its eyes
+# part; the matched brow never landed)
+HAIR, BEARD, BROW = npc_records.HAIR, npc_records.FACIAL_HAIR, npc_records.EYEBROWS
 DROP = face_fit.STRIP + (b"PKID",)    # scripts, quest hooks, space outfit; packages (stands where placed)
 LAYER_SIGS = (b"MNAM", b"TNAM", b"QNAM", b"VNAM", b"NNAM", b"INTV")   # one face layer (after EDCT, the count)
 COLOUR_SIGS = (b"HCOL", b"FHCL", b"BCOL", b"ECOL", b"JCOL", b"TETC")   # vanilla order, after STON (verified on the
@@ -93,26 +97,78 @@ def with_skin_of(subs, tpl_subs):
 
 def with_parts(subs, swap, hdpt_type):
     """subs with the head parts of the types in swap {type: FormID} replaced (added after the last PNAM when the NPC
-    has none of that type); -> (subs, [(type, FormID hex)])."""
+    has none of that type; None: that type removed); -> (subs, [(type, FormID hex)])."""
     out, done, parts = [], set(), []
     for s, d in subs:
         if s == b"PNAM":
             fid = struct.unpack_from("<I", d)[0]
             t = hdpt_type(fid)
             if t in swap:
-                if t in done:
+                if t in done or swap[t] is None:
+                    done.add(t)
                     continue
                 done.add(t)
                 fid = swap[t]
             parts.append((t, f"{fid:08X}"))
             d = struct.pack("<I", fid)
         out.append((s, d))
-    missing = [t for t in swap if t not in done]
+    missing = [t for t in swap if t not in done and swap[t] is not None]
     if missing:
         at = max(i for i, (s, _d) in enumerate(out) if s == b"PNAM") + 1
         out[at:at] = [(b"PNAM", struct.pack("<I", swap[t])) for t in missing]
         parts += [(t, f"{swap[t]:08X}") for t in missing]
     return out, parts
+
+
+DERMA = re.compile(r"^([a-z]+)_(male|female)_(yo|md|ol)\d_sk(\d+)$", re.I)
+SKY_HAIR, SKY_BEARD, SKY_BROW = 3, 4, 6       # Skyrim head part types (HDPT PNAM)
+RACE_ETHNICITY = {"RedguardRace": "african"}  # the rest of the human races: european
+
+
+def derma(subs):
+    """(ethnicity, female, age yo / md / ol, skin shade number) of an NPC's Dermaesthetic face layer, or None."""
+    layer = None
+    for s, d in subs:
+        if s == b"TNAM":
+            layer = fo4land.zstring(d)
+        elif s == b"QNAM" and layer == "Dermaesthetic":
+            m = DERMA.match(fo4land.zstring(d))
+            return (m.group(1).lower(), m.group(2).lower() == "female", m.group(3).lower(), int(m.group(4))) if m else None
+    return None
+
+
+def voice_age(voice_edid):
+    """yo / md / ol from a Skyrim voice type's EditorID (MaleOldGrumpy, FemaleYoungEager ...)."""
+    v = (voice_edid or "").lower()
+    return "ol" if "old" in v else "yo" if "young" in v else "md"
+
+
+TAKEN_COST = 2.0    # a template already given to another NPC of the batch: as much worse as two shades off
+
+
+def pick_skin_template(npcs, human, female, ethnicity, age, shade, baked, taken=None):
+    """The vanilla HumanRace NPC whose baked face fits: same sex, a baked face, its own face (no template), no
+    scripts / quest data; nearest by Dermaesthetic ethnicity, skin shade and age, then fewer face layers; one in
+    `taken` {FormID: times used} costs TAKEN_COST per use (2026-12-20: three of six women came out on
+    ChargenPresetFemale04's skin, the same face texture on three people)."""
+    best = None
+    for r in npcs:
+        subs = r[2]
+        sigs = {x for x, _d in subs}
+        acbs = next((d for x, d in subs if x == b"ACBS"), b"\0\0\0\0")
+        rnam = next((struct.unpack_from("<I", d)[0] for x, d in subs if x == b"RNAM"), None)
+        if rnam != human or bool(struct.unpack_from("<I", acbs)[0] & 1) != female or r[3] not in baked \
+                or b"TPLT" in sigs or sigs & {b"VMAD", b"QSTA", b"BNAM"} or b"FMSI" not in sigs:
+            continue
+        dm = derma(subs)
+        if dm is None or dm[1] != female:
+            continue
+        layers = sum(1 for x, _d in subs if x == b"TNAM")
+        cost = (0 if dm[0] == ethnicity else 6) + abs(dm[3] - shade) + (0 if dm[2] == age else 1.5) + 0.15 * layers \
+            + TAKEN_COST * (taken or {}).get(r[3], 0)
+        if best is None or (cost, sfplugin.edid(subs)) < best[0]:
+            best = ((cost, sfplugin.edid(subs)), r)
+    return best[1] if best else None
 
 
 def split(spec, what):
@@ -130,6 +186,13 @@ def main(argv=None):
     ap.add_argument("--template", default="RAD05_LandryHollifeld", help="vanilla NPC: head, body, skin")
     ap.add_argument("--fit", action="append", default=[], help="\"NAME|one_face.json\" (repeatable)")
     ap.add_argument("--own-skin", action="append", default=[], help="\"NAME|EditorID in --source-plugin\" (repeatable)")
+    ap.add_argument("--npc-fit", action="append", default=[],
+                    help="\"Skyrim EditorID|one_face.json\" (repeatable): that NPC with its skin template picked by "
+                         "pick_skin_template (its converted Dermaesthetic layer's shade, its race, its Skyrim voice "
+                         "type's age), its Skyrim hair / beard / brow (S2SSkyrimHairs.esm, --brow-map), and its "
+                         "converted record's colours, outfit, voice and body (--source-plugin S2SFace_<EditorID>)")
+    ap.add_argument("--skyrim-data", help="Skyrim's Data folder (--npc-fit)")
+    ap.add_argument("--brow-map", help="face_fit's _brow_map.json (--npc-fit)")
     ap.add_argument("--hair", help="--fit NPCs: hair head part EditorID in --hairs-plugin")
     ap.add_argument("--beard", help="--fit NPCs: facial hair head part EditorID in --hairs-plugin")
     ap.add_argument("--brow", help="--fit NPCs: vanilla eyebrow head part EditorID")
@@ -138,10 +201,12 @@ def main(argv=None):
     ap.add_argument("--edid-prefix", default="S2SOneFace_")
     ap.add_argument("--out", required=True, help="the MO2 mod folder (or any folder) to write into")
     a = ap.parse_args(argv)
-    if not a.fit and not a.own_skin:
+    if not a.fit and not a.own_skin and not a.npc_fit:
         raise SystemExit("nothing to build: give --fit and / or --own-skin")
-    if a.own_skin and not a.source_plugin:
-        raise SystemExit("--own-skin needs --source-plugin")
+    if (a.own_skin or a.npc_fit) and not a.source_plugin:
+        raise SystemExit("--own-skin / --npc-fit need --source-plugin")
+    if a.npc_fit and not (a.skyrim_data and a.brow_map):
+        raise SystemExit("--npc-fit needs --skyrim-data and --brow-map")
     sf_data = os.path.join(a.starfield, "Data")
     sf_esm = os.path.join(sf_data, "Starfield.esm")
 
@@ -219,15 +284,75 @@ def main(argv=None):
             rows.append({"name": name, "kind": "own head, template skin", "from": edid_src,
                          "local_form_id": f"{fid & 0xFFFFFF:06X}"})
 
+    names = {fn: ba2.Ba2(os.path.join(sf_data, fn)).names for fn in sorted(os.listdir(sf_data))
+             if fn.lower().startswith("starfield - textures") and fn.lower().endswith(".ba2")}
+    baked = face_fit.baked_face_index(names)
+    tpl_of = {}                                       # FormID -> template record (its baked face)
+
+    if a.npc_fit:
+        from fo4sf import skyrimload, skyrimnpc
+        sky_esm = os.path.join(a.skyrim_data, "Skyrim.esm")
+        human = next(r[3] for r in sfplugin.records(sf_esm, [b"RACE"]) if sfplugin.edid(r[2]) == "HumanRace")
+        sky_races = {fid: sfplugin.edid(x) for _t, _h, x, fid in skyrimload.records(sky_esm, [b"RACE"])}
+        sky_voices = {fid: sfplugin.edid(x) for _t, _h, x, fid in skyrimload.records(sky_esm, [b"VTYP"])}
+        sky_hdpt = {fid: (sfplugin.edid(x), struct.unpack_from("<I", dict(x).get(b"PNAM", bytes(4)))[0])
+                    for _t, _h, x, fid in skyrimload.records(sky_esm, [b"HDPT"])}
+        sky_npcs = {sfplugin.edid(x).lower(): skyrimnpc.parse_npc(x, fid)
+                    for _t, _h, x, fid in skyrimload.records(sky_esm, [b"NPC_"])}
+        with open(a.brow_map, encoding="utf-8") as fh:
+            brow_map = json.load(fh)["skyrim"]
+        src = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(a.source_plugin, [b"NPC_"])}
+        taken = {tpl[3]: 1} if a.fit else {}
+        for spec in a.npc_fit:
+            sky_edid, path = split(spec, "--npc-fit")
+            n = sky_npcs.get(sky_edid.lower())
+            conv = src.get(f"s2sface_{sky_edid}".lower())
+            if n is None or conv is None:
+                raise SystemExit(f"{sky_edid}: not in Skyrim.esm or not S2SFace_{sky_edid} in {a.source_plugin}")
+            female = bool(n["female"])
+            race = sky_races.get(n["race"], "")
+            parts = {t: e for e, t in (sky_hdpt.get(p, ("", None)) for p in n["head_parts"])}
+            dm = derma(conv[2]) or ("european", female, "md", 1)
+            age = voice_age(sky_voices.get(n["voice"]))
+            eth = RACE_ETHNICITY.get(race, "european")
+            t = pick_skin_template(npcs, human, female, eth, age, dm[3], baked, taken)
+            if t is None:
+                raise SystemExit(f"{sky_edid}: no skin template")
+            taken[t[3]] = taken.get(t[3], 0) + 1
+            sw = {HAIR: part(f"S2S_{parts[SKY_HAIR]}", hairs, "hair") if parts.get(SKY_HAIR) else None}
+            if not female:
+                sw[BEARD] = part(f"S2S_{parts[SKY_BEARD]}", hairs, "beard") if parts.get(SKY_BEARD) else None
+            if sw[HAIR] is None:
+                del sw[HAIR]                           # race-default hair: keep the template's
+            brow = brow_map.get(parts.get(SKY_BROW) or "", {}).get("form_id")
+            if brow:
+                sw[BROW] = int(brow, 16)
+            with open(path, encoding="utf-8") as fh:
+                fit = json.load(fh)
+            dials = {int(k.rsplit("(", 1)[1].rstrip(")")): v for k, v in fit["sliders"].items()}
+            subs, plist = with_parts(t[2], sw, lambda f: face_fit.hdpt_type(sf_hdpt.get(f)))
+            subs = face_fit.with_blends(face_fit.with_face(subs, dials), fit["blends"])
+            subs = with_colours(subs, {x: d for x, d in conv[2] if x in COLOUR_SIGS})
+            keep = {x: d for x, d in conv[2] if x in (b"DOFT", b"VTCK", b"MWGT")}
+            subs = sfplugin.edit(subs, keep)
+            full = next((fo4land.zstring(d) for x, d in conv[2] if x == b"FULL"), sky_edid)
+            edid = f"{a.edid_prefix}{len(recs)}"
+            hdr_of[edid] = t[1]
+            fid = finish(subs, f"{full} (one face)", edid)
+            tpl_of[fid] = t
+            rows.append({"name": f"{full} (one face)", "kind": "npc fit", "skyrim": sky_edid, "race": race,
+                         "from": os.path.basename(path), "local_form_id": f"{fid & 0xFFFFFF:06X}",
+                         "template": sfplugin.edid(t[2]), "template_derma": derma(t[2]),
+                         "wanted": {"ethnicity": eth, "age": age, "shade": dm[3]},
+                         "blends": len(fit["blends"]), "sliders": len(dials), "head_parts": plist})
+
     os.makedirs(a.out, exist_ok=True)
     info = sfplugin.header_info(sf_esm)
     with open(os.path.join(a.out, PLUGIN), "wb") as fh:
         fh.write(sfplugin.build(recs, info, author="Skyrim2Starfield one face", masters=masters))
-    names = {fn: ba2.Ba2(os.path.join(sf_data, fn)).names for fn in sorted(os.listdir(sf_data))
-             if fn.lower().startswith("starfield - textures") and fn.lower().endswith(".ba2")}
-    baked = face_fit.baked_face_index(names)
     for (_t, _h, _s, fid), row in zip(recs, rows):
-        row["baked_face_textures"] = len(face_fit.write_baked_face(baked, tpl[3], fid, sf_data, a.out, plugin=PLUGIN))
+        src_fid = tpl_of.get(fid, tpl)[3]
+        row["baked_face_textures"] = len(face_fit.write_baked_face(baked, src_fid, fid, sf_data, a.out, plugin=PLUGIN))
     rep = {"plugin": os.path.join(a.out, PLUGIN), "masters": masters, "template": a.template,
            "template_form_id": f"{tpl[3]:08X}", "npcs": rows,
            "console": "help <name> 4 finds them by name (the game keeps no NPC EditorIDs); the in-game FormID is the "

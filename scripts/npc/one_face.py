@@ -115,19 +115,25 @@ def skyrim_faces(st, race_edid, female, cache_path=None, must=None, cap=150):
     """{edid: (V, 3) displacement on Starfield's head} of Skyrim NPCs of race_edid and sex with a FaceGen head
     (relative to Skyrim's base head): `must` and at most cap others (evenly over the list), cached as .npz."""
     import time
+    cached = {}
     if cache_path and os.path.isfile(cache_path):
         z = np.load(cache_path, allow_pickle=False)
-        return dict(zip(list(z["names"]), z["disp"]))
+        cached = dict(zip(list(z["names"]), z["disp"]))
+        if must is None or must in cached:
+            return cached
     sliders, head, base, al, model_space, corr, _bs = st.sex_setup(female)
     todo = []
     for _t, _h, subs, fid in skyrimload.records(st.esm, [b"NPC_"]):
         n = skyrimnpc.parse_npc(subs, fid)
         if bool(n["female"]) == female and st.races.get(n["race"], "") == race_edid:
             todo.append(n)
-    others = [n for n in todo if n["edid"] != must]
-    step = max(1, len(others) // cap)
-    todo = [n for n in todo if n["edid"] == must] + others[::step][:cap]
-    print(f"Skyrim {race_edid}: {len(others) + 1} NPCs, reading {len(todo)}", flush=True)
+    if cached:                                     # a cached sample without this NPC: read only it, add it
+        todo = [n for n in todo if n["edid"] == must]
+    else:
+        others = [n for n in todo if n["edid"] != must]
+        step = max(1, len(others) // cap)
+        todo = [n for n in todo if n["edid"] == must] + others[::step][:cap]
+    print(f"Skyrim {race_edid}: reading {len(todo)} FaceGen heads", flush=True)
     names, disps = [], []
     t0 = time.time()
     for i, n in enumerate(todo):
@@ -144,9 +150,10 @@ def skyrim_faces(st, race_edid, female, cache_path=None, must=None, cap=150):
         d = facefit.symmetrize(d, head.vertices)
         names.append(n["edid"])
         disps.append(d.astype(np.float32))
+    out = dict(cached, **dict(zip(names, disps)))
     if cache_path:
-        np.savez_compressed(cache_path, names=np.array(names), disp=np.array(disps))
-    return dict(zip(names, disps))
+        np.savez_compressed(cache_path, names=np.array(list(out)), disp=np.array(list(out.values())))
+    return out
 
 
 # ----------------------------------------------------------------------------------------------------- the mapping
@@ -381,9 +388,9 @@ def main(argv=None):
     }
     tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
-    with open(os.path.join(a.out, f"one_face{tag}.json"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(a.out, f"{a.npc}_one_face{tag}.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)
-    np.savez_compressed(os.path.join(a.out, f"one_face_heads{tag}.npz"), base=head.vertices, mean=sf_mean, plain=plain,
+    np.savez_compressed(os.path.join(a.out, f"{a.npc}_one_face_heads{tag}.npz"), base=head.vertices, mean=sf_mean, plain=plain,
                         target=target, fitted=fitted, tris=head.triangles)
 
     # 5. the sheet: Skyrim's FaceGen head (its own model space) | the plain transfer | Starfield's average | the fit
