@@ -1952,3 +1952,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     auto54\S2SProbe.esm` (749 bytes), check passes. Neither installed.
   - Earlier conclusions that may change once unmasked: cruise speed, the hover spot search (flight radius), and every
     range result since 12-15.
+- **Run 72 (2026-12-20 10:18, auto54 + the probe rebuilt from it = nothing masked any more; Riverwood, 240 s; clean,
+  no crash; owner: "Yes"). Verified (logs):**
+  - Cruise 22.85 m/s throughout (was 10 m/s in every run since 12-15): the race speeds now reach the game.
+  - In combat most of the run (combat 1: 209 probe readings, 2: 248, 0: 116), but **no flight-tree step at all**:
+    no Orbit, Hover, Dive Bomb, Ground Attack (run 71: Orbit 23 s after the spawn). No breath (0, "no breath in
+    cruise"), no weapon draw. Long stretches at one spot in combat 2 (157 m out for ~40 s, 222 m out for ~30 s) while
+    the probe's speed stays 22.8: the old far-out stall. 120 - 250 m from the player.
+  - Four things changed at once against run 71: the race speeds, the flight radius (20 -> 5.71 m), the breath copy
+    (31.74 m), Skyrim's bite reach. Unresolved which stops the flight tree.
+  - **Variant A** to split them: `C:\Modding\work\s2s\S2S Probe variant A\S2SProbe.esm` overrides S2S_DragonRace
+    with auto54's minus MTYP / SPED and with the flight radius 20 - the 12-15 probe's race exactly, except our
+    unarmed weapon (checked). So the weapons stay new, the speeds and radius old. auto_test.ps1 -AllowProbeOverride
+    runs it (noted in summary.txt). Not installed.

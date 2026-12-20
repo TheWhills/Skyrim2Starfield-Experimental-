@@ -28,6 +28,8 @@ param(
     [int]$Tries = 2,                        # launches when the player falls through the ground right after the load
     [int]$FallWindow = 20,                  # seconds after the spawn in which such a fall restarts the run
     [double]$FallLimit = 20,                # metres of drop that count as a fall
+    [switch]$AllowProbeOverride,            # a test variant: S2SProbe.esm overrides S2SCreatures.esm records on
+                                            # purpose (noted in summary.txt); without it a stale probe stops the run
     [switch]$FallGuard                      # run 'tcl' after the load (the player fell through the ground in 2 of 6
                                             # runs). Off by default: with tcl on, the spawned dragon's controller
                                             # never ran its flight step and it never moved (all 4 tcl runs, every
@@ -48,7 +50,10 @@ if (Get-Process Starfield -ErrorAction SilentlyContinue) { throw 'Starfield is r
 $probeEsm = Join-Path $mods 'S2S Probe\S2SProbe.esm'
 if (Test-Path $probeEsm) {
     python -I (Join-Path $PSScriptRoot 'actor_probe.py') --check $probeEsm --plugin (Join-Path $mods 'S2S Creatures\S2SCreatures.esm')
-    if ($LASTEXITCODE -ne 0) { throw 'S2SProbe.esm no longer matches S2SCreatures.esm: rebuild it (scripts\game\actor_probe.py) first' }
+    if ($LASTEXITCODE -ne 0) {
+        if (-not $AllowProbeOverride) { throw 'S2SProbe.esm no longer matches S2SCreatures.esm: rebuild it (scripts\game\actor_probe.py) first' }
+        Write-Warning 'S2SProbe.esm overrides S2SCreatures.esm on purpose (-AllowProbeOverride): a test variant'
+    }
 }
 if (-not $Coc -and -not (Test-Path (Join-Path $docs "Saves\$Save.sfs"))) { Write-Warning "no save $Save.sfs yet: LoadGame will fail" }
 $startCmd = if ($Coc) { "coc $Coc" } else { "LoadGame $Save" }
@@ -69,6 +74,7 @@ New-Item -ItemType Directory -Force $out, $ccrDir | Out-Null
 
 $events = [System.Collections.Generic.List[string]]::new()
 function Note([string]$what) { $line = "$(Get-Date -Format 'HH:mm:ss') $what"; $events.Add($line); Write-Host $line }
+if ($AllowProbeOverride) { Note 'test variant: S2SProbe.esm overrides S2SCreatures.esm records on purpose (-AllowProbeOverride)' }
 
 # an open MO2 takes the moshortcut itself; one of another game's instance ignores it (2026-12-18: the Skyrim MO2 was
 # open and Starfield never started)
