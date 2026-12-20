@@ -49,6 +49,27 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(dict(out)[b"HCOL"], b"Platinum\0")
         self.assertEqual(dict(out)[b"ECOL"], b"Blue\0")              # kept from the template
 
+    def test_skin_of_template_replaces_layer_block_and_tone(self):
+        own = [(b"EDID", b"a\0"), (b"EDCT", b"\x01"), (b"MNAM", b""), (b"TNAM", b"Dermaesthetic\0"),
+               (b"INTV", b"\0\0\0@"), (b"STON", b"\x02"), (b"HCOL", b"Platinum\0")]
+        tpl = [(b"EDID", b"t\0"), (b"EDCT", b"\x02"), (b"MNAM", b""), (b"TNAM", b"Dermaesthetic\0"), (b"MNAM", b""),
+               (b"TNAM", b"Accents\0"), (b"STON", b"\x00")]
+        out = one_face_plugin.with_skin_of(own, tpl)
+        self.assertEqual([s for s, _d in out], [b"EDID", b"EDCT", b"MNAM", b"TNAM", b"MNAM", b"TNAM", b"STON", b"HCOL"])
+        self.assertEqual(dict(out)[b"STON"], b"\x00")
+        self.assertEqual(dict(out)[b"EDCT"], b"\x02")
+        self.assertEqual(dict(out)[b"HCOL"], b"Platinum\0")
+
+    def test_parts_swapped_by_type(self):
+        import struct
+        subs = [(b"EDID", b"a\0"), (b"PNAM", struct.pack("<I", 10)), (b"PNAM", struct.pack("<I", 11)),
+                (b"PNAM", struct.pack("<I", 12)), (b"STON", b"\0")]
+        types = {10: 1, 11: 3, 12: 3}                    # a face, then two hair parts
+        out, parts = one_face_plugin.with_parts(subs, {3: 99, 4: 77}, types.get)
+        pn = [struct.unpack("<I", d)[0] for s, d in out if s == b"PNAM"]
+        self.assertEqual(pn, [10, 99, 77])               # one hair kept (swapped), a beard added
+        self.assertEqual([s for s, _d in out][-1], b"STON")
+
     def test_colours_without_ston_go_before_pron(self):
         out = one_face_plugin.with_colours([(b"EDID", b"x\0"), (b"PRON", b"\0")], {b"HCOL": b"Grey\0"})
         self.assertEqual([s for s, _d in out], [b"EDID", b"HCOL", b"PRON"])

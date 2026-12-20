@@ -168,6 +168,59 @@ def recolour(d, sky_modes, sf_modes, z_clip=3.0):
     return Uf @ (sf * (Uf.T @ w)), z
 
 
+def feature_fit(head, sliders, names, D, groups, target, wv, measure, f_target, f_sd, lam, passes=3,
+                region_max=facefit.BLEND_REGION_MAX, ridge=1e-4):
+    """Blends (0..1, each region's together at most region_max) and slider directions (0..1) that move the head
+    towards the target surface AND the target's named features (2026-12-20: a surface fit alone kept Balgruuf's brow
+    and made his eyes shallower; the features that make a face its own are small next to the cheeks and skull).
+    Linear in the columns (sliders by facefit.basis, linearised); the features linearised by finite differences around
+    the current head, re-linearised `passes` times. Rows: the surface, as RMS mm over the face weights; the features,
+    in Starfield's spreads (f_sd), times sqrt(lam). -> (dial values {id: v}, blend weights {name: w})."""
+    A, keys = facefit.basis(head, sliders)
+    nb = len(names)
+    C = np.concatenate([D.reshape(nb, -1).T, A], axis=1)                 # (3V, nb + ns)
+    feats = sorted(f_target)
+    sd = np.array([max(f_sd[f], 1e-6) for f in feats])
+    ft = np.array([f_target[f] for f in feats])
+    w3 = np.repeat(wv / max(float(wv.sum()), 1e-12), 3) ** 0.5 / 1e-3     # rows in RMS mm
+    base = head.vertices.reshape(-1)
+    x = np.zeros(C.shape[1])
+    upper = np.ones(C.shape[1])
+    for _ in range(passes):
+        v = (base + C @ x).reshape(-1, 3)
+        f0 = np.array([measure(v)[f] for f in feats])
+        J = np.zeros((len(feats), C.shape[1]))
+        step = 0.25
+        for j in range(C.shape[1]):
+            fj = measure(v + step * C[:, j].reshape(-1, 3))
+            J[:, j] = (np.array([fj[f] for f in feats]) - f0) / step
+        rows = np.concatenate([C * w3[:, None], np.sqrt(lam) * J / sd[:, None]], axis=0)
+        rhs = np.concatenate([(target.reshape(-1) - base) * w3,
+                              np.sqrt(lam) * (ft - f0 + J @ x) / sd])
+        x = facefit.bounded_lsq(rows, rhs, None, ridge, upper=upper)
+        for g in set(groups):                                             # a region's blends at most region_max
+            idx = [i for i, gg in enumerate(groups) if gg == g]
+            tot = float(x[idx].sum())
+            if tot > region_max:
+                x[idx] *= region_max / tot
+    blends = {n: float(x[i]) for i, n in enumerate(names) if x[i] > 1e-3}
+    dials = {}
+    for (k, sgn), xi in zip(keys, x[nb:]):
+        dials[k] = dials.get(k, 0.0) + sgn * float(xi)
+    return {k: v for k, v in dials.items() if abs(v) > 1e-3}, blends
+
+
+def features_report(head, heads):
+    """{feature: {name: value, ...}} of each head (facefeatures.StarfieldMeasure, mm / degrees), {} if it fails."""
+    try:
+        from fo4sf import facefeatures
+        m = facefeatures.StarfieldMeasure(head)
+        got = {k: m(v) for k, v in heads.items()}
+    except (ValueError, KeyError, IndexError) as e:
+        return {"error": str(e)}
+    return {f: {k: round(float(got[k][f]), 2) for k in heads} for f in sorted(next(iter(got.values())))}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True)
@@ -178,6 +231,16 @@ def main(argv=None):
     ap.add_argument("--race-shape", type=float, default=0.0,
                     help="add this much of the Skyrim group's average difference from Skyrim's base head (the race "
                          "look: a Nord's long face) on top of Starfield's average (default 0)")
+    ap.add_argument("--emphasis", type=float, default=0.0,
+                    help="weight the fit towards what makes the face itself (2026-12-20, owner's in-game look: the "
+                         "first fit came out round and friendly, his long face, deep eyes and heavy brow lost): each "
+                         "vertex counts 1 + emphasis x (how far the target moves it from Starfield's average, over the "
+                         "largest) x (2 on the eyes, brow and nose: where the Eyes / Forehead / Nose blends move it); "
+                         "0 = every face vertex alike (default)")
+    ap.add_argument("--feature-weight", type=float, default=0.0,
+                    help="fit the named features too (fo4sf.facefeatures: eye depth, brow height, nose width ...): one "
+                         "Starfield spread of a feature off counts as much as this many mm RMS of surface (feature_fit; "
+                         "0 = surface only, facefit.fit)")
     ap.add_argument("--exaggerate", type=float, default=1.0, help="times the NPC's own difference (default 1)")
     ap.add_argument("--mapping", choices=("direct", "zca"), default="direct",
                     help="direct (default): the NPC's own difference from its Skyrim group's average, scaled by how much "
@@ -250,8 +313,27 @@ def main(argv=None):
     sf_mean = head.vertices + rel.mean(0)
     target = full(t, sf_mean)
     plain = head.vertices + sky[target_n["edid"]]                 # the raw Skyrim difference on the bare head
-    values, rep = facefit.fit(head, sliders, target, facefit.face_weights(head), blends=(names, D),
-                              blend_groups=groups)
+    wv = facefit.face_weights(head)
+    if a.emphasis:
+        move = np.linalg.norm(target - sf_mean, axis=1)
+        move = move / max(float(move.max()), 1e-9)
+        key = np.zeros(len(wv))
+        for k, g in zip(names, groups):
+            if g in ("Eyes", "Forehead", "Nose"):
+                key = np.maximum(key, np.linalg.norm(D[names.index(k)], axis=1))
+        key = key / max(float(key.max()), 1e-9)
+        wv = wv * (1.0 + a.emphasis * move * (1.0 + (key > 0.1)))
+    if a.feature_weight:
+        from fo4sf import facefeatures
+        meas = facefeatures.StarfieldMeasure(head)
+        pop_f = [meas(h) for h in sf_heads]
+        f_sd = {f: float(np.std([p[f] for p in pop_f])) for f in pop_f[0]}
+        values, fb = feature_fit(head, sliders, names, D, groups, target, wv, meas, meas(target), f_sd,
+                                 a.feature_weight ** 2)
+        rep = {"blends": {k: round(v, 4) for k, v in fb.items()}, "method": "feature_fit",
+               "feature_spread_starfield": {k: round(v, 2) for k, v in f_sd.items()}}
+    else:
+        values, rep = facefit.fit(head, sliders, target, wv, blends=(names, D), blend_groups=groups)
     bw = np.array([rep.get("blends", {}).get(k, 0.0) for k in names])
     fitted = facefit.deform(facefit._with_vertices(head, head.vertices + np.tensordot(bw, D, axes=1)), sliders,
                             values)
@@ -284,12 +366,15 @@ def main(argv=None):
         "fit": {k: v for k, v in rep.items() if k != "blends"},
         "fit_rms_to_target_mm": rms_mm((fitted - target)[mask]),
         "fit_from_starfield_average_mm": rms_mm((fitted - sf_mean)[mask]),
-        "race_shape": a.race_shape, "exaggerate": a.exaggerate,
+        "race_shape": a.race_shape, "exaggerate": a.exaggerate, "emphasis": a.emphasis,
+        "features": features_report(head, {"starfield_average": sf_mean, "target": target, "fit": fitted,
+                                           "plain_transfer": plain, "bare_head": head.vertices}),
         "blends": dict(sorted(rep.get("blends", {}).items(), key=lambda kv: -kv[1])),
         "blend_sum_per_region": {k: round(v, 3) for k, v in sorted(region_sum.items())},
         "sliders": {f"{s.region}: {s.name} ({s.id})": round(values[s.id], 3) for s in sliders if s.id in values},
     }
-    tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "")
+    tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
+        + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
     with open(os.path.join(a.out, f"one_face{tag}.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)
     np.savez_compressed(os.path.join(a.out, f"one_face_heads{tag}.npz"), base=head.vertices, mean=sf_mean, plain=plain,
@@ -306,11 +391,12 @@ def main(argv=None):
         return (M @ np.c_[v, np.ones(len(v))].T).T[:, :3]
     sf_img = facepreview.mesh_sheet([(tom(v), head.triangles) for v in (plain, sf_mean, fitted)], size=320)
     img = np.hstack([sky_img, np.full((sky_img.shape[0], 8, 3), 255, np.uint8), sf_img])
-    tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "")
+    tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
+        + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
     png = os.path.join(a.out, f"{a.npc}_sheet{tag}.png")
     hair_probe.write_png(png, img)
     print(json.dumps({k: report[k] for k in ("spread_rms_mm", "unusualness", "fit_rms_to_target_mm",
-                                             "fit_from_starfield_average_mm", "blend_sum_per_region")}, indent=1))
+                                             "fit_from_starfield_average_mm", "blend_sum_per_region", "features")}, indent=1))
     print("sheet:", png)
 
 

@@ -877,3 +877,13 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   Skyrim head: **supported** (offline renders only). Blends and sliders reach the target to 2.2 mm RMS.
 - S2SOneFace.esm (`scripts/npc/one_face_plugin.py`): one NPC, vanilla template RAD05_LandryHollifeld (its baked face),
   39 blends, 39 sliders, Balgruuf's looks-menu hair / beard, matched brow. In game: **unresolved**.
+- In game (owner, 2026-12-20, beside the town Balgruuf): the one-face Balgruuf looks like a real Starfield person
+  (skin, lids, liner on the lash line) but not like Balgruuf (round, friendly, open eyes, soft brow); the town own
+  head has his structure (long narrow face, deep-set eyes, sharp nose) but looks painted on: **verified** (screenshots).
+- Why the fit lost him: a surface fit weighs the skull and cheeks as much as the brow and eye sockets. With the
+  Nord shape and 1.5x it still left brow height (12.5 mm vs his 7.6) and made the eyes shallower (14.2 vs 20.1):
+  **verified** (facefeatures on the fit). one_face.py --feature-weight adds the named features as rows of the fit
+  (in Starfield spreads, linearised by finite differences): eye depth 19.6, eye width 20.6 (20.1), jaw 110.9 (111.2),
+  mouth level 31.7 (28.9); brow height still 11.7 (no looks-menu control reaches it): **verified** (offline).
+- S2SOneFace.esm now holds three Balgruufs: the first fit, the feature fit, and the town's own head with the
+  template's skin (face layers, STON, baked face) instead of the painted tint. In game: **unresolved**.
