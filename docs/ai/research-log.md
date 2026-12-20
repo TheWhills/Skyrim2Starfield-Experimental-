@@ -944,3 +944,11 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   their feature targets equally for both sexes (slope fit on target: eye depth men 0.63, women 0.68; correlations
   0.83-0.97), so men's smaller eye spread comes from their targets times that ~0.65 follow-through, not from a limit.
   --fit-range stays an option, off; the build keeps the plain features fit.
+- One face, eye weighting (2026-12-20, Claude, **verified** offline): --eye-weight 2 (eye and brow features 4x the
+  weight) barely changes the town: men differ 7.3 -> 7.7, women 8.5 -> 8.0; eye depth follow-through (slope fit on
+  target) men 0.48 -> 0.44, women 0.96 -> 0.85. Ruled out: the fit's straight-line slider model matches facefit.deform
+  exactly for every slider (size ratio 1.00, cosine 1.00, same feature change); the blend limit per region (sum <= 1)
+  is vanilla's own (3122 Starfield NPCs: 99% at or under 1, 1% up to 2). The eye sliders themselves are small (eye
+  "narrow - wide" ±1.2 mm of eye width, "back - forward" +0.45 / -1.09 mm of eye depth); the large eye-depth movers are
+  the whole-face dials (excluded: asymmetric) and the brow. **Supported hypothesis:** Starfield's own controls cap how
+  far one man's eyes can differ from another's; the build keeps the plain features fit.
