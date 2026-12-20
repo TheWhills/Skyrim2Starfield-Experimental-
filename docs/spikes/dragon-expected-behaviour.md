@@ -1897,3 +1897,26 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     (race unarmed reach 256 units = 3.66 m -> 1.83 at fCombatDistance 2). Predicted (supported): the breath qualifies in
     flight (28.6 + 5.34 > 24), +0x160 ~ 34 m, a hover band near Skyrim's 21 m, so S2SFlight's hover-ring patch and
     the plugin-forced breath may become unnecessary. Not built yet.
+- **Converter rule: Skyrim's attack distances (2026-12-20, offline; owner: "Yes"). Not installed.**
+  - fo4sf.creature_weapons, called from creature_build.attack_entries for every creature with a Skyrim race:
+    - Breath (a profile breath whose Skyrim shout has a range, skyrim_breath.read): copies of its weapon, the weapon's
+      ammo (WAM2) and the ammo's projectile (AMMO DNAM - verified: 000297F4 DNAM names 003CC1E9; the weapon names no
+      projectile itself), objects 0x500 + form_slot x 4. The projectile's PROD range = Skyrim's range / 0.9; the NPC
+      carries the copies instead of the vanilla pair. Dragon: S2S_Dragon_AttackProjectile range 12 -> 31.74 (AI range
+      28.57 m), _AttackAmmo, _Attack.
+    - Unarmed: a copy of the template race's UNWP with Skyrim's race unarmed reach (Skyrim RACE DATA float at 100;
+      DragonRace 256, its flight radius 400 at 112 confirms the layout) as WMEL reach = metres / (fCombatDistance 2.0 x
+      race height). Verified (Ghidra): WMEL's loader FUN_14087f8b0 stores byte / float / float / u32 at +0x10 / +0x14 /
+      +0x18 / +0x1c (compare / copy FUN_14087f7e0 / 810 use the same layout), and the reach read FUN_141c172f0 uses
+      +0x18 = the float at file offset 5 (1.0 on Starfield's creature unarmed weapons; 0.6 human, 1.2 Wakizashi). So
+      agent V's "filler" was the float at 1, not the reach. Dragon 1.0 -> 1.83 (3.66 m); every other converted
+      creature too (wolf 0.46 = 0.91 m, bears 0.89, mammoth 0.91 ...), previously 1.0 = 2 m each - untested in game.
+  - Supported: the AI range of a weapon whose WDMG float at 0x24 is > 0 ignores the weapon's own max range; the rule
+    refuses other weapons and falling projectiles (their range is ballistic) rather than guess.
+  - S2SBehavior's breath line keeps the vanilla weapon: the plugin looks FormIDs up as written, and our copies' IDs
+    carry the plugin's index 01, not its place in the load order. If the AI now breathes on its own, the plugin's
+    breath may double it (to check in game).
+  - creatures_auto53 (--reuse auto8 --creature dragon, 60 s): against auto52 only S2SCreatures.esm (34 new records:
+    the dragon's 4, 30 other unarmed copies; 32 races' UNWP; the dragon NPC's CNTO) and the report differ.
+    tests/test_creature_weapons.py (5), 107 creature tests OK, guard ok. Full suite: 3 unrelated failures (test_stance
+    fails without this change too; two Windows file locks in face-fit tests).

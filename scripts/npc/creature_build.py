@@ -466,6 +466,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         from fo4sf import skyrim_breath
         br = skyrim_breath.read(a.skyrim_data, p.skyrim.get("race", ""))
         pb = p.breath or {}
+        # the vanilla weapon: S2SBehavior looks FormIDs up as written, and our own copies' (creature_weapons) carry
+        # this plugin's index 01, not its place in the load order
         extra = skyrim_breath.lines(br, pb.get("weapon", ""), pb.get("ammo", ""), float(pb.get("every_s", 0.3)),
                                     sg["events"])
         rep["breath_decision"] = dict(br or {}, written=bool(extra))
@@ -877,6 +879,10 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     chains = {p.name: creature_race.find_chain(by_type, CP.TEMPLATES[p.template].race, CP.TEMPLATES[p.template].npc)
               for p in profiles}
     moves = movement_types(profiles, {n: c[0] for n, c in chains.items()}, starfield_data, skyrim_data)
+    attacks = attack_entries(profiles, starfield_data, skyrim_data, {n: c[0] for n, c in chains.items()})
+    for name, at in attacks.items():
+        if at.get("items") and name in ranged:
+            ranged[name] = dict(ranged[name], items=at["items"])
     for p in profiles:
         t = CP.TEMPLATES[p.template]
         race, skin, addon, npc = chains[p.name]
@@ -893,9 +899,56 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             factions=None if p.factions is None else [fact[f.lower()] for f in p.factions],
             graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height,
             bound=reps[p.name].get("bound_m"), wild=wild.get(p.name), ranged=ranged.get(p.name),
-            flight_radius=radii.get(p.name), movement=moves.get(p.name, ())))
+            flight_radius=radii.get(p.name), movement=moves.get(p.name, ()),
+            unarmed=attacks.get(p.name, {}).get("unarmed")))
     idles = idle_records(profiles, starfield_data, skyrim_data, reps)
-    return creature_race.build_plugin_multi(entries, sfplugin.header_info(esm), extra=idles)
+    weapons = [r for at in attacks.values() for r in at["records"]]
+    data, rep = creature_race.build_plugin_multi(entries, sfplugin.header_info(esm), extra=idles + weapons)
+    for at in attacks.values():
+        rep["changes"].update(at["changes"])
+    return data, rep
+
+
+def attack_entries(profiles, starfield_data: str, skyrim_data: str, races: dict) -> dict:
+    """{creature: {records, items, unarmed, changes}}: the creature's own attack records (fo4sf.creature_weapons) -
+    for a breath with a Skyrim range (skyrim_breath.read), copies of its weapon / ammo / projectile at Skyrim's range
+    (items: what its NPC carries instead of the vanilla ones); for a Skyrim race with an unarmed reach, a copy of the
+    template race's unarmed weapon (UNWP) at Skyrim's reach (unarmed: its FormID). races: {creature: template RACE}."""
+    from fo4sf import creature_weapons as CW, sfplugin, skyrim_breath
+    want = [p for p in profiles if p.skyrim.get("race") and p.name in races]
+    if not want or not skyrim_data:
+        return {}
+    esm = os.path.join(starfield_data, "Starfield.esm")
+    sf = {r[3]: r for r in sfplugin.records(esm, [b"WEAP", b"AMMO", b"PROJ"])}
+    sky = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(os.path.join(skyrim_data, "Skyrim.esm"), [b"RACE"])}
+    out = {}
+    for p in want:
+        fids = CW.form_ids(p.form_slot)
+        at = {"records": [], "items": None, "unarmed": None, "changes": {}}
+        b = p.breath or {}
+        br = skyrim_breath.read(skyrim_data, p.skyrim["race"]) if b else None
+        if b and br and br.get("range"):
+            weapon = sf[int(str(b["weapon"]), 16) if not isinstance(b["weapon"], int) else b["weapon"]]
+            ammo = sf[struct.unpack_from("<I", next(d for s, d in weapon[2] if s == b"WAM2"))[0]]
+            proj = sf[struct.unpack_from("<I", next(d for s, d in ammo[2] if s == b"DNAM"))[0]]
+            recs, ch = CW.ranged_records(weapon, ammo, proj, br["range"], fids, p.edid_prefix)
+            at["records"] += recs
+            at["items"] = [(fids["weapon"], 1), (fids["ammo"], 1)]
+            for r, c in zip(recs, ch):
+                at["changes"][sfplugin.edid(r[2])] = [c]
+        race = sky.get(p.skyrim["race"].lower())
+        reach = CW.skyrim_unarmed_reach(next((bytes(d) for s, d in race[2] if s == b"DATA"), b"")) if race else None
+        unwp = next((struct.unpack_from("<I", d)[0] for s, d in races[p.name][2] if s == b"UNWP"), None)
+        if reach and unwp in sf:
+            dat2 = next((bytes(d) for s, d in races[p.name][2] if s == b"DAT2"), b"")
+            height = (struct.unpack_from("<f", dat2)[0] if len(dat2) >= 4 else 1.0) * p.height
+            rec, c = CW.unarmed_record(sf[unwp], reach, height, fids["unarmed"], p.edid_prefix)
+            at["records"].append(rec)
+            at["unarmed"] = fids["unarmed"]
+            at["changes"][sfplugin.edid(rec[2])] = [c]
+        if at["records"]:
+            out[p.name] = at
+    return out
 
 
 def idle_records(profiles, starfield_data: str, skyrim_data: str, reps: dict) -> list:

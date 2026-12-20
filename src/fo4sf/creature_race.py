@@ -87,14 +87,15 @@ class CreatureRecords(tuple):
     the copied NPC's) and the wild animal's fields for its NPC (set_wild; None keeps the copied NPC's) and a ranged
     attack (set_ranged's spec; None: none) and the race's flight radius in metres (set_flight_radius; None keeps the
     template's) and its own speeds ([(template MOVT record, cruise m/s)], scaled_speeds / set_speeds; empty keeps the
-    movement types' own)."""
+    movement types' own) and the race's own unarmed weapon (FormID, creature_weapons.unarmed_record; None keeps the
+    template's)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
                 graphs=None, style=None, height=1.0, bound=None, wild=None, ranged=None, flight_radius=None,
-                movement=()):
+                movement=(), unarmed=None):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
                                      dict(graphs or {}), style, float(height), bound, wild, ranged, flight_radius,
-                                     tuple(movement or ())))
+                                     tuple(movement or ()), unarmed))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -469,7 +470,7 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
     for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound, \
-            wild, ranged, flight_radius, movement in creatures:
+            wild, ranged, flight_radius, movement, unarmed in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -502,6 +503,10 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                     ch += c2
                 if ranged is not None:
                     s2, c2 = set_ranged_slot(s2, ranged["slot"], ranged["melee"], ranged.get("bone"))
+                    ch += c2
+                if unarmed is not None:
+                    from fo4sf import creature_weapons
+                    s2, c2 = creature_weapons.set_unarmed(s2, unarmed)
                     ch += c2
             if typ == b"NPC_":
                 rebind = [(b"RNAM", news[0]), (b"WNAM", news[1])]
