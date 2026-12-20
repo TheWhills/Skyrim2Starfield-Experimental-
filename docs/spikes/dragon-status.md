@@ -79,7 +79,7 @@ engine questions are answered offline, game runs confirm; every fix becomes a co
 
 ## State right now
 
-- Branch `claude/creature-profiles` (worktree C:\Users\elija\s2s-creature-profiles), not pushed, not merged into main.
+- Branch `claude/creature-profiles` (worktree %USERPROFILE%\s2s-creature-profiles), not pushed, not merged into main.
 - Installed (MO2, Default profile): S2S Creatures = creatures_auto54's S2SCreatures.esm (graphs: auto51 + auto52's
   take-off graph); S2S Creatures also holds S2SBehavior. S2S Probe = **probe variant A** (a test variant: the next
   plain auto_test run refuses it; the matching probe is in stale\2026-12-20_probe_auto54), S2SFlight v7,
@@ -89,7 +89,7 @@ engine questions are answered offline, game runs confirm; every fix becomes a co
 ## Commands
 
 ```
-python -I scripts/npc/creature_build.py --skyrim-data "C:/Games/Steam/steamapps/common/Skyrim Special Edition/Data" --starfield-data "D:/SteamLibrary/steamapps/common/Starfield/Data" --calumi "C:/Users/elija/Modding/sf_animation_io/sf_animation_io-master/CALUMI.Animation.dll" --out "C:/Modding/work/s2s/creatures_autoNN" --own-race --reuse "C:/Modding/work/s2s/creatures_auto8" --creature dragon --profiles "C:/Modding/work/s2s/creature_profiles11"
+python -I scripts/npc/creature_build.py --skyrim-data "C:/Games/Steam/steamapps/common/Skyrim Special Edition/Data" --starfield-data "D:/SteamLibrary/steamapps/common/Starfield/Data" --calumi "%USERPROFILE%/Modding/sf_animation_io/sf_animation_io-master/CALUMI.Animation.dll" --out "C:/Modding/work/s2s/creatures_autoNN" --own-race --reuse "C:/Modding/work/s2s/creatures_auto8" --creature dragon --profiles "C:/Modding/work/s2s/creature_profiles11"
 python -I scripts/game/actor_probe.py --plugin <S2SCreatures.esm> --npc S2S_Dragon --starfield "D:/SteamLibrary/steamapps/common/Starfield" --work <scratch> --out <folder>
 python -I scripts/game/actor_probe.py --check <installed S2SProbe.esm> --plugin <installed S2SCreatures.esm>
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\game\auto_test.ps1 -Tag <tag> -Coc SKY_TamrielRiverwoodSpawn -Secs 240
