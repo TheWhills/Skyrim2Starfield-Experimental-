@@ -445,6 +445,49 @@ void InstallGroundAttack() {
               kGroundAttackUpdateSlot + kImageBase);
 }
 
+// the movement controller's agent set (2026-12-20, trace agent W; docs/spikes/dragon-expected-behaviour.md): when the
+// controller re-picks its agents (FUN_142738c60, on a MotionDriven graph event), it takes the flight set (3, with "Path
+// Follower Flight") only if the character state is exactly 4 (Flying), else the default set (2: the ground "Path
+// Follower"). Our Flying step (above) lets the engine's own Floating request (6) commit, so a flyer is in 6 and the
+// first re-pick after a take-off put it on the ground set for good: no flight follower, every later flight path
+// unserved, the dragon frozen in the air (runs 75, 77). Vanilla flyers never leave state 4, so they always got 3. So
+// the default choice gives the flight set to an actor that is flying by the fly-state writer's own rule (FUN_141944c20:
+// bits 0x1c000 neither 0 nor 0x14000), in the one branch where it would give the plain ground set.
+constexpr std::uintptr_t kDefaultChoiceSlot = 0x144cc0de8 - kImageBase;  // MovementControllerNPC vtable +0x38
+constexpr std::uintptr_t kDefaultChoice = 0x141ab7d80 - kImageBase;     // +0xc0 = 2 (DAT_1461efd90)
+constexpr std::uintptr_t kFlightChoice = 0x141ab7e60 - kImageBase;      // +0xc0 = 3 (DAT_1461efd98)
+constexpr std::ptrdiff_t kCtrlMode = 0x5c, kCtrlActor = 0xb8;
+using Choice_t = std::uint8_t(std::uint8_t* a_ctrl);
+Choice_t* g_defaultChoice = nullptr;
+Choice_t* g_flightChoice = nullptr;
+std::atomic<std::uint32_t> g_setFlight{ 0 }, g_setOther{ 0 };
+
+std::uint8_t DefaultChoice(std::uint8_t* a_ctrl) {
+    const auto* actor = a_ctrl ? Get<std::uint8_t*>(a_ctrl + kCtrlActor) : nullptr;
+    const auto bits = actor ? U32(actor + kFlyState) & 0x1c000 : 0;
+    if (actor && a_ctrl[kCtrlMode] == 2 && !a_ctrl[0xc5] && !a_ctrl[0xc6] && !a_ctrl[0xc7] && bits != 0 &&
+        bits != 0x14000) {
+        g_setFlight.fetch_add(1, std::memory_order_relaxed);
+        return g_flightChoice(a_ctrl);
+    }
+    g_setOther.fetch_add(1, std::memory_order_relaxed);
+    return g_defaultChoice(a_ctrl);
+}
+void InstallAgentSet() {
+    const auto slot = REL::Offset(kDefaultChoiceSlot).address();
+    const auto have = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(slot));
+    if (have != REL::Offset(kDefaultChoice).address()) {
+        REX::ERROR("agent set: default-choice slot holds {:X}, not the 1.16.244 code; not patched", have);
+        return;
+    }
+    g_defaultChoice = reinterpret_cast<Choice_t*>(have);
+    g_flightChoice = reinterpret_cast<Choice_t*>(REL::Offset(kFlightChoice).address());
+    REL::Relocation<std::uintptr_t> vt{ REL::Offset(kDefaultChoiceSlot) };
+    vt.write_vfunc(0, DefaultChoice);
+    REX::INFO("agent set: a flying actor's movement controller keeps the flight set when it re-picks (slot {:X})",
+              kDefaultChoiceSlot + kImageBase);
+}
+
 void LogKept() {
     for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -464,6 +507,10 @@ void LogKept() {
         if (gh || ga)
             REX::INFO("ground attack: {} landing paths finished while cruising, the node waited {} updates for the "
                       "landing start ({} updates without an actor)", ga, gh, gn);
+        const auto sf = g_setFlight.exchange(0), so = g_setOther.exchange(0);
+        if (sf)
+            REX::INFO("agent set: {} re-picks gave a flying actor the flight set ({} other re-picks left as they were)",
+                      sf, so);
         const auto lg = g_landGoals.exchange(0), ls = g_landStill.exchange(0);
         if (lg || ls)
             REX::INFO("landing paths: {} given the landing clip's speed as arrival speed (last {:.2f} m/s), {} left at 0 "
@@ -521,6 +568,7 @@ bool Install() {
     InstallHoldAndRing();
     g_landBuild = WrapCall<LandBuild_t>(kLandBuildSite, kLandBuild, LandBuild, "landing arrival speed");
     InstallGroundAttack();
+    InstallAgentSet();
     return true;
 }
 
@@ -532,9 +580,9 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });
-    REX::INFO("S2SFlight v7 loading (fly-state step, full update for flyers, foot-IK hold off (landed flyers too), "
+    REX::INFO("S2SFlight v8 loading (fly-state step, full update for flyers, foot-IK hold off (landed flyers too), "
               "Skyrim hover ring, hover start on the finished path, landing arrival speed, landing start on the "
-              "finished path, ground attack kept through the landing)");
+              "finished path, ground attack kept through the landing, flight agent set kept in flight)");
     InstallHoverStart();   // at load: the handler is registered once, when its manager is built (run 44)
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;

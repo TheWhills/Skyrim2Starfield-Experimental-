@@ -2217,3 +2217,26 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     of 566 probe lines: the combat loss of run 76 follows the hold, not only the weights (supported).
   - The summary's "probe False" was its start check timing out; the probe ran (732 lines). S2SFlightDiag.log in the
     folder is a leftover from 13:27 (the diagnostic was not installed).
+- **Why the dragon freezes in mid-air (trace agent W, 2026-12-20; session scratchpad agentW/report.md, w1-w12;
+  owner: "Yes, trace the freeze").**
+  - Verified (Claude reread w-files): when the movement controller re-picks its agents (FUN_142738c60, mode 1, called
+    from the MotionDriven graph event's handler via FUN_142738ef0) it takes the flight choice (vf 0x40, FUN_141ab7e60:
+    +0xc0 = 3, the set with "Path Follower Flight") only if the character state (vf 0xe8) is 4, else the default choice
+    (vf 0x38, FUN_141ab7d80: +0xc0 = 2, the ground "Path Follower" set; 7 / 8 / 0xc for its other flags).
+  - Verified: S2SFlight's founding patch gives the Flying state (4) a step that commits the engine's own Floating
+    request, so a flying dragon is in state 6. Vanilla flyers stay in 4 and always get set 3.
+  - Verified (run 75's S2SFlightDiag): set 3 from the spawn to the landing (12:50:56), set 0 through landing and
+    take-off (Animation Driven states), then set 2 from 12:51:51 (first cruise after take-off) to the end; the flight
+    path follower served 1 agent per second before the landing and 0 for the rest of the run (1075 calls). So after
+    the first take-off no flight path is followed: Dive Bomb's path is neither flown nor failed (its update ends only
+    on path state 6 or outside 1 - 4), the dragon hangs, and the combat is lost - runs 74, 75 and 77.
+  - Verified (w1): the fly-state writer FUN_141944c20 counts an actor as flying when bits 0x1c000 are neither 0 nor
+    0x14000. Supported: controller +0xb8 is the actor (FUN_141ab7b70 reads its +0x4b0 & 0x80).
+  - Fix, S2SFlight v8 (built, staged C:\Modding\work\s2s\S2S Flight v8, not installed): MovementControllerNPC's
+    default-choice slot (0x144cc0de8, checked to hold FUN_141ab7d80) is wrapped; for a flying actor (the writer's
+    rule), in the branch that would give the plain ground set (+0x5c == 2, +0xc5 / c6 / c7 clear), it calls the
+    flight choice instead. Everything else calls the original. Logged each second ("agent set: N re-picks gave a
+    flying actor the flight set"). The run tells: set 3 after take-off in the log, the follower serving 1 agent, the
+    dragon's height moving, dives flown and finished, more landings and hovers.
+  - Unresolved: why Hover and Flying Attack failed at once in the burst; the on-landing cleanup FUN_14179a2d0 runs only
+    in state 4 (skipped since the founding patch; not read).
