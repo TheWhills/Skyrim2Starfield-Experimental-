@@ -1981,3 +1981,19 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   combat began. **Supported hypothesis** (not verified): the new weapons stop the flight tree, and the stuck dragon is
   its result (a movement that isn't the flight tree's flying into the mountain - unresolved). Variant B's run must
   count stuck time before it can decide anything.
+- **Why the new weapons stop the flight tree (trace, agent X, 2026-12-20; raw outputs in the session scratchpad
+  agentX/x1-x9).** Verified by Claude at instruction level: Starfield's combat Movement tree FUN_141d84110 is a sequence
+  whose step "Wait for Equip" (string at 0x144cf0e38, referenced at 0x141d842ef) uses FUN_141d840c0 (referenced at
+  0x141d8429e), which is true - "still busy" - while `mh = *(*(actor+0x228)+8)` has `*(u64*)(mh+0x220)` or
+  `*(u32*)(mh+0x3d0)` set, or while the weapon state `actor+0xfc & 7` is 1 and FUN_141913c00(actor) is true. Agent's
+  reading (supported, not rechecked): the flight tree ("Flight Link") sits after that wait, so nothing in it runs until
+  the equip finishes; the Action tree equips whatever the selection set +0x120 holds, so an item that counts in flight
+  (the 28.57 m breath) starts an equip and a weapon draw, and an empty set (run 71) skips both.
+  - **Supported hypothesis:** the dragon's draw never finishes in the air (no draw route in its flight states), the
+    Movement tree waits forever, so no Orbit / Hover / Dive / Landing - runs 72 / 73. Fits run 69 too (GA #2 stopped
+    once the 10.8 m item got picked on the ground).
+  - To confirm: log `actor+0xfc & 7`, mh+0x220, mh+0x3d0 and FUN_141d840c0(actor) once a second (prediction: busy the
+    whole time in combat with the new weapons; not busy with the old ones).
+  - Fix directions: (1) give the converted graph a draw route in its flight states, so the AI equips the breath and
+    then flies (Skyrim's dragon needs no draw: its breath is a shout); (2) a plugin that counts a flyer as drawn;
+    (3) keep the breath short of the 24 m flight floor = run 71 (lands, no AI breath in the air).
