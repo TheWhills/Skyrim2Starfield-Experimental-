@@ -917,3 +917,14 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   Unusualness of the fits 5.8 (Ysolda) - 13.8 (Uthgerd), median 8.5 (vanilla median 6.1). Every NPC got a
   different skin template. A part the Skyrim record lacks comes from its race's defaults (Fianna, Nazeem, Farengar,
   Olfrid, Saffir: hair); HumanBeard00NoBeard means no beard. In game: **unresolved**.
+- In game, Whiterun (owner's screenshots, 2026-12-20): "I like this way better than before", but Nazeem came out
+  pale, Kodlak tan and smooth, Ysolda with eyeshadow and a nose stud, Adrianne with lower eyeshadow. Causes,
+  **verified** on the files: (1) a vanilla NPC's Dermaesthetic name does not say how its baked face looks
+  (SG02AlbanLopez: African shade 8, cheeks RGB 197 157 128; MS01CrisantoTorres: European shade 1, 197 143 100);
+  (2) chargen / vendor templates carry makeup layers (Lipstick, Eyeshadow, Eyeliner) baked into their face texture
+  and jewellery head parts; (3) Kodlak's voice type says nothing of age, his Skyrim complexion texture set
+  (FTST SkinHeadMaleNordComplexion_Age50) does. Now: templates with a makeup layer are not used, jewellery parts
+  are dropped, the skin is matched on the baked texture's measured cheek colour against the NPC's converted face
+  (lightness first), age from voice / ElderRace / FTST Age40-50 with a preference for templates with age lines.
+  All 52 within 12 L of their target except none; Starfield's darkest usable faces are L 37 (men) / 39 (women),
+  so Nazeem (25) and Ahlam (30) stay lighter than in town.

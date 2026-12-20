@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, os.path.join(REPO, "scripts", "armor"))
 sys.path.insert(0, HERE)
 
+import numpy as np  # noqa: E402
 from fo4sf import ba2, fo4land, sfplugin  # noqa: E402
 import face_fit  # noqa: E402
 import npc_records  # noqa: E402
@@ -146,12 +147,63 @@ def voice_age(voice_edid):
 TAKEN_COST = 2.0    # a template already given to another NPC of the batch: as much worse as two shades off
 
 
-def pick_skin_template(npcs, human, female, ethnicity, age, shade, baked, taken=None):
-    """The vanilla HumanRace NPC whose baked face fits: same sex, a baked face, its own face (no template), no
-    scripts / quest data; nearest by Dermaesthetic ethnicity, skin shade and age, then fewer face layers; one in
-    `taken` {FormID: times used} costs TAKEN_COST per use (2026-12-20: three of six women came out on
-    ChargenPresetFemale04's skin, the same face texture on three people)."""
-    best = None
+# a template's face layers that are makeup: the game bakes them into its face texture, so a template with any of
+# them puts that makeup on our NPC (2026-12-20 Ysolda: eyeshadow, eyeliner, lipstick from FC_Neon_KarolinaGortat;
+# Adrianne: lower eyeshadow from Staryard_SofiaRuiz)
+MAKEUP_LAYER = re.compile(r"^(lipstick|eyeshadow|eyeliner|cheeks|facepaint|paint|tattoo|makeup|blush)", re.I)
+# accent layers that age a face (baked in the same way)
+AGE_ACCENT = re.compile(r"crowsfeet|nasolabial|fullface_wrinkles|undereyebags|undereyecrease", re.I)
+JEWELRY = re.compile(r"jewel|piercing", re.I)        # head parts of the template's own look (Ysolda's nose stud)
+
+
+def face_layers(subs):
+    """[(layer TNAM, QNAM)] of an NPC's face layers."""
+    out, cur = [], None
+    for s_, d in subs:
+        if s_ == b"TNAM":
+            cur = fo4land.zstring(d)
+        elif s_ == b"QNAM" and cur is not None:
+            out.append((cur, fo4land.zstring(d)))
+            cur = None
+    return out
+
+
+def npc_age(voice_edid, race_edid, complexion_edid):
+    """yo / md / ol and whether the face wants age lines, from the Skyrim NPC's voice type, race and face
+    complexion texture set (FTST: SkinHeadMaleNordComplexion_Age50 ...). 2026-12-20: Kodlak (voice
+    MaleUniqueKodlakWhitemane, complexion Age50) came out smooth on the voice alone."""
+    v, c = (voice_edid or "").lower(), (complexion_edid or "").lower()
+    if "young" in v:
+        return "yo", False
+    if "old" in v or race_edid == "ElderRace" or "age50" in c or "oldcomplexion" in c:
+        return "ol", True
+    return "md", "age40" in c
+
+
+def srgb_to_lab(rgb):
+    """CIE Lab (D65) of an sRGB 0-255 colour."""
+    c = np.asarray(rgb, float) / 255.0
+    c = np.where(c > 0.04045, ((c + 0.055) / 1.055) ** 2.4, c / 12.92)
+    xyz = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]]) @ c
+    xyz = xyz / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.array([116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])])
+
+
+def cheek_colour(rgba):
+    """Median sRGB of the two cheeks of a Starfield face colour texture (its UV layout: cheeks at about 35 - 43 % down,
+    25 - 35 % and 65 - 75 % across), so eyes, brows, mouth and hair do not count."""
+    h, w = rgba.shape[:2]
+    rows = slice(int(.35 * h), int(.43 * h))
+    pts = np.concatenate([rgba[rows, int(.25 * w):int(.35 * w), :3].reshape(-1, 3),
+                          rgba[rows, int(.65 * w):int(.75 * w), :3].reshape(-1, 3)])
+    return [float(x) for x in np.median(pts, 0)]
+
+
+def skin_candidates(npcs, human, female, baked):
+    """Vanilla HumanRace NPCs whose baked face can be borrowed: same sex, a baked face, their own face (no template),
+    no scripts / quest data, a Dermaesthetic layer and no makeup layer."""
+    out = []
     for r in npcs:
         subs = r[2]
         sigs = {x for x, _d in subs}
@@ -163,9 +215,53 @@ def pick_skin_template(npcs, human, female, ethnicity, age, shade, baked, taken=
         dm = derma(subs)
         if dm is None or dm[1] != female:
             continue
-        layers = sum(1 for x, _d in subs if x == b"TNAM")
-        cost = (0 if dm[0] == ethnicity else 6) + abs(dm[3] - shade) + (0 if dm[2] == age else 1.5) + 0.15 * layers \
-            + TAKEN_COST * (taken or {}).get(r[3], 0)
+        if any(MAKEUP_LAYER.match(t) for t, _q in face_layers(subs)):
+            continue
+        out.append(r)
+    return out
+
+
+def shade_colours(cands, colour_of):
+    """{(ethnicity, shade): median Lab} of the candidates' measured cheek colours: what a Dermaesthetic shade looks
+    like on average (one NPC's name is not reliable: SG02AlbanLopez says African shade 8, its texture is pale)."""
+    by = {}
+    for r in cands:
+        dm = derma(r[2])
+        by.setdefault((dm[0], dm[3]), []).append(srgb_to_lab(colour_of(r[3])))
+    return {k: np.median(v, 0) for k, v in by.items()}
+
+
+def target_lab(shades, ethnicity, shade):
+    """The typical colour of (ethnicity, shade), else the nearest shade of that ethnicity, else of any."""
+    same = [k for k in shades if k[0] == ethnicity] or list(shades)
+    k = min(same, key=lambda k_: (abs(k_[1] - shade), k_[1]))
+    return shades[k]
+
+
+AGE_STEP = {"yo": 0, "md": 1, "ol": 2}
+
+
+def colour_cost(lab_a, lab_b):
+    """How far apart two skin colours look for picking: lightness 1 per 5 units, hue / saturation 1 per 15 (the
+    town's painted faces are more saturated than Starfield's, so lightness decides)."""
+    d = np.asarray(lab_a, float) - np.asarray(lab_b, float)
+    return abs(d[0]) / 5 + float(np.hypot(d[1], d[2])) / 15
+
+
+def pick_skin_template(cands, ethnicity, age, wrinkles, lab, colour_of, taken=None):
+    """The candidate whose baked face fits: nearest by its measured cheek colour (colour_cost to lab), then age
+    (1.5 a step: yo / md / ol), ethnicity and age lines; one in `taken` {FormID: times used} costs TAKEN_COST per use
+    (2026-12-20: three of six women came out on ChargenPresetFemale04's skin, the same face texture on three
+    people)."""
+    best = None
+    for r in cands:
+        subs = r[2]
+        dm = derma(subs)
+        layers = face_layers(subs)
+        lines = sum(1 for _t, q in layers if AGE_ACCENT.search(q))
+        cost = colour_cost(srgb_to_lab(colour_of(r[3])), lab) + (0 if dm[0] == ethnicity else 1) \
+            + 1.5 * abs(AGE_STEP.get(dm[2], 1) - AGE_STEP.get(age, 1)) + (1.5 if wrinkles and not lines else 0) \
+            + (0.5 * lines if age == "yo" else 0) + 0.1 * len(layers) + TAKEN_COST * (taken or {}).get(r[3], 0)
         if best is None or (cost, sfplugin.edid(subs)) < best[0]:
             best = ((cost, sfplugin.edid(subs)), r)
     return best[1] if best else None
@@ -298,8 +394,34 @@ def main(argv=None):
         sky_voices = {fid: sfplugin.edid(x) for _t, _h, x, fid in skyrimload.records(sky_esm, [b"VTYP"])}
         sky_hdpt = {fid: (sfplugin.edid(x), struct.unpack_from("<I", dict(x).get(b"PNAM", bytes(4)))[0])
                     for _t, _h, x, fid in skyrimload.records(sky_esm, [b"HDPT"])}
-        sky_npcs = {sfplugin.edid(x).lower(): skyrimnpc.parse_npc(x, fid)
-                    for _t, _h, x, fid in skyrimload.records(sky_esm, [b"NPC_"])}
+        sky_txst = {fid: sfplugin.edid(x) for _t, _h, x, fid in skyrimload.records(sky_esm, [b"TXST"])}
+        sky_npcs, sky_ftst = {}, {}
+        for _t, _h, x, fid in skyrimload.records(sky_esm, [b"NPC_"]):
+            sky_npcs[sfplugin.edid(x).lower()] = skyrimnpc.parse_npc(x, fid)
+            f = dict(x).get(b"FTST")
+            sky_ftst[sfplugin.edid(x).lower()] = sky_txst.get(struct.unpack("<I", f)[0]) if f else None
+        # the borrowed face textures' measured colours, cached beside --out (decoding about a thousand takes minutes)
+        colour_cache_path = os.path.join(os.path.dirname(os.path.abspath(a.out)), "_baked_cheek_colours.json")
+        colours = {}
+        if os.path.isfile(colour_cache_path):
+            with open(colour_cache_path, encoding="utf-8") as fh:
+                colours = json.load(fh)
+        opened = {}
+
+        def colour_of(fid):
+            k = f"{fid:08X}"
+            if k not in colours:
+                arc, name = baked[fid]["color"]
+                if arc not in opened:
+                    opened[arc] = ba2.Ba2(os.path.join(sf_data, arc))
+                from fo4sf import skintone
+                colours[k] = cheek_colour(skintone.decode_dds(opened[arc].read(name)))
+            return colours[k]
+        cands = {f: skin_candidates(npcs, human, f, baked) for f in (False, True)}
+        shades = {f: shade_colours(cands[f], colour_of) for f in (False, True)}
+        with open(colour_cache_path, "w", encoding="utf-8") as fh:
+            json.dump(colours, fh)
+        print(f"skin templates: {len(cands[False])} men, {len(cands[True])} women (no makeup)", flush=True)
         with open(a.brow_map, encoding="utf-8") as fh:
             brow_map = json.load(fh)["skyrim"]
         src = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(a.source_plugin, [b"NPC_"])}
@@ -320,9 +442,21 @@ def main(argv=None):
                 if t in (SKY_HAIR, SKY_BROW) and t not in parts:
                     parts[t] = e
             dm = derma(conv[2]) or ("european", female, "md", 1)
-            age = voice_age(sky_voices.get(n["voice"]))
+            age, wrinkles = npc_age(sky_voices.get(n["voice"]), race, sky_ftst.get(sky_edid.lower()))
             eth = RACE_ETHNICITY.get(race, "european")
-            t = pick_skin_template(npcs, human, female, eth, age, dm[3], baked, taken)
+            # the target colour: the NPC's converted face texture (--source-plugin's, made from its Skyrim skin tone
+            # by the town build); else the typical colour of its converted Dermaesthetic shade
+            src_tex = os.path.join(os.path.dirname(os.path.abspath(a.source_plugin)), "textures", "actors",
+                                   "character", "facecustomization", os.path.basename(a.source_plugin),
+                                   f"{conv[3] & 0xFFFFFF:08x}_color.dds")
+            if os.path.isfile(src_tex):
+                from fo4sf import skintone
+                with open(src_tex, "rb") as fh:
+                    lab = srgb_to_lab(cheek_colour(skintone.decode_dds(fh.read())))
+                lab_from = "converted face"
+            else:
+                lab, lab_from = target_lab(shades[female], eth, dm[3]), "shade"
+            t = pick_skin_template(cands[female], eth, age, wrinkles, lab, colour_of, taken)
             if t is None:
                 raise SystemExit(f"{sky_edid}: no skin template")
             taken[t[3]] = taken.get(t[3], 0) + 1
@@ -351,7 +485,10 @@ def main(argv=None):
             with open(path, encoding="utf-8") as fh:
                 fit = json.load(fh)
             dials = {int(k.rsplit("(", 1)[1].rstrip(")")): v for k, v in fit["sliders"].items()}
-            subs, plist = with_parts(t[2], sw, lambda f: face_fit.hdpt_type(sf_hdpt.get(f)))
+            # the template's jewellery goes (its look, not this NPC's)
+            tsubs = [(x, d) for x, d in t[2] if not (x == b"PNAM" and JEWELRY.search(
+                sfplugin.edid(sf_hdpt[struct.unpack("<I", d)[0]][2]) if struct.unpack("<I", d)[0] in sf_hdpt else ""))]
+            subs, plist = with_parts(tsubs, sw, lambda f: face_fit.hdpt_type(sf_hdpt.get(f)))
             subs = face_fit.with_blends(face_fit.with_face(subs, dials), fit["blends"])
             subs = with_colours(subs, {x: d for x, d in conv[2] if x in COLOUR_SIGS})
             keep = {x: d for x, d in conv[2] if x in (b"DOFT", b"VTCK", b"MWGT")}
@@ -364,7 +501,11 @@ def main(argv=None):
             rows.append({"name": f"{full} (one face)", "kind": "npc fit", "skyrim": sky_edid, "race": race,
                          "from": os.path.basename(path), "local_form_id": f"{fid & 0xFFFFFF:06X}",
                          "template": sfplugin.edid(t[2]), "template_derma": derma(t[2]),
-                         "wanted": {"ethnicity": eth, "age": age, "shade": dm[3]},
+                         "wanted": {"ethnicity": eth, "age": age, "age_lines": wrinkles, "shade": dm[3],
+                                    "lab": [round(float(x), 1) for x in lab], "lab_from": lab_from,
+                                    "complexion": sky_ftst.get(sky_edid.lower())},
+                         "template_cheek_rgb": [round(x) for x in colour_of(t[3])],
+                         "template_layers": [q for _t, q in face_layers(t[2])],
                          "blends": len(fit["blends"]), "sliders": len(dials), "head_parts": plist,
                          "notes": notes})
 

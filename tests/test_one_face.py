@@ -91,6 +91,46 @@ class RecordTest(unittest.TestCase):
         self.assertTrue(one_face.fit_slider("narrow - wide"))
         self.assertTrue(one_face.fit_slider("Narrow"))
 
+    def test_npc_age_uses_complexion_and_race(self):
+        self.assertEqual(one_face_plugin.npc_age("MaleUniqueKodlakWhitemane", "NordRace",
+                                                 "SkinHeadMaleNordComplexion_Age50"), ("ol", True))
+        self.assertEqual(one_face_plugin.npc_age("FemaleYoungEager", "NordRace", None), ("yo", False))
+        self.assertEqual(one_face_plugin.npc_age("MaleBrute", "NordRace", "SkinHeadMaleNordComplexion_Age40"),
+                         ("md", True))
+        self.assertEqual(one_face_plugin.npc_age("FemaleCommoner", "ElderRace", None), ("ol", True))
+
+    def test_makeup_templates_are_not_candidates(self):
+        import struct
+        def npc(fid, layers):
+            subs = [(b"EDID", b"N%d\0" % fid), (b"RNAM", struct.pack("<I", 7)), (b"ACBS", struct.pack("<I", 1)),
+                    (b"FMSI", b"\0" * 4)]
+            for t_, q in layers:
+                subs += [(b"TNAM", t_.encode() + b"\0"), (b"QNAM", q.encode() + b"\0")]
+            return (b"NPC_", None, subs, fid)
+        plain = npc(1, [("Dermaesthetic", "European_Female_md1_Sk1"), ("Accents1", "Accents_CrowsFeet")])
+        made_up = npc(2, [("Dermaesthetic", "European_Female_md1_Sk1"), ("Eyeshadow1", "EyeShadow_Upper_03")])
+        got = one_face_plugin.skin_candidates([plain, made_up], 7, True, {1: {}, 2: {}})
+        self.assertEqual([r[3] for r in got], [1])
+
+    def test_cheek_colour_and_pick_by_colour(self):
+        img = np.zeros((100, 100, 4), np.uint8)
+        img[..., :3] = (200, 150, 120)
+        img[38, 30, :3] = (0, 0, 0)                      # one dark pixel: the median ignores it
+        self.assertEqual(one_face_plugin.cheek_colour(img), [200.0, 150.0, 120.0])
+        def npc(fid, q):
+            return (b"NPC_", None, [(b"EDID", b"T%d\0" % fid), (b"TNAM", b"Dermaesthetic\0"), (b"QNAM", q.encode() + b"\0")], fid)
+        # named dark but pale, named pale but dark: the measured colour decides
+        a_, b_ = npc(1, "African_Male_md1_Sk8"), npc(2, "African_Male_md1_Sk7")
+        col = {1: [200, 160, 130], 2: [110, 80, 60]}.get
+        lab = one_face_plugin.srgb_to_lab([112, 82, 62])
+        got = one_face_plugin.pick_skin_template([a_, b_], "african", "md", False, lab, col)
+        self.assertEqual(got[3], 2)
+        # age: a young NPC does not get an old face for a slightly nearer colour
+        y_, o_ = npc(3, "European_Female_yo1_Sk1"), npc(4, "European_Female_ol1_Sk1")
+        col2 = {3: [220, 160, 125], 4: [224, 161, 125]}.get
+        lab2 = one_face_plugin.srgb_to_lab([225, 161, 125])
+        self.assertEqual(one_face_plugin.pick_skin_template([y_, o_], "european", "yo", False, lab2, col2)[3], 3)
+
     def test_derma_and_voice_age(self):
         subs = [(b"TNAM", b"Accents\0"), (b"QNAM", b"Freckles\0"), (b"TNAM", b"Dermaesthetic\0"),
                 (b"QNAM", b"European_Female_md1_Sk3\0")]
