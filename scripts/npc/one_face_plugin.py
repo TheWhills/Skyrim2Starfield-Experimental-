@@ -293,7 +293,8 @@ def main(argv=None):
         from fo4sf import skyrimload, skyrimnpc
         sky_esm = os.path.join(a.skyrim_data, "Skyrim.esm")
         human = next(r[3] for r in sfplugin.records(sf_esm, [b"RACE"]) if sfplugin.edid(r[2]) == "HumanRace")
-        sky_races = {fid: sfplugin.edid(x) for _t, _h, x, fid in skyrimload.records(sky_esm, [b"RACE"])}
+        sky_race_recs = {fid: x for _t, _h, x, fid in skyrimload.records(sky_esm, [b"RACE"])}
+        sky_races = {fid: sfplugin.edid(x) for fid, x in sky_race_recs.items()}
         sky_voices = {fid: sfplugin.edid(x) for _t, _h, x, fid in skyrimload.records(sky_esm, [b"VTYP"])}
         sky_hdpt = {fid: (sfplugin.edid(x), struct.unpack_from("<I", dict(x).get(b"PNAM", bytes(4)))[0])
                     for _t, _h, x, fid in skyrimload.records(sky_esm, [b"HDPT"])}
@@ -312,6 +313,12 @@ def main(argv=None):
             female = bool(n["female"])
             race = sky_races.get(n["race"], "")
             parts = {t: e for e, t in (sky_hdpt.get(p, ("", None)) for p in n["head_parts"])}
+            # a part type the record lacks comes from its race's defaults, as in Skyrim (Whiterun: Fianna, Nazeem,
+            # Farengar, Olfrid and Saffir have no hair on their record)
+            defaults = npc_records.race_defaults(sky_race_recs.get(n["race"], []))[female]
+            for e, t in (sky_hdpt.get(p, ("", None)) for p in defaults):
+                if t in (SKY_HAIR, SKY_BROW) and t not in parts:
+                    parts[t] = e
             dm = derma(conv[2]) or ("european", female, "md", 1)
             age = voice_age(sky_voices.get(n["voice"]))
             eth = RACE_ETHNICITY.get(race, "european")
@@ -319,11 +326,25 @@ def main(argv=None):
             if t is None:
                 raise SystemExit(f"{sky_edid}: no skin template")
             taken[t[3]] = taken.get(t[3], 0) + 1
-            sw = {HAIR: part(f"S2S_{parts[SKY_HAIR]}", hairs, "hair") if parts.get(SKY_HAIR) else None}
+            # a Skyrim hair / beard without a converted twin in --hairs-plugin, or none on the record (the race's
+            # default): the template's stays, and the report says so
+            notes = []
+
+            def converted(t_, what):
+                e = parts.get(t_)
+                if not e:
+                    notes.append(f"no Skyrim {what} on the record: the template's")
+                    return None
+                r = hairs.get(f"s2s_{e}".lower())
+                if r is None:
+                    notes.append(f"{what} {e}: not converted, " + ("none" if what == "beard" else "the template's"))
+                return r[3] if r is not None else None
+            sw = {}
+            h = converted(SKY_HAIR, "hair")
+            if h:
+                sw[HAIR] = h
             if not female:
-                sw[BEARD] = part(f"S2S_{parts[SKY_BEARD]}", hairs, "beard") if parts.get(SKY_BEARD) else None
-            if sw[HAIR] is None:
-                del sw[HAIR]                           # race-default hair: keep the template's
+                sw[BEARD] = converted(SKY_BEARD, "beard") if parts.get(SKY_BEARD) else None
             brow = brow_map.get(parts.get(SKY_BROW) or "", {}).get("form_id")
             if brow:
                 sw[BROW] = int(brow, 16)
@@ -344,7 +365,8 @@ def main(argv=None):
                          "from": os.path.basename(path), "local_form_id": f"{fid & 0xFFFFFF:06X}",
                          "template": sfplugin.edid(t[2]), "template_derma": derma(t[2]),
                          "wanted": {"ethnicity": eth, "age": age, "shade": dm[3]},
-                         "blends": len(fit["blends"]), "sliders": len(dials), "head_parts": plist})
+                         "blends": len(fit["blends"]), "sliders": len(dials), "head_parts": plist,
+                         "notes": notes})
 
     os.makedirs(a.out, exist_ok=True)
     info = sfplugin.header_info(sf_esm)

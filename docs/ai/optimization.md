@@ -306,3 +306,14 @@ ms (five Dawnstar rooms); starfield_rig for 02 under cProfile 249 -> 20 s; clear
 riverwood_doors.ps1 step 1 for both levels 1,340 -> 101 s, the whole build 1,591 -> 314 s (other work ran on the PC
 during both). Same result: 8,300 random rays bit-identical; both cells' JSON (2,180 fill lights, moved lights, fits)
 identical apart from the new obstacle marks. Tests: tests/test_lightmodel.py RoomRaysTest.
+
+### 2026-12-20 Claude: one_face fits many NPCs in one run (`--npc` repeatable)
+One process per NPC rebuilt Starfield's population (138 - 446 vanilla faces, built and measured), the Skyrim
+population and its modes for every NPC. one_face.py now takes `--npc` many times and keeps them per sex / ancestry
+set / race (fit_npc's cache). Measured (owner's PC, same settings `--race-shape 1 --exaggerate 1.5 --feature-weight 2`,
+Skyrim populations already cached): Hulda, Ria, Brenuin one process each 67 + 49 + 47 = 163 s -> one run 106 s (Ria,
+the second European woman, 18.8 s); sliders and blends identical for all three. Whole Whiterun (52 human NPCs, five
+Skyrim populations read for the first time, women and men as two runs at once): 1730 s wall. For comparison, not the
+same input: face_fit's own-head route took 92 s a face one at a time, 28 s with 8 jobs (2026-12-07 above).
+Next (not done): a per-NPC fit cache key, a feature Jacobian computed once per sex instead of by finite differences
+per NPC, `--jobs`, the Starfield population saved to disk, optional sheets.

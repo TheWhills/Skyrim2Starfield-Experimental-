@@ -26,6 +26,7 @@ import argparse
 import collections
 import json
 import os
+import time
 import re
 import struct
 import sys
@@ -44,7 +45,7 @@ import hair_probe  # noqa: E402  (PNG writer)
 import hkx_to_af  # noqa: E402
 
 BLEND = re.compile(r"^(male|female)_([a-z]+)_([a-z]+\d)_(\w+)$", re.I)
-EURO_RACES = ("NordRace", "ImperialRace", "BretonRace")
+EURO_RACES = ("NordRace", "ImperialRace", "BretonRace", "ElderRace")   # ElderRace: Skyrim's old Nords and Imperials
 SKIP_SLIDERS = ("left - right",)   # as fo4sf.featurefit: sideways moves (Skyrim heads are symmetric)
 # the whole-face phenotype dials (female_eu_yo1, male_af_md1 ...): full scanned faces, the most lopsided controls
 # Starfield has (about 1 mm left-right per unit against 0.16 for the next slider) and used by none of its NPCs
@@ -243,7 +244,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--skyrim-data", required=True)
     ap.add_argument("--starfield", required=True)
-    ap.add_argument("--npc", required=True, help="Skyrim EditorID")
+    ap.add_argument("--npc", required=True, action="append",
+                    help="Skyrim EditorID (repeatable: one run fits them all, the Starfield and Skyrim populations built "
+                         "once per sex / race; 2026-12-20, one process per NPC took 46 - 60 s each, mostly that setup)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--all-ancestries", action="store_true", help="Starfield's whole population, not only European")
     ap.add_argument("--race-shape", type=float, default=0.0,
@@ -270,19 +273,36 @@ def main(argv=None):
     fa = face_fit.arg_parser().parse_args(["--skyrim-data", a.skyrim_data, "--starfield", a.starfield, "--out", a.out,
                                            "--blend-ethnicity", "all"])
     st = face_fit.fit_state(fa, quiet=True)
-    sf_esm = os.path.join(st.sf_data, "Starfield.esm")
-
-    target_n = None
+    sky_npcs = {}
     for _t, _h, subs, fid in skyrimload.records(st.esm, [b"NPC_"]):
-        if sfplugin.edid(subs).lower() == a.npc.lower():
-            target_n = skyrimnpc.parse_npc(subs, fid)
-            break
-    if target_n is None:
-        raise SystemExit(f"no Skyrim NPC {a.npc}")
+        sky_npcs.setdefault(sfplugin.edid(subs).lower(), (subs, fid))
+    cache = {}
+    done, failed = [], []
+    for npc in a.npc:
+        t0 = time.time()
+        try:
+            fit_npc(a, st, npc, sky_npcs, cache)
+            done.append(npc)
+        except (SystemExit, ValueError, KeyError) as e:
+            failed.append((npc, str(e)))
+            print(f"{npc}: not fitted: {e}", flush=True)
+        print(f"{npc}: {time.time() - t0:.1f} s", flush=True)
+    print(f"fitted {len(done)} of {len(a.npc)}" + (f"; not fitted: {failed}" if failed else ""))
+    if failed and not done:
+        raise SystemExit(1)
+
+
+def fit_npc(a, st, npc, sky_npcs, cache):
+    """One NPC: its fit, report (.json), heads (.npz) and sheet (.png) in a.out; cache keeps what NPCs share."""
+    sf_esm = os.path.join(st.sf_data, "Starfield.esm")
+    if npc.lower() not in sky_npcs:
+        raise SystemExit(f"no Skyrim NPC {npc}")
+    subs, fid = sky_npcs[npc.lower()]
+    target_n = skyrimnpc.parse_npc(subs, fid)
     female = bool(target_n["female"])
     race = st.races.get(target_n["race"], "")
     sex = "female" if female else "male"
-    print(f"{a.npc}: {race}, {sex}")
+    print(f"{npc}: {race}, {sex}", flush=True)
     sliders, head, base, al, model_space, corr, blend_set = st.sex_setup(female)
     names, D, groups = blend_set
     # the Starfield population is built with every slider (as the game does), the fit uses only the symmetric ones:
@@ -294,32 +314,41 @@ def main(argv=None):
     print(f"Starfield head: {len(head.vertices)} vertices ({int(mask.sum())} on face bones), {len(names)} blends, "
           f"{len(sliders)} sliders")
 
-    # 1. Starfield's population
-    faces = starfield_faces(sf_esm, female)
-    seen, uniq = set(), []
-    for f in faces:
-        key = (tuple(sorted((k, round(v, 3)) for k, v in f["blends"].items())),
-               tuple(sorted((k, round(v, 3)) for k, v in f["dials"].items())))
-        if key not in seen:
-            seen.add(key)
-            uniq.append(f)
+    # 1. Starfield's population (once per sex and ancestry set)
     euro = race in EURO_RACES and not a.all_ancestries
-    pop = [f for f in uniq if ancestry_share(f["blends"]) >= 0.5] if euro else uniq
-    print(f"Starfield {sex} faces: {len(faces)}, {len(uniq)} distinct, {len(pop)} used "
-          f"({'European' if euro else 'all ancestries'})")
-    sf_heads = build_heads(pop, head, all_sliders, names, D)
-    rel = sf_heads - head.vertices[None]
-    Xf = rel[:, mask].reshape(len(pop), -1).astype(float)
+    if ("sf", female, euro) not in cache:
+        faces = starfield_faces(sf_esm, female)
+        seen, uniq = set(), []
+        for f in faces:
+            key = (tuple(sorted((k, round(v, 3)) for k, v in f["blends"].items())),
+                   tuple(sorted((k, round(v, 3)) for k, v in f["dials"].items())))
+            if key not in seen:
+                seen.add(key)
+                uniq.append(f)
+        pop = [f for f in uniq if ancestry_share(f["blends"]) >= 0.5] if euro else uniq
+        print(f"Starfield {sex} faces: {len(faces)}, {len(uniq)} distinct, {len(pop)} used "
+              f"({'European' if euro else 'all ancestries'})", flush=True)
+        sf_heads = build_heads(pop, head, all_sliders, names, D)
+        rel = sf_heads - head.vertices[None]
+        Xf = rel[:, mask].reshape(len(pop), -1).astype(float)
+        cache[("sf", female, euro)] = (pop, sf_heads, rel, Xf, pca(Xf), {})
+    pop, sf_heads, rel, Xf, sf_modes, pop_cache = cache[("sf", female, euro)]
 
     # 2. Skyrim's population
-    sky = skyrim_faces(st, race, female, os.path.join(a.out, f"_skyrim_{race}_{sex}.npz"), must=target_n["edid"])
+    sky = cache.get(("sky", race, female))
+    if sky is None or target_n["edid"] not in sky:
+        sky = skyrim_faces(st, race, female, os.path.join(a.out, f"_skyrim_{race}_{sex}.npz"), must=target_n["edid"])
+        cache[("sky", race, female)] = sky
+        cache.pop(("skymodes", race, female), None)
     if target_n["edid"] not in sky:
-        raise SystemExit(f"{a.npc}: no FaceGen head")
+        raise SystemExit(f"{npc}: no FaceGen head")
     sky_names = sorted(sky)
     Xs = np.array([sky[k][mask].reshape(-1) for k in sky_names], float)
-    print(f"Skyrim {race} {sex} faces: {len(sky_names)}")
+    print(f"Skyrim {race} {sex} faces: {len(sky_names)}", flush=True)
 
-    sky_modes, sf_modes = pca(Xs), pca(Xf)
+    if ("skymodes", race, female) not in cache:
+        cache[("skymodes", race, female)] = pca(Xs)
+    sky_modes = cache[("skymodes", race, female)]
     d = sky[target_n["edid"]][mask].reshape(-1) - sky_modes[0]
     _t_zca, z = recolour(d, sky_modes, sf_modes)
     sf_spread = float(np.median([np.sqrt(np.mean(((x - sf_modes[0]).reshape(-1, 3) ** 2).sum(1))) for x in Xf]))
@@ -348,9 +377,12 @@ def main(argv=None):
         wv = wv * (1.0 + a.emphasis * move * (1.0 + (key > 0.1)))
     if a.feature_weight:
         from fo4sf import facefeatures
-        meas = facefeatures.StarfieldMeasure(head)
-        pop_f = [meas(h) for h in sf_heads]
-        f_sd = {f: float(np.std([p[f] for p in pop_f])) for f in pop_f[0]}
+        if "meas" not in pop_cache:
+            meas = facefeatures.StarfieldMeasure(head)
+            pop_f = [meas(h) for h in sf_heads]
+            pop_cache["meas"] = meas
+            pop_cache["f_sd"] = {f: float(np.std([p[f] for p in pop_f])) for f in pop_f[0]}
+        meas, f_sd = pop_cache["meas"], pop_cache["f_sd"]
         values, fb = feature_fit(head, sliders, names, D, groups, target, wv, meas, meas(target), f_sd,
                                  a.feature_weight ** 2)
         rep = {"blends": {k: round(v, 4) for k, v in fb.items()}, "method": "feature_fit",
@@ -375,7 +407,7 @@ def main(argv=None):
         m = BLEND.match(k)
         region_sum[m.group(4) if m else k] += w
     report = {
-        "npc": a.npc, "race": race, "sex": sex, "mapping": a.mapping, "direct_scale": scale,
+        "npc": npc, "race": race, "sex": sex, "mapping": a.mapping, "direct_scale": scale,
         "populations": {"starfield": len(pop), "skyrim": len(sky_names),
                         "starfield_modes": int(sf_modes[1].shape[1]), "skyrim_modes": int(sky_modes[1].shape[1])},
         "spread_rms_mm": {"starfield_faces_from_their_average": float(np.median([rms_mm(x - sf_modes[0]) for x in Xf])),
@@ -398,9 +430,9 @@ def main(argv=None):
     }
     tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
-    with open(os.path.join(a.out, f"{a.npc}_one_face{tag}.json"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(a.out, f"{npc}_one_face{tag}.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)
-    np.savez_compressed(os.path.join(a.out, f"{a.npc}_one_face_heads{tag}.npz"), base=head.vertices, mean=sf_mean, plain=plain,
+    np.savez_compressed(os.path.join(a.out, f"{npc}_one_face_heads{tag}.npz"), base=head.vertices, mean=sf_mean, plain=plain,
                         target=target, fitted=fitted, tris=head.triangles)
 
     # 5. the sheet: Skyrim's FaceGen head (its own model space) | the plain transfer | Starfield's average | the fit
@@ -416,11 +448,14 @@ def main(argv=None):
     img = np.hstack([sky_img, np.full((sky_img.shape[0], 8, 3), 255, np.uint8), sf_img])
     tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
-    png = os.path.join(a.out, f"{a.npc}_sheet{tag}.png")
+    png = os.path.join(a.out, f"{npc}_sheet{tag}.png")
     hair_probe.write_png(png, img)
-    print(json.dumps({k: report[k] for k in ("spread_rms_mm", "unusualness", "fit_rms_to_target_mm",
-                                             "fit_from_starfield_average_mm", "blend_sum_per_region", "features")}, indent=1))
-    print("sheet:", png)
+    if len(a.npc) == 1:
+        print(json.dumps({k: report[k] for k in ("spread_rms_mm", "unusualness", "fit_rms_to_target_mm",
+                                                 "fit_from_starfield_average_mm", "blend_sum_per_region", "features")},
+                         indent=1))
+    print(f"{npc}: unusual {report['unusualness']['fit_in_starfield']:.1f}, fit to target "
+          f"{report['fit_rms_to_target_mm']:.2f} mm, sheet {png}", flush=True)
 
 
 if __name__ == "__main__":

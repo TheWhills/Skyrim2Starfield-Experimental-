@@ -912,3 +912,8 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   distinct natural faces. Njada (11.2, the most unusual fit) reads with very narrow eyes; Ria shows a warm cast
   round the eyes that her baked colour texture does not have (no makeup layer, no orange in the texture: light):
   **supported hypothesis**.
+- Whiterun (2026-12-20): all 52 human and elder NPCs of SkyrimWhiterun.esm's 63 face NPCs fitted this way into
+  S2SOneFace.esm (6 children and 5 elves left out: other head meshes / pointed ears). ElderRace counted as European.
+  Unusualness of the fits 5.8 (Ysolda) - 13.8 (Uthgerd), median 8.5 (vanilla median 6.1). Every NPC got a
+  different skin template. A part the Skyrim record lacks comes from its race's defaults (Fianna, Nazeem, Farengar,
+  Olfrid, Saffir: hair); HumanBeard00NoBeard means no beard. In game: **unresolved**.
