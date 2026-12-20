@@ -45,6 +45,7 @@ import hkx_to_af  # noqa: E402
 
 BLEND = re.compile(r"^(male|female)_([a-z]+)_([a-z]+\d)_(\w+)$", re.I)
 EURO_RACES = ("NordRace", "ImperialRace", "BretonRace")
+SKIP_SLIDERS = ("left - right",)   # as fo4sf.featurefit: sideways moves (Skyrim heads are symmetric)
 
 
 # ----------------------------------------------------------------------------------------------- Starfield's faces
@@ -267,6 +268,11 @@ def main(argv=None):
     print(f"{a.npc}: {race}, {sex}")
     sliders, head, base, al, model_space, corr, blend_set = st.sex_setup(female)
     names, D, groups = blend_set
+    # the Starfield population is built with every slider (as the game does), the fit uses only the symmetric ones:
+    # Skyrim's heads are symmetric (2026-12-20: "Mouth: Left - Right" at -0.92 / -1.0 shifted Balgruuf's mouth;
+    # featurefit.SKIP_SLIDERS)
+    all_sliders = sliders
+    sliders = [x for x in sliders if not any(k in x.name.lower() for k in SKIP_SLIDERS)]
     mask = facefit.face_weights(head) > 0
     print(f"Starfield head: {len(head.vertices)} vertices ({int(mask.sum())} on face bones), {len(names)} blends, "
           f"{len(sliders)} sliders")
@@ -284,7 +290,7 @@ def main(argv=None):
     pop = [f for f in uniq if ancestry_share(f["blends"]) >= 0.5] if euro else uniq
     print(f"Starfield {sex} faces: {len(faces)}, {len(uniq)} distinct, {len(pop)} used "
           f"({'European' if euro else 'all ancestries'})")
-    sf_heads = build_heads(pop, head, sliders, names, D)
+    sf_heads = build_heads(pop, head, all_sliders, names, D)
     rel = sf_heads - head.vertices[None]
     Xf = rel[:, mask].reshape(len(pop), -1).astype(float)
 
