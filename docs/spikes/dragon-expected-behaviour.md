@@ -1997,3 +1997,9 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Fix directions: (1) give the converted graph a draw route in its flight states, so the AI equips the breath and
     then flies (Skyrim's dragon needs no draw: its breath is a shout); (2) a plugin that counts a flyer as drawn;
     (3) keep the breath short of the 24 m flight floor = run 71 (lands, no AI breath in the air).
+- **Rollback (2026-12-20, owner: "Yes, roll back").** The game has run 71's setup again: S2SCreatures.esm = auto53,
+  S2SProbe.esm = the 12-15 probe (it masks the dragon's race and NPC, so vanilla weapons, 10 m/s, 20 m radius; the
+  auto54 plugin and probe variant A are in stale\2026-12-20_rollback_from_auto54_variantA). auto_test.ps1 needs
+  -AllowProbeOverride with it. The converter's attack rule is now `--skyrim-attacks`, off by default (test
+  SkyrimAttacksDefaultTests). creatures_auto55 = the converter as it stands (Flies on, vanilla flame and unarmed, own
+  speeds and 5.71 m flight radius): not installed, never run - speeds and radius with the old weapons are untested.

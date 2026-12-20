@@ -874,8 +874,12 @@ def reused_reports(folder: str, profiles) -> dict:
     return out
 
 
-def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str = ""):
-    """S2SCreatures.esm bytes and report for the built creatures (creature_race.build_plugin_multi)."""
+def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str = "", skyrim_attacks: bool = False):
+    """S2SCreatures.esm bytes and report for the built creatures (creature_race.build_plugin_multi).
+    skyrim_attacks: the creatures' own attack records at Skyrim's ranges (attack_entries). Off by default since
+    2026-12-20: with the dragon's breath at Skyrim's 28.6 m the AI tries to draw it in flight, its combat movement
+    waits for the draw and no flight step runs (runs 72 / 73, docs/spikes/dragon-expected-behaviour.md); back on once
+    a flyer can finish that draw."""
     from fo4sf import creature_race, sfplugin
     esm = os.path.join(starfield_data, "Starfield.esm")
     by_type = {}
@@ -892,7 +896,8 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     chains = {p.name: creature_race.find_chain(by_type, CP.TEMPLATES[p.template].race, CP.TEMPLATES[p.template].npc)
               for p in profiles}
     moves = movement_types(profiles, {n: c[0] for n, c in chains.items()}, starfield_data, skyrim_data)
-    attacks = attack_entries(profiles, starfield_data, skyrim_data, {n: c[0] for n, c in chains.items()})
+    attacks = attack_entries(profiles, starfield_data, skyrim_data,
+                             {n: c[0] for n, c in chains.items()}) if skyrim_attacks else {}
     for name, at in attacks.items():
         if at.get("items") and name in ranged:
             ranged[name] = dict(ranged[name], items=at["items"])
@@ -1381,6 +1386,8 @@ def main(argv=None):
     ap.add_argument("--own-race", action="store_true",
                     help="each creature as a race of its own (S2SCreatures.esm, files under actors\\s2s\\<name>) "
                          "instead of in the template's place, with its animation tables (creature_tables)")
+    ap.add_argument("--skyrim-attacks", action="store_true",
+                    help="the creatures' own attack records at Skyrim's ranges (off: a flyer then never flies its combat)")
     ap.add_argument("--no-ragdoll", action="store_true", help="build the body without the ragdoll")
     ap.add_argument("--no-rig-package", action="store_true",
                     help="build the rig without the vanilla template rig's package settings (the old rig)")
@@ -1478,7 +1485,7 @@ def main(argv=None):
     if not in_plugin:
         sys.exit("no creature was built")
     if a.own_race:
-        data, prep = plugin_entries(in_plugin, a.starfield_data, reps, a.skyrim_data)
+        data, prep = plugin_entries(in_plugin, a.starfield_data, reps, a.skyrim_data, a.skyrim_attacks)
         with open(os.path.join(out, PLUGIN), "wb") as fh:
             fh.write(data)
         for p in chosen:

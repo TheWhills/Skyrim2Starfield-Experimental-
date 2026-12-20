@@ -81,11 +81,14 @@ engine questions are answered offline, game runs confirm; every fix becomes a co
 ## State right now
 
 - Branch `claude/creature-profiles` (worktree %USERPROFILE%\s2s-creature-profiles), not pushed, not merged into main.
-- Installed (MO2, Default profile): S2S Creatures = creatures_auto54's S2SCreatures.esm (graphs: auto51 + auto52's
-  take-off graph); S2S Creatures also holds S2SBehavior. S2S Probe = **probe variant A** (a test variant: the next
-  plain auto_test run refuses it; the matching probe is in stale\2026-12-20_probe_auto54), S2SFlight v7,
-  S2SFlightEvents v5, S2SFrameRate v3, S2SCrashLog, Console Command Runner. S2SFlightDiag is out.
-- Staged, not installed: probe variant B (C:\Modding\work\s2s\S2S Probe variant B).
+- Installed (MO2, Default profile), rolled back 2026-12-20 to run 71's setup: S2SCreatures.esm = creatures_auto53
+  with the 12-15 S2SProbe.esm over it (vanilla weapons, so the flight AI runs: lands, takes off), S2SBehavior,
+  S2SFlight v7, S2SFlightEvents v5, S2SFrameRate v3, S2SCrashLog, Console Command Runner. auto_test.ps1 needs
+  -AllowProbeOverride with this probe. S2SFlightDiag is out.
+- Converter: the Skyrim-range attacks are `--skyrim-attacks`, off by default, until a flyer can finish the weapon draw
+  in the air (the trace: Starfield's combat movement waits for the draw before any flight step).
+- Built, not installed: creatures_auto55 (the converter now: own speeds and radius, vanilla weapons; untested);
+  probe variant B (C:\Modding\work\s2s\S2S Probe variant B).
 
 ## Commands
 

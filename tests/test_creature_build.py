@@ -669,5 +669,17 @@ class SkyrimGraphTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "anim_variables.xtbl not found"):
             B.skyrim_graph(self.profile(), self.sky, self.names, self.folder, {}, set(), set())
 
+class SkyrimAttacksDefaultTests(unittest.TestCase):
+    def test_off_unless_asked(self):
+        """The Skyrim-range attack records stop a flyer's combat flight (runs 72 / 73): only with --skyrim-attacks."""
+        import inspect
+        self.assertIs(inspect.signature(B.plugin_entries).parameters["skyrim_attacks"].default, False)
+        src = inspect.getsource(B.plugin_entries)
+        self.assertIn("if skyrim_attacks else {}", src)
+        main = inspect.getsource(B.main)
+        self.assertIn("--skyrim-attacks", main)
+        self.assertIn("a.skyrim_attacks)", main)
+
+
 if __name__ == "__main__":
     unittest.main()
