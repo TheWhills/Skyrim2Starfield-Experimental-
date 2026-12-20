@@ -936,3 +936,11 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   of each feature at 1 spread (--race-cap 1: 7.4, 26/30) barely help: the limit is the slider range itself (the fit
   already matches the capped mean, +1.0 spread, at -1). **Unresolved:** spreading men's eyes needs a deeper-eye
   control (blends) or a batch compressed into the reachable range.
+- **Correction** to the entry above (2026-12-20, Claude): the slider limit is not what keeps the men alike. With
+  --fit-range 0.9 (each feature of the whole Skyrim race and sex squeezed into the reachable range, order kept) the
+  Nord men's eye-depth targets only shift (factor 1: their range already fits), and the fits reach +2.3 Starfield
+  spreads of eye depth (Andurs, Torvar) through blends while "Eyes: back" sits at -1. **Verified** offline, town-wide:
+  men differ 7.3 -> 7.4, eye depth spread 1.04 -> 1.06, brow height 0.90 -> 1.40; women 8.5 -> 8.0. The fits follow
+  their feature targets equally for both sexes (slope fit on target: eye depth men 0.63, women 0.68; correlations
+  0.83-0.97), so men's smaller eye spread comes from their targets times that ~0.65 follow-through, not from a limit.
+  --fit-range stays an option, off; the build keeps the plain features fit.
