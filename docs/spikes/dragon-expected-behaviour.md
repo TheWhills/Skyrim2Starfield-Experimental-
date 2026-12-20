@@ -1871,3 +1871,29 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     ranges matter there.
   - The combat inventory ranges +0x160 - +0x16c (0, 0, 0, 5.34 for our dragon) now feed three things that differ from
     Skyrim: the landing radius, the ground walk, and the dive point.
+- **How Skyrim gets its distances, and why ours are 0 (2026-12-20, offline; owner: "How does Skyrim do it?" / "Yes").**
+  Skyrim's dragon takes every flight distance from its combat items (bite 3.66 m, breath 28.6 m): run 9's hover
+  21.1 m out, landings 7 - 9 m out, never under 18.5 m in the air. Starfield runs the same flight steps (supported:
+  37 of 41 classes share names; Skyrim's versions not decompiled). Ours had empty selections. Trace by agent V
+  (scratch agentV/report.md); the lines marked (checked) were re-read by Claude.
+  - Verified: the CombatInventory update FUN_141bb6630 writes +0x16c = the two actors' bound radii (0x141bb6820,
+    checked; so 5.34 is a radius, not an item range) and +0x170 the capsule radii (0x141bb6841, checked). It builds
+    +0x160 / +0x164 / +0x168 only from two selection sets (+0xf8, +0x120); both empty -> jump at 0x141bb8081 to
+    0x141bb8204, the three keep the constructor's 0 (checked).
+  - Verified: an item enters a set only if its range + 0x16c > +0x184 (filter FUN_141bb6590, checked). +0x184 =
+    max(+0x170, FUN_141e7ee20); for an actor with vfunc 0x618 true that is flying (actor+0xf8 & 0x1c000) that is
+    floored at fCombatFlightMinimumRange (DAT_145edcc18, the setting registered as "fCombatFlightMinimumRange",
+    checked) = 24 m.
+  - Verified: a ranged item's range (FUN_141c246f0) for an NPC whose WDMG float at 0x24 is > 0 = 0.9
+    (fCombatProjectileMaxRangeMult) x the projectile's range. Vanilla Creature_Flamethrower_Projectile 003CC1E9 PROD:
+    gravity 0, speed 10, **range 12.0** (checked in Starfield.esm) -> 10.8 m, the logged +0x17c. 10.8 + 5.34 < 24, so
+    the flame never qualifies in flight, nothing is selected, the Action tree's equip node never runs (runs 28 - 30)
+    and the ranges stay 0. Supported: vfunc 0x618 is true for the dragon (fits run 67's landed draw).
+  - Melee reach = fCombatDistance (Starfield.esm: 2.0) x the weapon's melee reach x actor scale (agent V, not
+    re-checked); the reach subrecord is unresolved (WMEL candidate; unarmed 001E4235 holds filler there). A 3.66 m bite
+    never qualifies in flight - the same rule as Skyrim's no flying bites.
+  - Converter rule (proposed): a creature's ranged attack gets its own PROJ copy with range = Skyrim range / 0.9
+    (dragon breath: 28.57 / 0.9 = 31.75 m), never the shared vanilla one; its unarmed weapon gets Skyrim's reach
+    (race unarmed reach 256 units = 3.66 m -> 1.83 at fCombatDistance 2). Predicted (supported): the breath qualifies in
+    flight (28.6 + 5.34 > 24), +0x160 ~ 34 m, a hover band near Skyrim's 21 m, so S2SFlight's hover-ring patch and
+    the plugin-forced breath may become unnecessary. Not built yet.
