@@ -2410,3 +2410,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   C:\Modding\work\s2s\creatures_auto62: only S2S_DragonRace.txt / .json differ from the installed auto61; five machines
   gain parents (BHR_Shout: 4; BHR_Ground_Locomotion: the ground combat locomotion too, which matters for walking).
   Staged: C:\Modding\work\s2s\S2S Behavior 2026-12-20b. Not installed.
+- **Run 84 (2026-12-20 17:39, S2SBehavior 2026-12-20b + auto62's program (old ones in
+  stale\2026-12-20_before_behavior_b), otherwise as run 83; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_1739_behavior_b_parents).** The ground breath completes (verified).
+  - 5 landings, all into Skyrim's ground combat state; in 2 of them the AI breathed (shoutStart, landed) and the graph
+    ran inhale -> exhale -> back to Standing_Idle within ~4 s (run 82 / 83: stuck in the inhale until take-off).
+  - 5 breaths in all, each released by S2SBehavior (5 shoutRelease accepted): 2 on the ground, 1 hovering, 2 in flight.
+  - Still no bite and no walking: no melee attack event; on the ground the AI fired the flame copy 10 times
+    (FireSingleStart_Mouth1, refused). The dragon stood still (speed 0) at 8 m and 1 m in two visits; one visit
+    landed 56 m out. Combat 486 of 555 lines, no crash.
