@@ -9,6 +9,8 @@
 //   - each call of the fly-state writer from its 13 call sites (by site): the actor, old -> new state.
 // So one run shows whether FlightLandHandler runs for the dragon and what sets the state to 4 again after it.
 #include <atomic>
+#include <iterator>
+#include <utility>
 #include <intrin.h>
 #include <cstring>
 
@@ -195,6 +197,49 @@ F* VSlot(std::uintptr_t a_slot, std::uintptr_t a_want, F* a_fn, const char* a_wh
     at.write_vfunc(0, a_fn);
     return orig;
 }
+// v4 (2026-12-20): which flight-tree step runs after take-off. Run 67: after its take-off the dragon flew straight out
+// to 220 m, lost the player (combat 2) and left combat; the flight tree FUN_141d2ea70 has "Orbit Distant" (condition
+// FUN_141d2e9b0: the combat area, CombatController+0x138 vfunc 0x30, against the target) before the Attack Sequence
+// (fly state 2: Orbit, then the Attack Selector). Each node's start (vtable slot 2) is logged with the actor's spot.
+struct NodeLog { std::uintptr_t slot, want; const char* name; Node_t* orig; };
+NodeLog g_nodes[] = {
+    { 0x144cec540, 0x141d36a10, "Orbit Distant", nullptr }, { 0x144cec4e8, 0x141d36a90, "Orbit", nullptr },
+    { 0x144cec198, 0x141d36ee0, "Hover", nullptr },         { 0x144cec140, 0x141d37210, "Dive Bomb", nullptr },
+    { 0x144cec350, 0x141d37530, "Flying Attack", nullptr }, { 0x144cec3a8, 0x141d37250, "Perch Attack", nullptr },
+    { 0x144cec598, 0x141d36850, "Takeoff", nullptr },       { 0x144cf42a0, 0x141da1940, "Search", nullptr },
+    { 0x144ceb8a0, 0x141d08140, "Flee", nullptr },
+};
+std::uintptr_t CombatActor() {
+    const auto tls = At<std::uintptr_t>(__readgsqword(0x58));
+    if (!tls || !At<std::uint8_t>(tls + 0xbc)) return 0;
+    const auto ctrl = At<std::uintptr_t>(At<std::uintptr_t>(At<std::uintptr_t>(tls + 0x1e0) + 0x160) + 0x60);
+    return ctrl ? At<std::uintptr_t>(ctrl + 0x1c0) : 0;
+}
+template <int I>
+void NodeStart(std::uintptr_t a, std::uintptr_t b) {
+    const auto actor = CombatActor();
+    REX::INFO("ai: {} start (actor at {:.1f} {:.1f} {:.1f}, fly state {})", g_nodes[I].name, At<float>(actor + 0x8c),
+              At<float>(actor + 0x90), At<float>(actor + 0x94), (At<std::uint32_t>(actor + 0xf8) >> 14) & 7);
+    g_nodes[I].orig(a, b);
+}
+template <std::size_t... I>
+int HookNodes(std::index_sequence<I...>) {
+    int n = 0;
+    ([&] {
+        auto& d = g_nodes[I];
+        const auto have = *reinterpret_cast<std::uintptr_t*>(REL::Offset(d.slot - kImageBase).address());
+        if (have != REL::Offset(d.want - kImageBase).address()) {
+            REX::ERROR("{} start: slot holds {:X}; not logged", d.name, have);
+            return;
+        }
+        d.orig = reinterpret_cast<Node_t*>(have);
+        REL::Relocation<std::uintptr_t> at{ REL::Offset(d.slot - kImageBase) };
+        at.write_vfunc(0, &NodeStart<static_cast<int>(I)>);
+        ++n;
+    }(), ...);
+    return n;
+}
+
 void HookAi() {
     // the originals are stored before each write (other threads may call at once): VSlot returns the old pointer
     // only after writing, so set the globals from the slots first
@@ -213,7 +258,9 @@ void HookAi() {
         REL::Relocation<std::uintptr_t> at{ REL::Offset(0x140eb4c1e - kImageBase) };
         g_landBuild = reinterpret_cast<LandBuild_t*>(at.write_call<5>(LandBuild));
     }
-    REX::INFO("AI logged: Ground Attack start {} / exit {}, landing path builder {}", ga, gx, g_landBuild != nullptr);
+    const auto nodes = HookNodes(std::make_index_sequence<std::size(g_nodes)>{});
+    REX::INFO("AI logged: Ground Attack start {} / exit {}, landing path builder {}, {} of {} other flight-tree steps",
+              ga, gx, g_landBuild != nullptr, nodes, std::size(g_nodes));
 }
 
 void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
@@ -233,7 +280,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 14 calls
-    REX::INFO("S2SFlightEvents v3 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, and landing paths)");
+    REX::INFO("S2SFlightEvents v4 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, and the flight tree's other steps)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

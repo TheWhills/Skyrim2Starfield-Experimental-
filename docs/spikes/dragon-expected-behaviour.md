@@ -1829,3 +1829,15 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     No bite, no walk.
   - After take-off the dragon flew 300 - 370 m away and stayed there; the probe saw it out of combat (combat 0) in 282
     of 386 samples after 01:22:40. Only one Ground Attack in 4 minutes. Unresolved: why it leaves combat.
+- **Why the dragon left combat after take-off (2026-12-20, offline; owner: "Yes").**
+  - Verified (run 67 probe): after take-off the dragon flew straight and level (up 30.4 m constant) at 10 m/s from 57
+    m to 220 m in 17 s; at 220 m the probe saw combat 2 (searching) from 01:22:48, and combat 0 from 01:23:25 at 297 m.
+    Run 66 never went past 115 m. Skyrim's cruise: 18 - 75 m from the player (run 9).
+  - Verified (decompile, FUN_141d2ea70): the flight tree's "Attack Sequence Selector" runs "Orbit Distant"
+    (CombatBehaviorOrbitDistant, vtable 0x144cec530, start FUN_141d36a10 -> FUN_141d35920) when its condition
+    FUN_141d2e9b0 holds (the combat area CombatController+0x138, vfunc 0x30, asked about the target; the polarity of
+    the unary expression is not read), else the "Attack Sequence" (fly state 2): "Orbit" (vtable 0x144cec4d8), then
+    the weighted Attack Selector (Ground Attack, Hover, Dive Bomb, Perch Attack, Flying Attack).
+  - Unresolved: which step flew the dragon away. S2SFlightEvents v4 (staged C:\Modding\work\s2s\S2S FlightEvents v4,
+    not installed) logs the start of Orbit Distant, Orbit, Hover, Dive Bomb, Flying Attack, Perch Attack, Takeoff,
+    Search and Flee with the dragon's position and fly state.
