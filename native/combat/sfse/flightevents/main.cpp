@@ -9,6 +9,7 @@
 //   - each call of the fly-state writer from its 13 call sites (by site): the actor, old -> new state.
 // So one run shows whether FlightLandHandler runs for the dragon and what sets the state to 4 again after it.
 #include <atomic>
+#include <intrin.h>
 #include <cstring>
 
 namespace {
@@ -121,9 +122,47 @@ std::int32_t Landers(int which) {
     std::memcpy(&v, reinterpret_cast<const void*>(REL::Offset((which ? 0x1461f2b14 : 0x1461f2b10) - kImageBase).address()), 4);
     return v;
 }
+// v3: the ranges the landing uses. FUN_141d32de0 asks for the landing path to the target with the radius at +0x16c of
+// the object at CombatController+0xa8 (FUN_14102f5c0); the ground phase walks when the target is farther than +0x160 to
+// +0x164 (FUN_141d33410). CombatController+0xa8 is its combat inventory (S2SFlightDiag v20, run 30). Run 66 landed 1.2 m from the player (Skyrim: 7 - 9 m): these say what that radius was.
+extern "C" __declspec(dllimport) std::size_t __stdcall VirtualQuery(const void*, void*, std::size_t);
+struct MemInfo { void* base; void* allocBase; std::uint32_t allocProtect; std::uint16_t partition; std::size_t size; std::uint32_t state, protect, type; };
+bool Readable(std::uintptr_t a, std::size_t n) {   // as S2SFlightDiag's SafeRead: committed, not NOACCESS / GUARD
+    MemInfo mi{};
+    if (a < 0x10000 || !VirtualQuery(reinterpret_cast<const void*>(a), &mi, sizeof(mi)) || mi.state != 0x1000 ||
+        (mi.protect & (0x01 | 0x100)))
+        return false;
+    return a + n <= reinterpret_cast<std::uintptr_t>(mi.base) + mi.size;
+}
+template <class T>
+T At(std::uintptr_t a) {
+    T v{};
+    if (Readable(a, sizeof(T))) std::memcpy(&v, reinterpret_cast<const void*>(a), sizeof(T));
+    return v;
+}
+void LogRanges(std::uint32_t n) {
+    const auto tlsArray = __readgsqword(0x58);
+    const auto tls = At<std::uintptr_t>(tlsArray);
+    if (!tls || !At<std::uint8_t>(tls + 0xbc)) return;
+    const auto ctrl = At<std::uintptr_t>(At<std::uintptr_t>(At<std::uintptr_t>(tls + 0x1e0) + 0x160) + 0x60);
+    const auto inv = At<std::uintptr_t>(ctrl + 0xa8);
+    if (!inv) {
+        REX::INFO("ai: Ground Attack start #{}: no combat range object", n);
+        return;
+    }
+    const auto vt = At<std::uintptr_t>(inv);
+    const auto base = REL::Offset(0).address();
+    REX::INFO("ai: Ground Attack start #{}: range object vtable {:X}, +0x150..+0x17c: {:.2f} {:.2f} {:.2f} {:.2f} | "
+              "{:.2f} {:.2f} {:.2f} {:.2f} | {:.2f} {:.2f} {:.2f} {:.2f} (landing radius +0x16c, walk +0x160 / +0x164)",
+              n, vt ? vt - base + 0x140000000 : 0, At<float>(inv + 0x150), At<float>(inv + 0x154), At<float>(inv + 0x158),
+              At<float>(inv + 0x15c), At<float>(inv + 0x160), At<float>(inv + 0x164), At<float>(inv + 0x168),
+              At<float>(inv + 0x16c), At<float>(inv + 0x170), At<float>(inv + 0x174), At<float>(inv + 0x178),
+              At<float>(inv + 0x17c));
+}
 void GaStart(std::uintptr_t a, std::uintptr_t b) {
     const auto n = ++g_gaStarts;
     REX::INFO("ai: Ground Attack start #{} (in ground attack {}, landing {})", n, Landers(0), Landers(1));
+    LogRanges(n);
     g_gaStart(a, b);
     REX::INFO("ai: Ground Attack start #{} returned (in ground attack {}, landing {})", n, Landers(0), Landers(1));
 }
@@ -194,7 +233,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 14 calls
-    REX::INFO("S2SFlightEvents v2 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts and landing paths)");
+    REX::INFO("S2SFlightEvents v3 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, and landing paths)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

@@ -488,6 +488,38 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         root = ET.fromstring(agx_write.write(g).decode())
         self.assertEqual([f.text for f in root.findall("node")[1].find("flags")], ["Animation Driven"])
 
+    def test_take_off_and_landing_states_are_animation_driven(self):
+        # Skyrim's take-off states announce FlightTakeOff and set no bAnimationDriven; Skyrim's engine still moves the
+        # dragon by the clip, so they and the states inside get "Animation Driven" (run 66: 5 s still in fly state 1);
+        # a state announcing another flight event (FlightCruising) gets nothing from this rule
+        def node(c, name=None, children=(), **kw):
+            return dict({"class": c, "name": name, "children": list(children)}, **kw)
+
+        def st(name, sid, gen, enter=None):
+            return node("hkbStateMachineStateInfo", name, [gen], state_id=sid, generator=gen, transitions=None,
+                        enter_events=enter, exit_events=None)
+        N = {
+            1: node("hkbStateMachine", "Root", [10, 11, 12], states=[10, 11, 12], start_state=0, wildcard=None),
+            10: st("ST_Ground", 0, 20),
+            11: st("ST_TakeOff_Air", 1, 2, enter=30),
+            12: st("ST_Flight", 2, 22, enter=31),
+            2: node("hkbStateMachine", "TakeOffAir", [13], states=[13], start_state=0, wildcard=None),
+            13: st("ST_Climb", 0, 21),
+            20: node("hkbClipGenerator", "Idle", [], animation="Animations\\Idle.hkx"),
+            21: node("hkbClipGenerator", "Climb", [], animation="Animations\\TakeOff.hkx"),
+            22: node("hkbClipGenerator", "Flap", [], animation="Animations\\Flap.hkx"),
+            30: node("hkbStateMachineEventPropertyArray", None, [], events=[{"event": 0, "payload": None}]),
+            31: node("hkbStateMachineEventPropertyArray", None, [], events=[{"event": 1, "payload": None}]),
+        }
+        b = {"nodes": N, "events": ["FlightTakeOff", "FlightCruising"], "variables": [], "root": 1}
+        g, rep = T.translate(b, name="D.agx")
+        ground, take_off, flight = g["nodes"]
+        self.assertNotIn("Animation Driven", ground.get("flags", []))
+        self.assertNotIn("Animation Driven", flight.get("flags", []))
+        self.assertIn("Animation Driven", take_off["flags"])
+        self.assertIn("Animation Driven", take_off["graph"]["nodes"][0]["flags"])
+        self.assertEqual(rep["skyrim_flag_states"], {"Animation Driven": 2})
+
     def test_shared_graph_used_only_in_flight_disables_foot_ik(self):
         # a machine used by two airborne states becomes its own file (NT_GRAPH_REF): its states are airborne too
         def node(c, name=None, children=(), **kw):

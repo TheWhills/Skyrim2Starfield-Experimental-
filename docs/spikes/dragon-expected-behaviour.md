@@ -1797,3 +1797,22 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   dragon stopped 75.6 m out and 20.3 m up at a constant position from 15:49:51 to 15:50:43 (speed variable 6) until
   the node gave up (15:50:45); #8 at the end. Open: the landing point is on the player (Skyrim: 7 - 9 m away); the
   take-off waits 5 s on the ground; a landing path that stalls in the air.
+- **Take-off and landing distance (2026-12-20, offline; owner: "let's keep going").**
+  - Take-off (run 66: 5 s still on the ground in fly state 1, then climbing at path speed). Verified in
+    dragonbehavior.hkx: the take-off states that announce FlightTakeOff (ST_TakeOff_Default_Air, ST_TakeOff_Vertical_Air
+    and the 7 perch launches) carry no bAnimationDriven / bAllowRotation binding (the only bAnimationDriven setters are
+    one shared BSIsActiveModifier and BHR_BleedOut1's isActive). Supported: Skyrim's engine moves a flyer by its clip
+    in take-off as in landing (MTTakeOffVertical climbs). Rule (behavior_to_agx.FLIGHT_EVENT_FLAGS): a state announcing
+    FlightTakeOff or FlightLanding, and every state inside it, is Animation Driven. auto52: 146 states (auto51: 137);
+    only s2s_dragon_bhr_default_bhr_takeoff.agx changes (its 9 Air / launch states).
+  - Landing distance. Verified (decompile): Ground Attack's start FUN_141d32de0 asks for the landing path
+    (FUN_141e61ee0(actor, ..., 0x404)) and gives it one goal, the target's position with radius = combat inventory
+    (CombatController+0xa8, FUN_14102f5c0) +0x16c, then adds every other combat actor whose radius (vfunc 0x5b0) is
+    over fCombatLandingAvoidActorRadius (Starfield default 1.0 m) to avoid; the target and the player are left out.
+    So the landing point sits on the target unless +0x16c is large. Unresolved: +0x16c's value for our dragon and how
+    it is computed (its weapon's range is the likely source). Skyrim's DragonRace unarmed reach is 256 units (3.66 m;
+    GiantRace 512, NordRace 96); our race's unarmed weapon is Starfield's 001E4235 (UNWP), UNAM 3.0.
+  - S2SFlightEvents v3 (staged C:\Modding\work\s2s\S2S FlightEvents v3, not installed) logs the combat inventory's
+    +0x150 - +0x17c at each Ground Attack start, so one run gives the radius.
+  - Landing settings defaults (Starfield.exe initialisers): fCombatLandingAvoidActorRadius 1.0, fCombatLanding
+    SearchDistance 96, ZoneDistance 96, fDragonLandingZoneClearRadius 256, fFlightLandingSearchStartDist 100.

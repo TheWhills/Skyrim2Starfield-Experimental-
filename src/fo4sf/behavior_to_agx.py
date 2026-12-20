@@ -53,6 +53,11 @@ LANDED_EVENTS = frozenset({"FlightLanded"})
 # landing), hover idle, ground attacks, stagger and perches are animation-driven in Skyrim; without the flag Starfield
 # moved our landing dragon forward but not down and it touched down 23.5 m up (run 64, 2026-12-19)
 SKYRIM_FLAG_VARIABLES = {"bAnimationDriven": "Animation Driven", "bAllowRotation": "Allow Rotation"}
+# Skyrim's engine moves a flyer by its clip while it takes off or lands, whatever the graph's variables say: the
+# dragon's take-off states announce FlightTakeOff and set no bAnimationDriven, yet MTTakeOffVertical lifts it. A state
+# announcing one of these (and every state inside it) is animation-driven here; without it our dragon sat 5 s on the
+# ground in fly state 1 and then climbed at path speed (run 66, 2026-12-19)
+FLIGHT_EVENT_FLAGS = {"FlightTakeOff": ("Animation Driven",), "FlightLanding": ("Animation Driven",)}
 # Starfield keeps an actor's height while its graph's foot IK is on (the position write FUN_141b031f0 holds z unless an
 # active node carries this flag; verified in game 2026-12-18, run 39: with the hold off the dragon's height followed its
 # flight). Starfield's own jumping, ladder and mantling graphs set it; a flyer's airborne states get it here
@@ -326,7 +331,8 @@ class Translator:
                 nodes.append({"kind": "empty"})
                 self.report["empty_states"][c or "none"] += 1
             self._state_events(st, nodes[-1])
-            own_flags = self._skyrim_flags(st)
+            own_flags = sorted(set(self._skyrim_flags(st)).union(
+                *(FLIGHT_EVENT_FLAGS.get(e, ()) for e in self._notify(st.get("enter_events")))))
             if own_flags:
                 nodes[-1]["skyrim_flags"] = own_flags
 
