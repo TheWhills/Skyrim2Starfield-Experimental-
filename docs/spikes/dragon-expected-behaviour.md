@@ -2107,3 +2107,30 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     This is a stand-in, not Skyrim's mechanism. Unresolved: whether Starfield's combat AI can cast a spell or power
     as an attack (its Starborn enemies use powers), and whether it does so in flight - that would be the faithful
     conversion of a Skyrim shout.
+- **Can Starfield's combat AI cast a converted shout? Yes, with conditions (trace, agent S, 2026-12-20; session
+  scratchpad agentS/report.md, s1-s26; owner: "yes").**
+  - Starfield kept Skyrim's combat magic: CombatInventoryItemMagic (vtbl 0x144cd44d8, item type 4), the Magic
+    behaviour tree (FUN_141d39400: Cast Immediate / Cast Concentration). Spells come from the actor's added spells and
+    the NPC_ / RACE SPLO; the gate FUN_141bb59c0 takes spell type 0 (Spell) or 5 only - Power, LesserPower, Ability and
+    Voice types are refused (supported: vfunc 0x410 read by agent S). The spell's equip slot (or its parent) must be in
+    the race's slot list (Voice 0x025BEE's parent is AltAttackSlot2). Cost 0 always passes. Ranges use the weapon
+    function FUN_141c246f0 (0.9 x the projectile range, 200 cap).
+  - Verified (data, Claude): Starfield's 17 AIPower_* spells (Starborn) are such spells in the NPC_ SPLO; in vanilla
+    only human NPCs carry them, no creature.
+  - Verified (Claude rechecked s20 / s26): the caster releases the cast only on the anim event SpellFireLeftHand
+    (DAT_145e89f90; SpellFireRightHand for the right hand) while in its ready state (== 3, release FUN_141757380).
+    Before that it sets the graph bool bWantCastLeft / bWantCastRight / bWantCastVoice (FUN_1418ec580). Skyrim's
+    BeginCastVoice / VoiceSpellFireHandler are not in the exe.
+  - Still needed: weapon state 3 (the Equip Magic node FUN_141c88330 calls DrawWeapon; update FUN_141c404b0 needs
+    state > 2), as for the weapon breath. No flight or ground check in the cast chain (agent S); whether the Action side
+    runs the Magic sequence while the flight tree hovers is unresolved, and so are two blockers (mh+0x510,
+    FUN_1418e46e0) and the ready timeout.
+  - **The fit with Skyrim's dragon graph (verified, creatures_auto58):** the converted graph already holds Skyrim's
+    voice logic in S2SBehavior's data - "BeginCastVoice if ( bWantCastVoice && bVoiceReady )" - the same variable
+    name Starfield's caster sets for a Voice-slot spell; BHR_Flight_Default sends shoutStart / shoutStartFireball into
+    the flight shout graph (CLIP_Flight_Shout_Inhale/Exhale_Firebreath, _Fireball), which sends shoutRelease when the
+    fire comes out.
+  - **Conversion plan (supported, not built):** each Skyrim breath / fireball SHOU becomes a Starfield SPEL (type 0,
+    fire-and-forget, aimed, cost 0, Voice slot) firing a fire projectile with Skyrim's range, in the race's spell list;
+    the graph's shoutRelease also sends SpellFireLeftHand; the flamethrower weapon copy and S2SBehavior's forced breath
+    go once the cast works. One run then answers the open in-flight question.
