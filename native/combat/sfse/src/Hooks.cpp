@@ -706,6 +706,43 @@ void InstallLaunchFromHand() {
     REX::INFO("casting: the player's hand casts launch from the hand nodes of the view, 1st or 3rd person (both cast paths)");
 }
 
+// The player's camera alignment 0x1412c8d30 (controls, source, bool align, float out[]), called only from the
+// movement handler 0x1412c5e60 at +12C629E (Ghidra, Starfield 1.16.244). For the player the caller always asks to
+// align, so out[6], the camera's yaw for this frame, turns the character: the body follows the camera even mid-swing
+// (Allow Rotation does not take part). Its one exception is a "Turn Animation" clip with the graph variable
+// LockAlignementToCameraDuringTurnAnimation false. While a melee attack plays, out[6] is scaled by
+// fAttackTurnScale (0 = the character keeps the animation's facing, as in Skyrim). docs/re/camera-alignment.md.
+using Align_t = void(void*, void*, std::uint8_t, float*);
+Align_t* g_align_original = nullptr;
+std::atomic_int g_align_logged{0};
+
+void AlignDuringAttacks(void* controls, void* source, std::uint8_t align, float* out) {
+    g_align_original(controls, source, align, out);
+    if (!out) return;
+    const float k = Plugin::Get().AttackTurnScale();
+    if (k >= 1.0f) return;
+    if (g_align_logged.load() < 40 && (out[6] != 0.0f || g_align_logged.load() < 10)) {
+        ++g_align_logged;
+        REX::INFO("attack turn: alignment call, out[6] {:.4f} scaled by {} (align asked {})", out[6], k, align);
+    }
+    out[6] *= k;
+}
+
+void InstallAttackTurn() {
+    const auto site = REL::Offset(0x12c629e).address();
+    const auto want = REL::Offset(0x12c8d30).address();
+    const auto* b = reinterpret_cast<const std::uint8_t*>(site);
+    std::int32_t rel = 0;
+    std::memcpy(&rel, b + 1, 4);
+    if (b[0] != 0xE8 || site + 5 + rel != want) {
+        REX::WARN("attack turn: no camera alignment call at +12C629E (not this game version?): fAttackTurnScale off");
+        return;
+    }
+    g_align_original = reinterpret_cast<Align_t*>(REL::GetTrampoline().write_call<5>(site, &AlignDuringAttacks));
+    REX::INFO("attack turn: the character takes {} of the camera's turn while a melee attack plays",
+              Plugin::Get().settings().attack_turn_scale);
+}
+
 }  // namespace
 
 bool Install() {
@@ -730,7 +767,9 @@ bool Install() {
     InstallControls();
     if (Plugin::Get().settings().log_weapon_attach) InstallAttachLog(player);
     if (Plugin::Get().settings().cast_probe && Plugin::Get().settings().cast_no_hand_action) InstallCastAction();
-    if (Plugin::Get().settings().cast_probe) REL::GetTrampoline().create(128);   // the call patches below
+    const bool attack_turn = Plugin::Get().settings().attack_turn_scale < 1.0f;
+    if (Plugin::Get().settings().cast_probe || attack_turn) REL::GetTrampoline().create(128);   // the call patches below
+    if (attack_turn) InstallAttackTurn();
     if (Plugin::Get().settings().cast_probe) InstallLaunchLog();
     if (Plugin::Get().settings().cast_probe) InstallLaunchFromHand();
     if (Plugin::Get().settings().cast_probe) InstallMagicNode();

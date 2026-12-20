@@ -103,6 +103,8 @@ void Plugin::LoadSettings(const std::string& ini_path) {
     };
     if (auto it = plugin.find("stimedblockeffect"); it != plugin.end()) settings_.timed_block_effect = it->second;
     if (auto it = plugin.find("stimedblockeffectnode"); it != plugin.end()) settings_.timed_block_effect_node = it->second;
+    to_float("fattackturnscale", settings_.attack_turn_scale);
+    settings_.attack_no_look = to_int(plugin, "battacknolook", 1) != 0;
     to_float("ftimedblockshake", settings_.timed_block_shake);
     to_float("ftimedblockshaketime", settings_.timed_block_shake_time);
     settings_.list_effect_forms = to_int(plugin, "blisteffectforms", 1) != 0;
@@ -525,6 +527,12 @@ void Plugin::OnAnimEvent(std::string_view tag, std::string_view payload) {
             follow_invalid_ = true;                   // the weapon's 3D may be rebuilt
         if (tag == "weaponDraw" || tag == "weaponSheathe" || tag == "UnequipComplete" || tag == "BeginWeaponDraw")
             game::RecheckHandNodes();
+        // the attack that plays (AttackTurnScale): a stop within 0.1 s of a start belongs to the attack before it
+        // (Starfield sends MeleeAttackStart, attackStop, AttackStart in one frame when a combo goes on)
+        if (tag == "AttackStart") attack_since_ = game::Now();
+        else if ((tag == "AttackEnd" || tag == "attackStop") && attack_since_.load() >= 0.0 &&
+                 game::Now() - attack_since_.load() > 0.1)
+            attack_since_ = -1.0;
         if (tag == "weaponDraw") weapon_drawn_ = 1;      // the spell weapon's attack button (OnButton)
         if (tag == "BeginWeaponSheathe" || tag == "weaponSheathe" || tag == "UnequipComplete") weapon_drawn_ = 0;
         left_copy_action = left_copy_.on_event(tag);
@@ -534,6 +542,89 @@ void Plugin::OnAnimEvent(std::string_view tag, std::string_view payload) {
     }
     DoLeftCopy(left_copy_action);
     Run(std::move(cmds));
+}
+
+// While a melee attack plays the character keeps its heading (fAttackTurnScale 0) or takes that part of the game's
+// turn: whatever moved Actor::data.angle.z since the last frame is scaled and the heading written back, as the cast
+// turn does. Logged (up to 200 lines): how far the game moved the heading in a frame, with the camera's yaw.
+void Plugin::TickAttackTurn() {
+    auto* player = game::Player();
+    if (!player || settings_.attack_turn_scale >= 1.0f) return;
+    const float k = AttackTurnScale();
+    const float z = player->data.angle.z;
+    // The upper body's twist toward the camera: player_melee.agx's "Dual Direct At" node (DirectAt bone, chest and
+    // head) is off while bNoAim (chest) / bNoHeadTrack (head) are true. Logged every 6th frame of an attack, and both
+    // set for the attack (the values from before are put back after it).
+    auto look_state = [] {
+        bool no_aim = false, no_head = false;
+        float h = -99.0f, lh = -99.0f, delta = -99.0f;
+        const bool a = game::GraphBool("bNoAim", no_aim);
+        const bool b = game::GraphBool("bNoHeadTrack", no_head);
+        game::GetVariable("DirectAtHeadingVar", h);
+        game::GetVariable("LookAtHeadingVar", lh);
+        game::GetVariable("DirectAt Heading Delta", delta);
+        return std::format("bNoAim {} bNoHeadTrack {} DirectAtHeadingVar {:.2f} LookAtHeadingVar {:.2f} delta {:.2f}",
+                           a ? (no_aim ? "1" : "0") : "-", b ? (no_head ? "1" : "0") : "-", h, lh, delta);
+    };
+    if (k >= 1.0f) {
+        if (attack_yaw_held_ && attack_turn_logs_ < 200) {
+            ++attack_turn_logs_;
+            REX::INFO("attack turn: attack over, heading {:.1f} deg handed back; {}", z * 57.29578f, look_state());
+        }
+        if (attack_yaw_held_ && settings_.attack_no_look) {
+            game::SetVariable({combat::VariableSet::Type::Bool, "bNoAim", attack_no_aim_before_ ? 1.0 : 0.0});
+            game::SetVariable({combat::VariableSet::Type::Bool, "bNoHeadTrack", attack_no_head_before_ ? 1.0 : 0.0});
+        }
+        attack_yaw_held_ = false;
+        return;
+    }
+    if (attack_yaw_held_ && ++attack_look_frame_ % 6 == 0 && attack_turn_logs_ < 200) {
+        ++attack_turn_logs_;
+        REX::INFO("attack turn: look {}", look_state());
+    }
+    if (!attack_yaw_held_) {
+        attack_yaw_held_ = true;
+        attack_yaw_ = z;
+        attack_look_frame_ = 0;
+        if (settings_.attack_no_look) {
+            bool v = false;
+            attack_no_aim_before_ = game::GraphBool("bNoAim", v) && v;
+            attack_no_head_before_ = game::GraphBool("bNoHeadTrack", v) && v;
+            game::SetVariable({combat::VariableSet::Type::Bool, "bNoAim", 1.0});
+            game::SetVariable({combat::VariableSet::Type::Bool, "bNoHeadTrack", 1.0});
+        }
+        if (attack_turn_logs_ < 200) {
+            ++attack_turn_logs_;
+            REX::INFO("attack turn: before the switches: {}", look_state());
+        }
+        if (attack_turn_logs_ < 200) {
+            ++attack_turn_logs_;
+            const auto cam = Lock::Get().CameraYaw();
+            REX::INFO("attack turn: attack starts, heading {:.1f} deg held (camera {:.1f})", z * 57.29578f,
+                      cam ? *cam * 57.29578f : -999.0f);
+        }
+        return;
+    }
+    constexpr float kPi = 3.14159265f;
+    float d = z - attack_yaw_;
+    while (d > kPi) d -= 2 * kPi;
+    while (d < -kPi) d += 2 * kPi;
+    if (std::abs(d) > 0.0087f && attack_turn_logs_ < 200) {   // moves over 0.5 deg
+        ++attack_turn_logs_;
+        const auto cam = Lock::Get().CameraYaw();
+        REX::INFO("attack turn: the game moved the heading {:+.2f} deg this frame (camera {:.1f}); kept {}",
+                  d * 57.29578f, cam ? *cam * 57.29578f : -999.0f, k);
+    }
+    attack_yaw_ += d * k;
+    player->data.angle.z = attack_yaw_;
+}
+
+float Plugin::AttackTurnScale() const {
+    const float k = settings_.attack_turn_scale;
+    if (k >= 1.0f || !settings_.enabled) return 1.0f;
+    const double since = attack_since_.load();
+    if (since < 0.0 || game::Now() - since > 6.0) return 1.0f;   // no attack, or its end was missed
+    return k < 0.0f ? 0.0f : k;
 }
 
 void Plugin::StartLeftEquip() {
@@ -622,6 +713,7 @@ void Plugin::Tick() {
         if (c->wants_ghost()) invulnerable = true;
     }
     if (settings_.cast_probe) TickCasting(now);
+    TickAttackTurn();
     // The spell weapons: does each hand hold its own? Asked every 0.5 s (Papyrus GetEquippedWeapon(1) left, (0) right,
     // + HasKeyword); when one comes on, whether it is drawn (after that the draw / sheathe events keep weapon_drawn_).
     if (settings_.cast_probe && settings_.spell_attack && now >= spell_poll_at_) {

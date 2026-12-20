@@ -70,6 +70,12 @@ struct Settings {
     bool cast_no_hand_action = true;                // the player's hand casts send no ActionLeft/RightAttack (block, punch)
     int cast_log = 400;                             // log lines at most
     float cast_turn_rate = 12.0f;                   // the body turns to the camera's aim while a hand casts (0 = off)
+    // How much of the camera's turn the character takes while a melee attack plays (AttackStart .. AttackEnd):
+    // 0 = locked into the animation as in Skyrim, 1 = Starfield's own (the body follows the camera). Applied in the
+    // player's camera alignment (Starfield 1.16.244 0x1412c8d30, its one call at +12C629E; Hooks.cpp).
+    float attack_turn_scale = 0.0f;
+    // bNoAim and bNoHeadTrack set while a melee attack plays (the Dual Direct At chest / head twist toward the camera)
+    bool attack_no_look = true;
     bool cast_animations = true;                    // the casting moves (S2S_Cast<Hand><Cue> events, scripts/magic/cast_pack.py)
     float cast_charge_time = 0.5f;                  // seconds of charge move before the ready move
     float cast_fire_timeout = 0.4f;                 // seconds the release waits for the clip's SpellFire before firing
@@ -106,6 +112,9 @@ public:
     }
     bool SpellWeaponDrawn(int hand) const { return spell_weapon_[hand].load() == 1 && weapon_drawn_.load() == 1; }
     bool AnySpellWeaponDrawn() const { return SpellWeaponDrawn(0) || SpellWeaponDrawn(1); }
+    // settings().attack_turn_scale while a melee attack plays, else 1 (see Settings::attack_turn_scale)
+    float AttackTurnScale() const;
+    void TickAttackTurn();
     void NoteHiddenKey();                   // logged (first iLogCommands): an event kept from the game's controls
     void OnStick(float x, float y);
     void OnAnimEvent(std::string_view tag, std::string_view payload);
@@ -147,6 +156,12 @@ private:
     std::atomic_int spell_weapon_[2] = {-1, -1};         // the hand holds its spell weapon (-1 not known yet)
     std::atomic_bool left_spell_{false};                 // the native left weapon asked for is the left spell weapon
     std::atomic_int weapon_drawn_{-1};                   // weaponDraw / weaponSheathe, or Papyrus IsWeaponDrawn
+    std::atomic<double> attack_since_{-1.0};             // game::Now() of the playing attack's AttackStart, -1 = none
+    bool attack_yaw_held_ = false;                       // TickAttackTurn holds the heading (main thread only)
+    float attack_yaw_ = 0.0f;
+    int attack_turn_logs_ = 0;
+    int attack_look_frame_ = 0;
+    bool attack_no_aim_before_ = false, attack_no_head_before_ = false;
     std::atomic_bool spell_changed_{false};
     double spell_poll_at_ = 0.0;
     bool spell_missing_logged_[2] = {false, false};
