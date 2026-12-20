@@ -2340,3 +2340,22 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     10 min: 10 / 9 / 15). Combat kept (505 of 561 lines), no crash.
   - Still open: the slow creep during the hover (Skyrim hovers in place, turning); fewer landings than Skyrim; bites on
     the ground; walking; whether the flame projectile leaves the mouth (nothing logs it).
+- **Ground fight: why the landed dragon never bites (2026-12-20, run 81 logs + Skyrim trace dragon03_aggro +
+  agent G's Ghidra trace, report and decompiles in the session scratchpad w\agentG).**
+  - Ours (verified, run 81): at land end the converted graph enters Skyrim's non-combat ground idle, whose enter event
+    `weaponSheathe` puts the weapon state to 0; it stays 0 for the whole 10 s on the ground (never 1 or 2, so nothing
+    asks to draw), the graph sends nothing, the dragon breathes once (a spell needs no draw) and takes off. The bite
+    transitions (attackStartBite...) live only in the ground COMBAT state, which the graph enters on `equip`.
+  - Skyrim (verified, dragon03_aggro): the same `weaponSheathe` at FlightLandEnd, then the AI sends `Equip` 0.7 s later
+    (graph -> weaponDraw) and stays drawn for the rest of the fight; 32 attackStartBite in 10 min. So the converted
+    graph is faithful; the difference is the AI's redraw.
+  - Starfield (agent G, my check of FUN_141c878a0, verified): only the Equip Weapon / Equip Magic nodes call DrawWeapon
+    for an NPC, and a slot's thread goes back to its equip node only when the slot's selected item changes
+    (FUN_141c878a0: set-B item for the slot differs and FUN_141bb90b0 allows the switch). A graph sheathe changes no
+    item, so nothing redraws. The Ground Attack node is not the blocker (it releases its action block at touch-down).
+  - Unresolved: whether the bite (slot CreatureBase, range 7.17 m) is selected at all on the ground (inventory +0x184
+    there is unlogged) or its Equip Weapon start fails; in flight it is filtered by the 24 m flight floor, as Skyrim's
+    no-flying-bites wants. One log-only probe settles it.
+  - Fix options: (1) native, Skyrim's behaviour: a flyer NPC in combat, landed, weapon state 0 -> DrawWeapon(1), which
+    sends Skyrim's own `Equip` to the graph (general rule for every flying creature); (2) graph: send the in-combat
+    land exit straight to ground combat (changes Skyrim's graph); then the bite selection if the probe says (a).
