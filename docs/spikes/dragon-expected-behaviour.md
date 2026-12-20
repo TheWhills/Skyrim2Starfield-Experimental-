@@ -2372,3 +2372,21 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     weapon state before / after; "ground:" lines every 0.5 s while a Ground Attack runs and its actor is landed:
     weapon state, action blocks, +0x184 / +0x170 / +0x178, sets A and B (items, slot masks, scores, reach), the
     AI-equipped list. Answers whether the bite is chosen on the ground (agent G's case a) or its equip fails (case b).
+- **Run 82 (2026-12-20 17:14, S2SFlight v9 + S2SFlightEvents v6 installed (v8 / v5 in stale\2026-12-20_before_flight_v9),
+  auto61, Riverwood, 240 s, unattended; owner closed their Starfield: "Yes, close it"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_1714_v9_redraw_ground).**
+  - Redraw works (verified): 5 landings, after each "1 draws asked ... (1 started drawing)"; the graph heard
+    weaponDraw and entered Skyrim's ground COMBAT state (ST_Ground_Combat_Default_Standing_Idle) 1 s after touch-down
+    in all 5 (run 81: the non-combat idle, never left). As Skyrim's Equip -> weaponDraw after its land end.
+  - The bite is chosen on the ground (verified, "ground:" lines): +0x184 drops from 24.00 (flight floor) to 1.98 at
+    touch-down; sets A and B then hold the bite 17000D1B (slot 0001, reach 3.66, score 5.46) next to the breath item
+    17000F13 and the flame copy 17000D1A; the AI-equipped list has 3 items; Equip Weapon starts once per touch-down.
+    Agent G's case (a) is ruled out.
+  - Still no bite: no attackStart event in any log. In 3 of 5 ground visits the graph went to
+    ST_Ground_Combat_Default_Standing_Shout + ST_Shout_Inhale_Firebreath (S2SSt193) 1 - 2 s after landing and stayed
+    in the inhale 10 - 33 s, to take-off: no release, no exhale, S2SBehavior "0 breaths" on the ground (run 81's
+    ground breath from the non-combat idle did release). The other 2 visits idled ~13 s in Standing_Idle.
+  - Flight unchanged: 2 hover breaths (inhale -> exhale), 2 breath hits on the player (weapon 17000F13).
+  - Open (unresolved): why the ground-combat breath never releases (Skyrim: shoutStart -> shoutRelease 1.2 s later);
+    whether the AI asks the graph for an attack at all on the ground (no Starfield log shows events sent to the
+    graph and refused, as the Skyrim trace's "to graph <- X -> refused" does).
