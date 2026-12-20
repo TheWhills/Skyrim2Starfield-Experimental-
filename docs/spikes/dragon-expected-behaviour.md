@@ -2256,3 +2256,20 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
       max 28.6 (Skyrim 30 / 43).
     - Missing: hovers (Hover started at 15:00:37 and 15:02:26 and failed at once, the next start following within
       1 ms), bites on the ground, walking. Unresolved whether the spell's projectile left (nothing logs it).
+- **Run 79 (2026-12-20 15:05, S2SFlight v8 + S2SFlightDiag v29 for this run only (moved out after it, to
+  stale\2026-12-20_diag_v29_after_run79), auto60, Riverwood, 240 s; owner: "Yes, run it with the diagnostic"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_1505_v8_hover_diag). Why Hover fails at Riverwood (verified, logs).**
+  - 6 hover starts, each with hovering count 0, and each point search around the player (centre 2663 -1375 183,
+    clearance 0, ring 17.62 - 25.62 m from the AI's own item ranges, bound 206.93) returned **0 candidates**, so the
+    line-of-sight check never ran and the hover quit at once. S2SFlight's ring override was not needed (used in 0
+    searches): the AI's ring [17.6, 25.6] m already brackets Skyrim's 21.1 m.
+  - At the Whiterun test spot (2590 -807.5) the same search found 12 - 14 candidates (run 16) and hovers ran (runs
+    45+). Agent Z (FUN_140bc2400): the search walks the 100 m height cells and keeps 2 m samples whose height is under
+    the bound, so 0 candidates means the height data, not line of sight.
+  - Verified (S2SFlightHeights.esm read): it holds 102 cell MHDTs, x -4..6, y -7..3 in the plugin frame (game minus
+    +2400 m x, -700 m y): the Whiterun test cell (1, -2) has one (base 119 m); Riverwood's cell (2, -7) (plugin
+    263.3 / -674.7) has none. Supported: it is one of the 19 skipped cells whose winning plugin (a town plugin) has
+    another master list (flight_heights.py does not remap FormIDs). Unresolved: what height the search then reads.
+  - Fix direction (the converter follow-up noted on 2026-12-15): every cell the converter writes carries Skyrim's
+    flight heights - the town / terrain builders write the MHDT into their own cells - or flight_heights.py learns to
+    override a town plugin's cell. Then the next Riverwood run shows candidates and hovers.
