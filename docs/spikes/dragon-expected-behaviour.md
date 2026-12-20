@@ -2326,3 +2326,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     3 animations; the perch state's node, 4 perch idle animations and their shout machines; the furniture trap idle
     (and its holders). Hover enter / exit, landing (MT_Land_State_Behavior), take-off and ground graphs unchanged;
     no other file differs.
+- **Run 81 (2026-12-20 16:25, auto61's 6 changed graphs installed (auto60's in stale\2026-12-20_before_auto61),
+  S2SFlight v8, whole-world flight heights, no diagnostic, Riverwood, 240 s, unattended; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_1625_auto61_hover_cast). The dragon breathes while hovering (verified, logs).**
+  - 5 hovers (4 complete), each with one breath in Skyrim's hover-breath states (ST_Hover_Shout_Inhale/Exhale_
+    Firebreath beside ST_Hover_Idle_Default), 2 s after the hover idle began; then Hover_Exit_Default. Plus 1 breath
+    on the ground after a landing and 1 in flight: 6 breaths, all AI casts.
+  - Hover placement: the hover-enter glide (still animation-driven) carries the dragon from ~72 m to ~32 m (3D); it
+    then holds still ~4 s (the breath), then creeps ~1.7 m/s with one short hop (Starfield's hover; with the old flag
+    it stood fully still, run 80) until the exit. Horizontal 22.8 - 26.0 m, 20 - 21 m up (Skyrim: 21.1 m, 8 - 21 m;
+    run 80: 33 - 37 m). The range gate agent H suspected no longer bites at ~32 m (3D).
+  - Against Skyrim (one run, supported): ~3.5 min of combat gave 5 hovers / 4 hover breaths / 2 landings (Skyrim per
+    10 min: 10 / 9 / 15). Combat kept (505 of 561 lines), no crash.
+  - Still open: the slow creep during the hover (Skyrim hovers in place, turning); fewer landings than Skyrim; bites on
+    the ground; walking; whether the flame projectile leaves the mouth (nothing logs it).
