@@ -2202,3 +2202,18 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     from (Skyrim's [Hmag]), written like the ProjectileNode. creatures_auto60 (--reuse from the installed S2S
     Creatures mod, 42 creatures, no merge needed): S2SCreatures.esm byte-identical to auto59's merged one; the only
     other changed file is the dragon's body model (WeaponLeft under "NPC Head MagicNode [Hmag]"). Not installed.
+- **Run 77 (2026-12-20 14:22, creatures_auto60 = the shout as a spell + WeaponLeft, follow-mode S2SBehavior, probe
+  plugin to match; replaced files in stale\2026-12-20_before_auto60; Riverwood, 240 s, unattended; logs
+  C:\Modding\work\s2s\tests\2026-12-20_1422_auto60_weaponleft). First breath chosen by Starfield's AI.**
+  - Verified (S2SBehavior, S2SFlightEvents, probe): Orbit 14:24:28, Perch Attack + Ground Attack 14:24:33 (landing
+    path built), touch-down 14:24:42 **9 m from the player** (Skyrim 7 - 9 m), then at 14:24:46 the graph entered
+    ST_Shout_Inhale_Firebreath on its own - S2SBehavior in follow mode only answered (shoutRelease 14:24:47,
+    ST_Shout_Exhale_Firebreath, shoutStop 14:24:49.8). Take-off 14:24:56 after 14 s on the ground (Skyrim 10 - 18 s).
+    So the cast now starts (the WeaponLeft fix; supported: one breath). Unresolved: whether the spell's projectile
+    left on the exhale's SpellFireLeftHand (nothing logs projectiles; no shots this run).
+  - Then the hold again (as run 75): Orbit 14:25:01, Hover + Flying Attack + Dive Bomb 14:25:05; the dragon stood
+    still (speed 0) 33.9 m out, 25 m up from 14:25:10 to 14:26:12; combat 2 (searching) from 14:25:25, combat 0 from
+    14:26:12, then it flew off (1009 m at the end, unloaded). No breath in the air, no second landing. Combat 0 in 321
+    of 566 probe lines: the combat loss of run 76 follows the hold, not only the weights (supported).
+  - The summary's "probe False" was its start check timing out; the probe ran (732 lines). S2SFlightDiag.log in the
+    folder is a leftover from 13:27 (the diagnostic was not installed).
