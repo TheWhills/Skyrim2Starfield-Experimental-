@@ -2288,3 +2288,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     SkyrimTerrainTamriel.esm, 324 from 21 town plugins and FO4Port.esm); 14.1 MB; 31 masters, each loading before
     S2SFlightHeights.esm in the Default profile. Staged C:\Modding\work\s2s\S2S FlightHeights world. Same file name,
     so no MO2 change. Rebuild it after any town or terrain plugin that copies these cells is rebuilt.
+- **Run 80 (2026-12-20 15:37, whole-world S2SFlightHeights.esm installed (the 102-cell one in
+  stale\2026-12-20_flightheights_102cells), S2SFlight v8, auto60, S2SFlightDiag v29 for this run only (out again,
+  stale\2026-12-20_diag_v29_after_run80), Riverwood, 240 s; the owner's open game closed first at their word ("Yes");
+  logs C:\Modding\work\s2s\tests\2026-12-20_1537_heights_world_hover). The dragon hovers (verified, logs).**
+  - Every hover start's point search found 129 - 133 candidates (run 79: 0), all 8 tried accepted, a hover path built,
+    flown, and HoverStart given at its end. Three hovers in Skyrim's own animations (ST_Hover_Enter_Default, then
+    ST_Hover_Idle_Default + ST_Hover_Idle_Neck): 15:40:49 - 15:41:05, 15:41:25 - 15:41:41, 15:42:51 - 15:43:08, each
+    12 - 15 s still in place (fly state 3, speed 0), 33 - 37 m out horizontally and 19 m up.
+  - Against the Skyrim table (one run; supported): 3 hovers and 3 landings in ~3.5 min of combat (Skyrim per 10 min:
+    10 hovers, 15 landings); hover time 12 - 15 s (Skyrim ~10 s); hover distance 33 - 37 m (Skyrim 21.1 m), height
+    19 m (Skyrim 8 - 21 m). 5 breaths, all cast by the AI: 2 on the ground, 3 in flight right after each hover ended -
+    none while hovering (Skyrim: 9 of 19 while hovering). Combat 1 in 264 of 276 lines; frame rate ~290 fps.
+  - Unresolved: why the breath comes after the hover rather than during it; why the dragon holds 33 - 37 m out when
+    the chosen hover point is ~24 m out (hover 3: path end 2588.3 -1383.9, hover point 2639.0 -1377.0).
