@@ -2071,3 +2071,23 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Why nothing runs for 60 - 75 s (supported, code): Flight Repeat restarts a failed Attack Selector every frame, so
     a failed attack alone should not stop the tree; best fit is CanFly going false (the !Flight Selector then runs the
     Crash Land sequence, unhooked) or Wait for Equip. The weapon-log S2SBehavior shows the latter.
+- **Run 75 (2026-12-20 12:48, creatures_auto58 = the falloff rule; S2SFlightDiag v29 and the weapon-log S2SBehavior
+  installed, replaced files in stale\2026-12-20_before_auto58; Riverwood; owner watching; the player died at
+  12:53:11, which the script marks "spoiled" - the 2.5 min of combat before it count).** Logs
+  C:\Modding\work\s2s\tests\2026-12-20_1248_auto58_hover_diag.
+  - Seen (verified, logs): weapon drawn 12:51:23 (state 0 > 2 > 3); Ground Attack #1 12:51:28, landing path built,
+    touch-down 12:51:36, S2SBehavior's breath on the ground 12:51:44 (1 breath), sheathed 12:51:38 (state 0, Skyrim's
+    ST_Ground_Idle), take-off 12:51:46, Orbit 12:51:51, then Perch Attack, Flying Attack and Dive Bomb start within
+    16 ms at 12:51:58. No Hover was picked all run, so the new hover ring is not judged yet.
+  - **The hold (owner: "rock side to side in the same spot", two shots from above):** from 12:51:58 to the death
+    (70 s) the dragon's position is identical to the centimetre (2604.21 -1324.76 215.57), fly state 2, output
+    velocity 0, CanFly 1, weapon state 0, wait-for-equip busy 0 (so neither Crash Land nor Wait for Equip), the flight
+    path follower ran for 0 agents, and its facing changed every second (forward 0.84/-0.54, 0.67/-0.74, 0.70/-0.71):
+    it turns in place, which is the rocking. No flight-tree step started after Dive Bomb.
+  - Supported: the last step started stays running. Dive Bomb's update FUN_141c3bf60 fails only on path state 6 and
+    ends only outside states 1 - 4, so a path request that is never served (no follower) keeps it running forever;
+    run 74's two holds also began with the last step of a failed burst (Dive Bomb at 11:21:53, Perch Attack at
+    11:23:41). In run 68 (all ranges 0) dives were served and flown. Unresolved: the request's state during the hold
+    and why nobody follows it (planner refusal without a failure state, the new dive point / arrival radius from
+    +0x164, or something else).
+  - Skyrim's csDragon does pick dives (CSFL 0.36) and perches (0.5), so leaving them out is not Skyrim's behaviour.
