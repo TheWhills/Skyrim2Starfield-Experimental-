@@ -2017,3 +2017,18 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     graphs.kept_equip_unequip). Test test_equip_merge_body. creatures_auto56 = auto55 + this: only
     S2S_Dragon_Flying.agx differs (Alive -> Merge(S2S_Dragon_BHR_Default ref, Creature_EquipUnequip ref)).
     creatures_auto57 = auto56 built with --skyrim-attacks (its esm = auto54's). Neither installed.
+- **How a draw finishes (trace, agent Y, 2026-12-20; addresses in the session scratchpad agentY/report.md).**
+  DrawWeapon FUN_141913c50(actor, 1): states 2 / 3 return at once; else it performs the draw action (default object
+  +0x200) through FUN_1419aa9a0 - accepted: state 2 (drawing); refused: state 1 (want to draw), retried every actor
+  update (FUN_141914020). The action is refused when the actor has no equipped WEAP, or no IDLE for it under the
+  actor's graph names has an event the graph takes (no default event). What finishes the draw: the animation event
+  weaponDraw -> WeaponDrawHandler (meshes\responses\actorresponse.txt) -> state 3 for any NPC, pending draw or not.
+  States (Skyrim's names, supported): 0 sheathed, 1 want to draw, 2 drawing, 3 drawn, 4 want to sheathe, 5 sheathing.
+  - **Verified by Claude in Starfield.esm:** IDLE Creature_Draw 000546E2 (graph Creature_Root.agx, no conditions)
+    sends "Equip"; Creature_Sheathe 0003BD8C sends "Unequip". The dragon's race root is Creature_Root, so the draw
+    action sends "Equip" down to S2S_Dragon_Flying - where nothing answered it until today's rule kept
+    Creature_EquipUnequip (Equip -> a state sending WeaponDraw first). So with the Skyrim-range breath: the draw was
+    refused -> state 1 -> Wait for Equip forever (runs 72 / 73; supported, the state was not logged). With the rule:
+    "Equip" accepted -> state 2 -> WeaponDraw -> state 3 -> the Movement tree goes on to the flight tree.
+  - Test install: creatures_auto57 differs from the installed mod in two files only (S2SCreatures.esm = auto54's,
+    S2S_Dragon_Flying.agx); the auto54 probe (stale\2026-12-20_probe_auto54) matches it. One change against run 72.
