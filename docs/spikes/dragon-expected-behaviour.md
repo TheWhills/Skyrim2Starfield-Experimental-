@@ -1972,3 +1972,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     (race and NPC checked), except the race's unarmed weapon is ours (Skyrim's reach). If the flight steps come back,
     the 31.74 m breath copy stops them (supported guess: a ranged item that qualifies in flight sends the combat tree
     elsewhere); if not, the unarmed weapon does. Not installed.
+- **Correction to runs 72 / 73 (2026-12-20; owner: "i ... went into the console and had to move the dragon because it
+  got stuck in a mountain").** Verified from the probe positions: in run 73 the dragon sat still in terrain from
+  10:28:38 to 10:30:14 (the player walked up to it, 121 -> 13 m; the probe paused 49 s while the console was open; then
+  a 25 m move); run 72 had three stuck stretches, 85 s in all, with no one moving it. Earlier runs were stuck at most
+  17 s (run 71, landed). So "in combat for minutes, no flight step" overstated it. What stands, per run: combat time
+  moving freely without any flight-tree step - run 72: 107 s, run 73: 106 s; run 71: 69 s moving, Orbit 1 s after
+  combat began. **Supported hypothesis** (not verified): the new weapons stop the flight tree, and the stuck dragon is
+  its result (a movement that isn't the flight tree's flying into the mountain - unresolved). Variant B's run must
+  count stuck time before it can decide anything.

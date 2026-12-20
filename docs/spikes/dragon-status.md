@@ -33,8 +33,9 @@ Roughly 3 of 7 behaviours right; the AI's own choices (when to hover, breathe, l
 ## The open question (run 73)
 
 Giving the dragon Skyrim's attack distances (converter rule, 2026-12-20: its own breath projectile at 28.6 m AI range,
-its unarmed weapon at Skyrim's 3.66 m reach) **stops the flight AI completely**: in combat for minutes, not one
-flight-tree step (runs 72, 73; verified). The speeds and flight radius are ruled out (run 73, variant A). Unresolved:
+its unarmed weapon at Skyrim's 3.66 m reach) **seems to stop the flight AI**: ~107 s of free-flying combat in each
+of runs 72 and 73 without one flight-tree step, against 1 s in run 71 (supported, not verified: the dragon was also
+stuck in a mountain for 39 - 85 s in both runs, and the owner had to move it by console in run 73). The speeds and flight radius are ruled out (run 73, variant A). Unresolved:
 which of the two weapons does it, and why. Supported guess: a ranged item that counts in flight (28.6 + 5.34 m > the
 24 m flight minimum) sends Starfield's combat tree to another branch. This matters: Skyrim's AI gets every flight
 distance (hover ring, dive point, walk, landing) from these attacks, so they have to work.
