@@ -2091,3 +2091,19 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     and why nobody follows it (planner refusal without a failure state, the new dive point / arrival radius from
     +0x164, or something else).
   - Skyrim's csDragon does pick dives (CSFL 0.36) and perches (0.5), so leaving them out is not Skyrim's behaviour.
+- **Does Skyrim equip the dragon's breath like our port does? No (verified, 2026-12-20; owner: "and youre sure
+  skryim equips this like youre trying to do?").**
+  - Skyrim.esm: DragonRace and every EncDragon NPC carry no weapon. The breath is a shout in the spell list
+    (SPLO, e.g. EncDragon01Fire: DragonFireBreathShout01 000252C0 and DragonFireBallShout01 0004DBA5; stronger dragons
+    add DragonUnrelentingForceShout 00016CF0), plus an unarmed-damage spell (crDragonUnarmedDamage02..05) for the bite.
+  - Skyrim trace dragon03_aggro (2026-12-18 11:05, the 10-minute run 9): the dragon breathes in the air three times
+    (BeginCastVoice 11:06:55, 11:07:15, 11:07:35) before any weaponDraw. weaponDraw comes only ~4 s after each landing
+    (11:07:52, 11:09:10, 11:09:54, 11:10:15, ...), weaponSheathe once (11:07:51), and the voice casts go on in flight
+    after every take-off with no draw or sheathe in between. So in Skyrim "drawn" is the ground-combat stance; the
+    flying breath is a voice cast that needs nothing drawn.
+  - Ours: the breath is a copy of Starfield's flamethrower weapon, which the AI must equip and draw (Wait for Equip,
+    the Action tree's equip node, weapon state 3) and then fire through the gun-fire gates. In run 75 the gates show
+    the AI never performs the fire action (perform fire action 0/84); the only breath was S2SBehavior's forced one.
+    This is a stand-in, not Skyrim's mechanism. Unresolved: whether Starfield's combat AI can cast a spell or power
+    as an attack (its Starborn enemies use powers), and whether it does so in flight - that would be the faithful
+    conversion of a Skyrim shout.
