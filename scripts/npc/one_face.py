@@ -229,6 +229,54 @@ def feature_fit(head, sliders, names, D, groups, target, wv, measure, f_target, 
     return {k: v for k, v in dials.items() if abs(v) > 1e-3}, blends
 
 
+def feature_reach(head, sliders, names, D, groups, measure, region_max=facefit.BLEND_REGION_MAX, step=0.25):
+    """{feature: (lowest, highest)} the fit's controls reach: per feature and direction, every slider direction that
+    moves it that way at full, and per blend region its best blend at region_max, measured on the result."""
+    A, keys = facefit.basis(head, sliders)
+    nb = len(names)
+    C = np.concatenate([D.reshape(nb, -1).T, A], axis=1)
+    v0 = head.vertices
+    f0 = measure(v0)
+    feats = sorted(f0)
+    J = np.zeros((len(feats), C.shape[1]))
+    for j in range(C.shape[1]):
+        fj = measure(v0 + step * C[:, j].reshape(-1, 3))
+        J[:, j] = [(fj[f] - f0[f]) / step for f in feats]
+    out = {}
+    for i, f in enumerate(feats):
+        ends = []
+        for sgn in (-1.0, 1.0):
+            g = sgn * J[i]
+            x = np.zeros(C.shape[1])
+            x[nb:] = g[nb:] > 0
+            for grp in set(groups):
+                idx = [k for k, gg in enumerate(groups) if gg == grp]
+                best = max(idx, key=lambda k: g[k])
+                if g[best] > 0:
+                    x[best] = region_max
+            ends.append(measure(v0 + (C @ x).reshape(-1, 3))[f])
+        out[f] = (min(ends), max(ends))
+    return out
+
+
+def range_map(pop_values, lo, hi, keep=0.9, q=(5.0, 95.0)):
+    """(offset, factor) of the straight map f -> offset + factor f that puts the population's q[0]..q[1] percentiles
+    inside the middle `keep` of [lo, hi], scaled about the median and moved as little as needed; the order and the
+    relative distances stay. A population already inside is left alone (0, 1)."""
+    v = np.asarray(pop_values, float)
+    p_lo, p_hi = np.percentile(v, q)
+    med = float(np.median(v))
+    mid, half = (lo + hi) / 2, (hi - lo) / 2 * keep
+    r_lo, r_hi = mid - half, mid + half
+    if p_lo >= r_lo and p_hi <= r_hi:
+        return 0.0, 1.0
+    w = p_hi - p_lo
+    b = min(1.0, (r_hi - r_lo) / w) if w > 0 else 1.0
+    new_lo = med - b * (med - p_lo)
+    new_lo = min(max(new_lo, r_lo), r_hi - b * w)
+    return float(new_lo - b * p_lo), float(b)
+
+
 def race_capped(f_target, f_avg, f_race, f_sd, cap):
     """f_target with the race's part of each feature (f_race - f_avg) cut to at most cap Starfield spreads; the NPC's
     own difference is kept whole."""
@@ -274,6 +322,12 @@ def main(argv=None):
                          "spreads from Starfield's average (2026-12-20: Nord men's race shape asked for deeper eyes and a "
                          "lower brow than the sliders reach, so 27 of 30 men sat at the same slider limit and looked "
                          "alike; capping leaves room for each man's own difference)")
+    ap.add_argument("--fit-range", type=float, default=None,
+                    help="with --feature-weight: each measured feature of the NPC's whole Skyrim race and sex (5th to "
+                         "95th percentile of their targets) is squeezed into this share of what Starfield's controls "
+                         "reach, keeping everyone's order and relative distance (owner, 2026-12-20: 'even if our sliders "
+                         "can't reach how deep they should be, if one is however much deeper than the other that still "
+                         "shows')")
     ap.add_argument("--feature-weight", type=float, default=0.0,
                     help="fit the named features too (fo4sf.facefeatures: eye depth, brow height, nose width ...): one "
                          "Starfield spread of a feature off counts as much as this many mm RMS of surface (feature_fit; "
@@ -401,9 +455,22 @@ def fit_npc(a, st, npc, sky_npcs, cache):
         meas, f_sd = pop_cache["meas"], pop_cache["f_sd"]
         f_target = race_capped(meas(target), meas(sf_mean), meas(full(a.race_shape * sky_modes[0], sf_mean)),
                                f_sd, a.race_cap) if a.race_cap is not None else meas(target)
+        if a.fit_range:
+            if "reach" not in pop_cache:
+                t1 = time.time()
+                pop_cache["reach"] = feature_reach(head, sliders, names, D, groups, meas)
+                print(f"Starfield reach of each feature: {time.time() - t1:.0f} s", flush=True)
+            key = ("range", race, female)
+            if key not in cache:
+                pop_t = [meas(full(((sky[k][mask].reshape(-1) - sky_modes[0]) * scale * a.exaggerate
+                                    + a.race_shape * sky_modes[0]), sf_mean)) for k in sky_names]
+                cache[key] = {f: range_map([p[f] for p in pop_t], *pop_cache["reach"][f], keep=a.fit_range)
+                              for f in f_target}
+            f_target = {f: cache[key][f][0] + cache[key][f][1] * v for f, v in f_target.items()}
         values, fb = feature_fit(head, sliders, names, D, groups, target, wv, meas, f_target, f_sd,
                                  a.feature_weight ** 2)
         rep = {"blends": {k: round(v, 4) for k, v in fb.items()}, "method": "feature_fit",
+               "feature_target_used": {k: round(float(v), 3) for k, v in f_target.items()},
                "feature_spread_starfield": {k: round(v, 2) for k, v in f_sd.items()}}
     else:
         values, rep = facefit.fit(head, sliders, target, wv, blends=(names, D), blend_groups=groups)
@@ -448,6 +515,7 @@ def fit_npc(a, st, npc, sky_npcs, cache):
     }
     tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
         + (f"_cap{a.race_cap:g}" if a.race_cap is not None else "") \
+        + (f"_rng{a.fit_range:g}" if a.fit_range else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
     with open(os.path.join(a.out, f"{npc}_one_face{tag}.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)
@@ -467,6 +535,7 @@ def fit_npc(a, st, npc, sky_npcs, cache):
     img = np.hstack([sky_img, np.full((sky_img.shape[0], 8, 3), 255, np.uint8), sf_img])
     tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
         + (f"_cap{a.race_cap:g}" if a.race_cap is not None else "") \
+        + (f"_rng{a.fit_range:g}" if a.fit_range else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
     png = os.path.join(a.out, f"{npc}_sheet{tag}.png")
     hair_probe.write_png(png, img)

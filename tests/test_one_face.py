@@ -168,6 +168,16 @@ class RecordTest(unittest.TestCase):
         self.assertAlmostEqual(got["eye"], 21.0)     # race part 4 cut to 2, own part 2 kept
         self.assertAlmostEqual(got["nose"], 10.5)    # within the cap: unchanged
 
+    def test_range_map_keeps_order_inside_reach(self):
+        pop = np.linspace(18.0, 26.0, 101)                       # eye depths, mostly deeper than reachable
+        a, b = one_face.range_map(pop, 14.0, 20.0, keep=1.0)
+        mapped = a + b * pop
+        self.assertTrue(np.all(np.diff(mapped) > 0))           # order and relative distance kept
+        lo, hi = np.percentile(mapped, [5, 95])
+        self.assertGreaterEqual(lo, 14.0 - 1e-9)
+        self.assertLessEqual(hi, 20.0 + 1e-9)
+        self.assertEqual(one_face.range_map(np.linspace(15, 17, 11), 14.0, 20.0), (0.0, 1.0))   # inside: untouched
+
     def test_derma_and_voice_age(self):
         subs = [(b"TNAM", b"Accents\0"), (b"QNAM", b"Freckles\0"), (b"TNAM", b"Dermaesthetic\0"),
                 (b"QNAM", b"European_Female_md1_Sk3\0")]
