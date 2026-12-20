@@ -2032,3 +2032,21 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     "Equip" accepted -> state 2 -> WeaponDraw -> state 3 -> the Movement tree goes on to the flight tree.
   - Test install: creatures_auto57 differs from the installed mod in two files only (S2SCreatures.esm = auto54's,
     S2S_Dragon_Flying.agx); the auto54 probe (stale\2026-12-20_probe_auto54) matches it. One change against run 72.
+- **Run 74 (2026-12-20 11:18, auto57 = Skyrim's attack ranges + Creature_EquipUnequip kept; Riverwood 240 s; clean;
+  owner watching: "shoot straight up ... start flying ... land, no walking ... a breath attack, took off and then flew
+  a little until it stopped in the sky still looking like it's trying to fly", moving extremely fast, often flicking
+  left and right).** Verified (logs): **the flight tree runs again with the Skyrim ranges** - Orbit 4, Hover 3, Dive
+  Bomb 3, Perch Attack 3, Flying Attack 3, Ground Attack 4 (#1 landed, 11:21:24 - 11:21:49). In game now: our breath
+  copy 17000D1A (range 31.74, AI 28.57 m) and our unarmed 17000D1B; the range object's max range +0x17c 28.57, walk
+  +0x160 / +0x164 10.84 (were 0 or 10.8). The graph answered the draw at combat start (weaponDraw + ReadyStart from
+  Creature_EquipUnequip, 11:21:18). AI breath: none seen in the logs (S2SBehavior's own breath 1, on the ground).
+  - **Two in-combat freezes in the air**: 11:21:54 - 11:23:08 (74 s, 52 m from the player, 34 m up) and 11:23:42 -
+    11:24:40 (58 s, 189 m out, 157 m up), each ended only when combat dropped. Each began the same way: Ground Attack
+    built a landing path, then "NO PATH", then Hover / Dive Bomb / Perch / Flying Attack started within 25 ms, then no
+    step. Weapon events: on landing Skyrim's own ST_Ground_Idle sent weaponSheathe (11:21:34; it does not move
+    Creature_EquipUnequip back to Unequip, so a second "Equip" may go unanswered - supported); a second weaponDraw +
+    ReadyStart at 11:23:28, i.e. the second freeze came with the weapon drawn. Unresolved: whether freeze 1 is Wait for
+    Equip (a refused re-draw) and what freeze 2 is.
+  - **S2SBehavior v3** (staged C:\Modding\work\s2s\S2S Behavior v3; not installed): logs once a second the weapon
+    state (actor+0xfc & 7) with every change, the equip queue mh+0x220, pending mh+0x3d0 and how many frames Wait for
+    Equip would block. Behaviour unchanged.

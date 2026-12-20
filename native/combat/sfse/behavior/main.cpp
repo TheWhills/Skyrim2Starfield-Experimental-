@@ -38,6 +38,8 @@ constexpr std::ptrdiff_t kHolder = 0x60, kAnimSink = 0x50;
 constexpr std::ptrdiff_t kTagOffset = 0x08;             // BSAnimationGraphEvent tag (S2SCombat's probe, 1.16.244)
 constexpr std::ptrdiff_t kHighActors = 0x60;            // ProcessLists: BSTArray<BSPointerHandle<Actor>> (agent K)
 constexpr std::ptrdiff_t kFlyBits = 0xf8;               // actor: fly state = (u32 >> 14) & 7 (S2SFlightDiag, verified)
+constexpr std::ptrdiff_t kWeaponState = 0xfc;           // actor: weapon state, low 3 bits (agent Y, verified)
+constexpr std::ptrdiff_t kEquipHolder = 0x228;          // actor: *(+0x228)+8 = the equip data Wait for Equip reads
 constexpr std::ptrdiff_t kCombatTarget = 0x298;         // actor: current combat target handle (CommonLibSF Actor.h)
 
 float Seconds() {
@@ -99,6 +101,15 @@ struct Creature {
     std::unique_ptr<BreathRun> breath;            // when the race's program has a breath
     int shots = 0, shots_failed = 0;              // flame shots fired since the last log line
     std::string breath_why;                       // why it did not breathe (last idle step)
+    // v3: the weapon draw (docs/spikes/dragon-expected-behaviour.md, "How a draw finishes"): the weapon state
+    // actor+0xfc & 7 (0 sheathed, 1 want to draw, 2 drawing, 3 drawn, 4 want to sheathe, 5 sheathing) and what the
+    // combat movement's "Wait for Equip" (FUN_141d840c0) also waits on: mh = *(*(actor+0x228)+8), its equip queue
+    // head mh+0x220 and pending count mh+0x3d0
+    int wstate = -1;
+    std::string wchanges;                         // "t:from>to" since the last log line
+    std::uint64_t equip_queue = 0;
+    std::uint32_t equip_pending = 0;
+    int busy_frames = 0;                          // frames Wait for Equip would block
 };
 std::mutex g_lock;
 std::unordered_map<std::uintptr_t, Creature> g_creatures;   // by actor address
@@ -218,6 +229,11 @@ void LogCreature(Creature& c, std::chrono::steady_clock::time_point a_now) {
                                                                                                           : "exhale",
                   c.breath->breaths(), c.breath->flaming() ? "on" : "off", c.shots, c.shots_failed,
                   c.breath_why.empty() ? "" : " | waiting: " + c.breath_why);
+    REX::INFO("{:08X}: weapon state {} | equip queue {} | pending {} | wait-for-equip busy {} of {} frames | changes{}",
+              c.form, c.wstate, c.equip_queue ? "set" : "empty", c.equip_pending, c.busy_frames, c.frames,
+              c.wchanges.empty() ? " none" : c.wchanges);
+    c.wchanges.clear();
+    c.busy_frames = 0;
     c.shots = c.shots_failed = 0;
     c.accepted.clear();
     c.sent.clear();
@@ -312,6 +328,18 @@ void Step(std::uintptr_t a_actor) {
         c.last = c.seen = now;
         c.last_pos = pos;
         events = c.run->step();
+        {
+            const int ws = Read<std::uint8_t>(a_actor + kWeaponState) & 7;
+            if (ws != c.wstate) {
+                c.wchanges += std::format(" {:.1f}:{}>{}", Seconds(), c.wstate, ws);
+                c.wstate = ws;
+            }
+            const auto pm = Read<std::uintptr_t>(a_actor + kEquipHolder);
+            const auto mh = pm ? Read<std::uintptr_t>(pm + 8) : 0;
+            c.equip_queue = mh ? Read<std::uint64_t>(mh + 0x220) : 0;
+            c.equip_pending = mh ? Read<std::uint32_t>(mh + 0x3d0) : 0;
+            if (c.equip_queue || c.equip_pending || ws == 1) ++c.busy_frames;
+        }
         if (c.breath) {
             BreathInput bi;
             bi.combat = actor->IsInCombat();
@@ -469,7 +497,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse);
-    REX::INFO("S2SBehavior loading (Skyrim behaviour-graph logic for converted creatures)");
+    REX::INFO("S2SBehavior v3 loading (Skyrim behaviour-graph logic for converted creatures; logs the weapon draw)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
