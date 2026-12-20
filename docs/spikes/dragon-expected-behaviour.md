@@ -1920,3 +1920,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     the dragon's 4, 30 other unarmed copies; 32 races' UNWP; the dragon NPC's CNTO) and the report differ.
     tests/test_creature_weapons.py (5), 107 creature tests OK, guard ok. Full suite: 3 unrelated failures (test_stance
     fails without this change too; two Windows file locks in face-fit tests).
+- **Run 69 (2026-12-20 09:46, auto53 installed = the dragon's own attack copies; Riverwood, 240 s; clean, no crash;
+  owner: "Yes"). Verified (logs): the AI still rates the best item 10.80 m (+0x17c) - the vanilla projectile's 0.9 x
+  12, not our copy's 0.9 x 31.74.**
+  - Ground Attack #1 (09:49:19, fly state 2): +0x160 / +0x164 / +0x168 = 0 / 0 / 0 (nothing selected), landed (path
+    built), 29 s in Ground Attack. Ground Attack #2 (09:49:52): 16.14 / 10.74 / 10.74 (= 5.34 + 10.80: the 10.8 m item
+    was selected this time), landing path NO PATH; then Flying Attack, Hover and Dive Bomb started within 12 ms; no
+    further AI step; S2SBehavior shows "no combat target" from 09:50:42 to the end (152 s). One plugin breath.
+  - Unresolved: why 10.8 - the NPC carries only our copies (CNTO 01000D1A / 01000D19, checked in the esm), the
+    ammo copy names our projectile (DNAM). Candidates: the game resolves the item's projectile elsewhere (weapon
+    ammo component +0x20 override), the inventory holds another weapon, or our PROD range field is not runtime
+    +0x184. **S2SFlightEvents v5** logs, at each Ground Attack start, every combat item's weapon / ammo / override /
+    projectile FormIDs, the projectile's +0x184 / +0x17c, the item's ranges and inventory +0x184 / +0x188. Staged in
+    `C:\Modding\work\s2s\S2S FlightEvents v5`, not installed.
