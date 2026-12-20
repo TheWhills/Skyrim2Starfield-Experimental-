@@ -210,6 +210,8 @@ class RaceTests(unittest.TestCase):
         self.assertEqual(out[3][1], struct.pack("<Ii", 0x297F6, 1))
         self.assertEqual(ch, ["CNTO + 000297F6 x1", "CNTO + 000297F4 x1"])
         self.assertEqual(R.set_inventory(out, [(0x297F6, 1)])[1], [])
+        empty, ch = R.set_inventory(npc, [])                       # nothing to carry: no COCT / CNTO
+        self.assertEqual(([s for s, _d in empty if s in (b"COCT", b"CNTO")], ch), ([], []))
         with self.assertRaises(ValueError):
             R.set_inventory(npc[:2], [(1, 1)])
 

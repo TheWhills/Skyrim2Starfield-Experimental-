@@ -886,14 +886,44 @@ def reused_reports(folder: str, profiles) -> dict:
     return out
 
 
+def drop_breath_weapons(ranged: dict, attacks: dict, shouts: dict, weapon_ids: dict) -> list:
+    """For each creature whose breath is Skyrim's shout (shouts): no breath weapon in its inventory (ranged[name]
+    items emptied) and no weapon / ammo copies of it among its attack records (attacks[name]; weapon_ids[name]: the
+    copies' FormIDs). Skyrim's dragon carries nothing: its breath is a shout only and its bite the race's unarmed attack
+    (Skyrim.esm: the dragon NPC has no CNTO). Run 84: landed 1 - 8 m from the player, the AI fired the weapon copy
+    (FireSingleStart_Mouth1, refused by the graph) and never asked for the bite. The breath projectile copy stays (the
+    spell fires it). Returns the creatures changed. Changes the dicts in place."""
+    done = []
+    for name in shouts:
+        changed = False
+        if name in ranged and ranged[name].get("items"):
+            ranged[name] = dict(ranged[name], items=[])
+            changed = True
+        at = attacks.get(name)
+        drop = set(weapon_ids.get(name, ()))
+        if at and drop:
+            from fo4sf import sfplugin
+            gone = [r for r in at["records"] if r[3] in drop]
+            if gone:
+                at["records"] = [r for r in at["records"] if r[3] not in drop]
+                for r in gone:
+                    at["changes"].pop(sfplugin.edid(r[2]), None)
+                at["items"] = []
+                changed = True
+        if changed:
+            done.append(name)
+    return done
+
+
 def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str = "", skyrim_attacks: bool = False,
-                   skyrim_shouts: bool = False):
+                   skyrim_shouts: bool = False, breath_weapon: bool = False):
     """S2SCreatures.esm bytes and report for the built creatures (creature_race.build_plugin_multi).
     skyrim_attacks: the creatures' own attack records at Skyrim's ranges (attack_entries). Off by default since
     2026-12-20: with the dragon's breath at Skyrim's 28.6 m the AI tries to draw it in flight, its combat movement
     waits for the draw and no flight step runs (runs 72 / 73, docs/spikes/dragon-expected-behaviour.md); back on once
     a flyer can finish that draw.
-    skyrim_shouts: the creatures' breath as the spell Skyrim casts (shout_entries) instead of a weapon."""
+    skyrim_shouts: the creatures' breath as the spell Skyrim casts (shout_entries) instead of a weapon; then the
+    creature carries no breath weapon (drop_breath_weapons) unless breath_weapon."""
     from fo4sf import creature_race, sfplugin
     esm = os.path.join(starfield_data, "Starfield.esm")
     by_type = {}
@@ -917,6 +947,12 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             ranged[name] = dict(ranged[name], items=at["items"])
     shouts = shout_entries(profiles, starfield_data, skyrim_data, reps,
                            {n: c[0] for n, c in chains.items()}) if skyrim_shouts else {}
+    if shouts and not breath_weapon:
+        from fo4sf import creature_weapons as CW
+        ids = {p.name: (CW.form_ids(p.form_slot)["weapon"], CW.form_ids(p.form_slot)["ammo"]) for p in profiles}
+        for name in drop_breath_weapons(ranged, attacks, shouts, ids):
+            reps.setdefault(name, {}).setdefault("notes", []).append(
+                "no breath weapon carried: the breath is Skyrim's shout (as Skyrim's dragon, which carries nothing)")
     for p in profiles:
         t = CP.TEMPLATES[p.template]
         race, skin, addon, npc = chains[p.name]
@@ -1475,6 +1511,9 @@ def main(argv=None):
     ap.add_argument("--skyrim-shouts", action="store_true",
                     help="the breath as the spell Skyrim's AI casts (fo4sf.creature_spells) instead of a weapon the "
                          "plugin fires")
+    ap.add_argument("--breath-weapon", action="store_true",
+                    help="with --skyrim-shouts, still give the creature its breath weapon (before 2026-12-20b; the AI "
+                         "then fires it on the ground instead of biting, run 84)")
     ap.add_argument("--no-ragdoll", action="store_true", help="build the body without the ragdoll")
     ap.add_argument("--no-rig-package", action="store_true",
                     help="build the rig without the vanilla template rig's package settings (the old rig)")
@@ -1573,7 +1612,7 @@ def main(argv=None):
         sys.exit("no creature was built")
     if a.own_race:
         data, prep = plugin_entries(in_plugin, a.starfield_data, reps, a.skyrim_data, a.skyrim_attacks,
-                                    a.skyrim_shouts)
+                                    a.skyrim_shouts, a.breath_weapon)
         with open(os.path.join(out, PLUGIN), "wb") as fh:
             fh.write(data)
         for p in chosen:

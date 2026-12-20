@@ -687,7 +687,41 @@ class SkyrimAttacksDefaultTests(unittest.TestCase):
         self.assertIn("if skyrim_shouts else {}", inspect.getsource(B.plugin_entries))
         main = inspect.getsource(B.main)
         self.assertIn("--skyrim-shouts", main)
-        self.assertIn("a.skyrim_shouts)", main)
+        self.assertIn("a.skyrim_shouts, a.breath_weapon)", main)
+        self.assertIs(inspect.signature(B.plugin_entries).parameters["breath_weapon"].default, False)
+
+
+class BreathWeaponTests(unittest.TestCase):
+    """drop_breath_weapons: a creature whose breath is Skyrim's shout carries no breath weapon (Skyrim's dragon carries
+    nothing; run 84: the AI fired the weapon copy on the ground and never bit)."""
+
+    @staticmethod
+    def rec(fid, edid):
+        return (b"WEAP", b"", [(b"EDID", edid.encode() + b"\0")], fid)
+
+    def test_shout_creature_loses_its_breath_weapon(self):
+        ranged = {"dragon": {"slot": 1, "items": [(0x17000D1A, 1), (0x17000D19, 1)], "melee": True},
+                  "spider": {"slot": 1, "items": [(0x0100AAAA, 1)], "melee": True}}
+        attacks = {"dragon": {"records": [self.rec(0x17000D18, "S2S_Dragon_Proj"), self.rec(0x17000D19, "S2S_Dragon_Ammo"),
+                                          self.rec(0x17000D1A, "S2S_Dragon_Weapon"), self.rec(0x17000D1B, "S2S_Dragon_Unarmed")],
+                              "items": [(0x17000D1A, 1), (0x17000D19, 1)], "unarmed": 0x17000D1B,
+                              "changes": {"S2S_Dragon_Proj": ["p"], "S2S_Dragon_Ammo": ["a"], "S2S_Dragon_Weapon": ["w"],
+                                          "S2S_Dragon_Unarmed": ["u"]}}}
+        shouts = {"dragon": {"records": []}}
+        done = B.drop_breath_weapons(ranged, attacks, shouts, {"dragon": (0x17000D1A, 0x17000D19)})
+        self.assertEqual(done, ["dragon"])
+        self.assertEqual(ranged["dragon"]["items"], [])
+        self.assertEqual((ranged["dragon"]["slot"], ranged["dragon"]["melee"]), (1, True))   # the rest stays
+        self.assertEqual(ranged["spider"]["items"], [(0x0100AAAA, 1)])                       # no shout: untouched
+        self.assertEqual([r[3] for r in attacks["dragon"]["records"]], [0x17000D18, 0x17000D1B])  # projectile, bite
+        self.assertEqual(sorted(attacks["dragon"]["changes"]), ["S2S_Dragon_Proj", "S2S_Dragon_Unarmed"])
+        self.assertEqual(attacks["dragon"]["unarmed"], 0x17000D1B)
+        self.assertEqual(B.drop_breath_weapons(ranged, attacks, shouts, {"dragon": (0x17000D1A, 0x17000D19)}), [])
+
+    def test_without_attack_records_only_the_inventory_changes(self):
+        ranged = {"dragon": {"items": [(0x0003CC1E, 1)]}}
+        self.assertEqual(B.drop_breath_weapons(ranged, {}, {"dragon": {}}, {}), ["dragon"])
+        self.assertEqual(ranged["dragon"]["items"], [])
 
 
 if __name__ == "__main__":

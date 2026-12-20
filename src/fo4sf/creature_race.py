@@ -469,7 +469,8 @@ def set_inventory(subs, items):
     at = next((i for i, (s, _d) in enumerate(body) if s == b"AIDT"), None)
     if at is None:
         raise ValueError("the NPC has no AIDT to place its inventory before")
-    inv = [(b"COCT", struct.pack("<I", len(new)))] + [(b"CNTO", struct.pack("<Ii", f, n)) for f, n in new]
+    # nothing to carry: no COCT either (vanilla NPCs without an inventory have none)
+    inv = ([(b"COCT", struct.pack("<I", len(new)))] if new else []) + [(b"CNTO", struct.pack("<Ii", f, n)) for f, n in new]
     return body[:at] + inv + body[at:], [f"CNTO + {f:08X} x{n}" for f, n in new[len(old):]]
 
 
