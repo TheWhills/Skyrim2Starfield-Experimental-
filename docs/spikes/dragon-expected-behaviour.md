@@ -2165,3 +2165,20 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     node's weapon state 3; the ready timeout against Skyrim's 0.9 s inhale; whether a Voice-slot spell plays
     ActionArtifactPower on a creature whose root graph is ours. The flamethrower weapon copy stays in the inventory
     (with --skyrim-attacks) until the cast is seen working.
+- **Run 76 (2026-12-20 13:42, creatures_auto59 = the shout as a cast spell, S2SBehavior in follow mode; S2SFlightDiag
+  taken out; probe plugin rebuilt (auto_test refused the stale one); replaced files in stale\2026-12-20_before_auto59;
+  Riverwood, 240 s; logs C:\Modding\work\s2s\tests\2026-12-20_1341_auto59_shout_spell).**
+  - Works (verified): the spell is in the AI's combat inventory, first item: S2SFlightEvents lists 17000F13 before the
+    unarmed weapon and the flamethrower copy at every Ground Attack. The weapon was drawn (state 3) for ~126 s.
+  - Not working: no cast. The graph never entered a shout state, and S2SBehavior counted 0 breaths ("waiting for the
+    AI's cast" all run). The spell item's numbers differ from the weapon's: +0x44 80.00 and +0x48 (the optimal
+    range) 0.00, where the flamethrower copy has 28.57 / 14.28. Unresolved: whether the AI ever tried a cast (magic
+    tree, Request Cast, ActionArtifactPower) or never picked the spell, and what fills a magic item's ranges.
+  - Against the Skyrim table: one landing (touch-down 3 m from the player; Skyrim: 7-9 m, 15 landings), 13 s on the
+    ground with no breath and no bite, take-off. Then the dragon lost the player again and again and flew off to 821 m.
+  - Lost behaviour (supported, one run): out of combat for 234 of 538 probe lines and 821 m at most, against 27 of
+    147 / 215 m (run 75, auto58) and 121 of 502 / 271 m (auto57). Candidates: Skyrim's combat style weights (ranged
+    9.99 -> 1, magic 0 -> 10) or the spell in the inventory. S2SBehavior's own forced breath is gone by design in
+    follow mode.
+  - Build note: the installed S2S Creatures mod holds every creature's creature_build.<name>.json, so it can be the
+    --reuse folder for the next dragon build instead of the merge.
