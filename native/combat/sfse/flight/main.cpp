@@ -61,6 +61,16 @@
 // at 0x141946040 and lands only on a FlyLand request. The fifth patch's handling now covers FlyLand requests too
 // (type hash FUN_140ea63d0 / DAT_1461eae04), for an actor in fly state 2; the landing start's read is swapped like
 // HoverStart's.
+//
+// Eighth patch: the redraw after a landing (2026-12-20, agent G's trace, checked by Claude; run 81 and the Skyrim trace
+// dragon03_aggro). At the end of a landing Skyrim's own dragon graph enters its non-combat ground idle, whose enter event
+// weaponSheathe puts the weapon away (state 0); Skyrim's AI draws again 0.7 s later (Equip -> the graph's ground combat
+// state, which holds the bite / tail / wing attacks) and bites. Starfield's AI calls DrawWeapon only from its equip
+// nodes, which a slot's thread re-enters only when the slot's chosen item changes (FUN_141c878a0), so after the graph's
+// sheathe nothing ever draws: the converted dragon stood 10 s with its weapon away and never bit. While the Ground
+// Attack node runs for a landed actor of a flying race (fly state 0) whose weapon is away, its update now calls the
+// game's DrawWeapon (Actor vfunc 0x9b0, FUN_141913c50; the same call the equip node makes), so the draw goes through
+// the game's own action and graph event, as in Skyrim.
 #include <array>
 #include <intrin.h>
 #include <climits>
@@ -397,6 +407,21 @@ std::uint8_t* CombatActor() {   // as FUN_141d33410: TLS +0x1e0 -> +0x160 -> +0x
     const auto ctrl = b ? Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(b + 0x60)) : 0;
     return ctrl ? Get<std::uint8_t*>(reinterpret_cast<const std::uint8_t*>(ctrl + 0x1c0)) : nullptr;
 }
+constexpr std::uintptr_t kActorVtbl = 0x144cb9248 - kImageBase;     // Actor (not the player's class)
+constexpr std::uintptr_t kDrawSlot = 0x144cb9bf8 - kImageBase;      // Actor vtable +0x9b0
+constexpr std::uintptr_t kDraw = 0x141913c50 - kImageBase;          // DrawWeapon(actor, draw)
+constexpr std::ptrdiff_t kWeaponState = 0xfc;                       // & 7: 0 away, 1 want to draw, 2 drawing, 3 drawn
+using Draw_t = std::uint8_t(std::uint8_t* a_actor, bool a_draw);
+Draw_t* g_draw = nullptr;
+std::atomic<std::uint32_t> g_redraws{ 0 }, g_redrawStarted{ 0 };
+void Redraw(std::uint8_t* a_actor) {   // after the node's update: a landed flyer whose graph put its weapon away
+    if (!g_draw || Get<std::uintptr_t>(a_actor) != REL::Offset(kActorVtbl).address()) return;
+    if (!(Get<std::uint8_t>(a_actor + kFlyerRace) & 0x80) || ((U32(a_actor + kFlyState) >> 14) & 7) != 0) return;
+    if ((Get<std::uint8_t>(a_actor + kWeaponState) & 7) != 0) return;
+    g_redraws.fetch_add(1, std::memory_order_relaxed);
+    g_draw(a_actor, true);
+    if ((Get<std::uint8_t>(a_actor + kWeaponState) & 7) == 2) g_redrawStarted.fetch_add(1, std::memory_order_relaxed);
+}
 void GroundAttackUpdate(std::uintptr_t a, std::uintptr_t b) {
     const auto node = b ? Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(b)) +
                               Get<std::uint32_t>(reinterpret_cast<const std::uint8_t*>(b + 0x120)) : 0;
@@ -422,6 +447,7 @@ void GroundAttackUpdate(std::uintptr_t a, std::uintptr_t b) {
         }
     }
     g_gaUpdate(a, b);
+    Redraw(actor);
     const bool released = req && !Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(node));
     std::lock_guard l{ g_gaLock };
     if (released && fly() == 2) {
@@ -439,10 +465,16 @@ void InstallGroundAttack() {
         return;
     }
     g_gaUpdate = reinterpret_cast<NodeUpd_t*>(have);
+    if (Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(REL::Offset(kDrawSlot).address())) ==
+        REL::Offset(kDraw).address())
+        g_draw = reinterpret_cast<Draw_t*>(REL::Offset(kDraw).address());
+    else
+        REX::ERROR("ground attack: Actor's DrawWeapon slot is not the 1.16.244 code; no redraw after landing");
     REL::Relocation<std::uintptr_t> vt{ REL::Offset(kGroundAttackUpdateSlot) };
     vt.write_vfunc(0, GroundAttackUpdate);
-    REX::INFO("ground attack: the node waits for the landing start after its landing path finishes (slot {:X})",
-              kGroundAttackUpdateSlot + kImageBase);
+    REX::INFO("ground attack: the node waits for the landing start after its landing path finishes (slot {:X}); "
+              "a landed flyer whose weapon is away draws it {}", kGroundAttackUpdateSlot + kImageBase,
+              g_draw ? "(DrawWeapon found)" : "(off)");
 }
 
 // the movement controller's agent set (2026-12-20, trace agent W; docs/spikes/dragon-expected-behaviour.md): when the
@@ -507,6 +539,9 @@ void LogKept() {
         if (gh || ga)
             REX::INFO("ground attack: {} landing paths finished while cruising, the node waited {} updates for the "
                       "landing start ({} updates without an actor)", ga, gh, gn);
+        const auto rd = g_redraws.exchange(0), rs = g_redrawStarted.exchange(0);
+        if (rd)
+            REX::INFO("ground attack: {} draws asked for a landed flyer with its weapon away ({} started drawing)", rd, rs);
         const auto sf = g_setFlight.exchange(0), so = g_setOther.exchange(0);
         if (sf)
             REX::INFO("agent set: {} re-picks gave a flying actor the flight set ({} other re-picks left as they were)",
@@ -580,9 +615,9 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });
-    REX::INFO("S2SFlight v8 loading (fly-state step, full update for flyers, foot-IK hold off (landed flyers too), "
+    REX::INFO("S2SFlight v9 loading (fly-state step, full update for flyers, foot-IK hold off (landed flyers too), "
               "Skyrim hover ring, hover start on the finished path, landing arrival speed, landing start on the "
-              "finished path, ground attack kept through the landing, flight agent set kept in flight)");
+              "finished path, ground attack kept through the landing, flight agent set kept in flight, redraw after landing)");
     InstallHoverStart();   // at load: the handler is registered once, when its manager is built (run 44)
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;

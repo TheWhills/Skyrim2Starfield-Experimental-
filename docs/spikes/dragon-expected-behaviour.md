@@ -2359,3 +2359,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Fix options: (1) native, Skyrim's behaviour: a flyer NPC in combat, landed, weapon state 0 -> DrawWeapon(1), which
     sends Skyrim's own `Equip` to the graph (general rule for every flying creature); (2) graph: send the in-combat
     land exit straight to ground combat (changes Skyrim's graph); then the bite selection if the probe says (a).
+- **S2SFlight v9 + S2SFlightEvents v6 built (2026-12-20; owner: "Yes"; staged C:\Modding\work\s2s\S2S Flight v9 and
+  S2S FlightEvents v6, not installed).**
+  - S2SFlight v9 (eighth patch): in the Ground Attack node's update (already wrapped, slot 0x144cec200), an actor whose
+    vtable is Actor's (0x144cb9248, so never the player), of a flying race (+0x4b0 bit 0x80), landed (fly state 0)
+    with its weapon away (+0xfc & 7 = 0) gets the game's DrawWeapon(actor, 1) (FUN_141913c50, checked to be Actor
+    vtable +0x9b0 at 0x144cb9bf8; the equip node's own call). Expected, as Skyrim: weapon state 0 -> 2 -> 3, the graph
+    hears Equip -> ground combat state, bites possible. Logs "ground attack: N draws asked ... (M started drawing)".
+    (Checked on the way: CommonLibSF's Actor::IsInCombat index does not match 1.16.244's primary Actor vtable slot,
+    FUN_1419836e0 there is not a getter, so it is not used.)
+  - S2SFlightEvents v6 (log only): "ai: Equip Weapon start" for flyers (slot 0x144cddda8 -> FUN_141c40460) with the
+    weapon state before / after; "ground:" lines every 0.5 s while a Ground Attack runs and its actor is landed:
+    weapon state, action blocks, +0x184 / +0x170 / +0x178, sets A and B (items, slot masks, scores, reach), the
+    AI-equipped list. Answers whether the bite is chosen on the ground (agent G's case a) or its equip fails (case b).

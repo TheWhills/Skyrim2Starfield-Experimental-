@@ -9,6 +9,9 @@
 //   - each call of the fly-state writer from its 13 call sites (by site): the actor, old -> new state.
 // So one run shows whether FlightLandHandler runs for the dragon and what sets the state to 4 again after it.
 #include <atomic>
+#include <chrono>
+#include <mutex>
+#include <thread>
 #include <iterator>
 #include <utility>
 #include <intrin.h>
@@ -192,7 +195,77 @@ void LogRanges(std::uint32_t n) {
               At<float>(inv + 0x17c));
     LogItems(inv);
 }
+// v6 (2026-12-20): the ground fight. Run 81: landed, the graph put the weapon away (as Skyrim's) and the AI never
+// drew again or bit (agent G: only the equip nodes draw, and a slot's thread re-enters its equip node only when the
+// slot's chosen item changes, FUN_141c878a0). Open: is the bite (slot CreatureBase, 7.17 m) chosen at all on the ground,
+// where the 24 m flight floor is off? While a Ground Attack runs and its actor is landed, a log thread writes every
+// 0.5 s: weapon state, the process's action blocks (+0xe8 / +0xe9), the range an item must beat (+0x184) and the
+// chosen items per slot (sets A +0xf8 and B +0x120: {u32 count, items at +8, u16 slot mask at +0x20}; item +0x10 the
+// form, +0x20 score, +0x30 slot mask, +0x38 reach, +0x44 max range; FUN_141bb2640) and the AI-equipped list (+0x148).
+// Reads only (each through Readable); the pointers are taken at the node's start and dropped at its exit.
+std::mutex g_snapLock;
+std::uintptr_t g_snapActor = 0, g_snapInv = 0;
+std::string SetItems(std::uintptr_t set) {
+    const auto n = At<std::uint32_t>(set);
+    const auto d = At<std::uintptr_t>(set + 8);
+    std::string out = std::format("mask {:04X} n {}", At<std::uint16_t>(set + 0x20), n);
+    for (std::uint32_t i = 0; d && i < n && i < 6; ++i) {
+        const auto item = At<std::uintptr_t>(d + 8 * i);
+        if (!item) continue;
+        out += std::format(" [{:08X} slots {:04X} score {:.2f} reach {:.2f} max {:.2f}]", FormId(At<std::uintptr_t>(item + 0x10)),
+                           At<std::uint16_t>(item + 0x30), At<float>(item + 0x20), At<float>(item + 0x38), At<float>(item + 0x44));
+    }
+    return out;
+}
+void Snapshots() {
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        std::uintptr_t actor, inv;
+        {
+            std::lock_guard l{ g_snapLock };
+            actor = g_snapActor;
+            inv = g_snapInv;
+        }
+        if (!actor || !inv || (At<std::uint32_t>(actor + kFlyBits) >> 14 & 7) != 0) continue;
+        const auto proc = At<std::uintptr_t>(actor + 0x228);
+        const auto eq = At<std::uintptr_t>(inv + 0x150);
+        std::string equipped;
+        for (std::uint32_t i = 0; eq && i < At<std::uint32_t>(inv + 0x148) && i < 4; ++i)
+            equipped += std::format(" {:08X}", FormId(At<std::uintptr_t>(At<std::uintptr_t>(eq + 8 * i) + 0x10)));
+        REX::INFO("ground: weapon state {} | action blocks {} {} | must beat +0x184 {:.2f} (+0x170 {:.2f} +0x178 {:.2f}) "
+                  "+0x198 {:X} | set A {} | set B {} | AI-equipped n {}{}", At<std::uint8_t>(actor + 0xfc) & 7,
+                  proc ? At<std::uint8_t>(proc + 0xe8) : 0xff, proc ? At<std::uint8_t>(proc + 0xe9) : 0xff,
+                  At<float>(inv + 0x184), At<float>(inv + 0x170), At<float>(inv + 0x178), At<std::uint32_t>(inv + 0x198),
+                  SetItems(inv + 0xf8), SetItems(inv + 0x120), At<std::uint32_t>(inv + 0x148), equipped);
+    }
+}
+std::uintptr_t ComCtrl() {
+    const auto tls = At<std::uintptr_t>(__readgsqword(0x58));
+    if (!tls || !At<std::uint8_t>(tls + 0xbc)) return 0;
+    return At<std::uintptr_t>(At<std::uintptr_t>(At<std::uintptr_t>(tls + 0x1e0) + 0x160) + 0x60);
+}
+// the Equip Weapon / Equip Ranged Weapon node's start (CombatBehaviorEquipObject vtable slot 0x144cddda8 -> FUN_141c40460
+// -> FUN_141c87de0), for an actor of a flying race (+0x4b0 bit 0x80): the only AI path that draws (agent G)
+using Start_t = std::uint64_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+Start_t* g_equipStart = nullptr;
+std::uint64_t EquipStart(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
+    const auto ctrl = ComCtrl();
+    const auto actor = ctrl ? At<std::uintptr_t>(ctrl + 0x1c0) : 0;
+    const bool flyer = actor && (At<std::uint8_t>(actor + 0x4b0) & 0x80);
+    const auto before = flyer ? At<std::uint8_t>(actor + 0xfc) & 7 : 0;
+    const auto r = g_equipStart(a, b, c, d);
+    if (flyer)
+        REX::INFO("ai: Equip Weapon start (fly state {}, weapon state {} -> {})", At<std::uint32_t>(actor + kFlyBits) >> 14 & 7,
+                  before, At<std::uint8_t>(actor + 0xfc) & 7);
+    return r;
+}
 void GaStart(std::uintptr_t a, std::uintptr_t b) {
+    {
+        const auto ctrl = ComCtrl();
+        std::lock_guard l{ g_snapLock };
+        g_snapActor = ctrl ? At<std::uintptr_t>(ctrl + 0x1c0) : 0;
+        g_snapInv = ctrl ? At<std::uintptr_t>(ctrl + 0xa8) : 0;
+    }
     const auto n = ++g_gaStarts;
     REX::INFO("ai: Ground Attack start #{} (in ground attack {}, landing {})", n, Landers(0), Landers(1));
     LogRanges(n);
@@ -201,6 +274,10 @@ void GaStart(std::uintptr_t a, std::uintptr_t b) {
 }
 void GaExit(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d) {
     g_gaExit(a, b, c, d);
+    {
+        std::lock_guard l{ g_snapLock };
+        g_snapActor = g_snapInv = 0;
+    }
     REX::INFO("ai: Ground Attack exits (in ground attack {}, landing {})", Landers(0), Landers(1));
 }
 template <int I>
@@ -290,8 +367,13 @@ void HookAi() {
         g_landBuild = reinterpret_cast<LandBuild_t*>(at.write_call<5>(LandBuild));
     }
     const auto nodes = HookNodes(std::make_index_sequence<std::size(g_nodes)>{});
-    REX::INFO("AI logged: Ground Attack start {} / exit {}, landing path builder {}, {} of {} other flight-tree steps",
-              ga, gx, g_landBuild != nullptr, nodes, std::size(g_nodes));
+    g_equipStart = *reinterpret_cast<Start_t**>(REL::Offset(0x144cddda8 - kImageBase).address());
+    const bool eq = VSlot<Start_t>(0x144cddda8, 0x141c40460, EquipStart, "Equip Weapon start") != nullptr;
+    if (!eq) g_equipStart = nullptr;
+    std::thread(Snapshots).detach();
+    REX::INFO("AI logged: Ground Attack start {} / exit {}, landing path builder {}, {} of {} other flight-tree steps, "
+              "Equip Weapon start {}, ground snapshots every 0.5 s", ga, gx, g_landBuild != nullptr, nodes,
+              std::size(g_nodes), eq);
 }
 
 void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
@@ -311,7 +393,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 14 calls
-    REX::INFO("S2SFlightEvents v5 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, and the flight tree's other steps)");
+    REX::INFO("S2SFlightEvents v6 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts and ground snapshots)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
