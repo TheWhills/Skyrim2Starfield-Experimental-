@@ -1965,3 +1965,10 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     with auto54's minus MTYP / SPED and with the flight radius 20 - the 12-15 probe's race exactly, except our
     unarmed weapon (checked). So the weapons stay new, the speeds and radius old. auto_test.ps1 -AllowProbeOverride
     runs it (noted in summary.txt). Not installed.
+- **Run 73 (2026-12-20 10:25, variant A = old speeds and radius, new weapons; Riverwood, 240 s; clean; owner:
+  "Yes"). Verified (logs): still no flight-tree step** (combat 1 / 2 for 339 probe readings, cruise back at 9.9 m/s,
+  0 breaths, no draw). So the speeds and the flight radius are not what stops the flight tree: the new weapons are.
+  - **Variant B** to tell which: `C:\Modding\work\s2s\S2S Probe variant B\S2SProbe.esm` = the 12-15 probe exactly
+    (race and NPC checked), except the race's unarmed weapon is ours (Skyrim's reach). If the flight steps come back,
+    the 31.74 m breath copy stops them (supported guess: a ranged item that qualifies in flight sends the combat tree
+    elsewhere); if not, the unarmed weapon does. Not installed.
