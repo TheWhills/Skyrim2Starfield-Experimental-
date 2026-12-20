@@ -2240,3 +2240,19 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     dragon's height moving, dives flown and finished, more landings and hovers.
   - Unresolved: why Hover and Flying Attack failed at once in the burst; the on-landing cleanup FUN_14179a2d0 runs only
     in state 4 (skipped since the founding patch; not read).
+- **Run 78 (2026-12-20 14:58, S2SFlight v8 installed (v7 in stale\2026-12-20_flight_v7), auto60, Riverwood, 240 s,
+  unattended; the owner's open game was closed first at their word ("Close it"); logs
+  C:\Modding\work\s2s\tests\2026-12-20_1458_flight_v8_agentset). The freeze is gone (verified, logs).**
+  - S2SFlight: "agent set: 1 re-picks gave a flying actor the flight set" after each take-off (6 times). No hold: both
+    Dive Bombs (15:02:09, 15:02:16) were flown and ended within 3 - 7 s, each followed by Orbit.
+  - Against the Skyrim table (run 9; one run of ours, so supported):
+    - Landings: 7 in 3.5 min of combat (Skyrim: 15 in 10 min). Touch-down 9.1 / 12.4 / 2.0 / 9.3 / 6.1 / 4.5 / 11.9 m
+      from the player (Skyrim 7 - 9 m). Ground time 9 - 14 s (Skyrim 10 - 18 s), each ending in Skyrim's take-off.
+    - Breaths, all cast by Starfield's AI (S2SBehavior in follow mode only times release and stop): 5 - four on the
+      ground, one in flight (15:02:18, ST_Flight_Shout_Inhale/Exhale_Firebreath while gliding). Skyrim: 19 in 10 min
+      (9 hovering, 10 on the ground).
+    - Combat kept: combat 1 in 510 of 562 probe lines (run 77: 133 of 566). In flight 18 - 75 m from the player in
+      189 of 246 samples, closer in 8, farther in 49, at most 211 m (Skyrim 18 - 75 m). Flight speed median 25.3 m/s,
+      max 28.6 (Skyrim 30 / 43).
+    - Missing: hovers (Hover started at 15:00:37 and 15:02:26 and failed at once, the next start following within
+      1 ms), bites on the ground, walking. Unresolved whether the spell's projectile left (nothing logs it).
