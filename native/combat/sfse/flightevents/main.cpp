@@ -142,6 +142,36 @@ T At(std::uintptr_t a) {
     if (Readable(a, sizeof(T))) std::memcpy(&v, reinterpret_cast<const void*>(a), sizeof(T));
     return v;
 }
+// v5 (2026-12-20): which weapon, ammo and projectile each combat item resolves to. Run 69 (auto53: the dragon carries its
+// own weapon / ammo / projectile copy, projectile range 31.74) still rated its best item 10.8 (= 0.9 x the vanilla
+// projectile's 12). The ranged range FUN_141c246f0 (decompiled, agent V v6) takes the projectile from the weapon's
+// ammo component (weapon +0x248 -> +0x20): its +0x20 (override), else its +0x18 ammo's +0x200; the range = proj +0x184
+// when it has no gravity. Items: inventory +0x08 + t*0x10 {count, data}; item +0x10 the form; ranged +0x40 / +0x44 /
+// +0x48 min / max / optimal, melee +0x38 reach (agent V). Inventory +0x184 is the range an item must beat in flight.
+std::uint32_t FormId(std::uintptr_t f) { return f ? At<std::uint32_t>(f + 0x28) : 0; }
+void LogItems(std::uintptr_t inv) {
+    std::string it;
+    for (int t = 0; t < 7; ++t) {
+        const auto n = At<std::uint32_t>(inv + 0x08 + t * 0x10);
+        const auto d = At<std::uintptr_t>(inv + 0x10 + t * 0x10);
+        for (std::uint32_t i = 0; d && i < n && i < 8; ++i) {
+            const auto item = At<std::uintptr_t>(d + 8 * i);
+            const auto w = item ? At<std::uintptr_t>(item + 0x10) : 0;
+            if (!w) continue;
+            const auto comp = At<std::uintptr_t>(At<std::uintptr_t>(w + 0x248) + 0x20);
+            const auto ammo = comp ? At<std::uintptr_t>(comp + 0x18) : 0;
+            const auto over = comp ? At<std::uintptr_t>(comp + 0x20) : 0;
+            const auto proj = over ? over : (ammo ? At<std::uintptr_t>(ammo + 0x200) : 0);
+            it += std::format(" [list {} weapon {:08X} ammo {:08X} override {:08X} projectile {:08X} range {:.2f} gravity {:.2f} | "
+                              "item +0x38 {:.2f} +0x40 {:.2f} +0x44 {:.2f} +0x48 {:.2f}]", t, FormId(w), FormId(ammo),
+                              FormId(over), FormId(proj), proj ? At<float>(proj + 0x184) : -1.0f,
+                              proj ? At<float>(proj + 0x17c) : -1.0f, At<float>(item + 0x38), At<float>(item + 0x40),
+                              At<float>(item + 0x44), At<float>(item + 0x48));
+        }
+    }
+    REX::INFO("ai:   items{} | must beat +0x184 {:.2f}, +0x188 {:.2f}", it.empty() ? " none" : it, At<float>(inv + 0x184),
+              At<float>(inv + 0x188));
+}
 void LogRanges(std::uint32_t n) {
     const auto tlsArray = __readgsqword(0x58);
     const auto tls = At<std::uintptr_t>(tlsArray);
@@ -160,6 +190,7 @@ void LogRanges(std::uint32_t n) {
               At<float>(inv + 0x15c), At<float>(inv + 0x160), At<float>(inv + 0x164), At<float>(inv + 0x168),
               At<float>(inv + 0x16c), At<float>(inv + 0x170), At<float>(inv + 0x174), At<float>(inv + 0x178),
               At<float>(inv + 0x17c));
+    LogItems(inv);
 }
 void GaStart(std::uintptr_t a, std::uintptr_t b) {
     const auto n = ++g_gaStarts;
@@ -280,7 +311,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 14 calls
-    REX::INFO("S2SFlightEvents v4 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, and the flight tree's other steps)");
+    REX::INFO("S2SFlightEvents v5 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, and the flight tree's other steps)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
