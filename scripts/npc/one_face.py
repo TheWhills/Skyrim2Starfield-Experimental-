@@ -201,6 +201,7 @@ def feature_fit(head, sliders, names, D, groups, target, wv, measure, f_target, 
     feats = sorted(f_target)
     sd = np.array([max(f_sd[f], 1e-6) for f in feats])
     ft = np.array([f_target[f] for f in feats])
+    lam = np.array([lam.get(f, 1.0) for f in feats]) if isinstance(lam, dict) else np.full(len(feats), float(lam))
     w3 = np.repeat(wv / max(float(wv.sum()), 1e-12), 3) ** 0.5 / 1e-3     # rows in RMS mm
     base = head.vertices.reshape(-1)
     x = np.zeros(C.shape[1])
@@ -213,7 +214,7 @@ def feature_fit(head, sliders, names, D, groups, target, wv, measure, f_target, 
         for j in range(C.shape[1]):
             fj = measure(v + step * C[:, j].reshape(-1, 3))
             J[:, j] = (np.array([fj[f] for f in feats]) - f0) / step
-        rows = np.concatenate([C * w3[:, None], np.sqrt(lam) * J / sd[:, None]], axis=0)
+        rows = np.concatenate([C * w3[:, None], np.sqrt(lam)[:, None] * J / sd[:, None]], axis=0)
         rhs = np.concatenate([(target.reshape(-1) - base) * w3,
                               np.sqrt(lam) * (ft - f0 + J @ x) / sd])
         x = facefit.bounded_lsq(rows, rhs, None, ridge, upper=upper)
@@ -328,6 +329,9 @@ def main(argv=None):
                          "reach, keeping everyone's order and relative distance (owner, 2026-12-20: 'even if our sliders "
                          "can't reach how deep they should be, if one is however much deeper than the other that still "
                          "shows')")
+    ap.add_argument("--eye-weight", type=float, default=1.0,
+                    help="with --feature-weight: the eye and brow features weigh this many times more (2026-12-20: the "
+                         "fits carried about two-thirds of each NPC's eye difference, men's eyes looked alike)")
     ap.add_argument("--feature-weight", type=float, default=0.0,
                     help="fit the named features too (fo4sf.facefeatures: eye depth, brow height, nose width ...): one "
                          "Starfield spread of a feature off counts as much as this many mm RMS of surface (feature_fit; "
@@ -467,8 +471,9 @@ def fit_npc(a, st, npc, sky_npcs, cache):
                 cache[key] = {f: range_map([p[f] for p in pop_t], *pop_cache["reach"][f], keep=a.fit_range)
                               for f in f_target}
             f_target = {f: cache[key][f][0] + cache[key][f][1] * v for f, v in f_target.items()}
-        values, fb = feature_fit(head, sliders, names, D, groups, target, wv, meas, f_target, f_sd,
-                                 a.feature_weight ** 2)
+        lam = {f: a.feature_weight ** 2 * (a.eye_weight ** 2 if f.startswith(("eye_", "brow_")) else 1.0)
+               for f in f_target}
+        values, fb = feature_fit(head, sliders, names, D, groups, target, wv, meas, f_target, f_sd, lam)
         rep = {"blends": {k: round(v, 4) for k, v in fb.items()}, "method": "feature_fit",
                "feature_target_used": {k: round(float(v), 3) for k, v in f_target.items()},
                "feature_spread_starfield": {k: round(v, 2) for k, v in f_sd.items()}}
@@ -516,6 +521,7 @@ def fit_npc(a, st, npc, sky_npcs, cache):
     tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
         + (f"_cap{a.race_cap:g}" if a.race_cap is not None else "") \
         + (f"_rng{a.fit_range:g}" if a.fit_range else "") \
+        + (f"_eye{a.eye_weight:g}" if a.eye_weight != 1 else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
     with open(os.path.join(a.out, f"{npc}_one_face{tag}.json"), "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=1)
@@ -536,6 +542,7 @@ def fit_npc(a, st, npc, sky_npcs, cache):
     tag = (f"_race{a.race_shape:g}" if a.race_shape else "") + (f"_x{a.exaggerate:g}" if a.exaggerate != 1 else "") \
         + (f"_cap{a.race_cap:g}" if a.race_cap is not None else "") \
         + (f"_rng{a.fit_range:g}" if a.fit_range else "") \
+        + (f"_eye{a.eye_weight:g}" if a.eye_weight != 1 else "") \
         + (f"_e{a.emphasis:g}" if a.emphasis else "") + (f"_f{a.feature_weight:g}" if a.feature_weight else "")
     png = os.path.join(a.out, f"{npc}_sheet{tag}.png")
     hair_probe.write_png(png, img)
