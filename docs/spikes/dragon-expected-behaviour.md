@@ -1841,3 +1841,18 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Unresolved: which step flew the dragon away. S2SFlightEvents v4 (staged C:\Modding\work\s2s\S2S FlightEvents v4,
     not installed) logs the start of Orbit Distant, Orbit, Hover, Dive Bomb, Flying Attack, Perch Attack, Takeoff,
     Search and Flee with the dragon's position and fly state.
+- **Run 68 (2026-12-20 01:55, S2SFlightEvents v4 installed (v3 in stale\2026-12-20_flightevents_v3), Riverwood, 4
+  min, unattended; clean; owner: "Yes"). The fly-away is a Dive Bomb (verified in the logs).** Flight-tree steps:
+  Orbit 01:57:32, Perch Attack + Dive Bomb 01:57:37, Orbit 01:57:52, Hover + Ground Attack 01:57:56 (landing,
+  13 s on the ground, take-off 01:58:21 - 01:58:25), Orbit 01:58:25.9, **Dive Bomb 01:58:32.8**. No Orbit Distant,
+  Flee or Search start at all.
+  - Dive Bomb #1 started 140 m out and 93 m up and dove straight in to 7 m (10 m/s, 15 s).
+  - Dive Bomb #2 started 117 m out, 73 m up, flying away; the dragon kept flying away and climbing for 15 s (to 263 m
+    out, 119 m up), turned at 01:58:47, and at that moment the probe saw combat 2 (target lost); combat 0 from
+    01:59:24 to the end. So the wind-up of a dive bomb begun while flying away carries the dragon past the range at
+    which it keeps the player.
+  - Verified (decompile): the dive bomb's start FUN_141d302e0 builds a DiveBombPathController (vtable 0x144cec608)
+    path to the target's position plus an offset that uses the combat inventory's +0x164, which is 0 for our dragon
+    (run 67); settings fCombatDiveBombOffsetPercent, fCombatDiveBombSlowDownDistance (16 m). Unresolved: what sets the
+    15 s fly-out (the controller's update is not read) and whether the 0 ranges matter.
+  - Speeds: our cruise is 10 m/s, Skyrim's median 30 m/s (run 9), so every out-and-back takes three times as long.
