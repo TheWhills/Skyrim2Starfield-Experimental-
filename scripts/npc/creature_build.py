@@ -309,6 +309,10 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             raise ValueError(f"{p.name}: breath: no head bone for the ProjectileNode")
         extra = [("ProjectileNode", mouth)]
         rep["projectile_node"] = mouth
+        if a.skyrim_shouts:                            # the caster fires a Voice spell from WeaponLeft (creature_spells)
+            from fo4sf import creature_spells
+            extra += creature_spells.cast_nodes(mouth)
+            rep["cast_node"] = extra[-1][0] + " on " + mouth
     files = creature.skinned_files_multi(parts, dest["model"][len("meshes/"):-len(".nif")], com_src, cr,
                                          lods=a.body_lods, ragdoll=ragdoll, extra_nodes=extra)
     rep["body_lods"] = a.body_lods

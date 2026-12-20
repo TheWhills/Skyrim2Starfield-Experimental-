@@ -104,6 +104,13 @@ class TestCreatureSpells(unittest.TestCase):
         vanilla = bytes.fromhex("010000000000803f3c02000002000000000000000000000000000000ffffffff")
         self.assertEqual(CS.condition(572, 1.0, 2, op=1), vanilla)
 
+    def test_cast_nodes(self):
+        # the caster's names (FUN_1417455d0): a Voice spell fires from WeaponLeft, hand spells from the hand nodes
+        self.assertEqual(CS.cast_nodes("NPC Head MagicNode [Hmag]"), [("WeaponLeft", "NPC Head MagicNode [Hmag]")])
+        self.assertEqual(CS.CAST_NODE_BY_SOURCE[0], "NPC L MagicNode [LMag]")
+        with self.assertRaises(ValueError):
+            CS.cast_nodes("")
+
     def test_fire_event_aliases(self):
         kept = [(3, "FlapThrustBegin"), (12, "Voice_SpellFire_Event"), (20, "voice_spellfire_event")]
         self.assertEqual(CS.fire_event_aliases(kept), [(12, "SpellFireLeftHand"), (20, "SpellFireLeftHand")])

@@ -2182,3 +2182,23 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     follow mode.
   - Build note: the installed S2S Creatures mod holds every creature's creature_build.<name>.json, so it can be the
     --reuse folder for the next dragon build instead of the merge.
+- **Why the AI did not cast (trace agent T, 2026-12-20; session scratchpad agentT/report.md, t1-t15; owner: "Roll back
+  and trace"). Rolled back first: auto58, the previous S2SBehavior and probe plugin reinstalled from
+  stale\2026-12-20_before_auto59 (auto59's files in stale\2026-12-20_rollback_from_auto59), S2SFlightDiag out.**
+  - Verified (Claude reread t12 / t14): the caster finds its fire node by name in the actor's 3D, by casting source
+    (FUN_1417455d0 on caster +0x254): 0 "NPC L MagicNode [LMag]", 1 "NPC R MagicNode [RMag]", any other (our Voice
+    spell: 2) "WeaponLeft" (strings set by FUN_140039830 / 860 / 890).
+  - Verified (Claude reread t11): the Magic context constructor FUN_141d3a780 gives up (FUN_140ff97d0) when the
+    spell's delivery is 2 (aimed), its effect has a projectile (+0x110) and the caster's node lookup (vfunc 0x78)
+    returns nothing. Supported: vfunc 0x78 is the lookup above. Then no Request Cast, no bWantCastVoice - as in run 76.
+  - Verified (data): WeaponLeft is in every vanilla human skeleton.nif (10 files) and in no creature skeleton
+    (quadrupeds A-C, FlyerA); our dragon's rig has "NPC Head MagicNode [Hmag]" and no WeaponLeft.
+  - Verified (agent T, insns 141bb6336-638e): the logged spell-item numbers were not ranges: +0x38 is the best
+    effect, +0x40 the duration, +0x44 duration x magnitude (80), +0x48 the cost (0). The ranges are at +0x4c / +0x50
+    (FUN_141c246f0, from the effect's projectile: 28.57 m max). Agent T found no race, keyword or "can cast" check in
+    the selection and cast path; the combat style's magic weight multiplies the spell's score and its offensive value
+    is the cast chance, so both must stay above 0.
+  - Rule (creature_spells.cast_nodes, with --skyrim-shouts): an empty WeaponLeft node on the bone the breath leaves
+    from (Skyrim's [Hmag]), written like the ProjectileNode. creatures_auto60 (--reuse from the installed S2S
+    Creatures mod, 42 creatures, no merge needed): S2SCreatures.esm byte-identical to auto59's merged one; the only
+    other changed file is the dragon's body model (WeaponLeft under "NPC Head MagicNode [Hmag]"). Not installed.

@@ -21,6 +21,12 @@ So the conversion is data and graph names, no plugin logic:
   placed before the vanilla CastTarget idle (an override of that idle's previous sibling only);
 * fire_event_aliases: every clip annotation Skyrim's graph casts on (Voice_SpellFire_Event, the exhale) also writes
   SpellFireLeftHand at the same frame.
+* cast_nodes: the node the caster fires from. It looks it up by name in the actor's 3D per casting source
+  (FUN_1417455d0: 0 "NPC L MagicNode [LMag]", 1 "NPC R MagicNode [RMag]", else "WeaponLeft"; names set by
+  FUN_140039830 / 860 / 890), and an aimed spell with a projectile does not start when it is missing (FUN_141d3a780 ->
+  FUN_140ff97d0). Every vanilla human skeleton has WeaponLeft, no creature skeleton does, and Skyrim's dragon casts
+  from its head magic node ([Hmag]), so a converted Voice caster gets an empty WeaponLeft node on the bone its breath
+  leaves from (run 76: the spell was in the combat inventory and never cast).
 Unresolved until a game run: whether the combat AI runs its magic step while the flight tree hovers, and the ready
 state's timeout (DAT_145f38080) against Skyrim's 0.9 s inhale.
 """
@@ -46,6 +52,9 @@ MGEF_PROJECTILE = 0x3C              # MGEF DATA: the projectile (25 vanilla effe
 # SPIT (27 bytes, read against the AIPower_* spells): cost, flags, type, charge time, cast type, target type,
 # cast duration, range, casting perk
 SPIT = struct.Struct("<IIBfBBffI")
+# the caster's fire node per casting source (FUN_1417455d0); our spells are Voice-slot spells: source 2
+CAST_NODE_BY_SOURCE = {0: "NPC L MagicNode [LMag]", 1: "NPC R MagicNode [RMag]", 2: "WeaponLeft", 3: "WeaponLeft"}
+VOICE_SOURCE = 2
 SPELL_TYPE_SPELL, FIRE_AND_FORGET, AIMED = 0, 1, 2
 
 
@@ -103,6 +112,14 @@ def add_spells(subs, spells: Sequence[int]):
         raise ValueError("the NPC has no RNAM to place its spells after")
     out = list(subs[:at + 1]) + [(b"SPLO", struct.pack("<I", f)) for f in new] + list(subs[at + 1:])
     return out, [f"SPLO + {f:08X}" for f in new]
+
+
+def cast_nodes(parent_bone: str) -> List[Tuple[str, str]]:
+    """[(node, parent bone)]: the empty node a Voice-slot spell fires from, on the bone the breath leaves from (for
+    fo4sf.creature.build_body_nif's extra_nodes)."""
+    if not parent_bone:
+        raise ValueError("a cast node needs the bone the breath leaves from")
+    return [(CAST_NODE_BY_SOURCE[VOICE_SOURCE], parent_bone)]
 
 
 def condition(function: int, value: float, param1: int = 0, op: int = 0) -> bytes:
