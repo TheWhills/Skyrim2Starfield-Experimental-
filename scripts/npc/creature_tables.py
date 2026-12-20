@@ -108,7 +108,7 @@ def creature_tables(p: CP.Profile, sets, clips: dict, read, shipped, stand_ins=(
             out, rep = AT.retarget_set(graph, folders, t.plugin_prefix, p.plugin_folder, clips, read,
                                        also=p.table_tags() + sorted(set(extra) - set(p.table_tags()))
                                        + sorted(stand_ins), timed=([p.breath["tag"]] if p.breath else []) + list(timed),
-                                       timed_events=FLIGHT_STATE_EVENTS,
+                                       timed_events=tuple(FLIGHT_STATE_EVENTS) + AT.HIT_EVENTS,
                                        same_graph=AT.graph_stems(graph, shipped, read))
         except ValueError as e:
             missing.append(str(e))
@@ -318,6 +318,9 @@ def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
     from fo4sf import animeventinfo as AEI
     by_graph, root_clips = {}, {}
     for p in profiles:
+        mc = reps.get(p.name, {}).get("melee_clips") or {}   # the race's melee attacks (creature_melee): the attack
+        for event, clip in (mc.get("clips") or {}).items():   # picker reads their hit data here (FUN_140632460)
+            by_graph.setdefault(mc["graph"], {}).setdefault(event, clip)
         fi = reps.get(p.name, {}).get("flight_idles") or {}
         for g in [fi.get("graph"), fi.get("root_graph")]:
             for event, clip in (fi.get("clips") or {}).items() if g else ():
@@ -334,7 +337,8 @@ def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
             fh.write(AEI.to_bytes(table))
         for p in profiles:
             fi = reps.get(p.name, {}).get("flight_idles") or {}
-            if graph in (fi.get("graph"), fi.get("root_graph")):
+            mg = (reps.get(p.name, {}).get("melee_clips") or {}).get("graph")
+            if graph in (fi.get("graph"), fi.get("root_graph"), mg):
                 reps[p.name].setdefault("event_info", []).append({"file": key, "graph": graph,
                                                                    "added": {e: clips[e] for e in added}})
     for root, users in sorted(root_clips.items()):

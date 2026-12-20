@@ -90,14 +90,17 @@ class CreatureRecords(tuple):
     movement types' own) and the race's own unarmed weapon (FormID, creature_weapons.unarmed_record; None keeps the
     template's) and whether the race flies (set_flies: Skyrim's race has the Flies flag) and its converted shouts
     ({"spells": [FormID], "slot": the race's equip slot they need, "weights": the combat style's CSGD weapon weights
-    or None}, fo4sf.creature_spells; None: none)."""
+    or None}, fo4sf.creature_spells; None: none) and the race's melee attacks (race subrecords ATKD / ATKE / ATKW,
+    fo4sf.creature_melee: Skyrim's, replacing the template's and kept when the ranged spec drops melee; None keeps the
+    template's)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
                 graphs=None, style=None, height=1.0, bound=None, wild=None, ranged=None, flight_radius=None,
-                movement=(), unarmed=None, flies=False, shouts=None):
+                movement=(), unarmed=None, flies=False, shouts=None, melee=None):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
                                      dict(graphs or {}), style, float(height), bound, wild, ranged, flight_radius,
-                                     tuple(movement or ()), unarmed, bool(flies), shouts))
+                                     tuple(movement or ()), unarmed, bool(flies), shouts,
+                                     None if melee is None else tuple(melee)))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -497,7 +500,7 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
     for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound, \
-            wild, ranged, flight_radius, movement, unarmed, flies, shouts in creatures:
+            wild, ranged, flight_radius, movement, unarmed, flies, shouts, melee in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -531,8 +534,12 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 if speeds:
                     s2, c2 = set_speeds(s2, speeds)
                     ch += c2
+                if melee is not None:                    # Skyrim's attacks (creature_melee), before the ranged
+                    from fo4sf import creature_melee     # slot could drop the template's
+                    s2, c2 = creature_melee.set_attacks(s2, melee)
+                    ch += c2
                 if ranged is not None:
-                    s2, c2 = set_ranged_slot(s2, ranged["slot"], ranged["melee"], ranged.get("bone"))
+                    s2, c2 = set_ranged_slot(s2, ranged["slot"], ranged["melee"] or melee is not None, ranged.get("bone"))
                     ch += c2
                 if unarmed is not None:
                     from fo4sf import creature_weapons

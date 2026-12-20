@@ -143,6 +143,20 @@ class AnimTableTests(unittest.TestCase):
         self.assertEqual([(round(x * 30), n) for x, n in hover.events], [(0, "FlightHovering")])
         self.assertEqual(rep["offset_clips_added"], ["HoverTurn"])
 
+    def test_retarget_set_lists_attack_clips_by_hit(self):
+        # a Skyrim attack clip of ours (CLIP_Ground_Combat_Attack_Bite): listed for its HitFrame with vanilla's
+        # attack-clip flags, where Starfield's attack picker reads its hit time (FlyerA MeleeAttack_Head01: 0x400030)
+        _sid, files = shipped()
+        clips = own(Bite=T.OwnClip("Bite", 31), SkyBite=T.OwnClip("SkyBite", 91, [(43, "PreHitFrame", ""),
+                                                                                  (47, "HitFrame", "")]))
+        out, rep = T.retarget_set(GRAPH, [NEW + "\\Animations"], OLD, NEW, clips, files.get, also=["SkyBite"],
+                                  timed_events=T.HIT_EVENTS)
+        bite = next(c for c in T.parse_offsets(out[T.table_key(T.OFFSETS, 6421996091148502555)]).clips
+                    if c.path.endswith("SkyBite"))
+        self.assertEqual(bite.flags, T.ATTACK_CLIP_FLAGS)
+        self.assertEqual([(round(x * 30), n) for x, n in bite.events], [(43, "PreHitFrame"), (47, "HitFrame")])
+        self.assertEqual(rep["offset_clips_added"], ["SkyBite"])
+
     def test_retarget_set_added_clip_keeps_travel(self):
         # an added line carries its clip's own travel: Starfield's landing path ends the clip's travel short of the
         # landing point (the dragon's landing approach, 29 m forward and 29 m down)

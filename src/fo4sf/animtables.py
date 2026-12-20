@@ -249,6 +249,11 @@ def _split(path: str) -> Tuple[str, str]:
 # the flags of a ranged clip's line in AnimationOffsets (SwimmerA / OctopedeA FireSingle_*: 0x400000, verified
 # 2026-12-14; attacks add 0x10 - 0xB0)
 NEW_CLIP_FLAGS = 0x400000
+# a melee attack clip's line: FlyerA's MeleeAttack_Head01 / Claw01 0x400030 (power attacks 0x4000B0; what 0x10 / 0x20
+# mean is unresolved). Given to a clip added for one of HIT_EVENTS: Starfield's attack picker reads its hit time and
+# reach from the clip's HitFrame (FUN_141d3e850, agent M)
+ATTACK_CLIP_FLAGS = 0x400030
+HIT_EVENTS = ("HitFrame",)
 
 
 def retarget_set(graph: str, folders: Sequence[str], old_prefix: str, new_prefix: str, own: Dict[str, OwnClip],
@@ -346,7 +351,9 @@ def retarget_set(graph: str, folders: Sequence[str], old_prefix: str, new_prefix
             # its own travel too: Starfield's landing / hover path builders end the path the clip's travel short of
             # the point (FUN_140eb0340, FUN_140eac9a0), so a landing clip without move keys lands on the target itself
             moves, turns = root_keys(*clip.root()) if clip.root else ((), ())
-            clips.append(ClipData(path, (clip.frames - 1) / FPS, NEW_CLIP_FLAGS, moves, turns, clip_events(clip.events)))
+            hits = any(n.lower() in {h.lower() for h in HIT_EVENTS} for _f, n, _p in clip.events)
+            clips.append(ClipData(path, (clip.frames - 1) / FPS, ATTACK_CLIP_FLAGS if hits else NEW_CLIP_FLAGS,
+                                  moves, turns, clip_events(clip.events)))
             timed_added.append(clip.stem)
         out[table_key(OFFSETS, sid)] = offsets_bytes(Offsets(t.graph, [x for x in tags if x[1]], clips))
         rep.update(offset_clips=len(clips), offset_clips_left_out=lost, offset_clips_added=timed_added)

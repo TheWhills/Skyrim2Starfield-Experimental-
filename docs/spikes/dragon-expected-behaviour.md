@@ -2450,3 +2450,24 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     (CreatureBase for the bite). No IDLE needed (S): the ATKE event is sent as is (FUN_141b70050 +0x30).
   - Flight stays bite-free without the old removal (verified earlier): in the air the item filter's 24 m floor drops
     the bite (7.17 m), so the attack data can't fire there.
+- **Melee attacks converted (2026-12-20, owner: "Yes"; creatures_auto64, built, not installed).** New rule
+  (fo4sf.creature_melee, creature_build melee_entries / rename_behavior_events / graph_clip_events_into, creature_tables
+  write_event_info, animtables HIT_EVENTS; tests test_creature_melee, test_animtables):
+  - A creature that plays its Skyrim graph gets its Skyrim race's attacks (ATKD / ATKE) as race attack data, replacing
+    the template's (kept even where the breath spec drops the template's in flight). ATKD keeps Skyrim's layout +
+    one 0 float (supported: vanilla Left90 / Right90 carry -90 / 90 at float 4, Skyrim's attack angle); Skyrim FormIDs
+    and flags cleared; ATKW = the unarmed weapon's ETYP (CreatureBase 0029EAEC, as FlyerA's MeleeAttack01).
+  - Event names: attackStartBite -> MeleeAttackStartBite (the hit-data collector keeps only melee* / syncAttack*),
+    renamed in the Skyrim behaviour before translation, so graph, registry and program agree.
+  - Each attack's AnimEventInfo record (race graph Creature_Flying.agx) names the clip the graph starts on it
+    (CLIP_Ground_Combat_Attack_Bite ...); those clips get a timing line with vanilla's attack-clip flags 0x400030 and
+    their HitFrame.
+  - Found on the way (verified, descriptors): Skyrim graph clips copied from a template descriptor without hit events
+    (idle_flavor01) lost Skyrim's HitFrame / PreHitFrame / WeaponSwing and FootLeft / FootRight; now added
+    (bite HitFrame 47 of 91 = 1.57 s, Skyrim's trace: HitFrame 1.6 s after attackStartBite). Walking, turning and
+    furniture clips now carry foot events too.
+  - auto64 vs installed: S2SCreatures.esm changes only S2S_DragonRace (8 attacks, angles 0 / +-25 bite, +-90 wing,
+    +-135 / 180 tail); 21 clip descriptors, the offsets table (+22 tags), the event-info file (+8 records), the event
+    registry and the ground graph differ. Probe still matches.
+  - Unresolved: HitFrame payload (vanilla FlyerA's is "2", ours empty); meaning of offsets flags 0x10 / 0x20; whether
+    the hit then lands damage (actorresponse HitFrame handler, not traced).

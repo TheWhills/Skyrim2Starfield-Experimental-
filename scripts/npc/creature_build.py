@@ -462,7 +462,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         sg = skyrim_graph(p, sky, sky_names, folder, clips_by_stem, set(sf_names) | set(index),
                           {posixpath.basename(k)[:-len(".afx")].lower() for k, _s in plan}
                           | {t.lower() for t, _l, _c in p.own_clips},
-                          variables_xtbl=sf_read(VARIABLES_TABLE), state_tags=True)
+                          variables_xtbl=sf_read(VARIABLES_TABLE), state_tags=True,
+                          rename_events=melee_events(a.skyrim_data, p) if a.skyrim_attacks else None)
         rep["skyrim_graph"] = sg["report"]
         put(BEHAVIOR_DIR + p.edid_prefix + "Race.json", json.dumps(sg["behavior"], indent=1).encode("utf-8"))
         # the breath: Skyrim's AI decides it (shoutStart / Release / Stop) and Starfield's flying AI never fires a
@@ -543,11 +544,10 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                 path = os.path.join(anim_out, tag + ".afx")
                 with open(path, "rb") as fh:
                     afx = fh.read()
-                for e in sorted(events, key=lambda e: e["time"]):
-                    key = e["text"].strip().lower()
-                    name = spelled.get(key)
-                    if name and key not in af_writer.EVENT_MAP:      # mapped ones (HitFrame ...) are in already
-                        afx = af_writer.add_event(afx, min(int(round(e["time"] * 30)), r["frames"] - 1), name)
+                # the mapped ones (HitFrame ...) af_writer re-times only where the template descriptor has them: the
+                # dragon's bites copy idle_flavor01's, which has none, so Skyrim's HitFrame was lost and Starfield's
+                # attack picker found no hit time (run 85). Added here when the descriptor lacks that event
+                afx = graph_clip_events_into(afx, events, spelled, r["frames"])
                 if a.skyrim_shouts:                      # Skyrim's voice-cast moment releases Starfield's cast too
                     from fo4sf import creature_spells
                     kept = [(min(int(round(e["time"] * 30)), r["frames"] - 1), e["text"].strip()) for e in events]
@@ -942,6 +942,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     moves = movement_types(profiles, {n: c[0] for n, c in chains.items()}, starfield_data, skyrim_data)
     attacks = attack_entries(profiles, starfield_data, skyrim_data,
                              {n: c[0] for n, c in chains.items()}) if skyrim_attacks else {}
+    melee = melee_entries(profiles, skyrim_data, attacks, reps) if skyrim_attacks else {}
     for name, at in attacks.items():
         if at.get("items") and name in ranged:
             ranged[name] = dict(ranged[name], items=at["items"])
@@ -971,7 +972,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             bound=reps[p.name].get("bound_m"), wild=wild.get(p.name), ranged=ranged.get(p.name),
             flight_radius=radii.get(p.name), movement=moves.get(p.name, ()),
             unarmed=attacks.get(p.name, {}).get("unarmed"), flies=p.name in flying,
-            shouts=shouts.get(p.name, {}).get("race")))
+            shouts=shouts.get(p.name, {}).get("race"), melee=melee.get(p.name)))
     idles = idle_records(profiles, starfield_data, skyrim_data, reps)
     weapons = [r for at in attacks.values() for r in at["records"]]
     have = {r[3]: r for r in weapons}
@@ -1037,6 +1038,50 @@ def shout_entries(profiles, starfield_data: str, skyrim_data: str, reps: dict, r
                        "race": {"spells": [sfids["spell"]], "slot": CS.ALT_ATTACK_SLOT2, "weights": weights}}
         reps.setdefault(p.name, {})["shouts"] = {"spell": f"{sfids['spell']:08X}", "weights": weights,
                                                  "range_m": br["range"], "cast_idle_graph": root}
+    return out
+
+
+_SKYRIM_RACES = {}
+
+
+def skyrim_race(skyrim_data: str, edid: str):
+    """The Skyrim RACE record (type, header, subs, FormID) by EditorID (Skyrim.esm, read once), or None."""
+    if skyrim_data not in _SKYRIM_RACES:
+        from fo4sf import sfplugin
+        _SKYRIM_RACES[skyrim_data] = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(
+            os.path.join(skyrim_data, "Skyrim.esm"), [b"RACE"])}
+    return _SKYRIM_RACES[skyrim_data].get((edid or "").lower())
+
+
+def melee_events(skyrim_data: str, p) -> dict:
+    """{Skyrim attack event: the name the race's attack data and the translated graph use} (creature_melee)."""
+    from fo4sf import creature_melee
+    race = skyrim_race(skyrim_data, p.skyrim.get("race", "")) if skyrim_data else None
+    return creature_melee.event_names(creature_melee.skyrim_attacks(race[2])) if race else {}
+
+
+def melee_entries(profiles, skyrim_data: str, attacks: dict, reps: dict) -> dict:
+    """{creature: race attack subrecords}: the Skyrim race's attacks (creature_melee) for a creature that plays
+    Skyrim's own graph with its attack events renamed (rep["melee_clips"], set by rig_graph) and has its own unarmed
+    weapon (attack_entries), whose equip slot the attacks use. Others keep the template's attacks."""
+    from fo4sf import creature_melee
+    out = {}
+    for p in profiles:
+        mc = (reps.get(p.name) or {}).get("melee_clips")
+        at = attacks.get(p.name) or {}
+        race = skyrim_race(skyrim_data, p.skyrim.get("race", "")) if skyrim_data else None
+        if not mc or not race:
+            continue
+        unarmed = next((r for r in at.get("records", ()) if r[3] == at.get("unarmed")), None)
+        if unarmed is None:
+            reps[p.name].setdefault("notes", []).append("melee attacks: no unarmed weapon of ours, template's kept")
+            continue
+        subs, ch = creature_melee.attack_subs(creature_melee.skyrim_attacks(race[2]),
+                                              creature_melee.item_slot(unarmed[2]))
+        out[p.name] = subs
+        no_clip = [e for e in (creature_melee.starfield_event(n) for _a, n in creature_melee.skyrim_attacks(race[2]))
+                   if e not in mc["clips"]]
+        reps[p.name]["melee_attacks"] = {"attacks": ch, "no_clip": no_clip}
     return out
 
 
@@ -1191,8 +1236,35 @@ SKYRIM_HOVER_RING_M = 21.1
 VARIABLES_TABLE = "meshes/animtextdata/tables/anim_variables.xtbl"     # the graph variables Starfield has
 
 
+def rename_behavior_events(b: dict, rename: dict) -> None:
+    """Rename a read Skyrim behaviour's events ({old: new}, case-insensitive) in place: nodes refer to events by index,
+    so renaming the list renames every transition, trigger and send."""
+    if rename:
+        low = {k.lower(): v for k, v in rename.items()}
+        b["events"] = [low.get(e.lower(), e) for e in b["events"]]
+
+
+def graph_clip_events_into(afx: bytes, events, spelled: dict, frames: int) -> bytes:
+    """A Skyrim graph clip's descriptor with its annotations ({"time", "text"}) added: graph events (spelled: lower case
+    -> the graph's spelling) by name, and the ones af_writer maps (HitFrame ...) under Starfield's name where the
+    descriptor lacks that event - af_writer re-times them only where the template descriptor has them, and the dragon's
+    bites copy idle_flavor01's, which has none (run 85: Skyrim's HitFrame lost, Starfield's attack picker found no hit
+    time)."""
+    from fo4sf import af_writer, agx
+    had = {n for _f, n, _p in agx.read_descriptor(afx)["events"]}
+    for e in sorted(events, key=lambda e: e["time"]):
+        key = e["text"].strip().lower()
+        frame = min(int(round(e["time"] * 30)), frames - 1)
+        if key in af_writer.EVENT_MAP:
+            if af_writer.EVENT_MAP[key] not in had:
+                afx = af_writer.add_event(afx, frame, af_writer.EVENT_MAP[key])
+        elif spelled.get(key):
+            afx = af_writer.add_event(afx, frame, spelled[key])
+    return afx
+
+
 def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict, sf_names, taken,
-                 variables_xtbl: bytes = None, state_tags: bool = False) -> dict:
+                 variables_xtbl: bytes = None, state_tags: bool = False, rename_events: dict = None) -> dict:
     """Skyrim's own behaviour for the rig graph (dragon stage B, docs/spikes/dragon-expected-behaviour.md): the state
     machine spec["machine"] of the creature's behaviour file spec["hkx"] (under its Skyrim folder), translated
     (behavior_to_agx.translate, starting where spec["starts"] says), its variables renamed to Starfield's
@@ -1201,7 +1273,9 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     (mode 1) else spec["like_once"]. Clips in a folder spec["skip"] names (paired kill moves) or that the creature does
     not have are left out and reported; a tag that names a descriptor the build already writes (taken) is an error.
     Variables Starfield does not declare (variables_xtbl, its anim_variables.xtbl) are held at their Skyrim start
-    values (behavior_to_agx.freeze_undeclared), since a graph reading one closes the game.
+    values (behavior_to_agx.freeze_undeclared), since a graph reading one closes the game. rename_events: {Skyrim
+    event: our name}, applied to the behaviour's event list before anything reads it (the race's melee attacks under
+    the names Starfield's attack picker keeps, creature_melee.event_names).
     {"main": name, "graphs": {name: model}, "clips": [...], "events": [...], "report": {...}}."""
     from fo4sf import behavior_to_agx as T, skyrimbehavior as SB, skyrim_expressions as SX
     spec = p.rig_graph["skyrim_graph"]
@@ -1210,6 +1284,7 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
         raise ValueError(f"{p.name}: Skyrim has no {path}")
     data = sky._read(path)
     b = SB.read(data)
+    rename_behavior_events(b, rename_events)
     m = T.find_machine(b, spec["machine"])
     if m is None:
         raise ValueError(f"{p.name}: {spec['hkx']} has no state machine {spec['machine']}")
@@ -1326,6 +1401,13 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: di
                                # the clip each idle's event starts: creature_tables writes them as AnimEventInfo
                                # records of the graph the idles name (DNAM), which the flight path builders read
                                "clips": {e: sg["event_clips"][e] for e in sent if sg["event_clips"].get(e)}}
+        # the race's melee attacks under Starfield's names (creature_melee, the graph renamed by skyrim_graph): the
+        # clip each starts, for the AnimEventInfo records of the race's graph the attack picker reads its hit data from
+        from fo4sf import creature_melee
+        mc = {e: sg["event_clips"][e] for e in sg["events"]
+              if e.lower().startswith(creature_melee.PREFIXES) and sg["event_clips"].get(e)}
+        if mc:
+            rep["melee_clips"] = {"graph": rep["flight_idles"]["graph"], "clips": mc}
         # the race's root graph (NAM6): Starfield files every creature action idle under it (47 in Starfield.esm, FNAM
         # 0), and the flight path builders look only there (FUN_14062f4e0 with no subgraph key -> the root entry, set
         # id H(root) with no folders: run 20, 2026-12-18); idle_records files a copy of the flight idles under it
