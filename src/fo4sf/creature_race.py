@@ -88,14 +88,16 @@ class CreatureRecords(tuple):
     attack (set_ranged's spec; None: none) and the race's flight radius in metres (set_flight_radius; None keeps the
     template's) and its own speeds ([(template MOVT record, cruise m/s)], scaled_speeds / set_speeds; empty keeps the
     movement types' own) and the race's own unarmed weapon (FormID, creature_weapons.unarmed_record; None keeps the
-    template's) and whether the race flies (set_flies: Skyrim's race has the Flies flag)."""
+    template's) and whether the race flies (set_flies: Skyrim's race has the Flies flag) and its converted shouts
+    ({"spells": [FormID], "slot": the race's equip slot they need, "weights": the combat style's CSGD weapon weights
+    or None}, fo4sf.creature_spells; None: none)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
                 graphs=None, style=None, height=1.0, bound=None, wild=None, ranged=None, flight_radius=None,
-                movement=(), unarmed=None, flies=False):
+                movement=(), unarmed=None, flies=False, shouts=None):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
                                      dict(graphs or {}), style, float(height), bound, wild, ranged, flight_radius,
-                                     tuple(movement or ()), unarmed, bool(flies)))
+                                     tuple(movement or ()), unarmed, bool(flies), shouts))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -494,7 +496,7 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
     for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound, \
-            wild, ranged, flight_radius, movement, unarmed, flies in creatures:
+            wild, ranged, flight_radius, movement, unarmed, flies, shouts in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -535,6 +537,9 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                     from fo4sf import creature_weapons
                     s2, c2 = creature_weapons.set_unarmed(s2, unarmed)
                     ch += c2
+                if shouts is not None:                   # the spells' equip slot (its parent) in the race's list
+                    s2, c2 = set_ranged_slot(s2, shouts["slot"])
+                    ch += c2
             if typ == b"NPC_":
                 rebind = [(b"RNAM", news[0]), (b"WNAM", news[1])]
                 if any(s == b"ATKR" for s, _d in s2):
@@ -560,6 +565,10 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 if ranged is not None:
                     s2, c2 = set_inventory(s2, ranged["items"])
                     ch += c2
+                if shouts is not None:
+                    from fo4sf import creature_spells
+                    s2, c2 = creature_spells.add_spells(s2, shouts["spells"])
+                    ch += c2
             recs.append((typ, header, s2, new))
             rep["form_ids"][edid] = f"{new:08X}"
             rep["changes"][edid] = ch
@@ -570,6 +579,9 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 rec = rec[:2] + ([(s, ranged["style"].get(s, d)) for s, d in rec[2]],) + rec[3:]
             if ranged is not None and ranged.get("weights"):   # its weapon weights (CSGD floats 3 - 8)
                 rec = rec[:2] + ([(s, set_weights(d, ranged["weights"]) if s == b"CSGD" else d)
+                                  for s, d in rec[2]],) + rec[3:]
+            if shouts is not None and shouts.get("weights"):   # Skyrim's own weights (csDragon: magic 10)
+                rec = rec[:2] + ([(s, set_weights(d, shouts["weights"]) if s == b"CSGD" else d)
                                   for s, d in rec[2]],) + rec[3:]
             recs.append(rec)
             rep["form_ids"][edid] = f"{style_fid:08X}"

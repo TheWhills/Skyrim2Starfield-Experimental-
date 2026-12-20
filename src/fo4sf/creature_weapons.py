@@ -63,9 +63,9 @@ def _copy(rec, fid: int, edid: str, sig: bytes, data: bytes):
     return typ, header, [(s, sfplugin.zs(edid) if s == b"EDID" else data if s == sig else d) for s, d in subs], fid
 
 
-def ranged_records(weapon, ammo, projectile, range_m: float, fids: Dict[str, int], prefix: str) -> Tuple[List, List[str]]:
-    """([projectile, ammo, weapon] copies, changes): the weapon fires our ammo, the ammo our projectile, whose range
-    makes the AI's range (0.9 x projectile range) Skyrim's range_m."""
+def projectile_record(projectile, range_m: float, fid: int, prefix: str):
+    """(copy of the projectile whose range makes the AI's range (0.9 x projectile range, FUN_141c246f0 - the same for
+    weapons and aimed spells) Skyrim's range_m, change text). Refuses a falling projectile (its AI range is ballistic)."""
     prod = _sub(projectile[2], b"PROD")
     if len(prod) < 16:
         raise ValueError(f"{sfplugin.edid(projectile[2])}: PROD of {len(prod)} bytes")
@@ -74,8 +74,15 @@ def ranged_records(weapon, ammo, projectile, range_m: float, fids: Dict[str, int
         raise ValueError(f"{sfplugin.edid(projectile[2])}: has gravity, its range field would not count")
     old = struct.unpack_from("<f", prod, 12)[0]
     new = range_m / PROJECTILE_RANGE_MULT
-    proj = _copy(projectile, fids["projectile"], f"{prefix}_AttackProjectile", b"PROD",
-                 prod[:12] + struct.pack("<f", new) + prod[16:])
+    rec = _copy(projectile, fid, f"{prefix}_AttackProjectile", b"PROD", prod[:12] + struct.pack("<f", new) + prod[16:])
+    return rec, (f"{prefix}_AttackProjectile: copy of {sfplugin.edid(projectile[2])}, range {old:.2f} -> {new:.2f} m "
+                 f"(AI range {range_m:.2f} m)")
+
+
+def ranged_records(weapon, ammo, projectile, range_m: float, fids: Dict[str, int], prefix: str) -> Tuple[List, List[str]]:
+    """([projectile, ammo, weapon] copies, changes): the weapon fires our ammo, the ammo our projectile, whose range
+    makes the AI's range (0.9 x projectile range) Skyrim's range_m."""
+    proj, proj_change = projectile_record(projectile, range_m, fids["projectile"], prefix)
     dnam = _sub(ammo[2], b"DNAM")
     if struct.unpack_from("<I", dnam, 0)[0] != projectile[3]:
         raise ValueError(f"{sfplugin.edid(ammo[2])}: DNAM does not name {sfplugin.edid(projectile[2])}")
@@ -93,8 +100,7 @@ def ranged_records(weapon, ammo, projectile, range_m: float, fids: Dict[str, int
     wdmg = wdmg[:WDMG_RANGE_MIN] + struct.pack("<2f", range_m, range_m) + wdmg[WDMG_RANGE_MAX + 4:]
     wp = _copy(weapon, fids["weapon"], f"{prefix}_Attack", b"WAM2", struct.pack("<I", fids["ammo"]) + wam2[4:])
     wp = (wp[0], wp[1], [(sg, wdmg if sg == b"WDMG" else d) for sg, d in wp[2]], wp[3])
-    changes = [f"{prefix}_AttackProjectile: copy of {sfplugin.edid(projectile[2])}, range {old:.2f} -> {new:.2f} m "
-               f"(AI range {range_m:.2f} m)",
+    changes = [proj_change,
                f"{prefix}_AttackAmmo: copy of {sfplugin.edid(ammo[2])} firing it",
                f"{prefix}_Attack: copy of {sfplugin.edid(weapon[2])} loading it, damage falloff "
                f"{fall[0]:.2f} - {fall[1]:.2f} -> {range_m:.2f} - {range_m:.2f} m (AI optimal range {range_m / 2:.2f} m)"]

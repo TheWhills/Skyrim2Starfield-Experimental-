@@ -351,6 +351,8 @@ void Step(std::uintptr_t a_actor) {
                 bi.dist = std::sqrt((tp.x - pos.x) * (tp.x - pos.x) + (tp.y - pos.y) * (tp.y - pos.y) +
                                     (tp.z - pos.z) * (tp.z - pos.z));
             }
+            for (const int s : p->breath.follow_index)
+                if (c.run->state_active(s)) bi.inhaling = true;
             const float t = Seconds();
             for (auto& e : c.breath->step(t, bi)) breath_events.push_back(std::move(e));
             c.breath_why = c.breath->why();
@@ -497,7 +499,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse);
-    REX::INFO("S2SBehavior loading (Skyrim behaviour-graph logic for converted creatures; weapon-draw log build 2026-12-20)");
+    REX::INFO("S2SBehavior loading (Skyrim behaviour-graph logic for converted creatures; weapon-draw log + breath follow (converted shouts) build 2026-12-20)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

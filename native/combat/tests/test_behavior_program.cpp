@@ -223,8 +223,48 @@ void test_breath() {
     CHECK(n == 0);
 }
 
+// follow (fo4sf.creature_spells): the AI's cast starts the inhale; the plugin times release / stop, fires nothing
+void test_breath_follow() {
+    std::istringstream in("S2SBehavior 1\nrace R\nmachine Root - ST_Idle\nstate ST_Idle Root S2SSt0\n"
+                          "state ST_Shout_Inhale_Firebreath Root S2SSt1\n"
+                          "breath events shoutStart shoutRelease shoutStop\nbreath flame Voice_SpellFire_Event\n"
+                          "breath stream 2.4\nbreath range 28.57\nbreath recovery 5.0\nbreath release 0.9\n"
+                          "breath follow ST_Shout_Inhale_Firebreath\n");
+    auto p = parse(in);
+    CHECK(p && p->breath.on && p->breath.follow && p->errors.empty());
+    if (!p) return;
+    CHECK(p->breath.follow_index.size() == 1 && p->breath.follow_index[0] == 1 && p->breath.weapon == 0);
+    BreathRun b(&p->breath);
+    std::vector<std::pair<float, std::string>> log;
+    int shots = 0;
+    // hovering in combat for 10 s with nothing cast: no breath of its own; the inhale state from 4.0 s to 4.9 s
+    for (int i = 0; i <= 1000; ++i) {
+        const float t = i * 0.01f;
+        BreathInput x{ true, true, 3, 20.0f };
+        x.inhaling = t >= 4.0f && t < 4.9f;
+        for (auto& e : b.step(t, x)) {
+            log.emplace_back(t, e);
+            if (e == "shoutRelease") b.on_event("Voice_SpellFire_Event", t + 0.3f);
+        }
+        if (b.fire(t)) ++shots;
+    }
+    for (const auto& [t, e] : log) std::printf("  follow %.2f %s\n", t, e.c_str());
+    CHECK(log.size() == 2);
+    if (log.size() == 2) {
+        CHECK(log[0].second == "shoutRelease" && std::fabs(log[0].first - 4.9f) < 0.02f);
+        CHECK(log[1].second == "shoutStop" && std::fabs(log[1].first - 7.6f) < 0.05f);
+    }
+    CHECK(b.breaths() == 1 && shots == 0);
+    // a follow state the program does not have is an error, the rest still loads
+    std::istringstream bad("S2SBehavior 1\nrace R\nmachine Root - ST_Idle\nstate ST_Idle Root S2SSt0\n"
+                           "breath events shoutStart shoutRelease shoutStop\nbreath follow ST_Nope\n");
+    auto q = parse(bad);
+    CHECK(q && q->errors.size() == 1 && q->breath.follow_index.empty());
+}
+
 int main(int argc, char** argv) {
     test_breath();
+    test_breath_follow();
     test_parse();
     test_evaluate();
     test_run();

@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 import struct
 from collections import Counter
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Sequence
 
 from fo4sf import sfplugin
 
@@ -87,9 +87,12 @@ def read(skyrim_data: str, race_edid: str) -> Optional[Dict]:
     return None
 
 
-def lines(breath: Dict, weapon: str, ammo: str, every: float, graph_events) -> str:
+def lines(breath: Dict, weapon: str, ammo: str, every: float, graph_events, follow: Sequence[str] = ()) -> str:
     """The program's breath lines (S2SBehavior's program.h `Breath`); "" when the translated graph has no shout
-    events (nothing would play the inhale / exhale)."""
+    events (nothing would play the inhale / exhale). follow: the graph's inhale states (inhale_states) when the
+    combat AI casts the converted shout (fo4sf.creature_spells) and its idle starts the inhale: the plugin then only
+    times the release and the stop from the graph entering one, as Skyrim's engine did after its shoutStart, and fires
+    nothing itself."""
     have = {e.lower() for e in graph_events or ()}
     if not breath or not all(e.lower() in have for e in EVENTS[:2]):
         return ""
@@ -99,9 +102,23 @@ def lines(breath: Dict, weapon: str, ammo: str, every: float, graph_events) -> s
     out += [f"breath {k} {v!r}" for k, v in ENGINE.items()]
     def fid(v):   # the profile's form ids come as hex text or already as ints
         return f"{v:08X}" if isinstance(v, int) else (str(v) if v else "0")
-    if weapon:
+    if follow:
+        out.append("breath follow " + " ".join(follow))
+    elif weapon:
         out.append(f"breath weapon {fid(weapon)} {fid(ammo)} {every!r}")
     return "\n".join(out) + "\n"
+
+
+def inhale_states(program: str) -> List[str]:
+    """The program's states that play a shout's inhale: Skyrim's dragon graph names them <...>Shout_Inhale_<shout>
+    (ST_Flight_Shout_Inhale_Firebreath, ST_Shout_Inhale_Fireball, ST_Hover_Shout_Inhale_Firebreath ...), in the
+    program's `state <name> <machine> <tag>` lines."""
+    out = []
+    for line in program.splitlines():
+        w = line.split()
+        if len(w) >= 2 and w[0] == "state" and "inhale" in w[1].lower() and w[1] not in out:
+            out.append(w[1])
+    return out
 
 
 def into_program(program: str, extra: str) -> str:

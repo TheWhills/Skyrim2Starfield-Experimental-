@@ -468,8 +468,10 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         pb = p.breath or {}
         # the vanilla weapon: S2SBehavior looks FormIDs up as written, and our own copies' (creature_weapons) carry
         # this plugin's index 01, not its place in the load order
+        # with --skyrim-shouts the combat AI casts the shout (creature_spells) and the plugin follows its inhale
         extra = skyrim_breath.lines(br, pb.get("weapon", ""), pb.get("ammo", ""), float(pb.get("every_s", 0.3)),
-                                    sg["events"])
+                                    sg["events"],
+                                    follow=skyrim_breath.inhale_states(sg["program"]) if a.skyrim_shouts else ())
         rep["breath_decision"] = dict(br or {}, written=bool(extra))
         put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", skyrim_breath.into_program(sg["program"], extra).encode("utf-8"))
         # a flyer that hovers in Skyrim (a state sends FlightHovering) hovers at Skyrim's distance (S2SFlight)
@@ -542,6 +544,12 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                     name = spelled.get(key)
                     if name and key not in af_writer.EVENT_MAP:      # mapped ones (HitFrame ...) are in already
                         afx = af_writer.add_event(afx, min(int(round(e["time"] * 30)), r["frames"] - 1), name)
+                if a.skyrim_shouts:                      # Skyrim's voice-cast moment releases Starfield's cast too
+                    from fo4sf import creature_spells
+                    kept = [(min(int(round(e["time"] * 30)), r["frames"] - 1), e["text"].strip()) for e in events]
+                    for f, name in creature_spells.fire_event_aliases(kept):
+                        afx = af_writer.add_event(afx, f, name)
+                        rep.setdefault("cast_release_events", []).append(f"{tag} frame {f}")
                 with open(path, "wb") as fh:
                     fh.write(afx)
             for ext in (".af", ".afx"):
@@ -874,12 +882,14 @@ def reused_reports(folder: str, profiles) -> dict:
     return out
 
 
-def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str = "", skyrim_attacks: bool = False):
+def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str = "", skyrim_attacks: bool = False,
+                   skyrim_shouts: bool = False):
     """S2SCreatures.esm bytes and report for the built creatures (creature_race.build_plugin_multi).
     skyrim_attacks: the creatures' own attack records at Skyrim's ranges (attack_entries). Off by default since
     2026-12-20: with the dragon's breath at Skyrim's 28.6 m the AI tries to draw it in flight, its combat movement
     waits for the draw and no flight step runs (runs 72 / 73, docs/spikes/dragon-expected-behaviour.md); back on once
-    a flyer can finish that draw."""
+    a flyer can finish that draw.
+    skyrim_shouts: the creatures' breath as the spell Skyrim casts (shout_entries) instead of a weapon."""
     from fo4sf import creature_race, sfplugin
     esm = os.path.join(starfield_data, "Starfield.esm")
     by_type = {}
@@ -901,6 +911,8 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     for name, at in attacks.items():
         if at.get("items") and name in ranged:
             ranged[name] = dict(ranged[name], items=at["items"])
+    shouts = shout_entries(profiles, starfield_data, skyrim_data, reps,
+                           {n: c[0] for n, c in chains.items()}) if skyrim_shouts else {}
     for p in profiles:
         t = CP.TEMPLATES[p.template]
         race, skin, addon, npc = chains[p.name]
@@ -918,13 +930,74 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height,
             bound=reps[p.name].get("bound_m"), wild=wild.get(p.name), ranged=ranged.get(p.name),
             flight_radius=radii.get(p.name), movement=moves.get(p.name, ()),
-            unarmed=attacks.get(p.name, {}).get("unarmed"), flies=p.name in flying))
+            unarmed=attacks.get(p.name, {}).get("unarmed"), flies=p.name in flying,
+            shouts=shouts.get(p.name, {}).get("race")))
     idles = idle_records(profiles, starfield_data, skyrim_data, reps)
     weapons = [r for at in attacks.values() for r in at["records"]]
+    have = {r[3]: r for r in weapons}
+    for sh in shouts.values():                  # the breath projectile is the same copy as the weapon's
+        for r in sh["records"]:
+            if r[3] in have and have[r[3]] != r:
+                raise ValueError(f"{sfplugin.edid(r[2])}: FormID {r[3]:08X} holds two different records")
+            if r[3] not in have:
+                weapons.append(r)
+                have[r[3]] = r
     data, rep = creature_race.build_plugin_multi(entries, sfplugin.header_info(esm), extra=idles + weapons)
-    for at in attacks.values():
+    for at in list(attacks.values()) + list(shouts.values()):
         rep["changes"].update(at["changes"])
     return data, rep
+
+
+def shout_entries(profiles, starfield_data: str, skyrim_data: str, reps: dict, races: dict) -> dict:
+    """{creature: {records, race, changes}} for the creatures whose Skyrim race breathes (skyrim_breath.read): the
+    breath as the spell Skyrim's AI casts (fo4sf.creature_spells) - the breath projectile at Skyrim's range, a copy of
+    the Starborn power AIPower_ParticleBeam and its effect firing it, our idle under ActionArtifactPower sending the
+    graph Skyrim's shoutStart (with the vanilla CastTarget idle re-linked after it), and for the race (CreatureRecords
+    shouts) the spell, the Voice slot's parent and Skyrim's combat style weights. races: {creature: template RACE}."""
+    from fo4sf import creature_spells as CS, creature_weapons as CW, sfplugin, skyrim_breath
+    want = [p for p in profiles if p.breath and p.skyrim.get("race") and p.name in races]
+    if not want or not skyrim_data:
+        return {}
+    esm = os.path.join(starfield_data, "Starfield.esm")
+    sf = {r[3]: r for r in sfplugin.records(esm, [b"WEAP", b"AMMO", b"PROJ", b"SPEL", b"MGEF", b"IDLE"])}
+    spell = next(r for r in sf.values() if r[0] == b"SPEL" and sfplugin.edid(r[2]) == CS.TEMPLATE_SPELL)
+    effect = sf[struct.unpack_from("<I", next(d for s, d in spell[2] if s == b"EFID"))[0]]
+    cast_target = sf[CS.VANILLA_CAST_TARGET]
+    idle_header = next(r[1] for r in sf.values() if r[0] == b"IDLE")
+    sky_styles = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(os.path.join(skyrim_data, "Skyrim.esm"),
+                                                                           [b"CSTY"])}
+    out = {}
+    for p in want:
+        br = skyrim_breath.read(skyrim_data, p.skyrim["race"])
+        if not br or not br.get("range"):
+            continue
+        b = p.breath
+        weapon = sf[int(str(b["weapon"]), 16) if not isinstance(b["weapon"], int) else b["weapon"]]
+        ammo = sf[struct.unpack_from("<I", next(d for s, d in weapon[2] if s == b"WAM2"))[0]]
+        proj = sf[struct.unpack_from("<I", next(d for s, d in ammo[2] if s == b"DNAM"))[0]]
+        wf, sfids = CW.form_ids(p.form_slot), CS.form_ids(p.form_slot)
+        prec, pch = CW.projectile_record(proj, br["range"], wf["projectile"], p.edid_prefix)
+        recs, ch = CS.spell_records(spell, effect, wf["projectile"], sfids, p.edid_prefix, br.get("shout", ""))
+        root = (reps.get(p.name, {}).get("flight_idles") or {}).get("root_graph")
+        if not root:
+            raise ValueError(f"{p.name}: shouts: no root graph to file the cast idle under")
+        race_fid = sfplugin.new_form_id(p.form_objects()[0])
+        irecs, ich = CS.cast_idles(cast_target, idle_header, sfids["idle"], p.edid_prefix, root, race_fid)
+        weights = None
+        sky = sky_styles.get((p.combat_style or {}).get("skyrim", "").lower())
+        csgd = next((bytes(d) for s, d in sky[2] if s == b"CSGD"), b"") if sky else b""
+        if len(csgd) >= 36:
+            weights = list(struct.unpack_from("<6f", csgd, 12))
+        records = [prec] + recs + irecs
+        changes = {sfplugin.edid(prec[2]): [pch]}
+        for r, c in zip(recs + irecs[:1], ch + ich):
+            changes[sfplugin.edid(r[2])] = [c]
+        changes[sfplugin.edid(irecs[1][2])] = [f"previous sibling -> {sfids['idle']:08X} (ours first)"]
+        out[p.name] = {"records": records, "changes": changes,
+                       "race": {"spells": [sfids["spell"]], "slot": CS.ALT_ATTACK_SLOT2, "weights": weights}}
+        reps.setdefault(p.name, {})["shouts"] = {"spell": f"{sfids['spell']:08X}", "weights": weights,
+                                                 "range_m": br["range"], "cast_idle_graph": root}
+    return out
 
 
 def attack_entries(profiles, starfield_data: str, skyrim_data: str, races: dict) -> dict:
@@ -1395,6 +1468,9 @@ def main(argv=None):
                          "instead of in the template's place, with its animation tables (creature_tables)")
     ap.add_argument("--skyrim-attacks", action="store_true",
                     help="the creatures' own attack records at Skyrim's ranges (off: a flyer then never flies its combat)")
+    ap.add_argument("--skyrim-shouts", action="store_true",
+                    help="the breath as the spell Skyrim's AI casts (fo4sf.creature_spells) instead of a weapon the "
+                         "plugin fires")
     ap.add_argument("--no-ragdoll", action="store_true", help="build the body without the ragdoll")
     ap.add_argument("--no-rig-package", action="store_true",
                     help="build the rig without the vanilla template rig's package settings (the old rig)")
@@ -1492,7 +1568,8 @@ def main(argv=None):
     if not in_plugin:
         sys.exit("no creature was built")
     if a.own_race:
-        data, prep = plugin_entries(in_plugin, a.starfield_data, reps, a.skyrim_data, a.skyrim_attacks)
+        data, prep = plugin_entries(in_plugin, a.starfield_data, reps, a.skyrim_data, a.skyrim_attacks,
+                                    a.skyrim_shouts)
         with open(os.path.join(out, PLUGIN), "wb") as fh:
             fh.write(data)
         for p in chosen:

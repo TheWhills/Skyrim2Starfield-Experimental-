@@ -678,7 +678,16 @@ class SkyrimAttacksDefaultTests(unittest.TestCase):
         self.assertIn("if skyrim_attacks else {}", src)
         main = inspect.getsource(B.main)
         self.assertIn("--skyrim-attacks", main)
-        self.assertIn("a.skyrim_attacks)", main)
+        self.assertIn("a.skyrim_attacks,", main)
+
+    def test_shouts_off_unless_asked(self):
+        """The breath as a cast spell (creature_spells) is new and unproven in game: only with --skyrim-shouts."""
+        import inspect
+        self.assertIs(inspect.signature(B.plugin_entries).parameters["skyrim_shouts"].default, False)
+        self.assertIn("if skyrim_shouts else {}", inspect.getsource(B.plugin_entries))
+        main = inspect.getsource(B.main)
+        self.assertIn("--skyrim-shouts", main)
+        self.assertIn("a.skyrim_shouts)", main)
 
 
 if __name__ == "__main__":

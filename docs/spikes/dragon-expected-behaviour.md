@@ -2134,3 +2134,34 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     fire-and-forget, aimed, cost 0, Voice slot) firing a fire projectile with Skyrim's range, in the race's spell list;
     the graph's shoutRelease also sends SpellFireLeftHand; the flamethrower weapon copy and S2SBehavior's forced breath
     go once the cast works. One run then answers the open in-flight question.
+- **Built: the shout as a cast spell (2026-12-20, offline; owner: "yes build it"). Not installed, not run.**
+  - Converter rule, `--skyrim-shouts` (off by default; fo4sf.creature_spells, creature_build.shout_entries), for each
+    creature whose Skyrim race breathes (skyrim_breath.read):
+    - S2S_<Name>_BreathSpell / _BreathEffect: copies of the Starborn AIPower_ParticleBeam and its effect. SPIT cost
+      5 -> 0, type 0, fire-and-forget, aimed, Voice slot; the effect's DATA+0x3c fires our breath projectile at
+      Skyrim's range (creature_weapons.projectile_record, shared with the weapon copy).
+    - The NPC lists the spell (SPLO after RNAM, as EncStarborn08 lists its 14 powers); the race's QNAM gains
+      AltAttackSlot2 00136256 (the Voice slot's parent); the combat style takes Skyrim's CSGD weights (csDragon:
+      melee 1, magic 10, ranged 1, shout 1, unarmed 1, staff 1).
+    - S2S_<Name>_Root_ArtifactPower_Shout: an IDLE under Creature_Root_ArtifactPower_Root (0006A365), condition
+      GetIsRace (69) == our race, sending Skyrim's shoutStart (the inhale) to the race's root graph. The vanilla
+      Creature_Root_ArtifactPower_CastTarget (0006A366) is overridden with only its previous sibling changed, so our
+      idle is tried first. Its CTDA layout matches Starfield.esm byte for byte (verified, the vanilla condition).
+    - Every exhale clip that carries Skyrim's Voice_SpellFire_Event also gets SpellFireLeftHand at the same frame
+      (15 clips, frame 10), the event Starfield's caster releases on.
+    - S2SBehavior `breath follow <inhale states>`: it no longer decides a breath or fires the flamethrower; when the
+      graph enters an inhale state (the AI's cast started it) it sends shoutRelease after 0.9 s and shoutStop after
+      the stream, as Skyrim's engine did. Native test (test_behavior_program) passes; staged at
+      C:\Modding\work\s2s\S2S Behavior shouts.
+  - creatures_auto59 (--skyrim-attacks --skyrim-shouts): S2SCreatures.esm = auto58 + 4 new records (spell, effect,
+    our idle, the CastTarget override) and 3 changed (S2S_DragonRace, S2S_Dragon, S2S_Dragon_CombatStyle); every
+    other record is auto58's. The program and the 15 exhale clips differ; nothing else.
+  - Build note: the --reuse folder creatures_auto8 (the other creatures' reports) is no longer on disk, so this build
+    held only the dragon. The all-creatures plugin was made by merging the dragon's records into auto58's
+    (round trip of auto58 through sfplugin.build is byte-exact; merged records checked one by one against their
+    source). The dragon-only plugin is in stale\2026-12-20_auto59_dragon_only. Until a reuse folder exists again,
+    dragon builds need this merge.
+  - Unresolved, for the run: whether the combat AI runs its magic step while the flight tree hovers; the Equip Magic
+    node's weapon state 3; the ready timeout against Skyrim's 0.9 s inhale; whether a Voice-slot spell plays
+    ActionArtifactPower on a creature whose root graph is ours. The flamethrower weapon copy stays in the inventory
+    (with --skyrim-attacks) until the cast is seen working.

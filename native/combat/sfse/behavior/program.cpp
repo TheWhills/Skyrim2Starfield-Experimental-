@@ -112,7 +112,10 @@ std::optional<Program> parse(std::istream& in) {
         if (k == "breath" && w.size() >= 3) {
             auto& b = p.breath;
             const auto& what = w[1];
-            if (what == "events" && w.size() == 5) {
+            if (what == "follow") {
+                b.follow = true;
+                b.follow_states.assign(w.begin() + 2, w.end());
+            } else if (what == "events" && w.size() == 5) {
                 b.start = w[2], b.release = w[3], b.stop = w[4];
                 b.on = true;
             } else if (what == "flame" && w.size() == 3) {
@@ -258,6 +261,11 @@ std::optional<Program> parse(std::istream& in) {
             }
             p.modifiers[m].paths.push_back(std::move(path));
         }
+    for (const auto& name : p.breath.follow_states) {
+        const auto it = std::find(p.state_names.begin(), p.state_names.end(), name);
+        if (it == p.state_names.end()) p.errors.push_back("breath follow: no state " + name);
+        else p.breath.follow_index.push_back(static_cast<int>(it - p.state_names.begin()));
+    }
     return p;
 }
 
@@ -409,6 +417,15 @@ std::vector<std::string> BreathRun::step(float t, const BreathInput& in) {
     }
     switch (phase_) {
     case Idle: {
+        if (b_->follow) {                       // the AI's cast started the inhale (creature_spells' idle)
+            if (!in.inhaling) { why_ = "waiting for the AI's cast"; break; }
+            why_ = "";
+            phase_ = Inhale;
+            start_ = last_ = t;
+            flame_heard_ = flame_on_ = false;
+            ++breaths_;
+            break;
+        }
         const float since_last = t - last_;
         if (!in.combat || !in.target) { why_ = "no combat target"; break; }
         if (since_last < b_->recovery) { why_ = "recovering"; break; }
@@ -463,7 +480,7 @@ void BreathRun::on_event(std::string_view name, float t) {
 }
 
 bool BreathRun::fire(float t) {
-    if (!flame_on_ || t < next_shot_ || b_->every <= 0) return false;
+    if (b_->follow || !flame_on_ || t < next_shot_ || b_->every <= 0) return false;
     next_shot_ += b_->every;
     if (next_shot_ < t) next_shot_ = t + b_->every;
     return true;

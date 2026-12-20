@@ -61,6 +61,12 @@ struct Breath {
     float release_after = 0, hover_delay = 0, ground_delay = 0, pacing = 0;   // Skyrim engine timings (measured)
     std::uint32_t weapon = 0, ammo = 0;                          // Starfield weapon fired for the flame (0 = none)
     float every = 0.3f;
+    // follow (fo4sf.creature_spells, `breath follow <inhale states>`): the combat AI casts the converted shout and its
+    // idle sends the graph the start, so a breath begins when the graph enters one of these states; the plugin only
+    // times the release and the stop and fires nothing (the exhale's SpellFireLeftHand releases the spell)
+    bool follow = false;
+    std::vector<std::string> follow_states;
+    std::vector<int> follow_index;                               // resolved against the program's states
 };
 
 struct Program {
@@ -128,6 +134,7 @@ struct BreathInput {
     bool combat = false, target = false;
     int fly = 0;              // Actor fly state: 0 none, 1 taking off, 2 cruising, 3 hovering, 4 landing
     float dist = 0;           // to the combat target, metres
+    bool inhaling = false;    // follow: the graph is in one of the breath's inhale states
 };
 class BreathRun {
 public:
