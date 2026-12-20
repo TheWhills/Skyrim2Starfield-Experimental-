@@ -2419,3 +2419,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Still no bite and no walking: no melee attack event; on the ground the AI fired the flame copy 10 times
     (FireSingleStart_Mouth1, refused). The dragon stood still (speed 0) at 8 m and 1 m in two visits; one visit
     landed 56 m out. Combat 486 of 555 lines, no crash.
+- **Run 85 (2026-12-20 17:52, creatures_auto63 = no breath weapon carried (rule drop_breath_weapons, commit a0e9ce9c;
+  old plugin and probe in stale\2026-12-20_before_auto63), the probe rebuilt from it (C:\Modding\work\s2s\S2S Probe esm
+  auto63, check passes; the installed probe script kept: it differs only in its compile stamp); owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_1752_auto63_no_breath_weapon).** Verified from the logs:
+  - Nothing lost without the weapon: 5 landings, 2 hovers each with a breath, 4 of 5 ground visits with a complete
+    breath, 6 breaths; combat 518 of 542 lines. No FireSingleStart_Mouth1 any more.
+  - Touch-down now 7.7 - 8.4 m from the player in every visit (Skyrim: 7 - 9 m; runs 82 - 84: 1 - 8 m). The landing
+    radius no longer comes from the weapon copy.
+  - On the ground the AI's sets hold the breath spell 17000F13 and the bite 17000D1B (reach 3.66; + radii 5.34 = 9.0 m),
+    Equip Weapon starts once per touch-down; the dragon stands (speed 0) at ~8 m.
+  - Still no bite: no melee attack event reaches the graph at all. Skyrim's dragon bit standing still at 6.9 - 8.7 m
+    (trace dragon03_aggro: attackStartBite accepted at those distances). Unresolved: what Starfield needs for a
+    creature's melee attack to reach its graph (race attack data -> attack action -> IDLE -> event?) and what the
+    converter writes for it.
