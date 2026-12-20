@@ -5,8 +5,13 @@ takes every flight distance (hover ring, dive point, ground walk) from the creat
 While flying it only counts an item whose range plus the two bound radii beats fCombatFlightMinimumRange (24 m). The
 vanilla creature flamethrower's projectile reaches 12 m (x fCombatProjectileMaxRangeMult 0.9 = 10.8 m), so the dragon's
 breath never counted and every distance stayed 0. Verified in Starfield.exe 1.15.216: the item filter FUN_141bb6590,
-the 24 m floor FUN_141e7ee20, the ranged range FUN_141c246f0 (0.9 x the ammo's projectile range when the weapon's WDMG
-float at 0x24 is > 0), the melee reach FUN_141c172f0 (fCombatDistance x melee struct +0x18 x actor scale).
+the 24 m floor FUN_141e7ee20, the ranged range FUN_141c246f0 (0.9 x the ammo's projectile range when the weapon's
+out-of-range damage multiplier, WDMG 0x0C = runtime +0x34, is > 0; agent Z corrected agent V's "0x24" by the WDMG reader
+FUN_14087c7f0), the melee reach FUN_141c172f0 (fCombatDistance x melee struct +0x18 x actor scale).
+The AI's optimal range (combat item +0x48, FUN_141bb5350) = min(lerp(min, max, 0.5), min(100, the distance where the
+weapon's damage falls to 75 %: FUN_141e80de0 over the WDMG range min 0x04 / max 0x08 and that multiplier)); the hover
+ring is that + the bound radii +- 4 m (run 74: the vanilla flamethrower's falloff 1 - 10 m gave 5.50, ring 6.8 - 14.8 m;
+Skyrim's dragon hovers at 21.1 m).
 
 General rule, for any creature:
 * ranged attack (a profile breath with a Skyrim range): copies of its weapon, the weapon's ammo (WAM2) and the ammo's
@@ -23,6 +28,7 @@ from typing import Dict, List, Tuple
 
 from fo4sf import sfplugin
 
+WDMG_RANGE_MIN, WDMG_RANGE_MAX, WDMG_OUT_OF_RANGE = 0x04, 0x08, 0x0C   # floats (WDMG reader FUN_14087c7f0)
 WEAPON_OBJECTS = 0x500       # a creature's attack records: object WEAPON_OBJECTS + form_slot * WEAPONS_PER_CREATURE ...
 WEAPONS_PER_CREATURE = 4     # projectile, ammo, ranged weapon, unarmed weapon
 SKYRIM_UNITS_PER_M = 70.0    # as skyrim_breath
@@ -78,14 +84,20 @@ def ranged_records(weapon, ammo, projectile, range_m: float, fids: Dict[str, int
     if struct.unpack_from("<I", wam2, 0)[0] != ammo[3]:
         raise ValueError(f"{sfplugin.edid(weapon[2])}: WAM2 does not name {sfplugin.edid(ammo[2])}")
     wdmg = _sub(weapon[2], b"WDMG")
-    if len(wdmg) < 0x28 or struct.unpack_from("<f", wdmg, 0x24)[0] <= 0:
-        # then the AI also takes the weapon's own max range (FUN_141c246f0); not mapped yet
-        raise ValueError(f"{sfplugin.edid(weapon[2])}: WDMG float at 0x24 is not > 0")
+    if len(wdmg) < 0x10 or struct.unpack_from("<f", wdmg, WDMG_OUT_OF_RANGE)[0] <= 0:
+        # then the AI's max range is also capped by the WDMG range max (FUN_141c246f0)
+        raise ValueError(f"{sfplugin.edid(weapon[2])}: WDMG out-of-range damage multiplier is not > 0")
+    fall = struct.unpack_from("<2f", wdmg, WDMG_RANGE_MIN)
+    # Skyrim's breath does full damage over its whole range: the falloff starts and ends at that range, so the AI's
+    # optimal range is the half-way point of it (lerp term), not the vanilla weapon's short falloff
+    wdmg = wdmg[:WDMG_RANGE_MIN] + struct.pack("<2f", range_m, range_m) + wdmg[WDMG_RANGE_MAX + 4:]
     wp = _copy(weapon, fids["weapon"], f"{prefix}_Attack", b"WAM2", struct.pack("<I", fids["ammo"]) + wam2[4:])
+    wp = (wp[0], wp[1], [(sg, wdmg if sg == b"WDMG" else d) for sg, d in wp[2]], wp[3])
     changes = [f"{prefix}_AttackProjectile: copy of {sfplugin.edid(projectile[2])}, range {old:.2f} -> {new:.2f} m "
                f"(AI range {range_m:.2f} m)",
                f"{prefix}_AttackAmmo: copy of {sfplugin.edid(ammo[2])} firing it",
-               f"{prefix}_Attack: copy of {sfplugin.edid(weapon[2])} loading it"]
+               f"{prefix}_Attack: copy of {sfplugin.edid(weapon[2])} loading it, damage falloff "
+               f"{fall[0]:.2f} - {fall[1]:.2f} -> {range_m:.2f} - {range_m:.2f} m (AI optimal range {range_m / 2:.2f} m)"]
     return [proj, am, wp], changes
 
 

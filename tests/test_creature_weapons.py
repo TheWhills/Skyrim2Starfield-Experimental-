@@ -23,9 +23,10 @@ def ammo():
                         (b"DNAM", struct.pack("<I", PROJ_FID) + b"\x02" + b"\0" * 11)], AMMO_FID
 
 
-def weapon(wdmg24=1.0):
-    wdmg = bytearray(0x3e)
-    struct.pack_into("<f", wdmg, 0x24, wdmg24)
+def weapon(out_of_range=0.5):
+    # the vanilla flamethrower's WDMG: damage 18, falloff 1 - 10 m, out-of-range multiplier 0.5 (Starfield.esm 000297F6)
+    wdmg = bytearray(b"\x07" * 0x3e)
+    struct.pack_into("<4f", wdmg, 0, 18.0, 1.0, 10.0, out_of_range)
     return b"WEAP", H, [(b"EDID", sfplugin.zs("CreatureRangedAttack_Mouth1_Fire")),
                         (b"WAM2", struct.pack("<I", AMMO_FID) + b"\0" * 19), (b"WDMG", bytes(wdmg)),
                         (b"WMEL", bytes.fromhex("020000c0400000803f01000000"))], WEAP_FID
@@ -59,6 +60,13 @@ class TestCreatureWeapons(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<I", sub(nw, b"WAM2"))[0], fids["ammo"])
         self.assertEqual([r[3] for r in (np, na, nw)], [fids["projectile"], fids["ammo"], fids["weapon"]])
         self.assertEqual(sfplugin.edid(nw[2]), "S2S_Dragon_Attack")
+        # the falloff covers the whole range, so the AI's optimal range is its half-way point (FUN_141bb5350)
+        wd, old = sub(nw, b"WDMG"), sub(w, b"WDMG")
+        self.assertEqual(struct.unpack_from("<4f", wd, 0), (18.0, *struct.unpack("<2f", struct.pack("<2f", 28.57, 28.57)), 0.5))
+        self.assertEqual(len(wd), len(old))
+        self.assertEqual(wd[:4] + wd[0x0C:], old[:4] + old[0x0C:])
+        self.assertEqual(struct.unpack_from("<2f", old, 4), (1.0, 10.0))   # the vanilla weapon is left alone
+        self.assertIn("1.00 - 10.00 -> 28.57 - 28.57 m (AI optimal range 14.29 m)", changes[2])
         # the vanilla records are left alone
         self.assertEqual(struct.unpack_from("<f", sub(p, b"PROD"), 12)[0], 12.0)
         self.assertEqual(struct.unpack_from("<I", sub(w, b"WAM2"))[0], AMMO_FID)
@@ -69,7 +77,7 @@ class TestCreatureWeapons(unittest.TestCase):
         with self.assertRaises(ValueError):    # a falling projectile's range is ballistic
             CW.ranged_records(weapon(), ammo(), proj(gravity=1.0), 28.57, fids, "S2S_X")
         with self.assertRaises(ValueError):    # then the weapon's own max range counts too
-            CW.ranged_records(weapon(wdmg24=0.0), ammo(), proj(), 28.57, fids, "S2S_X")
+            CW.ranged_records(weapon(out_of_range=0.0), ammo(), proj(), 28.57, fids, "S2S_X")
         other = (b"AMMO", H, [(b"EDID", sfplugin.zs("A")), (b"DNAM", struct.pack("<I", 0x1234) + b"\0" * 12)], AMMO_FID)
         with self.assertRaises(ValueError):
             CW.ranged_records(weapon(), other, proj(), 28.57, fids, "S2S_X")

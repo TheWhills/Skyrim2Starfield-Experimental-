@@ -2051,3 +2051,23 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     one is d92c8cd6's, 12-18 15:05, and only this logging differs): logs once a second the weapon
     state (actor+0xfc & 7) with every change, the equip queue mh+0x220, pending mh+0x3d0 and how many frames Wait for
     Equip would block. Behaviour unchanged.
+- **Hover distance and the instant quit (trace, agent Z, 2026-12-20; session scratchpad agentZ/report.md, z1-z18).**
+  - Verified (Claude rechecked FUN_141e80de0): a ranged item's optimal range +0x48 (FUN_141bb5350) = min(lerp(min,
+    max, 0.5), min(100, rangeFromDamage(0.75))); rangeFromDamage reads the weapon's damage data: WDMG 0x04 range min,
+    0x08 range max, 0x0C out-of-range multiplier m (runtime +0x14 / +0x18 / +0x34; reader FUN_14087c7f0) and returns
+    rmin + (1 - t)(rmax - rmin), t = (0.75 - m) / (1 - m). Our copy kept the vanilla flamethrower's 1 / 10 / 0.5:
+    1 + 0.5 x 9 = 5.50, the logged +0x48, so the hover ring was [6.8, 14.8] m. Correction to agent V: the multiplier
+    that sends the NPC max range to the projectile is WDMG 0x0C, not "0x24" (creature_weapons now checks 0x0C).
+  - **Converter rule:** the breath copy's falloff covers its whole range (WDMG 0x04 = 0x08 = Skyrim's range; Skyrim's
+    breath has no falloff), so the optimal range is half of it: 14.29 m, ring 5.34 + 14.29 +- 4 = [15.6, 23.6] m
+    (Skyrim: 21.1 m). creatures_auto58 = auto57 + this: only S2S_Dragon_Attack differs. Not installed.
+  - Why Hover quits within ~10 ms (verified code, cause supported): the hover init fails only on no exterior height
+    data, a hovering count >= 2, or none of 8 shuffled ring points passing line of sight; else the update fails only
+    when its path fails (path state 6). No weapon, item or distance gate. Dive Bomb / Flying Attack also fail only
+    through their path; Perch needs a perch (none at Riverwood). Common step: the combat path update FUN_141e20380 sets
+    state 6 when the movement path manager reports status 0 / -1 for the request. Unresolved which. The installed-
+    elsewhere diagnostic S2SFlightDiag v29 (log only since v24) logs the hovering count, the point search, each line
+    of sight result and the hover / landing path builder results - one run tells.
+  - Why nothing runs for 60 - 75 s (supported, code): Flight Repeat restarts a failed Attack Selector every frame, so
+    a failed attack alone should not stop the tree; best fit is CanFly going false (the !Flight Selector then runs the
+    Crash Land sequence, unhooked) or Wait for Equip. The weapon-log S2SBehavior shows the latter.
