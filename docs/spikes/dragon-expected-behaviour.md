@@ -1856,3 +1856,18 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     (run 67); settings fCombatDiveBombOffsetPercent, fCombatDiveBombSlowDownDistance (16 m). Unresolved: what sets the
     15 s fly-out (the controller's update is not read) and whether the 0 ranges matter.
   - Speeds: our cruise is 10 m/s, Skyrim's median 30 m/s (run 9), so every out-and-back takes three times as long.
+- **The dive bomb, read (2026-12-20, offline; owner: "Yes").** Verified (decompile):
+  - Start FUN_141d302e0: dive point = the target's position (led by FUN_141c1b3d0 when a lead-time setting allows)
+    plus a sideways offset random in +-(range x fCombatDiveBombOffsetPercent), range = combat inventory +0x164;
+    arrival radius = range - offset. Flying (fly state not 0 / 5): path request FUN_141e5f4d0(actor, point, 4)
+    (call at 0x141d3071c); on the ground FUN_141e5f800 (0x141d30730). With our dragon's +0x164 = 0 the point is the
+    player itself, radius 0.
+  - DiveBombPathController (vtable 0x144cec608) only picks the follower's speed mode: 1 within
+    fCombatDiveBombSlowDownDistance of the target, else 4 (slot 7 FUN_141d30140).
+  - Update FUN_141c3bf60 only watches the path request: state 6 fails the node, outside 1 - 4 ends it.
+  - So nothing in the dive bomb itself sends the dragon away: run 68's 15 s straight climb away from the player is the
+    flight path the request got (supported hypothesis: the flight path planner's way of turning a flyer that heads
+    away; dive bomb #1, begun while turning, came straight in). Unresolved: the planner's turn rule, and whether the 0
+    ranges matter there.
+  - The combat inventory ranges +0x160 - +0x16c (0, 0, 0, 5.34 for our dragon) now feed three things that differ from
+    Skyrim: the landing radius, the ground walk, and the dive point.
