@@ -908,3 +908,7 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   unit; the next slider 0.16), used by no vanilla NPC (0 of 1652 women). Hulda and Olfina had two at 1.0: 1.78 /
   1.66 mm mean left-right difference against 0.64 median / 1.13 max for 80 vanilla women: **verified** (offline).
   The fit now leaves them out (one_face.fit_slider); refitted, all eight are 0.56 - 0.70 mm.
+- In game after the refit (owner's screenshots, 2026-12-20: Olfina, Njada, Hulda, Ria, Brenuin): sides even, five
+  distinct natural faces. Njada (11.2, the most unusual fit) reads with very narrow eyes; Ria shows a warm cast
+  round the eyes that her baked colour texture does not have (no makeup layer, no orange in the texture: light):
+  **supported hypothesis**.
