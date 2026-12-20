@@ -268,16 +268,15 @@ def darker_brow(colours):
 
 
 NORD_FAMILY = ("NordRace", "ElderRace")
-DARK_FACE_BUG_L = 20      # lightness this far under its race's median: Skyrim's dark-face bug (owner, 2026-12-20:
-                          # "Vignar is glitched in Skyrim to be dark but shouldn't")
+# NPCs whose Skyrim skin tone is a known mistake: they get the batch median of their race family and sex instead
+# (owner, 2026-12-20: "Nords CAN be dark", Vignar's dark skin is a glitch; no general darkness rule)
+SKIN_TONE_BUGS = {"vignargraymane"}
 
 
 def skin_targets(a, sky_npcs, sky_races, src):
     """{skyrim edid lower: (Lab or None, where from)} for every --npc-fit NPC: its converted face texture's cheek
-    colour (--source-plugin's textures, made from its Skyrim skin tone by the town build); an NPC of a light-skinned
-    race (Nords and elders: Imperials and Bretons can be tanned, Adrianne is) more than DARK_FACE_BUG_L under the batch
-    median of the Nords and elders of its sex gets that median (Vignar is the only elder man: his race alone has no
-    median)."""
+    colour (--source-plugin's textures, made from its Skyrim skin tone by the town build); one in SKIN_TONE_BUGS gets
+    the median of the batch's NPCs of its race family (Nords with elders) and sex (Vignar is the only elder man)."""
     from fo4sf import skintone
     folder = os.path.join(os.path.dirname(os.path.abspath(a.source_plugin)), "textures", "actors", "character",
                           "facecustomization", os.path.basename(a.source_plugin))
@@ -296,13 +295,12 @@ def skin_targets(a, sky_npcs, sky_races, src):
             out[e.lower()] = (None, "shade")
     for k, (lab, _f) in list(out.items()):
         race = race_of[k]
-        if lab is None or race[0] != "nord":
+        if k not in SKIN_TONE_BUGS:
             continue
-        same = [v[0] for kk, v in out.items() if race_of[kk] == race and v[0] is not None]
-        med = np.median(same, 0)
-        if lab[0] < med[0] - DARK_FACE_BUG_L:
-            out[k] = (med, f"median of the batch's Nord and elder {'women' if race[1] else 'men'} (converted face "
-                           f"L {lab[0]:.0f}: Skyrim's dark-face bug)")
+        same = [v[0] for kk, v in out.items() if race_of[kk] == race and v[0] is not None and kk not in SKIN_TONE_BUGS]
+        if same:
+            out[k] = (np.median(same, 0), f"median of the batch's {race[0]} {'women' if race[1] else 'men'} (converted "
+                                          f"face L {lab[0] if lab is not None else 0:.0f}: a known skin tone bug)")
     return out
 
 

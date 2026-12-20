@@ -131,7 +131,7 @@ class RecordTest(unittest.TestCase):
         lab2 = one_face_plugin.srgb_to_lab([225, 161, 125])
         self.assertEqual(one_face_plugin.pick_skin_template([y_, o_], "european", "yo", False, lab2, col2)[3], 3)
 
-    def test_dark_face_bug_only_for_nords(self):
+    def test_skin_tone_bug_list_only(self):
         import types, tempfile, struct
         from fo4sf import skintone
         tmp = tempfile.mkdtemp()
@@ -141,7 +141,8 @@ class RecordTest(unittest.TestCase):
             img = np.zeros((8, 8, 4), np.uint8); img[..., :3] = rgb; img[..., 3] = 255
             with open(os.path.join(folder, f"{fid:08x}_color.dds"), "wb") as fh:
                 fh.write(skintone.raw_dds(img))
-        names = {"NordA": (1, (225, 160, 125), "N"), "NordB": (2, (222, 158, 122), "N"), "Vignar": (3, (120, 85, 60), "E"),
+        names = {"NordA": (1, (225, 160, 125), "N"), "NordB": (2, (222, 158, 122), "N"),
+                 "VignarGrayMane": (3, (120, 85, 60), "E"), "NordDark": (6, (110, 80, 58), "N"),
                  "Adrianne": (4, (170, 115, 80), "I"), "ImpB": (5, (226, 160, 125), "I")}
         src, sky = {}, {}
         for n, (fid, rgb, race) in names.items():
@@ -151,7 +152,8 @@ class RecordTest(unittest.TestCase):
         a = types.SimpleNamespace(source_plugin=os.path.join(tmp, "Src.esm"), npc_fit=[f"{n}|x" for n in names])
         races = {"N": "NordRace", "E": "ElderRace", "I": "ImperialRace"}
         got = one_face_plugin.skin_targets(a, sky, races, src)
-        self.assertIn("median", got["vignar"][1])
+        self.assertIn("median", got["vignargraymane"][1])
+        self.assertEqual(got["norddark"][1], "converted face")         # Nords can be dark: only the listed bug moves
         self.assertEqual(got["adrianne"][1], "converted face")
 
     def test_darker_brows_for_light_hair(self):
