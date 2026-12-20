@@ -2047,6 +2047,7 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     Creature_EquipUnequip back to Unequip, so a second "Equip" may go unanswered - supported); a second weaponDraw +
     ReadyStart at 11:23:28, i.e. the second freeze came with the weapon drawn. Unresolved: whether freeze 1 is Wait for
     Equip (a refused re-draw) and what freeze 2 is.
-  - **S2SBehavior v3** (staged C:\Modding\work\s2s\S2S Behavior v3; not installed): logs once a second the weapon
+  - **S2SBehavior weapon-log build** (staged C:\Modding\work\s2s\S2S Behavior weaponlog; not installed; the installed
+    one is d92c8cd6's, 12-18 15:05, and only this logging differs): logs once a second the weapon
     state (actor+0xfc & 7) with every change, the equip queue mh+0x220, pending mh+0x3d0 and how many frames Wait for
     Equip would block. Behaviour unchanged.

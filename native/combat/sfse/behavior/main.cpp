@@ -101,7 +101,7 @@ struct Creature {
     std::unique_ptr<BreathRun> breath;            // when the race's program has a breath
     int shots = 0, shots_failed = 0;              // flame shots fired since the last log line
     std::string breath_why;                       // why it did not breathe (last idle step)
-    // v3: the weapon draw (docs/spikes/dragon-expected-behaviour.md, "How a draw finishes"): the weapon state
+    // weapon-draw log (2026-12-20): the weapon draw (docs/spikes/dragon-expected-behaviour.md, "How a draw finishes"): the weapon state
     // actor+0xfc & 7 (0 sheathed, 1 want to draw, 2 drawing, 3 drawn, 4 want to sheathe, 5 sheathing) and what the
     // combat movement's "Wait for Equip" (FUN_141d840c0) also waits on: mh = *(*(actor+0x228)+8), its equip queue
     // head mh+0x220 and pending count mh+0x3d0
@@ -497,7 +497,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse);
-    REX::INFO("S2SBehavior v3 loading (Skyrim behaviour-graph logic for converted creatures; logs the weapon draw)");
+    REX::INFO("S2SBehavior loading (Skyrim behaviour-graph logic for converted creatures; weapon-draw log build 2026-12-20)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
