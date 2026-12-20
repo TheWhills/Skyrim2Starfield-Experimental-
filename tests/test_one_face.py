@@ -154,6 +154,12 @@ class RecordTest(unittest.TestCase):
         self.assertIn("median", got["vignar"][1])
         self.assertEqual(got["adrianne"][1], "converted face")
 
+    def test_darker_brows_for_light_hair(self):
+        got = one_face_plugin.darker_brow({b"HCOL": b"Grey\0", b"BCOL": b"SaltAndPepper\0"})
+        self.assertEqual(got[b"BCOL"], b"BlackBrown\0")
+        dark = {b"HCOL": b"Black\0", b"BCOL": b"Black\0"}
+        self.assertEqual(one_face_plugin.darker_brow(dark), dark)
+
     def test_derma_and_voice_age(self):
         subs = [(b"TNAM", b"Accents\0"), (b"QNAM", b"Freckles\0"), (b"TNAM", b"Dermaesthetic\0"),
                 (b"QNAM", b"European_Female_md1_Sk3\0")]

@@ -248,6 +248,25 @@ def colour_cost(lab_a, lab_b):
     return abs(d[0]) / 5 + float(np.hypot(d[1], d[2])) / 15
 
 
+# brow colour for light hair: the town build's brow colour is a shade under the hair, which in game still reads
+# white under grey hair and pale under blonde (owner, 2026-12-20: "Vignar has grey hair but stark white eyebrows, as do
+# almost all grey haired characters, same thing happens with blonde"). Starfield's colour values
+# (AVMD Modulation_HairFollicleMask, RGB): White 141 140 134, Platinum 162 147 120, Grey 68 65 61, SaltAndBrown 68 56 45,
+# SaltAndPepper 56 50 44, Blonde 99 81 51, DirtyBlonde 86 71 45, BlackBrown 57 43 36, Brown 50 36 21; vanilla gives
+# 110 of its Platinum-haired NPCs Black brows.
+DARKER_BROW = {"White": "SaltAndPepper", "Platinum": "Brown", "Grey": "BlackBrown", "SaltAndBrown": "BlackBrown",
+               "SaltAndPepper": "BlackBrown", "Blonde": "Brown", "DirtyBlonde": "Brown"}
+
+
+def darker_brow(colours):
+    """colours {sig: zstring bytes} with BCOL set from the hair colour (HCOL) by DARKER_BROW when the hair is light."""
+    hair = fo4land.zstring(colours[b"HCOL"]) if b"HCOL" in colours else ""
+    if hair in DARKER_BROW:
+        colours = dict(colours)
+        colours[b"BCOL"] = DARKER_BROW[hair].encode() + b"\0"
+    return colours
+
+
 NORD_FAMILY = ("NordRace", "ElderRace")
 DARK_FACE_BUG_L = 20      # lightness this far under its race's median: Skyrim's dark-face bug (owner, 2026-12-20:
                           # "Vignar is glitched in Skyrim to be dark but shouldn't")
@@ -532,7 +551,7 @@ def main(argv=None):
                 sfplugin.edid(sf_hdpt[struct.unpack("<I", d)[0]][2]) if struct.unpack("<I", d)[0] in sf_hdpt else ""))]
             subs, plist = with_parts(tsubs, sw, lambda f: face_fit.hdpt_type(sf_hdpt.get(f)))
             subs = face_fit.with_blends(face_fit.with_face(subs, dials), fit["blends"])
-            subs = with_colours(subs, {x: d for x, d in conv[2] if x in COLOUR_SIGS})
+            subs = with_colours(subs, darker_brow({x: d for x, d in conv[2] if x in COLOUR_SIGS}))
             keep = {x: d for x, d in conv[2] if x in (b"DOFT", b"VTCK", b"MWGT")}
             subs = sfplugin.edit(subs, keep)
             full = next((fo4land.zstring(d) for x, d in conv[2] if x == b"FULL"), sky_edid)
