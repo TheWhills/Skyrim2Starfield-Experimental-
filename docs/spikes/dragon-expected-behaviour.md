@@ -1933,3 +1933,22 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     +0x184. **S2SFlightEvents v5** logs, at each Ground Attack start, every combat item's weapon / ammo / override /
     projectile FormIDs, the projectile's +0x184 / +0x17c, the item's ranges and inventory +0x184 / +0x188. Staged in
     `C:\Modding\work\s2s\S2S FlightEvents v5`, not installed.
+- **Runs 70 / 71 (2026-12-20 09:55 / 10:02, FlightEvents v5; 70 spoiled: never in combat, 290 m off, repeated once).
+  Verified (run 71 logs): the dragon's combat items in game are the VANILLA weapons - flamethrower 000297F6 (ammo
+  000297F4, projectile 003CC1E9, range 12.00, gravity 0; item max 10.80, optimal 5.40) and unarmed 001E4235 (reach
+  item +0x38 2.00) - and the flight floor +0x184 is 24.00, as traced. Not our copies.**
+  - **Cause (verified): S2SProbe.esm, the test probe built 2026-12-15, overrides S2S_Dragon and S2S_DragonRace with
+    whole copies of that day's records** and loads after S2SCreatures.esm. So since 12-15 every converter change to
+    those two records was masked in game: the race's speeds (MTYP / SPED, auto46 - why "the race speed override
+    wasn't loading" and the cruise stayed 10 m/s), its flight radius (DAT2: 20 m template, not 5.71), its unarmed
+    weapon, and the NPC's inventory. The probe also carried the 12-15 experiment's Flies flag (DAT2 bit 7), which the
+    converter never set: every test since has flown with it.
+  - Fixes (2026-12-20): the converter sets Flies itself for a race whose Skyrim race has it
+    (creature_race.set_flies, creature_build.flying_races; only S2S_DragonRace, flags 0x2420400108899 = the probe's).
+    `actor_probe.py --check <S2SProbe.esm> --plugin <S2SCreatures.esm>` lists overrides that no longer match (VMAD,
+    the race-flags word and IDLEs allowed); auto_test.ps1 runs it first and refuses a stale probe. Tests
+    (test_set_flies, test_stale).
+  - creatures_auto54 = auto53 + Flies. New probe (NPC override only, from auto54): `C:\Modding\work\s2s\S2S Probe esm
+    auto54\S2SProbe.esm` (749 bytes), check passes. Neither installed.
+  - Earlier conclusions that may change once unmasked: cruise speed, the hover spot search (flight radius), and every
+    range result since 12-15.

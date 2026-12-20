@@ -88,14 +88,14 @@ class CreatureRecords(tuple):
     attack (set_ranged's spec; None: none) and the race's flight radius in metres (set_flight_radius; None keeps the
     template's) and its own speeds ([(template MOVT record, cruise m/s)], scaled_speeds / set_speeds; empty keeps the
     movement types' own) and the race's own unarmed weapon (FormID, creature_weapons.unarmed_record; None keeps the
-    template's)."""
+    template's) and whether the race flies (set_flies: Skyrim's race has the Flies flag)."""
     def __new__(cls, race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai=None, factions=None,
                 graphs=None, style=None, height=1.0, bound=None, wild=None, ranged=None, flight_radius=None,
-                movement=(), unarmed=None):
+                movement=(), unarmed=None, flies=False):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
                                      dict(graphs or {}), style, float(height), bound, wild, ranged, flight_radius,
-                                     tuple(movement or ()), unarmed))
+                                     tuple(movement or ()), unarmed, bool(flies)))
 
 
 GRAPH_PATHS = (b"NAM6", b"SGNM")
@@ -222,6 +222,30 @@ def set_speeds(subs, overrides):
             at = rb[-1] + 1 if rb else len(out)
             out[at:at] = [(b"MTYP", mtyp), (b"SPED", sped)]
         ch.append(line)
+    return out, ch
+
+
+RACE_FLAGS_AT = 32                  # Starfield RACE DAT2: u64 flags at 32 (scripts/game/actor_probe.py RACE_FLAGS)
+RACE_FLIES = 1 << 7                 # Flies, as Skyrim's bit 7; the actor's race-flags copy +0x4b0 bit 0x80 follows it
+
+
+def set_flies(subs):
+    """(subs, changes) with the RACE's Flies flag set (DAT2 flags bit 7). Skyrim's flying races have it; no vanilla
+    Starfield race does. Since 2026-12-15 the dragon flew in every test with it, set by the probe plugin's race override
+    (S2SProbe.esm, `--race-flag S2S_DragonRace:Flies`), which also masked every later race change; the converter sets
+    it itself now (2026-12-20)."""
+    out, ch = [], []
+    for s, d in subs:
+        if s == b"DAT2" and len(d) >= RACE_FLAGS_AT + 8:
+            old = struct.unpack_from("<Q", bytes(d), RACE_FLAGS_AT)[0]
+            if not old & RACE_FLIES:
+                d = bytes(d[:RACE_FLAGS_AT]) + struct.pack("<Q", old | RACE_FLIES) + bytes(d[RACE_FLAGS_AT + 8:])
+                ch.append(f"DAT2 flags {old:X} -> {old | RACE_FLIES:X} (Flies)")
+            else:
+                ch.append("DAT2 flags: Flies already set")
+        out.append((s, d))
+    if not ch:
+        raise ValueError("the race has no DAT2 to set its flags in")
     return out, ch
 
 
@@ -470,7 +494,7 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
     rep = {"form_ids": {}, "changes": {}}
     recs, used = [], set()
     for race, skin, addon, npc, old_prefix, new_prefix, name, prefix, objects, ai, factions, graphs, style, height, bound, \
-            wild, ranged, flight_radius, movement, unarmed in creatures:
+            wild, ranged, flight_radius, movement, unarmed, flies in creatures:
         if len(objects) != 4 or len(set(objects)) != 4 or used & set(objects):
             raise ValueError(f"{prefix}: object indices {objects} are not 4 free slots")
         used |= set(objects)
@@ -498,6 +522,9 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 ch += c2
                 s2, c2 = set_flight_radius(s2, flight_radius)
                 ch += c2
+                if flies:
+                    s2, c2 = set_flies(s2)
+                    ch += c2
                 if speeds:
                     s2, c2 = set_speeds(s2, speeds)
                     ch += c2

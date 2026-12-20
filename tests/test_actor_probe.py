@@ -60,6 +60,32 @@ class ActorProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             A.idle_records([], ["AttackEnd"], 2)
 
+    def test_stale(self):
+        info = {"hedr_version": 0.96, "form_version": 555}
+        dat2 = bytes(32) + struct.pack("<Q", 0x2420400108819) + struct.pack("<f", 5.71)
+        race = (b"RACE", HDR, [(b"EDID", z("S2S_DragonRace")), (b"DAT2", dat2), (b"UNWP", struct.pack("<I", 0x01000D1B))],
+                0x01000818)
+        npc = (b"NPC_", HDR, [(b"EDID", z("S2S_Dragon")), (b"CNTO", struct.pack("<Ii", 0x01000D1A, 1))], 0x0100081B)
+        with tempfile.TemporaryDirectory() as d:
+            plugin, probe = os.path.join(d, "S2SCreatures.esm"), os.path.join(d, "S2SProbe.esm")
+
+            def write(path, recs):
+                with open(path, "wb") as fh:
+                    fh.write(sfplugin.build(recs, info))
+            write(plugin, [race, npc])
+            # a fresh probe: the NPC with the probe's VMAD, the race with Flies set - matches
+            write(probe, A.race_records([race], ["S2S_DragonRace:Flies"]) + A.probe_records([npc], ["S2S_Dragon"]))
+            self.assertEqual(A.stale(probe, plugin), [])
+            # the plugin rebuilt since: new inventory, new flight radius - the probe masks both
+            npc2 = npc[:2] + ([(b"EDID", z("S2S_Dragon")), (b"CNTO", struct.pack("<Ii", 0x000297F6, 1))],) + npc[3:]
+            race2 = race[:2] + ([(s, dat2[:40] + struct.pack("<f", 20.0) if s == b"DAT2" else v)
+                                 for s, v in race[2]],) + race[3:]
+            write(probe, A.race_records([race2], ["S2S_DragonRace:Flies"]) + A.probe_records([npc2], ["S2S_Dragon"]))
+            bad = A.stale(probe, plugin)
+            self.assertEqual(len(bad), 2)
+            self.assertIn("DAT2", bad[0])
+            self.assertIn("CNTO", bad[1])
+
     def test_read_log(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "Papyrus.0.log")

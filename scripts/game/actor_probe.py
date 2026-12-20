@@ -124,6 +124,36 @@ def build(plugin: str, names, info, race_flags=(), idle_events=()) -> bytes:
                           masters=("Starfield.esm", os.path.basename(plugin)))
 
 
+def stale(probe: str, plugin: str):
+    """[problems]: the probe's overrides that no longer match the plugin they override. The probe copies whole records
+    when it is built, so a later build of the plugin is masked in game until the probe is rebuilt (2026-12-20: the
+    12-15 probe hid the dragon's speeds, flight radius, unarmed weapon and inventory for five days). Allowed
+    differences: the probe's VMAD on an NPC_, the flags word of a RACE's DAT2 (--race-flag), the probe's IDLEs."""
+    own = {r[3]: r for r in sfplugin.records(plugin, [b"NPC_", b"RACE"])}
+    out = []
+    for typ, _h, subs, fid in sfplugin.records(probe, [b"NPC_", b"RACE"]):
+        name = sfplugin.edid(subs)
+        if fid not in own:
+            out.append(f"{typ.decode()} {name} {fid:08X}: not in {os.path.basename(plugin)}")
+            continue
+
+        def norm(rec_subs):
+            res = []
+            for s, d in rec_subs:
+                if s == b"VMAD" and typ == b"NPC_":
+                    continue
+                if s == b"DAT2" and typ == b"RACE" and len(d) >= RACE_FLAGS_AT + 8:
+                    d = bytes(d[:RACE_FLAGS_AT]) + b"\0" * 8 + bytes(d[RACE_FLAGS_AT + 8:])
+                res.append((s, bytes(d)))
+            return res
+        a, b = norm(subs), norm(own[fid][2])
+        if a != b:
+            diff = sorted({s.decode() for s, d in a} ^ {s.decode() for s, d in b} |
+                          {s.decode() for (s, d) in a if (s, d) not in b})
+            out.append(f"{typ.decode()} {name} {fid:08X}: differs from the plugin in {' '.join(diff) or 'order'}")
+    return out
+
+
 def compile_script(starfield: str, work: str, out: str) -> str:
     tool = os.path.join(starfield, "Tools", "Papyrus Compiler", "PapyrusCompiler.exe")
     base = os.path.join(starfield, "Data", "Scripts", "Source")
@@ -165,7 +195,19 @@ def main(argv=None):
     ap.add_argument("--work")
     ap.add_argument("--out", help="the probe's mod folder")
     ap.add_argument("--read", help="print the probe's lines of this Papyrus log instead")
+    ap.add_argument("--check", help="an installed S2SProbe.esm: exit 1 when its overrides no longer match --plugin "
+                                    "(rebuild it then)")
     a = ap.parse_args(argv)
+    if a.check:
+        if not a.plugin:
+            ap.error("--check needs --plugin")
+        bad = stale(a.check, a.plugin)
+        for line in bad:
+            print("stale probe:", line)
+        if bad:
+            sys.exit(1)
+        print("probe matches", os.path.basename(a.plugin))
+        return
     if a.read:
         for t, text in read_log(a.read):
             print(f"{t:8.2f} {text}")

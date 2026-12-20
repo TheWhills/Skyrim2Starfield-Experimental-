@@ -71,6 +71,22 @@ class RaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             R.set_flight_radius(subs[:1], 5.0)
 
+    def test_set_flies(self):
+        dat2 = bytearray(221)
+        struct.pack_into("<Q", dat2, R.RACE_FLAGS_AT, 0x2420400108819)      # S2S_DragonRace's flags, Flies off
+        subs = [(b"EDID", z("R")), (b"DAT2", bytes(dat2))]
+        out, ch = R.set_flies(subs)
+        new = dict(out)[b"DAT2"]
+        self.assertEqual(struct.unpack_from("<Q", new, R.RACE_FLAGS_AT)[0], 0x2420400108899)   # as the probe's flag
+        self.assertEqual(new[:R.RACE_FLAGS_AT] + new[R.RACE_FLAGS_AT + 8:],
+                         bytes(dat2[:R.RACE_FLAGS_AT] + dat2[R.RACE_FLAGS_AT + 8:]))
+        self.assertEqual(ch, ["DAT2 flags 2420400108819 -> 2420400108899 (Flies)"])
+        again, ch2 = R.set_flies(out)
+        self.assertEqual(again, out)
+        self.assertEqual(ch2, ["DAT2 flags: Flies already set"])
+        with self.assertRaises(ValueError):
+            R.set_flies(subs[:1])
+
     def test_set_bounds(self):
         subs = [(b"EDID", z("N")), (b"OBND", struct.pack("<6f", -1, -1, 0, 1, 1, 1))]
         out, ch = R.set_bounds(subs, ((0, 0, 2.5), (4.5, 5, 2.5)))

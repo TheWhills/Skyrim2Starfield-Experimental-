@@ -759,6 +759,18 @@ def combat_styles(profiles, starfield_data: str, skyrim_data: str) -> dict:
     return out
 
 
+def flying_races(profiles, skyrim_data: str) -> set:
+    """The profiles whose Skyrim race has the Flies flag (creature_race.skyrim_flies): their race gets Starfield's
+    (creature_race.set_flies)."""
+    from fo4sf import creature_race, sfplugin
+    want = {p.name: p.skyrim.get("race", "").lower() for p in profiles if p.skyrim.get("race")}
+    if not want or not skyrim_data:
+        return set()
+    races = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(os.path.join(skyrim_data, "Skyrim.esm"), [b"RACE"])}
+    return {name for name, race in want.items() if race in races and creature_race.skyrim_flies(
+        next((bytes(d) for s, d in races[race][2] if s == b"DATA"), b""))}
+
+
 def flight_radii(profiles, skyrim_data: str) -> dict:
     """{creature: flight radius in metres} for the profiles whose Skyrim race has one (creature_race.set_flight_radius;
     only Skyrim's dragon races do)."""
@@ -876,6 +888,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     ranged = ranged_entries(profiles, starfield_data, reps)
     wild = wild_fields(profiles, starfield_data)
     radii = flight_radii(profiles, skyrim_data)
+    flying = flying_races(profiles, skyrim_data)
     chains = {p.name: creature_race.find_chain(by_type, CP.TEMPLATES[p.template].race, CP.TEMPLATES[p.template].npc)
               for p in profiles}
     moves = movement_types(profiles, {n: c[0] for n, c in chains.items()}, starfield_data, skyrim_data)
@@ -900,7 +913,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height,
             bound=reps[p.name].get("bound_m"), wild=wild.get(p.name), ranged=ranged.get(p.name),
             flight_radius=radii.get(p.name), movement=moves.get(p.name, ()),
-            unarmed=attacks.get(p.name, {}).get("unarmed")))
+            unarmed=attacks.get(p.name, {}).get("unarmed"), flies=p.name in flying))
     idles = idle_records(profiles, starfield_data, skyrim_data, reps)
     weapons = [r for at in attacks.values() for r in at["records"]]
     data, rep = creature_race.build_plugin_multi(entries, sfplugin.header_info(esm), extra=idles + weapons)

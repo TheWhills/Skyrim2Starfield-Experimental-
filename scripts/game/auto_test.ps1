@@ -43,6 +43,13 @@ $papyrus = Join-Path $docs 'Logs\Script\Papyrus.0.log'
 $out = Join-Path 'C:\Modding\work\s2s\tests' ((Get-Date -Format 'yyyy-MM-dd_HHmm') + "_$Tag")
 
 if (Get-Process Starfield -ErrorAction SilentlyContinue) { throw 'Starfield is running: close it first' }
+# the probe plugin copies whole NPC / RACE records when built; a stale one masks every later build in game (2026-12-20:
+# the 12-15 probe hid the dragon's speeds, flight radius and weapons for five days). Rebuild it with actor_probe.py.
+$probeEsm = Join-Path $mods 'S2S Probe\S2SProbe.esm'
+if (Test-Path $probeEsm) {
+    python -I (Join-Path $PSScriptRoot 'actor_probe.py') --check $probeEsm --plugin (Join-Path $mods 'S2S Creatures\S2SCreatures.esm')
+    if ($LASTEXITCODE -ne 0) { throw 'S2SProbe.esm no longer matches S2SCreatures.esm: rebuild it (scripts\game\actor_probe.py) first' }
+}
 if (-not $Coc -and -not (Test-Path (Join-Path $docs "Saves\$Save.sfs"))) { Write-Warning "no save $Save.sfs yet: LoadGame will fail" }
 $startCmd = if ($Coc) { "coc $Coc" } else { "LoadGame $Save" }
 New-Item -ItemType Directory -Force $out, $ccrDir | Out-Null
