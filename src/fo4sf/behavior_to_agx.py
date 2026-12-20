@@ -58,6 +58,16 @@ SKYRIM_FLAG_VARIABLES = {"bAnimationDriven": "Animation Driven", "bAllowRotation
 # announcing one of these (and every state inside it) is animation-driven here; without it our dragon sat 5 s on the
 # ground in fly state 1 and then climbed at path speed (run 66, 2026-12-19)
 FLIGHT_EVENT_FLAGS = {"FlightTakeOff": ("Animation Driven",), "FlightLanding": ("Animation Driven",)}
+# Starfield's combat AI starts no spell cast while its graph has an active "Animation Driven" (0x20) or "Allow Rotation"
+# (0x80) node: FUN_1418e46e0, called at 0x141d3bd6a in FUN_141d3bc70, which the cast start FUN_141d3d6f0 calls
+# (verified 2026-12-20, agent H and Claude). Skyrim casts from such states: its dragon hovers with bAnimationDriven on the
+# hover idle while the neck machine beside it takes the shout start, and with the flag our dragon never breathed while
+# hovering, only right after (run 80). So no node that is active while a state can take one of these events gets those
+# two flags: the states taking it (and all inside them), the machines running beside them (all their states), and the
+# states holding them; the other states of a machine taking it keep theirs (the hover's enter glide moves the dragon
+# from its path's end to the hover point by its clip).
+CAST_START_EVENTS = ("shoutStart",)
+CAST_BLOCKING_FLAGS = ("Animation Driven", "Allow Rotation")
 # Starfield keeps an actor's height while its graph's foot IK is on (the position write FUN_141b031f0 holds z unless an
 # active node carries this flag; verified in game 2026-12-18, run 39: with the hold off the dragon's height followed its
 # flight). Starfield's own jumping, ladder and mantling graphs set it; a flyer's airborne states get it here
@@ -123,6 +133,27 @@ class Translator:
             nxt = [ch for ch in gens if "Modifier" not in self.N[ch]["class"]]
             o = nxt[0] if nxt else None
         return o, mods
+
+    def _takes_cast(self, st) -> bool:
+        """Whether a machine of Skyrim state st's own (reached through its wrappers, modifier lists and blends, not
+        through the states of those machines) has a transition, wildcard or not, on a CAST_START_EVENTS event."""
+        stack, seen = [st.get("generator")], set()
+        while stack:
+            o = stack.pop()
+            if o is None or o in seen or o not in self.N:
+                continue
+            seen.add(o)
+            n = self.N[o]
+            if n["class"] == "hkbStateMachine":
+                arrays = [self.N.get(self.N[s].get("transitions"), {}) for s in n.get("states", []) if s in self.N]
+                arrays.append(self.N.get(n.get("wildcard"), {}))
+                for a in arrays:
+                    for t in a.get("transitions") or []:
+                        if 0 <= t["event"] < len(self.E) and self.E[t["event"]] in CAST_START_EVENTS:
+                            return True
+            elif n["class"] != "hkbStateMachineStateInfo":
+                stack += n.get("children", [])
+        return False
 
     def _skyrim_flags(self, st) -> List[str]:
         """Starfield flags (SKYRIM_FLAG_VARIABLES) for Skyrim state st: the bools that its wrapper modifiers'
@@ -335,6 +366,8 @@ class Translator:
                 *(FLIGHT_EVENT_FLAGS.get(e, ()) for e in self._notify(st.get("enter_events")))))
             if own_flags:
                 nodes[-1]["skyrim_flags"] = own_flags
+            if self._takes_cast(st):
+                nodes[-1]["takes_cast"] = True
 
         def add(frm, t):
             to = index.get(t["to_state"])
@@ -356,7 +389,11 @@ class Translator:
                 if index.get(t["to_state"]) != i:
                     add(i, t)
                     self.report["wildcard_links"] += 1
-        return {"nodes": nodes, "links": links}
+        out = {"nodes": nodes, "links": links}
+        sources = sorted({frm for frm, _to, props in links if props["event"] in CAST_START_EVENTS})
+        if sources:
+            out["cast_sources"] = sources          # mark_skyrim_flags reads and removes it
+        return out
 
 
 GRAPH_DIR = "Data\\Meshes\\AnimTextData\\Tables\\Graphs\\"
@@ -401,39 +438,79 @@ def mark_airborne(g: Dict, extra: Dict[str, Dict]) -> int:
 
 def mark_skyrim_flags(g: Dict, extra: Dict[str, Dict]) -> Dict[str, int]:
     """Give each state Skyrim marked (its node's "skyrim_flags", Translator._skyrim_flags) those flags, and every state
-    inside it too; a shared graph (NT_GRAPH_REF) gets a flag when every reference to it carries it. Removes the
-    "skyrim_flags" keys; returns {flag: states given it}."""
+    inside it too; a shared graph (NT_GRAPH_REF) gets a flag when every reference to it carries it. Nodes active while
+    a state can take a cast start get none of CAST_BLOCKING_FLAGS (CAST_START_EVENTS): in a state that takes one
+    ("takes_cast", Translator._takes_cast), the machine taking it (its "cast_sources") clears its source states and
+    all inside them, the other machines there clear all theirs, and every state holding such a state clears its own
+    node. Removes the marks; returns {flag: states given it}, plus "cast kept clear": states left without a blocking
+    flag they would have had."""
     count: Counter = Counter()
+    blocking = set(CAST_BLOCKING_FLAGS)
+    memo: Dict[int, bool] = {}
 
-    def walk(graph, have, refs, mark):
+    def holds_cast(graph) -> bool:
+        if id(graph) not in memo:
+            memo[id(graph)] = False
+            memo[id(graph)] = any(n.get("takes_cast") or (n.get("graph") and holds_cast(n["graph"]))
+                                  or (n["kind"] == "ref" and n.get("graph_ref") in extra
+                                      and holds_cast(extra[n["graph_ref"]]))
+                                  for n in graph.get("nodes", []))
+        return memo[id(graph)]
+
+    def walk(graph, have, mode, refs, mark):
+        """mode: "" as usual, "scope" inside a state taking a cast, "blocked" active while a cast can be taken."""
         state_level = graph.get("type") != "blendtree"
-        for n in graph.get("nodes", []):
-            here = (have | set(n.get("skyrim_flags") or ())) if state_level else have
+        sources = graph.get("cast_sources")
+        for i, n in enumerate(graph.get("nodes", [])):
+            raw = (have | set(n.get("skyrim_flags") or ())) if state_level else have
+            m = mode
+            if state_level and mode == "scope":
+                m = "blocked" if sources is None or i in sources else ""
+            takes = state_level and bool(n.get("takes_cast")) and m != "blocked"
+            holds = state_level and m != "blocked" and (takes or bool(n.get("graph") and holds_cast(n["graph"]))
+                                                        or (n["kind"] == "ref" and n.get("graph_ref") in extra
+                                                            and holds_cast(extra[n["graph_ref"]])))
+            clear = m == "blocked" or holds
+            here = raw - blocking if clear else raw
+            inner = "blocked" if m == "blocked" else ("scope" if takes else ("" if state_level else m))
             if mark:
                 n.pop("skyrim_flags", None)
+                n.pop("takes_cast", None)
                 if state_level and n["kind"] != "blend":
+                    if clear and raw & blocking:
+                        count["cast kept clear"] += 1
                     for f in sorted(here):
                         if f not in n.get("flags", []):
                             n.setdefault("flags", []).append(f)
                             count[f] += 1
             if n["kind"] in ("sm", "blendtree") and n.get("graph"):
-                walk(n["graph"], here, refs, mark)
+                walk(n["graph"], raw, inner, refs, mark)
             elif n["kind"] == "ref" and n.get("graph_ref") in extra:
-                refs.setdefault(n["graph_ref"], []).append(frozenset(here))
+                refs.setdefault(n["graph_ref"], []).append((frozenset(raw), inner))
+        if mark:
+            graph.pop("cast_sources", None)
 
-    have_of = {name: frozenset() for name in extra}
-    for _ in range(len(extra) + 1):          # flags only grow, so this settles
-        refs: Dict[str, List[frozenset]] = {}
-        walk(g, frozenset(), refs, False)
+    def weakest(modes):
+        return "blocked" if all(x == "blocked" for x in modes) else (
+            "scope" if all(x in ("scope", "blocked") for x in modes) else "")
+
+    holds_cast(g)
+    for sub in extra.values():
+        holds_cast(sub)
+    have_of = {name: (frozenset(), "") for name in extra}
+    for _ in range(2 * len(extra) + 2):      # flags (before clearing) only grow: this settles
+        refs: Dict[str, List[tuple]] = {}
+        walk(g, frozenset(), "", refs, False)
         for name, sub in extra.items():
-            walk(sub, have_of[name], refs, False)
-        new = {name: frozenset.intersection(*refs[name]) if refs.get(name) else frozenset() for name in extra}
+            walk(sub, *have_of[name], refs, False)
+        new = {name: (frozenset.intersection(*[h for h, _ in refs[name]]), weakest([x for _, x in refs[name]]))
+               if refs.get(name) else (frozenset(), "") for name in extra}
         if new == have_of:
             break
         have_of = new
-    walk(g, frozenset(), {}, True)
+    walk(g, frozenset(), "", {}, True)
     for name, sub in extra.items():
-        walk(sub, have_of[name], {}, True)
+        walk(sub, *have_of[name], {}, True)
     return dict(count)
 
 

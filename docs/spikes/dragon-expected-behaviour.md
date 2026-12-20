@@ -2302,3 +2302,27 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     none while hovering (Skyrim: 9 of 19 while hovering). Combat 1 in 264 of 276 lines; frame rate ~290 fps.
   - Unresolved: why the breath comes after the hover rather than during it; why the dragon holds 33 - 37 m out when
     the chosen hover point is ~24 m out (hover 3: path end 2588.3 -1383.9, hover point 2639.0 -1377.0).
+- **Why the dragon never breathes while hovering (trace agent H, 2026-12-20; scratchpad w/agentH/report.md, h1-h11;
+  owner: "Yes"). Fixed in the converter, built as auto61, not installed.**
+  - Verified (Claude reread h10 and decompiled 0x1418e46e0): the AI's cast start FUN_141d3d6f0 calls FUN_141d3bc70
+    (0x141d3d72a), which calls FUN_1418e46e0 at 0x141d3bd6a and gives up when it returns true. FUN_1418e46e0 =
+    graph flag 0x20 (with variable DisableAnimationDriven) or 0x80 (DisableAllowRotation) on the actor's graph
+    (FUN_140f0c500 on actor+0x60); the node-flag table FUN_140202360 names 0x20 "Animation Driven", 0x80 "Allow
+    Rotation". So Starfield's AI starts no spell cast while the graph is animation-driven or allows rotation.
+  - Verified (installed auto60 graphs): s2s_dragon_bhr_default_bhr_hover_idle.agx had Animation Driven on all three
+    hover-idle animations (from Skyrim's bAnimationDriven, SKYRIM_FLAG_VARIABLES); the ground idle graph, from which
+    breaths do start, has none. The hover neck state (active through every hover in run 80) takes shoutStart in
+    the root graph, so the graph was never the gate; nor was the weapon (run 80: one cast with weapon state 0).
+  - Supported (agent H): a range gate runs first (FUN_141b67bc0 at 0x141d3d71a: target within the radii + the item's
+    max range, 0.9 x 31.744 = 28.57 m, ~33.9 m in all); run 80's hovers held 37.5 - 42 m (3D) from the player, so it
+    may also have refused. Next run tells; the fix for that is the hover holding short of its point.
+  - Converter rule (behavior_to_agx, CAST_START_EVENTS / CAST_BLOCKING_FLAGS, mark_skyrim_flags): nodes active while
+    a state can take the cast start get neither flag - the states it is taken from (and all inside), the machines
+    running beside them, and the states holding them (own node only); the other states of that machine keep theirs.
+    Test test_states_that_take_a_cast_get_no_blocking_flags. A first, broader version cleared the whole hover
+    state including the hover-enter glide (which carries the dragon from the path end ~70 m out to the hover point);
+    that build went to stale\2026-12-20_auto61_broad_rule.
+  - auto61 against auto60 (verified, XML diff by node): only flags change, in 7 graphs: the hover idle layer and its
+    3 animations; the perch state's node, 4 perch idle animations and their shout machines; the furniture trap idle
+    (and its holders). Hover enter / exit, landing (MT_Land_State_Behavior), take-off and ground graphs unchanged;
+    no other file differs.

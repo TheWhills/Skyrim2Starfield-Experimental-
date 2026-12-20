@@ -488,6 +488,75 @@ class SkyrimGraphStageBTests(unittest.TestCase):
         root = ET.fromstring(agx_write.write(g).decode())
         self.assertEqual([f.text for f in root.findall("node")[1].find("flags")], ["Animation Driven"])
 
+    def test_states_that_take_a_cast_get_no_blocking_flags(self):
+        # Starfield's AI starts no cast while an active node is Animation Driven or Allow Rotation (FUN_1418e46e0).
+        # All three states here are driven in Skyrim. ST_Hover's machine takes shoutStart from ST_HoverIdle: ST_Hover and
+        # ST_HoverIdle lose the flag (run 80: no breath while hovering) but ST_HoverEnter, the glide to the hover point,
+        # and ST_HoverShout keep it. In ST_Ground the cast is taken deeper, by ST_GroundIdle's neck machine (a wildcard
+        # into ST_NeckShout, so from ST_NeckIdle): ST_Ground, ST_GroundIdle and ST_NeckIdle lose it, ST_Bite and
+        # ST_NeckShout keep it. ST_Land takes no cast.
+        def node(c, name=None, children=(), **kw):
+            return dict({"class": c, "name": name, "children": list(children)}, **kw)
+
+        def st(name, sid, gen, trans=None):
+            return node("hkbStateMachineStateInfo", name, [gen], state_id=sid, generator=gen, transitions=trans,
+                        enter_events=None, exit_events=None)
+
+        def driven(name, gen, mods):
+            return {gen: node("hkbModifierGenerator", "MG_" + name, [mods, gen + 1]),
+                    mods: node("hkbModifierList", "ML_" + name, [mods + 1]),
+                    mods + 1: node("BSIsActiveModifier", "BSIsActiveModifier_bAnimationDriven", [],
+                                   bindings=[{"member": "bIsActive0", "variable": 0, "kind": "variable"}])}
+        N = {
+            1: node("hkbStateMachine", "Root", [10, 11, 12], states=[10, 11, 12], start_state=0, wildcard=None),
+            10: st("ST_Hover", 0, 100),
+            11: st("ST_Ground", 1, 200),
+            12: st("ST_Land", 2, 300),
+            101: node("hkbStateMachine", "Hover", [13, 14, 9], states=[13, 14, 9], start_state=2, wildcard=None),
+            9: st("ST_HoverEnter", 2, 26),
+            13: st("ST_HoverIdle", 0, 20, trans=50),
+            14: st("ST_HoverShout", 1, 21),
+            50: node("hkbStateMachineTransitionInfoArray", None, [], transitions=[{"event": 0, "to_state": 1}]),
+            201: node("hkbStateMachine", "Ground", [15, 16], states=[15, 16], start_state=0, wildcard=None),
+            15: st("ST_GroundIdle", 0, 3),
+            16: st("ST_Bite", 1, 22),
+            3: node("hkbStateMachine", "Neck", [17, 18], states=[17, 18], start_state=0, wildcard=51),
+            17: st("ST_NeckIdle", 0, 23),
+            18: st("ST_NeckShout", 1, 24),
+            51: node("hkbStateMachineTransitionInfoArray", None, [], transitions=[{"event": 0, "to_state": 1}]),
+            301: node("hkbStateMachine", "Land", [19], states=[19], start_state=0, wildcard=None),
+            19: st("ST_TouchDown", 0, 25),
+        }
+        N.update(driven("Hover", 100, 102))
+        N.update(driven("Ground", 200, 202))
+        N.update(driven("Land", 300, 302))
+        for i, clip in zip(range(20, 27), ["HoverIdle", "HoverShout", "Bite", "NeckIdle", "NeckShout", "TouchDown",
+                                           "HoverEnter"]):
+            N[i] = node("hkbClipGenerator", clip, [], animation=f"Animations\\{clip}.hkx")
+        b = {"nodes": N, "events": ["shoutStart"], "variables": ["bAnimationDriven"], "root": 1}
+        g, rep = T.translate(b, name="D.agx")
+
+        def driven_flag(n):
+            return "Animation Driven" in n.get("flags", [])
+
+        def graph(n):
+            return n["graph"] if n["kind"] == "sm" else rep["extra_graphs"][n["graph_ref"]]
+        hover, ground, land = g["nodes"]
+        self.assertFalse(driven_flag(hover))
+        by_name = {n.get("tag") or n.get("name"): n for n in graph(hover)["nodes"]}
+        self.assertEqual({k: driven_flag(v) for k, v in by_name.items()},
+                         {"HoverEnter": True, "HoverIdle": False, "HoverShout": True})
+        self.assertFalse(driven_flag(ground))
+        idle, bite = graph(ground)["nodes"]
+        self.assertFalse(driven_flag(idle))
+        self.assertTrue(driven_flag(bite))
+        self.assertEqual([driven_flag(n) for n in graph(idle)["nodes"]], [False, True])
+        self.assertTrue(driven_flag(land))
+        self.assertEqual([driven_flag(n) for n in graph(land)["nodes"]], [True])
+        self.assertEqual(rep["skyrim_flag_states"]["cast kept clear"], 5)
+        self.assertFalse(any("cast_sources" in x for x in [graph(hover), graph(ground), graph(idle)]))
+        self.assertFalse(any("takes_cast" in n for n in [hover, ground, land, idle, bite]))
+
     def test_take_off_and_landing_states_are_animation_driven(self):
         # Skyrim's take-off states announce FlightTakeOff and set no bAnimationDriven; Skyrim's engine still moves the
         # dragon by the clip, so they and the states inside get "Animation Driven" (run 66: 5 s still in fly state 1);
