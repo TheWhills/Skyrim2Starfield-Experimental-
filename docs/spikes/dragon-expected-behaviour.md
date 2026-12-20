@@ -2471,3 +2471,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     registry and the ground graph differ. Probe still matches.
   - Unresolved: HitFrame payload (vanilla FlyerA's is "2", ours empty); meaning of offsets flags 0x10 / 0x20; whether
     the hit then lands damage (actorresponse HitFrame handler, not traced).
+- **Run 86 (2026-12-20 18:45, creatures_auto64 = Skyrim's melee attacks installed (backup
+  stale\2026-12-20_before_auto64, 26 files); Riverwood 240 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_1845_auto64_melee). Verified from the logs; single run (supported for the
+  counts):**
+  - Still no melee attack event to the graph (no MeleeAttackStart*). No crash; combat 501 of 557 lines.
+  - 7 landings (run 85: 5), 1 hover with a breath (2), 1 ground breath in 7 visits (4 of 5), 2 breaths in all (6).
+  - On the ground the AI-equipped list held the bite alone in 18 of 129 snapshots (run 85: most of them) and the
+    spell plus an empty entry in 104; the one visit with the bite equipped stood 10.5 m from the player (the bite
+    reaches ~9.0 m), and the dragon did not walk closer. Target distance (+0x178, supported) per visit 4.5, 10.5, 10.1,
+    22, 4.7, 3.0 m.
+  - Unresolved: whether the attack picker sees the new attacks now (its list count / +0x84); the fewer ground breaths
+    may be chance or the attack data taking the AI's ground turn. Next: log the picker (FUN_141d42350) - the probe
+    agent M wrote down.
