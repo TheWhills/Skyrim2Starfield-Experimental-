@@ -2433,3 +2433,20 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     (trace dragon03_aggro: attackStartBite accepted at those distances). Unresolved: what Starfield needs for a
     creature's melee attack to reach its graph (race attack data -> attack action -> IDLE -> event?) and what the
     converter writes for it.
+- **Why no melee attack reaches the graph (2026-12-20, agent M's Ghidra trace; report and decompiles in the session
+  scratchpad w\agentM; my checks marked).**
+  - Cause (verified, my check): the installed S2S_DragonRace has no attack data (no ATKD / ATKE / ATKW; UNWP only).
+    The profile's breath has "melee": false, so creature_race.set_ranged_slot strips the template's attacks (written
+    2026-12-14: "they froze it for 3 s in the air"). The NPC has no ATKR, so the attack map (race +0x240) is empty.
+  - Chain (agent M, V; my checks marked): the melee tree runs (Ready Melee Weapon -> the InitializeMeleeGraph events
+    seen), its Attack node (CombatBehaviorAttack, start FUN_141d43fd0) needs the picker FUN_141d42350, which returns
+    null when the controller's max reach +0x84 < 0 (checked: 0x141d42350 line `if (*(float*)(ctl+0x84) < 0.0)
+    return 0`); the list builder FUN_141d436e0 resets +0x80 / +0x84 to -FLT_MAX (checked: 0xff7fffff) and only
+    attacks with hit-frame data raise it (FUN_141d3e850). No attacks -> nothing picked -> no action, no event.
+  - What attack data must satisfy (agent M; checked: the name filter): the hit data comes from the race graph's
+    AnimEventInfo records; the collector FUN_140632460 keeps only events whose name starts with "melee" or
+    "syncAttack" (checked: _strnicmp "melee" 5 / "syncAttack" 10), so Skyrim's attackStartBite can't be an ATKE as is;
+    the record's clip must carry a HitFrame event (else hit time 0, skipped); ATKW empty or the item's slot
+    (CreatureBase for the bite). No IDLE needed (S): the ATKE event is sent as is (FUN_141b70050 +0x30).
+  - Flight stays bite-free without the old removal (verified earlier): in the air the item filter's 24 m floor drops
+    the bite (7.17 m), so the attack data can't fire there.
