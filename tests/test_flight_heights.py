@@ -128,5 +128,61 @@ class FlightHeightTests(unittest.TestCase):
             self.assertFalse(tool.usable(world, ["Starfield.esm", "Other.esm", "World.esm"]))
 
 
+    def test_cells_from_plugins_with_other_masters(self):
+        # Town.esm overrides World.esm's cells under another master list; RivalWorld.esm is another world that happens
+        # to have the same raw FormID and EDID (as a town's own worldspace did); the output carries Town's cells with
+        # their FormIDs translated, never Rival's
+        with tempfile.TemporaryDirectory() as tmp:
+            def world_plugin(name):
+                path = os.path.join(tmp, name)
+                head = struct.pack("<4sIII", b"WRLD", 0, 0, 0x01000803) + bytes(8)
+                with open(path, "wb") as fh:
+                    fh.write(sfplugin.build([(b"WRLD", head, [(b"EDID", b"SKY_W\0")], 0x01000803)], INFO,
+                                            masters=("Starfield.esm",)))
+                return path
+            world, rival_world = world_plugin("World.esm"), world_plugin("RivalWorld.esm")
+            chead = struct.pack("<4sIII", b"CELL", 0, 0, 0) + bytes(8)
+
+            def cell(fid, x, y, extra=()):
+                subs = [(b"DATA", b"\0\0"), (b"XCLC", struct.pack("<iiI", x, y, 0)), (b"XILS", b"\0\0\x80?")]
+                return (chead, subs + list(extra), fid, struct.pack("<hh", y >> 5, x >> 5),
+                        struct.pack("<hh", y >> 3, x >> 3))
+            mhdt = b"\x01\0\x01\0\x01\0\x01\0ABCD"
+            town = os.path.join(tmp, "Town.esm")
+            with open(town, "wb") as fh:   # World is index 1, Other.esm (the water type's file) index 3
+                fh.write(tool.build(world, "SKY_W", mhdt, INFO,
+                                    [cell(0x01000900, 1, -2, [(b"XCWT", struct.pack("<I", 0x03000555))]),
+                                     cell(0x01000901, 2, -2)],
+                                    masters=["Starfield.esm", "World.esm", "Extra.esm", "Other.esm"]))
+            rival = os.path.join(tmp, "Rival.esm")
+            with open(rival, "wb") as fh:
+                fh.write(tool.build(rival_world, "SKY_W", mhdt, INFO, [cell(0x01000999, 1, -2)]))
+            order = ["Starfield.esm", "World.esm", "Extra.esm", "Other.esm", "Town.esm", "RivalWorld.esm",
+                     "Rival.esm", "Out.esm"]
+            paths = {os.path.basename(q).lower(): q for q in (world, rival_world, town, rival)}
+            win = tool.winning_cells(order, lambda n: paths.get(n.lower()), ("World.esm", 0x803),
+                                     {(1, -2), (2, -2)}, skip=["Out.esm"])
+            self.assertEqual({xy: w[0] for xy, w in win.items()}, {(1, -2): "Town.esm", (2, -2): "Town.esm"})
+            base = tool.plugin_names(world)
+            masters = tool.out_masters(base, win, order)
+            self.assertEqual(masters, ["Starfield.esm", "World.esm", "Other.esm", "Town.esm"])
+            _n, names, (_h, subs, fid, _b, _s) = win[(1, -2)]
+            subs2, fid2 = tool.remap_cell(subs, fid, names, masters)
+            self.assertEqual(fid2, 0x01000900)
+            self.assertEqual(dict(subs2)[b"XCWT"], struct.pack("<I", 0x02000555))
+            with self.assertRaises(ValueError):    # a field that might hold a FormID is not guessed at
+                tool.remap_cell(subs + [(b"XNEW", b"abcd")], fid, names, masters)
+            with self.assertRaises(KeyError):      # a file the output does not see
+                tool.remap_cell(subs, fid, names, base)
+            out = os.path.join(tmp, "Out.esm")
+            with open(out, "wb") as fh:
+                fh.write(tool.build(world, "SKY_W", mhdt, INFO,
+                                    [(chead, FH.with_cell_mhdt(subs2, b"m"), fid2, _b, _s)], masters))
+            self.assertEqual(tool.plugin_masters(out), masters)
+            got = tool.world_cells(out, 0x01000803, {(1, -2)})
+            self.assertEqual(dict(got[(1, -2)][1])[b"MHDT"], b"m")
+            with self.assertRaises(ValueError):    # the world plugin's own masters must come first
+                tool.build(world, "SKY_W", mhdt, INFO, [], ["Starfield.esm", "Other.esm", "World.esm"])
+
 if __name__ == "__main__":
     unittest.main()

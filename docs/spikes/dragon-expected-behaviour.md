@@ -2273,3 +2273,18 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Fix direction (the converter follow-up noted on 2026-12-15): every cell the converter writes carries Skyrim's
     flight heights - the town / terrain builders write the MHDT into their own cells - or flight_heights.py learns to
     override a town plugin's cell. Then the next Riverwood run shows candidates and hovers.
+- **Flight heights for every converted cell (2026-12-20, owner: "Yes"; built offline, not installed).**
+  - scripts/terrain/flight_heights.py now takes each cell's winning copy whichever plugin it comes from: FormIDs are
+    translated by file name into the output's masters (the world plugin's masters and itself first, then every
+    winning plugin in load order), and the world is matched by the file that owns it, not the raw FormID - the old
+    builder had matched Windhelm's own worldspace cells (SkyrimWindhelm.esm, raw 01000803 = its
+    SkyrimTerrainWindhelmWorld.esm) as SKY_Tamriel's (0, -2) / (1, -1). A cell field it does not know is refused,
+    not guessed (fields seen in all 5,755 copies: EDID DATA XCLC XCLW XILS XCWT MHDT; only XCWT holds a FormID).
+    Test: test_cells_from_plugins_with_other_masters.
+  - Verified (offline): rebuilding the old area (x -4..6, y -7..3) gives 121 cells instead of 102, the 102 old ones
+    and the WRLD byte-identical to the installed plugin; Riverwood (2, -7) (FO4Port.esm's copy) gets base 188 m
+    (ground there 183 m in game).
+  - Whole world (--cells -60 60 -50 50, 381 s): all 5,329 SKY_Tamriel cells, none skipped (5,005 from
+    SkyrimTerrainTamriel.esm, 324 from 21 town plugins and FO4Port.esm); 14.1 MB; 31 masters, each loading before
+    S2SFlightHeights.esm in the Default profile. Staged C:\Modding\work\s2s\S2S FlightHeights world. Same file name,
+    so no MO2 change. Rebuild it after any town or terrain plugin that copies these cells is rebuilt.
