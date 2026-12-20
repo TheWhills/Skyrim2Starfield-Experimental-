@@ -248,6 +248,45 @@ def colour_cost(lab_a, lab_b):
     return abs(d[0]) / 5 + float(np.hypot(d[1], d[2])) / 15
 
 
+NORD_FAMILY = ("NordRace", "ElderRace")
+DARK_FACE_BUG_L = 20      # lightness this far under its race's median: Skyrim's dark-face bug (owner, 2026-12-20:
+                          # "Vignar is glitched in Skyrim to be dark but shouldn't")
+
+
+def skin_targets(a, sky_npcs, sky_races, src):
+    """{skyrim edid lower: (Lab or None, where from)} for every --npc-fit NPC: its converted face texture's cheek
+    colour (--source-plugin's textures, made from its Skyrim skin tone by the town build); an NPC of a light-skinned
+    race (Nords and elders: Imperials and Bretons can be tanned, Adrianne is) more than DARK_FACE_BUG_L under the batch
+    median of the Nords and elders of its sex gets that median (Vignar is the only elder man: his race alone has no
+    median)."""
+    from fo4sf import skintone
+    folder = os.path.join(os.path.dirname(os.path.abspath(a.source_plugin)), "textures", "actors", "character",
+                          "facecustomization", os.path.basename(a.source_plugin))
+    out, race_of = {}, {}
+    for spec in a.npc_fit:
+        e = split(spec, "--npc-fit")[0]
+        conv = src.get(f"s2sface_{e}".lower())
+        n = sky_npcs.get(e.lower())
+        race_of[e.lower()] = ("nord" if (sky_races.get(n["race"], "") if n else "") in NORD_FAMILY else "other",
+                              bool(n and n["female"]))
+        path = os.path.join(folder, f"{conv[3] & 0xFFFFFF:08x}_color.dds") if conv else ""
+        if os.path.isfile(path):
+            with open(path, "rb") as fh:
+                out[e.lower()] = (srgb_to_lab(cheek_colour(skintone.decode_dds(fh.read()))), "converted face")
+        else:
+            out[e.lower()] = (None, "shade")
+    for k, (lab, _f) in list(out.items()):
+        race = race_of[k]
+        if lab is None or race[0] != "nord":
+            continue
+        same = [v[0] for kk, v in out.items() if race_of[kk] == race and v[0] is not None]
+        med = np.median(same, 0)
+        if lab[0] < med[0] - DARK_FACE_BUG_L:
+            out[k] = (med, f"median of the batch's Nord and elder {'women' if race[1] else 'men'} (converted face "
+                           f"L {lab[0]:.0f}: Skyrim's dark-face bug)")
+    return out
+
+
 def pick_skin_template(cands, ethnicity, age, wrinkles, lab, colour_of, taken=None):
     """The candidate whose baked face fits: nearest by its measured cheek colour (colour_cost to lab), then age
     (1.5 a step: yo / md / ol), ethnicity and age lines; one in `taken` {FormID: times used} costs TAKEN_COST per use
@@ -289,6 +328,9 @@ def main(argv=None):
                          "converted record's colours, outfit, voice and body (--source-plugin S2SFace_<EditorID>)")
     ap.add_argument("--skyrim-data", help="Skyrim's Data folder (--npc-fit)")
     ap.add_argument("--brow-map", help="face_fit's _brow_map.json (--npc-fit)")
+    ap.add_argument("--beard-map", help="beard_match.py's beard_match.json (--npc-fit): each Skyrim beard as the "
+                                        "closest-shaped vanilla Starfield beard, as face_fit --beard-map (2026-11-07, "
+                                        "owner's choice); without it the converted beard in --hairs-plugin")
     ap.add_argument("--hair", help="--fit NPCs: hair head part EditorID in --hairs-plugin")
     ap.add_argument("--beard", help="--fit NPCs: facial hair head part EditorID in --hairs-plugin")
     ap.add_argument("--brow", help="--fit NPCs: vanilla eyebrow head part EditorID")
@@ -424,8 +466,13 @@ def main(argv=None):
         print(f"skin templates: {len(cands[False])} men, {len(cands[True])} women (no makeup)", flush=True)
         with open(a.brow_map, encoding="utf-8") as fh:
             brow_map = json.load(fh)["skyrim"]
+        beard_map = {}
+        if a.beard_map:
+            with open(a.beard_map, encoding="utf-8") as fh:
+                beard_map = json.load(fh).get("matches", {})
         src = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(a.source_plugin, [b"NPC_"])}
         taken = {tpl[3]: 1} if a.fit else {}
+        targets = skin_targets(a, sky_npcs, sky_races, src)
         for spec in a.npc_fit:
             sky_edid, path = split(spec, "--npc-fit")
             n = sky_npcs.get(sky_edid.lower())
@@ -444,17 +491,8 @@ def main(argv=None):
             dm = derma(conv[2]) or ("european", female, "md", 1)
             age, wrinkles = npc_age(sky_voices.get(n["voice"]), race, sky_ftst.get(sky_edid.lower()))
             eth = RACE_ETHNICITY.get(race, "european")
-            # the target colour: the NPC's converted face texture (--source-plugin's, made from its Skyrim skin tone
-            # by the town build); else the typical colour of its converted Dermaesthetic shade
-            src_tex = os.path.join(os.path.dirname(os.path.abspath(a.source_plugin)), "textures", "actors",
-                                   "character", "facecustomization", os.path.basename(a.source_plugin),
-                                   f"{conv[3] & 0xFFFFFF:08x}_color.dds")
-            if os.path.isfile(src_tex):
-                from fo4sf import skintone
-                with open(src_tex, "rb") as fh:
-                    lab = srgb_to_lab(cheek_colour(skintone.decode_dds(fh.read())))
-                lab_from = "converted face"
-            else:
+            lab, lab_from = targets[sky_edid.lower()]
+            if lab is None:
                 lab, lab_from = target_lab(shades[female], eth, dm[3]), "shade"
             t = pick_skin_template(cands[female], eth, age, wrinkles, lab, colour_of, taken)
             if t is None:
@@ -478,7 +516,11 @@ def main(argv=None):
             if h:
                 sw[HAIR] = h
             if not female:
-                sw[BEARD] = converted(SKY_BEARD, "beard") if parts.get(SKY_BEARD) else None
+                bm = beard_map.get(parts.get(SKY_BEARD) or "")
+                if bm:
+                    sw[BEARD] = int(bm["form_id"], 16)
+                else:
+                    sw[BEARD] = converted(SKY_BEARD, "beard") if parts.get(SKY_BEARD) else None
             brow = brow_map.get(parts.get(SKY_BROW) or "", {}).get("form_id")
             if brow:
                 sw[BROW] = int(brow, 16)

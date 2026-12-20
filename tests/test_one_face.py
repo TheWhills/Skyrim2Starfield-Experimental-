@@ -131,6 +131,29 @@ class RecordTest(unittest.TestCase):
         lab2 = one_face_plugin.srgb_to_lab([225, 161, 125])
         self.assertEqual(one_face_plugin.pick_skin_template([y_, o_], "european", "yo", False, lab2, col2)[3], 3)
 
+    def test_dark_face_bug_only_for_nords(self):
+        import types, tempfile, struct
+        from fo4sf import skintone
+        tmp = tempfile.mkdtemp()
+        folder = os.path.join(tmp, "textures", "actors", "character", "facecustomization", "Src.esm")
+        os.makedirs(folder)
+        def tex(fid, rgb):
+            img = np.zeros((8, 8, 4), np.uint8); img[..., :3] = rgb; img[..., 3] = 255
+            with open(os.path.join(folder, f"{fid:08x}_color.dds"), "wb") as fh:
+                fh.write(skintone.raw_dds(img))
+        names = {"NordA": (1, (225, 160, 125), "N"), "NordB": (2, (222, 158, 122), "N"), "Vignar": (3, (120, 85, 60), "E"),
+                 "Adrianne": (4, (170, 115, 80), "I"), "ImpB": (5, (226, 160, 125), "I")}
+        src, sky = {}, {}
+        for n, (fid, rgb, race) in names.items():
+            tex(fid, rgb)
+            src[f"s2sface_{n}".lower()] = (b"NPC_", None, [], fid)
+            sky[n.lower()] = {"race": race, "female": False}
+        a = types.SimpleNamespace(source_plugin=os.path.join(tmp, "Src.esm"), npc_fit=[f"{n}|x" for n in names])
+        races = {"N": "NordRace", "E": "ElderRace", "I": "ImperialRace"}
+        got = one_face_plugin.skin_targets(a, sky, races, src)
+        self.assertIn("median", got["vignar"][1])
+        self.assertEqual(got["adrianne"][1], "converted face")
+
     def test_derma_and_voice_age(self):
         subs = [(b"TNAM", b"Accents\0"), (b"QNAM", b"Freckles\0"), (b"TNAM", b"Dermaesthetic\0"),
                 (b"QNAM", b"European_Female_md1_Sk3\0")]
