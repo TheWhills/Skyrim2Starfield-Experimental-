@@ -1,0 +1,58 @@
+"""scripts/npc/one_face.py and one_face_plugin.py: the population maths and the record edits (synthetic data)."""
+import os
+import sys
+import unittest
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+for p in (os.path.join(REPO, "src"), os.path.join(REPO, "scripts", "armor"), os.path.join(REPO, "scripts", "npc")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import one_face  # noqa: E402
+import one_face_plugin  # noqa: E402
+
+
+class PopulationTest(unittest.TestCase):
+    def test_pca_keeps_the_spread(self):
+        rng = np.random.default_rng(1)
+        X = rng.normal(size=(200, 3)) * [5.0, 1.0, 0.01]
+        mu, U, sd = one_face.pca(X, keep=0.99)
+        self.assertEqual(U.shape[1], 2)
+        self.assertAlmostEqual(sd[0], 5.0, delta=0.6)
+
+    def test_recolour_matches_spread(self):
+        # the same directions, Starfield twice as spread: a face one spread out stays one spread out
+        rng = np.random.default_rng(2)
+        sky = rng.normal(size=(400, 4)) * [3.0, 1.0, 0.5, 0.2]
+        sf = rng.normal(size=(400, 4)) * [6.0, 2.0, 1.0, 0.4]
+        ms, mf = one_face.pca(sky, keep=0.999), one_face.pca(sf, keep=0.999)
+        d = np.array([3.0, 0, 0, 0])
+        t, z = one_face.recolour(d, ms, mf)
+        self.assertAlmostEqual(abs(z[0]), 1.0, delta=0.15)
+        self.assertAlmostEqual(abs(t[0]), 6.0, delta=0.9)
+
+    def test_ancestry_share(self):
+        b = {"male_eu_md2_Nose": 0.6, "male_af_yo1_Eyes": 0.2, "male_eu_ol1_Jaw": 0.2}
+        self.assertAlmostEqual(one_face.ancestry_share(b), 0.8)
+        self.assertEqual(one_face.ancestry_share({}), 0.0)
+
+
+class RecordTest(unittest.TestCase):
+    def test_colours_in_vanilla_order_after_ston(self):
+        subs = [(b"EDID", b"x\0"), (b"STON", b"\0"), (b"HCOL", b"Old\0"), (b"ECOL", b"Blue\0"), (b"PRON", b"\0")]
+        out = one_face_plugin.with_colours(subs, {b"HCOL": b"Platinum\0", b"FHCL": b"Platinum\0",
+                                                  b"BCOL": b"DirtyBlonde\0"})
+        self.assertEqual([s for s, _d in out], [b"EDID", b"STON", b"HCOL", b"FHCL", b"BCOL", b"ECOL", b"PRON"])
+        self.assertEqual(dict(out)[b"HCOL"], b"Platinum\0")
+        self.assertEqual(dict(out)[b"ECOL"], b"Blue\0")              # kept from the template
+
+    def test_colours_without_ston_go_before_pron(self):
+        out = one_face_plugin.with_colours([(b"EDID", b"x\0"), (b"PRON", b"\0")], {b"HCOL": b"Grey\0"})
+        self.assertEqual([s for s, _d in out], [b"EDID", b"HCOL", b"PRON"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -855,3 +855,25 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   a ramped step more than 0.035 m above its ramp (before: 26 models over 0.05 m); 206 of 262 ramps within 0.05 m of
   every nosing, the steepest flights lifted up to 0.63 m at their foot by the slope cap: **verified** (offline
   measure; walking them in game is not done).
+
+## 2026-12-20 Claude: how Starfield varies its NPCs' faces, and one NPC built that way (owner: faces differ, but not like NPCs within either game)
+- Starfield.esm, 3,130 NPCs with face data (`scripts/npc/one_face.py`'s reader): per NPC a median of 19 shape blends
+  (BMPN) drawn from 6 different ancestry / age phenotypes, each region's blends summing 0.8 - 1.0; 28 sliders (FMSI)
+  at a median |0.32|; 8 face layers (EyeShadow_Upper_01, Eyeliner_Lower_01, Lipstick_Soft, Color_Temperature_*,
+  Accents_NasoLabialFolds ... most used): **verified**. No vanilla NPC wears the bare base head.
+- The converted Whiterun NPCs (Carlotta, Olfina, Njada, Ria in SkyrimWhiterun.esm) carry no blends, sliders or
+  phenotype records and one face layer (Dermaesthetic): their whole likeness is the own head (fitted mesh, a few mm
+  off the base head) and the painted Skyrim tint: **verified**. `--feature-fit` (sliders + blends on own heads) is off
+  by default.
+- Spread, male, measured on Starfield's head (one_face.py, Balgruuf run): 224 distinct European vanilla men differ
+  from their average by a median 2.47 mm RMS; 117 Skyrim Nord men from theirs by 1.78 mm; the bare head is 1.58 mm
+  from the European average: **verified** (offline measure; the vanilla heads' sliders linearised).
+- The eyeliner off the lid on converted faces: Skyrim's eye-socket / liner tint is painted by surface
+  correspondence while the eye opening stays Starfield's: **supported hypothesis** (owner's screenshots).
+- Mapping a face across: whitening on Skyrim's shape modes and recolouring on Starfield's made Balgruuf more average
+  than the median Starfield face (Mahalanobis 2.9 vs 6.3; the two games' modes barely overlap): **verified**,
+  dropped for the direct mapping (his own difference x 2.47 / 1.78). Without the Nord race shape (Skyrim's Nord
+  average less its base head) the fit looked like Starfield's average man; with it, longer and narrower, nearer his
+  Skyrim head: **supported** (offline renders only). Blends and sliders reach the target to 2.2 mm RMS.
+- S2SOneFace.esm (`scripts/npc/one_face_plugin.py`): one NPC, vanilla template RAD05_LandryHollifeld (its baked face),
+  39 blends, 39 sliders, Balgruuf's looks-menu hair / beard, matched brow. In game: **unresolved**.
