@@ -928,3 +928,11 @@ Owner: "some stairs are different heights or might not be getting flagged". Read
   (lightness first), age from voice / ElderRace / FTST Age40-50 with a preference for templates with age lines.
   All 52 within 12 L of their target except none; Starfield's darkest usable faces are L 37 (men) / 39 (women),
   so Nazeem (25) and Ahlam (30) stay lighter than in town.
+- One face, men vs women (2026-12-20, Claude, **verified** offline): the owner saw the women more varied than the men.
+  Over the 16 measured features the Whiterun men's fits differ by a median 7.3 Starfield spreads, the women's by 8.5;
+  eye depth spreads 1.04 vs 1.96; 27 of 30 men sit at "Eyes: back - forward" -1 (13 of 22 women). Nord men's race
+  shape asks for eyes 1.6 spreads deeper and a brow 3.2 lower than Starfield's average man; the sliders reach about
+  +1 spread of eye depth, so the men pile up at the limit. Half the race shape (7.6, 23/30) and capping the race part
+  of each feature at 1 spread (--race-cap 1: 7.4, 26/30) barely help: the limit is the slider range itself (the fit
+  already matches the capped mean, +1.0 spread, at -1). **Unresolved:** spreading men's eyes needs a deeper-eye
+  control (blends) or a batch compressed into the reachable range.
