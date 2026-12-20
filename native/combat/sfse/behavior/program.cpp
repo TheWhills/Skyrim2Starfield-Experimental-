@@ -245,7 +245,15 @@ std::optional<Program> parse(std::istream& in) {
         return it == state_index.end() ? -1 : it->second;
     };
     for (const auto& [parent, start] : machine_refs) {
-        p.machine_parent.push_back(parent == "-" ? -1 : find(parent));
+        std::vector<int> parents;                        // "A|B": a sub-graph Skyrim references from two states
+        if (parent != "-")
+            for (std::size_t a = 0; a <= parent.size();) {
+                const auto b = std::min(parent.find('|', a), parent.size());
+                parents.push_back(find(parent.substr(a, b - a)));
+                a = b + 1;
+            }
+        p.machine_parents.push_back(parents);
+        p.machine_parent.push_back(parents.empty() ? -1 : parents.front());
         p.machine_start.push_back(start == "-" ? -1 : find(start));
     }
     for (std::size_t m = 0; m < p.modifiers.size(); ++m)
@@ -321,13 +329,19 @@ Run::Run(const Program* p) :
     }
 }
 
-bool Run::state_active(int s) const {
-    for (int guard = 0; s >= 0 && guard < 64; ++guard) {
-        const int m = p_->state_machine[s];
-        if (active_[m] != s) return false;
-        s = p_->machine_parent[m];
-    }
-    return true;
+bool Run::state_active(int s) const { return state_active(s, 0); }
+
+// active when its machine is in it and the machine sits in an active state - any of them, for a machine whose
+// sub-graph Skyrim references from two states (the dragon's BHR_Shout: under the ground idle and the ground combat
+// standing shout; run 83: with only the first parent the combat breath never counted as inhaling)
+bool Run::state_active(int s, int depth) const {
+    if (s < 0) return true;
+    if (depth > 64) return false;
+    const int m = p_->state_machine[s];
+    if (active_[m] != s) return false;
+    const auto& parents = p_->machine_parents[m];
+    if (parents.empty()) return true;
+    return std::any_of(parents.begin(), parents.end(), [&](int q) { return q < 0 || state_active(q, depth + 1); });
 }
 
 bool Run::path_live(const std::vector<int>& path) const {

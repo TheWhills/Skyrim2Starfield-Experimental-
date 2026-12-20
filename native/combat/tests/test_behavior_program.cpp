@@ -262,9 +262,34 @@ void test_breath_follow() {
     CHECK(q && q->errors.size() == 1 && q->breath.follow_index.empty());
 }
 
+// a sub-graph Skyrim references from two states (the dragon's BHR_Shout under the ground idle and the ground combat
+// standing shout): "machine Shout A|B start"; its states are active under either parent (run 83: with the first
+// parent only, the combat breath never counted as inhaling and stuck until take-off)
+void test_two_parents() {
+    std::istringstream in("S2SBehavior 1\nrace R\nmachine Root - ST_Idle\nstate ST_Idle Root S2SSt0\n"
+                          "state ST_Combat Root S2SSt1\nstate ST_Air Root S2SSt2\n"
+                          "machine Shout ST_Idle|ST_Combat ST_Inhale\nstate ST_Inhale Shout S2SSt3\n"
+                          "state ST_Exhale Shout S2SSt4\n");
+    auto p = parse(in);
+    CHECK(p && p->errors.empty());
+    if (!p) return;
+    CHECK(p->machine_parents.size() == 2 && p->machine_parents[1].size() == 2 && p->machine_parent[1] == 0);
+    Run r(&*p);
+    r.on_event("S2SSt3");
+    CHECK(r.state_active(3));          // under ST_Idle (the start state)
+    r.on_event("S2SSt1");
+    CHECK(r.state_active(3));          // under ST_Combat: the second parent
+    r.on_event("S2SSt2");
+    CHECK(!r.state_active(3));         // under neither
+    r.on_event("S2SSt1");
+    r.on_event("S2SSt4");
+    CHECK(r.state_active(4) && !r.state_active(3));
+}
+
 int main(int argc, char** argv) {
     test_breath();
     test_breath_follow();
+    test_two_parents();
     test_parse();
     test_evaluate();
     test_run();

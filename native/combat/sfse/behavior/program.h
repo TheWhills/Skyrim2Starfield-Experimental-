@@ -84,6 +84,8 @@ struct Program {
     std::vector<Output> outputs;
     std::vector<std::string> machine_names;
     std::vector<int> machine_parent;                      // state index or -1
+    std::vector<std::vector<int>> machine_parents;        // every state the machine sits in (a sub-graph
+                                                          // referenced twice: "A|B" in the file)
     std::vector<int> machine_start;                       // state index or -1
     std::vector<std::string> state_names;
     std::vector<int> state_machine;
@@ -114,6 +116,7 @@ public:
     bool modifier_live(int m) const { return live_[m]; }
 
 private:
+    bool state_active(int state, int depth) const;
     bool path_live(const std::vector<int>& path) const;
     void raise(const std::string& name, std::vector<std::string>& out);
     const Program* p_;

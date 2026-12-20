@@ -259,6 +259,48 @@ std::uint64_t EquipStart(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, s
                   before, At<std::uint8_t>(actor + 0xfc) & 7);
     return r;
 }
+// v7 (2026-12-20): every event sent to a flying-race actor's graph, in the air and on the ground, with what the graph
+// answered. Run 82: landed, the graph reached Skyrim's ground combat state but the breath stuck in its inhale (no
+// release) and no bite came; Skyrim's trace shows shoutStart -> shoutRelease 1.2 s later and attackStartBite. The
+// Actor's graph holder (IAnimationGraphManagerHolder at Actor+0x60, vtable 0x144cb8d18, slot 1 = 0x140f09f60, taking
+// (holder, name, r8 byte)) is where S2SFlightDiag v8 saw the AI's Equip / shoutStart / FireSingleStart_Mouth1 /
+// IdleTaunt. Whatever the slot holds is chained (S2SCombat filters the same slot). Repeats are folded into a count.
+using Notify_t = std::uintptr_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+Notify_t* g_notify = nullptr;
+std::mutex g_notifyLock;
+std::string g_lastEvent;
+std::uint32_t g_lastRepeats = 0;
+std::uintptr_t NotifyHook(std::uintptr_t a_holder, std::uintptr_t a_name, std::uintptr_t a_arg, std::uintptr_t a_d) {
+    const auto r = g_notify(a_holder, a_name, a_arg, a_d);
+    const auto actor = a_holder - 0x60;
+    if (!a_name || !(At<std::uint8_t>(actor + 0x4b0) & 0x80)) return r;
+    const char* name = reinterpret_cast<const RE::BSFixedString*>(a_name)->c_str();
+    std::string ev = std::format("{:08X} {} -> {} (fly state {}, weapon state {})", Id(actor), name ? name : "(null)",
+                                 (r & 0xFF) ? "accepted" : "refused", At<std::uint32_t>(actor + kFlyBits) >> 14 & 7,
+                                 At<std::uint8_t>(actor + 0xfc) & 7);
+    std::lock_guard l{ g_notifyLock };
+    if (ev == g_lastEvent) {
+        ++g_lastRepeats;
+        return r;
+    }
+    if (g_lastRepeats) REX::INFO("to graph: (previous repeated {} more times)", g_lastRepeats);
+    REX::INFO("to graph: {}", ev);
+    g_lastEvent = ev;
+    g_lastRepeats = 0;
+    return r;
+}
+bool HookNotify() {
+    const auto slot = REL::Offset(0x144cb8d18 + 8 - kImageBase).address();
+    const auto have = *reinterpret_cast<std::uintptr_t*>(slot);
+    if (!have) return false;
+    g_notify = reinterpret_cast<Notify_t*>(have);
+    REL::Relocation<std::uintptr_t> at{ REL::Offset(0x144cb8d18 + 8 - kImageBase) };
+    at.write_vfunc(0, NotifyHook);
+    REX::INFO("events to flying-race actors' graphs logged (slot {:X} held {:X}{})", slot - REL::Offset(0).address() + kImageBase,
+              have - REL::Offset(0).address() + kImageBase,
+              have == REL::Offset(0x140f09f60 - kImageBase).address() ? ", the game's" : ", another plugin's: chained");
+    return true;
+}
 void GaStart(std::uintptr_t a, std::uintptr_t b) {
     {
         const auto ctrl = ComCtrl();
@@ -371,6 +413,7 @@ void HookAi() {
     const bool eq = VSlot<Start_t>(0x144cddda8, 0x141c40460, EquipStart, "Equip Weapon start") != nullptr;
     if (!eq) g_equipStart = nullptr;
     std::thread(Snapshots).detach();
+    HookNotify();
     REX::INFO("AI logged: Ground Attack start {} / exit {}, landing path builder {}, {} of {} other flight-tree steps, "
               "Equip Weapon start {}, ground snapshots every 0.5 s", ga, gx, g_landBuild != nullptr, nodes,
               std::size(g_nodes), eq);
@@ -393,7 +436,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 14 calls
-    REX::INFO("S2SFlightEvents v6 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts and ground snapshots)");
+    REX::INFO("S2SFlightEvents v7 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

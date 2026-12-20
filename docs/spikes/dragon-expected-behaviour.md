@@ -2390,3 +2390,23 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Open (unresolved): why the ground-combat breath never releases (Skyrim: shoutStart -> shoutRelease 1.2 s later);
     whether the AI asks the graph for an attack at all on the ground (no Starfield log shows events sent to the
     graph and refused, as the Skyrim trace's "to graph <- X -> refused" does).
+- **Run 83 (2026-12-20 17:26, S2SFlightEvents v7 (events sent to flying-race actors' graphs, v6 in
+  stale\2026-12-20_before_flightevents_v7), otherwise as run 82; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_1726_events_v7_ground).** Verified from the log:
+  - The AI never sends shoutRelease (anywhere). Its breath is shoutStart only (7 accepted: 4 hovering, 2 cruising,
+    1 landed); S2SBehavior times the release when it sees an inhale state (breath "follow").
+  - Ground breath stuck (cause verified): Skyrim's dragon graph uses one shout sub-graph (machine BHR_Shout) from
+    four states - ground idle and ground combat, standing and neck. The program file gave a machine only the first
+    parent the walk met (skyrim_expressions.extract's setdefault), so in ground combat S2SBehavior's state_active saw
+    ST_Shout_Inhale_Firebreath as inactive, never released, and the graph sat in the inhale until take-off.
+  - No bite: the AI never sent a melee attack event on the ground. Landed 2 - 6 m from the player, it fired the flame
+    copy instead (FireSingleStart_Mouth1, refused by the graph, 77 times in one 10 s visit), as in the air. The flame
+    copy (17000D1A) is our stopgap, not Skyrim's (Skyrim's breath is a shout only).
+- **Fix: machines under several states (2026-12-20; owner: "Yes").** skyrim_expressions records every parent
+  ("parents"), the program line is `machine NAME A|B|... start`, and S2SBehavior (build 2026-12-20b) treats a
+  state as active when its machine is in it under any active parent. Tests: test_skyrim_expressions (6 OK, new
+  test_machine_under_two_states_keeps_both_parents), test_behavior_program (C++, new test_two_parents, all passed;
+  the rebuilt dragon program loads, flight results identical to the installed one). Dragon rebuild
+  C:\Modding\work\s2s\creatures_auto62: only S2S_DragonRace.txt / .json differ from the installed auto61; five machines
+  gain parents (BHR_Shout: 4; BHR_Ground_Locomotion: the ground combat locomotion too, which matters for walking).
+  Staged: C:\Modding\work\s2s\S2S Behavior 2026-12-20b. Not installed.

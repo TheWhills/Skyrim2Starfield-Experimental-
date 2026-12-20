@@ -194,7 +194,9 @@ std::string ActiveStates(const Creature& c) {
     std::vector<char> has_child(p.state_names.size(), 0);
     for (std::size_t m = 0; m < p.machine_names.size(); ++m) {
         const int s = c.run->active_state(static_cast<int>(m));
-        if (s >= 0 && c.run->state_active(s) && p.machine_parent[m] >= 0) has_child[p.machine_parent[m]] = 1;
+        if (s < 0 || !c.run->state_active(s)) continue;
+        for (const int q : p.machine_parents[m])
+            if (q >= 0 && c.run->state_active(q)) has_child[q] = 1;
     }
     std::string out;
     int n = 0;
@@ -499,7 +501,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse);
-    REX::INFO("S2SBehavior loading (Skyrim behaviour-graph logic for converted creatures; weapon-draw log + breath follow (converted shouts) build 2026-12-20)");
+    REX::INFO("S2SBehavior loading (Skyrim behaviour-graph logic for converted creatures; weapon-draw log + breath follow (converted shouts) + machines under several states, build 2026-12-20b)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

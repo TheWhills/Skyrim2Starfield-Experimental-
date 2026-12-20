@@ -57,8 +57,10 @@ class SkyrimExpressionsTests(unittest.TestCase):
         self.assertEqual((flap["kind"], flap["states"], flap["bindings"]),
                          ("is_active", ["ST_Flight", "ST_Flap"], [{"member": "bIsActive0", "variable": "IsFlapping"}]))
         self.assertEqual(by["Interp"]["kind"], "interp")
-        self.assertEqual(x["machines"], {"Root": {"parent": None, "start": "ST_Flight", "states": ["ST_Flight", "ST_Ground"]},
-                                         "Cruise": {"parent": "ST_Flight", "start": None, "states": ["ST_Flap"]}})
+        self.assertEqual(x["machines"], {"Root": {"parent": None, "parents": [None], "start": "ST_Flight",
+                                                  "states": ["ST_Flight", "ST_Ground"]},
+                                         "Cruise": {"parent": "ST_Flight", "parents": ["ST_Flight"], "start": None,
+                                                    "states": ["ST_Flap"]}})
         self.assertEqual(x["other_modifiers"], {})
         self.assertEqual(x["variables"], {"Speed": 0, "IsFlapping": 0})
         s = SX.summary(x)
@@ -70,6 +72,19 @@ class SkyrimExpressionsTests(unittest.TestCase):
         b["nodes"][11]["children"] = [20]
         paths = [m["states"] for m in SX.extract(b)["modifiers"] if m["name"] == "EEM_Wing_State"]
         self.assertEqual(paths, [["ST_Flight"], ["ST_Ground"]])
+
+    def test_machine_under_two_states_keeps_both_parents(self):
+        # Skyrim's dragon uses one shout sub-graph (BHR_Shout) from the ground idle and the ground combat standing
+        # shout; with only the first parent, S2SBehavior never saw the combat breath's inhale (run 83)
+        b = dragonish()
+        b["nodes"][11]["generator"] = 20                 # ST_Ground runs the same generator, Cruise machine included
+        b["nodes"][11]["children"] = [20]
+        x = SX.extract(b)
+        self.assertEqual((x["machines"]["Cruise"]["parent"], x["machines"]["Cruise"]["parents"]),
+                         ("ST_Flight", ["ST_Flight", "ST_Ground"]))
+        lines = SX.program(dict(x, race="R"), {"S2SSt0": "ST_Flight"}).splitlines()
+        self.assertIn("machine Cruise ST_Flight|ST_Ground -", lines)
+        self.assertIn("machine Root - ST_Flight", lines)
 
 
     def test_compile_and_evaluate(self):

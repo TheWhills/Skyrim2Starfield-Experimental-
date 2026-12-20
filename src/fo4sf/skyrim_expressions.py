@@ -24,7 +24,8 @@ def _name(N, o) -> str:
 
 
 def extract(b: Dict, root: Optional[int] = None, starts: Optional[Dict[str, str]] = None) -> Dict:
-    """{"modifiers": [...], "machines": {name: {"parent": state or None, "states": [...]}}, "variables": {name: start
+    """{"modifiers": [...], "machines": {name: {"parent": state or None (the first), "parents": [every one],
+    "states": [...]}}, "variables": {name: start
     value}, "other_modifiers": {class: count}} for behaviour graph b (skyrimbehavior.read), from root (default the
     graph's root). A modifier: {"name", "kind" ("expressions" / "is_active"), "states": [state names],
     "switch": {"on": event, "off": event, "default": bool} or None, "enable": bool, and "expressions": [{"text",
@@ -60,6 +61,11 @@ def extract(b: Dict, root: Optional[int] = None, starts: Optional[Dict[str, str]
             start = (starts or {}).get(n.get("name")) or start
             m = out["machines"].setdefault(n.get("name") or f"#{o}", {"parent": path[-1] if path else None,
                                                                     "start": start, "states": []})
+            # a sub-graph Skyrim references from two states (the dragon's BHR_Shout: under the ground idle and the
+            # ground combat standing shout) keeps every parent; S2SBehavior's states are active under any of them
+            m.setdefault("parents", [])
+            if (path[-1] if path else None) not in m["parents"]:
+                m["parents"].append(path[-1] if path else None)
             for s in n.get("states") or []:
                 if s in N and N[s].get("name") not in m["states"]:
                     m["states"].append(N[s].get("name"))
@@ -330,6 +336,9 @@ def program(x: Dict, state_tags: Dict[str, str], declared=(), renamed: Optional[
         if want.get(v.lower()) and v.lower() not in sources and v not in renamed and (reads is None or v.lower() in reads):
             lines.append(f"output {v} {v} {want[v.lower()]}")
     for name, mc in x["machines"].items():
-        lines.append(f"machine {name.replace(' ', '_')} {mc['parent'] or '-'} {mc.get('start') or '-'}")
+        parents = [q for q in mc.get("parents") or [mc["parent"]] if q]
+        top = None in (mc.get("parents") or [mc["parent"]])
+        lines.append(f"machine {name.replace(' ', '_')} {'|'.join(parents) if parents and not top else '-'} "
+                     f"{mc.get('start') or '-'}")
         lines += [f"state {st} {name.replace(' ', '_')} {tag_of.get(st, '-')}" for st in mc["states"]]
     return "\n".join(lines + body + ["end"]) + "\n"
