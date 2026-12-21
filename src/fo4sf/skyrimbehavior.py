@@ -302,6 +302,112 @@ def read(data: bytes) -> Dict:
             "root": r.p(g, 128), "nodes": nodes, "bias": r.bias, "checks": checks}
 
 
+FILE_STEP = 1 << 32                                  # a linked file's object ids stand this far above the one before
+_NODE_REFS = ("wildcard", "generator", "transitions", "enter_events", "exit_events", "triggers", "modifier", "expressions")
+_NODE_LISTS = ("children", "states", "blend_children")
+_EVENT_IDS = ("event", "activate_event", "deactivate_event")
+REFERENCE = "hkbBehaviorReferenceGenerator"
+
+
+class _LinkedReader:
+    """_Reader.u for the object ids of a linked behaviour (read_linked)."""
+    def __init__(self, readers):
+        self.readers = readers
+
+    def u(self, fmt, o, off):
+        return self.readers[o // FILE_STEP].u(fmt, o % FILE_STEP, off)
+
+
+def references(b: Dict) -> List[str]:
+    """The behaviour files a read behaviour plays (hkbBehaviorReferenceGenerator), sorted."""
+    return sorted({n.get("behavior") or "" for n in b["nodes"].values() if n["class"] == REFERENCE})
+
+
+def _shifted(b: Dict, step: int, events: List[int], variables: List[int]) -> Dict[int, Dict]:
+    """b's nodes with their object ids moved up by step, event and variable indices replaced through the two maps."""
+    def oid(x):
+        return None if x is None else x + step
+
+    def idx(i, table):
+        return table[i] if isinstance(i, int) and 0 <= i < len(table) else i
+
+    def entry(e):
+        e = dict(e)
+        if "event" in e:
+            e["event"] = idx(e["event"], events)
+        for k in ("payload", "effect", "condition"):
+            if k in e:
+                e[k] = oid(e[k])
+        return e
+    out = {}
+    for o, n in b["nodes"].items():
+        n = dict(n)
+        for k in _NODE_REFS + _NODE_LISTS + ("events",):
+            v = n.get(k)
+            if isinstance(v, int):
+                n[k] = oid(v)
+            elif isinstance(v, list):
+                n[k] = [entry(x) if isinstance(x, dict) else oid(x) for x in v]
+        for k in _EVENT_IDS:
+            if k in n:
+                n[k] = idx(n[k], events)
+        if "sync_variable" in n:
+            n["sync_variable"] = idx(n["sync_variable"], variables)
+        if "bindings" in n:
+            n["bindings"] = [dict(x, variable=idx(x["variable"], variables)) if x["kind"] == "variable" else x
+                             for x in n["bindings"]]
+        out[oid(o)] = n
+    return out
+
+
+def read_linked(data: bytes, load):
+    """(behaviour, reader) of a file with every behaviour file it plays put in its place, one tree as the game runs it
+    (Skyrim's ten four-legged families: <X>Behavior -> QuadrupedBehavior -> ForwardLocomotion and NonCombatIdle).
+    load(name) gives a referenced file's bytes, by the name the reference has, or None (a BehaviorError). Events and
+    variables are the same in two files when their names are; the file that plays the other one sets the start values:
+    the shared QuadrupedBehavior starts with iCharacterSelector 0 and the wolf's, dog's, cow's own root with 10, 3, 1.
+    A reference becomes a plain wrapper around the other file's root. b["files"]: the files put in, in order."""
+    b = read(data)
+    readers, names = [_Reader(data)], {}
+    todo = references(b)
+    b["files"] = []
+    while todo:
+        name = todo.pop(0)
+        key = name.lower().replace("/", "\\")
+        if key in names:
+            continue
+        raw = load(name)
+        if raw is None:
+            raise BehaviorError(f"plays {name}, which is not there")
+        c = read(raw)
+        step = FILE_STEP * len(readers)
+        readers.append(_Reader(raw))
+        maps = {}
+        for kind in ("events", "variables"):
+            have = {}
+            for i, x in enumerate(b[kind]):
+                have.setdefault(x, i)
+            table = []
+            for i, x in enumerate(c[kind]):
+                if x not in have:
+                    have[x] = len(b[kind])
+                    b[kind].append(x)
+                    if kind == "variables":
+                        b["initial_values"].append(c["initial_values"][i])
+                table.append(have[x])
+            maps[kind] = table
+        b["nodes"].update(_shifted(c, step, maps["events"], maps["variables"]))
+        b["checks"] += [f"{name}: {x}" for x in c["checks"]]
+        b["files"].append(name)
+        names[key] = c["root"] + step
+        todo += references(c)
+    for n in b["nodes"].values():
+        if n["class"] == REFERENCE:
+            root = names[(n.get("behavior") or "").lower().replace("/", "\\")]
+            n.update({"class": "hkbModifierGenerator", "generator": root, "children": [root]})
+    return b, _LinkedReader(readers)
+
+
 def summary(b: Dict) -> Dict:
     cls = {}
     for n in b["nodes"].values():

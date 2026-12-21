@@ -57,10 +57,11 @@ SWITCH_VARIABLE_TYPES = ["Event", "Variable", "Event and Variable"]
 TAG_ALTERATIONS = ["Do Nothing", "Prefix", "Suffix"]
 NODE_TYPES = {"anim": "NT_ANIMATION_NODE", "empty": "NT_ANIMATION_NODE", "sm": "NT_STATE_MACHINE_EMBEDDED",
               "ref": "NT_GRAPH_REF", "blendtree": "NT_BLEND_TREE_EMBEDDED", "blend": "NT_BLEND_NODE",
-              "switch": "NT_SWITCH_NODE", "speed_scale": "NT_SPEED_SCALE", "set_orient": "NT_SET_ORIENT"}
+              "switch": "NT_SWITCH_NODE", "speed_scale": "NT_SPEED_SCALE", "set_orient": "NT_SET_ORIENT",
+              "timer": "NT_TIMER_EVENT"}
 NODE_NAMES = {"anim": "Animation", "empty": "Animation", "sm": "State Machine Embedded", "ref": "Graph Ref",
               "blendtree": "Blend Tree Embedded", "blend": "Blend", "switch": "Switch", "speed_scale": "Speed Scale",
-              "set_orient": "Set Orient"}
+              "set_orient": "Set Orient", "timer": "Timer Event"}
 # blend tree nodes that pass one input through and change it, with their input's name and their sheet, as most shipped
 # graphs have them (45 speed scales, 57 set orients read, 2026-12-21). A speed scale plays its input faster or slower so
 # that the feet cover the ground at the actor's Speed: every shipped walk stands behind one. A set orient ends a turning
@@ -73,7 +74,10 @@ PASS_ROWS = {
                              ("Turn Anim Camera Var", 1, ""), ("Is Using Code Driven Rotation", 3, ""),
                              ("Max Correction Speed", 1, "2"), ("Max Post Correction Speed", 1, "0.5"),
                              ("Clamped Blend Time", 1, "0.1"), ("Is Active Bool", 0, "1"), ("Time", 1, "-1"),
-                             ("Disable When Inactive", 3, "False")])}
+                             ("Disable When Inactive", 3, "False")]),
+    # sends an event a random time after it starts (22 in the shipped graphs; Creature_Graze's GrazeStop: 10 to 60 s)
+    "timer": ("passthrough", [("Name", 2, "Timer Event"), ("Min time", 1, "0"), ("Max time", 1, "4"),
+                              ("Event Name", 2, ""), ("Reset Event Name", 2, "")])}
 
 
 def _esc(s) -> str:

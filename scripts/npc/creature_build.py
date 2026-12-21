@@ -356,7 +356,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         rep["death_lie_m"] = round(float(lie), 3)
     rig_name = "S2S" + p.display.replace(" ", "")
 
-    def prepared(key, src_clip, own_afx=None, also=()):
+    def prepared(key, src_clip, own_afx=None, also=(), mirror=False):
         vafx = own_afx or sf_read(key)
         desc = agx.read_descriptor(vafx)
         if "Additive" in desc["flags"]:                # an additive slot: rest pose, no change (creature.additive_neutral)
@@ -385,7 +385,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         moving = rt is not None and rootmotion.moves(rt, rq)
         if moving:
             lt[:, 0], lq[:, 0] = rt, rq
-        if key in mirrored_keys:                     # a right turn: the left one's mirror image (Root's turn too)
+        if key in mirrored_keys or mirror:           # a right turn: the left one's mirror image (Root's turn too)
             lt, lq = creature.mirror_clip(cr, lt, lq, mirror_of)
             if moving:
                 rt, rq = lt[:, 0].copy(), lq[:, 0].copy()
@@ -465,7 +465,9 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                           variables_xtbl=sf_read(VARIABLES_TABLE), state_tags=True,
                           rename_events=melee_events(a.skyrim_data, p) if a.skyrim_attacks else None,
                           **({"root_hkx": root_behavior(p, sk_side, lambda n: bsa.norm(n) in sky_names),
-                              "like": graph_descriptors(anims, sf_names, sf_read)}
+                              "like": graph_descriptors(anims, sf_names, sf_read),
+                              **standing_idles(a.skyrim_data, root_behavior(
+                                  p, sk_side, lambda n: bsa.norm(n) in sky_names), p.skyrim.get("race", ""))}
                              if p.rig_graph["skyrim_graph"].get("complete") else {}))
         rep["skyrim_graph"] = sg["report"]
         log = {"all", p.name} & {n.lower() for n in getattr(a, "behavior_log", None) or ()}
@@ -515,7 +517,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             sg_trig = (sg or {}).get("clip_triggers", {}).get(tag)
             lt, lq, rt, rq, moving, _v, _stem, events = prepared(key, src_clip, own_afx,
                                                                  (sg or {}).get("graph_events", ()) if sg_trig is not None
-                                                                 else ())
+                                                                 else (), tag in (sg or {}).get("mirrored", ()))
             if sg_trig:
                 events = list(events) + clip_trigger_events(sg_trig, (len(lt) - 1) / 30.0)
             if sg_trig is not None:                      # registered by creature_tables when the game lacks them
@@ -567,6 +569,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                 with open(os.path.join(anim_out, tag + ext), "rb") as fh:
                     put(dest["anims"] + tag + ext, fh.read())
             rep["own_clips"].append({"tag": tag, "like": like, "skyrim": src_clip, "frames": r["frames"],
+                                     **({"mirrored": True} if tag in (sg or {}).get("mirrored", ()) else {}),
                                      "turn_deg": round(rootmotion.yaw_degrees(rq[-1]), 1) if moving else None,
                                      "events": sorted({(int(round(e["time"] * 30)), e["text"]) for e in events})
                                      or None})
@@ -1401,9 +1404,49 @@ def graph_descriptors(anims: str, names, read) -> dict:
 
 
 # Skyrim's engine tells a graph to draw and sheathe under these names, Starfield's under its own (the events of the
-# IDLEs under ActionDraw / ActionSheathe on Creature_Root)
-DRAW_EVENTS = {"weapEquip": "Equip", "weapUnequip": "Unequip"}
+# IDLEs under ActionDraw / ActionSheathe on Creature_Root). An animal without weapons takes its combat stance there: ten
+# families have combatStanceStart as their IDLE under ActionDraw. Starfield's threat display (ActionThreat*) is DynamicThreat
+DRAW_EVENTS = {"weapEquip": "Equip", "weapUnequip": "Unequip", "combatStanceStart": "Equip",
+               "combatStanceStop": "Unequip"}
+THREAT_EVENT = "DynamicThreat"
+# Skyrim's iState is the species' movement number (bear 0, horker 50, wolf 100, asked by the shared four-legged graph:
+# "iState != 50"); Starfield's is its engine's own movement type. Held at Skyrim's start value, never written
+ENGINE_ONLY = frozenset({"istate"})
 MOVING_CLIP = re.compile(r"walk|run|trot|gallop|sprint|swim|turn|forward|backward", re.I)
+
+
+SPEED_EVENT = re.compile(r"event (\w+) send_on_false_to_true \$(\w+) #([0-9.]+) ([<>])$")
+
+
+def speed_conditions(text: str) -> dict:
+    """{event (lower case): condition} for the program's events that only say the speed passed a limit (the four-legged
+    graph's runStart and walkStart: SpeedSampled > 425, < 375): the graph asks Starfield's Speed itself, no plugin.
+    Skyrim sends them as the limit is passed; a condition holds all along, so a walk limit above the run limit (the
+    bear's 448 and 350) is brought down to it, or the two would take turns in between. An event with other sources or
+    with several limits stays an event."""
+    from fo4sf import behavior_to_agx as T
+    seen, other = {}, set()
+    for ln in text.splitlines():
+        if ln.startswith("event "):
+            m = SPEED_EVENT.match(ln)
+            ev = ln.split()[1].lower()
+            if m and T.drives(m.group(2)) == "Speed":
+                seen.setdefault(ev, set()).add((m.group(4), float(m.group(3))))
+            else:
+                other.add(ev)
+    one = {e: next(iter(v)) for e, v in seen.items() if len(v) == 1 and e not in other}
+    run = min([v for op, v in one.values() if op == ">"], default=None)
+    return {e: "Speed {} {:.4g}".format("!greaterthan!" if op == ">" else "!lessthan!",
+                                        (v if op == ">" or run is None else min(v, run)) * T.CREATURE_VARIABLES["Speed"]["scale"])
+            for e, (op, v) in sorted(one.items())}
+
+
+def standing_idles(skyrim_data: str, root_hkx: str, race: str = "") -> dict:
+    """What Skyrim's engine has a creature of this race and root behaviour do: {"idles": while it stands
+    (skyrimidles.read), "warn": the event that warns someone off (skyrimidles.warning)}."""
+    from fo4sf import skyrimidles, skyrimload
+    records = skyrimload.vanilla_records(skyrim_data, [b"IDLE", b"AACT", b"RACE"])
+    return {"idles": skyrimidles.read(records, root_hkx, race), "warn": skyrimidles.warning(records, root_hkx, race)}
 
 
 def needed_program(text: str, taken_events) -> tuple:
@@ -1416,7 +1459,7 @@ def needed_program(text: str, taken_events) -> tuple:
 
 def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict, sf_names, taken,
                  variables_xtbl: bytes = None, state_tags: bool = False, rename_events: dict = None,
-                 root_hkx: str = None, like: dict = None) -> dict:
+                 root_hkx: str = None, like: dict = None, idles: dict = None, warn: str = "") -> dict:
     """Skyrim's own behaviour for the rig graph (dragon stage B, docs/spikes/dragon-expected-behaviour.md): the state
     machine spec["machine"] of the creature's behaviour file spec["hkx"] (under its Skyrim folder), translated
     (behavior_to_agx.translate, starting where spec["starts"] says), its variables renamed to Starfield's
@@ -1430,7 +1473,7 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     the names Starfield's attack picker keeps, creature_melee.event_names).
     spec["complete"] (creature_graph_spec): the whole root machine of root_hkx with every translation rule
     (behavior_to_agx.translate's complete), Starfield's variables for Skyrim's (creature_variables), like: the
-    descriptors its clips copy (graph_descriptors).
+    descriptors its clips copy (graph_descriptors), idles, warn: what it does while standing and to warn someone off (standing_idles).
     {"main": name, "graphs": {name: model}, "clips": [...], "events": [...], "report": {...}}."""
     from fo4sf import behavior_to_agx as T, skyrimbehavior as SB, skyrim_expressions as SX
     spec = p.rig_graph["skyrim_graph"]
@@ -1441,20 +1484,25 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     if path not in sky_names:
         raise ValueError(f"{p.name}: Skyrim has no {path}")
     data = sky._read(path)
-    b = SB.read(data)
+    if complete:                                         # with the behaviour files it plays, named from its actor folder
+        def linked(name):
+            other = folder + name.lower().replace("/", "\\")
+            return sky._read(other) if other in sky_names else None
+        try:
+            b, reader = SB.read_linked(data, linked)
+        except SB.BehaviorError as e:
+            raise ValueError(f"{p.name}: {spec['hkx']} {e}") from e
+    else:
+        b, reader = SB.read(data), SB._Reader(data)
     if complete:
-        refs = sorted({n.get("behavior") or "" for n in b["nodes"].values()
-                       if n["class"] == "hkbBehaviorReferenceGenerator"})
-        if refs:
-            raise ValueError(f"{p.name}: {spec['hkx']} plays other behaviour files, not carried over yet: {refs}")
-        rename_events = dict(DRAW_EVENTS, **(rename_events or {}))
+        rename_events = dict(DRAW_EVENTS, **({warn: THREAT_EVENT} if warn else {}), **(rename_events or {}))
     rename_behavior_events(b, rename_events)
     m = None if complete else T.find_machine(b, spec["machine"])
     if m is None and not complete:
         raise ValueError(f"{p.name}: {spec['hkx']} has no state machine {spec['machine']}")
     main = spec.get("name") or f"{p.edid_prefix}_{spec['machine']}"
-    g, rep = T.translate(b, m, main + ".agx", SB._Reader(data), starts=spec.get("starts"), state_tags=state_tags,
-                         complete=complete, taken=taken if complete else ())
+    g, rep = T.translate(b, m, main + ".agx", reader, starts=spec.get("starts"), state_tags=state_tags,
+                         complete=complete, taken=taken if complete else (), idles=idles if complete else None)
     if complete:                                         # from here on a clip generator is known by its tag
         for o, tag in rep.pop("clip_tags").items():
             b["nodes"][o]["name"] = tag
@@ -1463,6 +1511,8 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     if not variables_xtbl:
         raise ValueError(f"{p.name}: Starfield's {VARIABLES_TABLE} not found")
     declared = T.declared_variables(variables_xtbl)
+    if complete:                                         # Skyrim's meaning of these is not Starfield's
+        declared = declared - ENGINE_ONLY
     initial = dict(zip(b["variables"], b.get("initial_values") or []))
     renamed, held = Counter(), Counter()
     variables = T.creature_variables(b, declared) if complete else spec.get("variables") or {}
@@ -1523,6 +1573,12 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
                       engine_moves=moves)
     needed = True
     if complete:
+        asked = speed_conditions(prog)
+        for model in graphs.values():
+            T.events_to_conditions(model, asked)
+        report["speed_conditions"] = {e: asked[e.lower()] for e in events if e.lower() in asked}
+        events = [e for e in events if e.lower() not in asked]
+        report["events"] = events
         prog, needed = needed_program(prog, events)
     report["program"] = {k: sum(1 for ln in prog.splitlines() if ln.startswith(k + " "))
                          for k in ("assign", "event", "active", "interp", "input", "output", "skip")}
@@ -1530,12 +1586,14 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     if complete:
         report["program"]["written"] = needed
         report["complete"] = True
+        report["behavior_files"] = b["files"]
         report["skyrim_movement"] = skyrim_movement_name(b)
     # which clip each event the graph waits for starts (animeventinfo: the flight AI plans a hover / landing path from
     # the clip an IDLE's event names, looked up in Meshes\AnimTextData\AnimEventInfo; with none it plans nothing)
     from fo4sf import animeventinfo
     starts = animeventinfo.event_clips(b, events, nested=complete)
     return {"main": main, "graphs": graphs, "clips": clips, "events": events, "report": report, "behavior": behavior,
+            "mirrored": set(rep.get("mirrored_clips") or ()),
             "event_clips": starts, "complete": complete, "program_needed": needed,
             "sync_tags": set(rep.get("sync_tags") or ()),
             "clip_triggers": triggers, "graph_events": keep, "program": prog}

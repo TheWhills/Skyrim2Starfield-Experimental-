@@ -228,6 +228,7 @@ def vanilla_records(skyrim_data: str, types: Iterable[bytes]) -> List[Tuple[byte
 # FormID fields inside the records the converters read (UESP / xEdit record layouts; a subrecord is rewritten only at
 # its expected size, so a same-named field of another layout is left alone). "fid": the first 4 bytes; "fids": the
 # whole subrecord is an array of FormIDs; "fid@N": 4 bytes at offset N.
+GET_IS_RACE = 69                                        # condition function
 FID_FIELDS = {
     b"NPC_": {b"RNAM": "fid", b"TPLT": "fid", b"WNAM": "fid", b"VTCK": "fid", b"CNAM": "fid", b"HCLF": "fid",
               b"DOFT": "fid", b"SOFT": "fid", b"FTST": "fid", b"PKID": "fid", b"PNAM": "fid", b"ZNAM": "fid",
@@ -247,6 +248,8 @@ FID_FIELDS = {
               b"BAMT": "fid", b"YNAM": "fid", b"ZNAM": "fid", b"TNAM": "fid", b"BMCT": None},
     b"ARMA": {b"RNAM": "fid", b"MODL": "fid", b"NAM0": "fid", b"NAM1": "fid", b"NAM2": "fid", b"NAM3": "fid",
               b"SNDD": "fid", b"ONAM": "fid"},
+    # parent (an idle or an action) and previous sibling; the race a GetIsRace condition asks for
+    b"IDLE": {b"ANAM": "fids", b"CTDA": "race"},
     b"TXST": {},
     b"CLFM": {},
 }
@@ -262,6 +265,9 @@ def rewrite(typ: bytes, subs, rm) -> list:
         d = bytes(d)
         if kind == "fid" and len(d) >= 4 and (sig != b"MODL" or len(d) == 4):
             d = struct.pack("<I", rm(_u32(d))) + d[4:]
+        elif kind == "race":
+            if len(d) >= 16 and struct.unpack_from("<H", d, 8)[0] == GET_IS_RACE:
+                d = d[:12] + struct.pack("<I", rm(_u32(d[12:16]))) + d[16:]
         elif kind and kind.startswith("fid@") and len(d) >= int(kind[4:]) + 4:
             at = int(kind[4:])
             d = d[:at] + struct.pack("<I", rm(_u32(d[at:at + 4]))) + d[at + 4:]

@@ -95,7 +95,16 @@ ENGINE_CONDITIONS = {
     "turnleft": "NPCHeadingOffset !lessthan! -0.05 !ampersand! NodeActiveTime !greaterthan! 0.03",
     "turnright": "NPCHeadingOffset !greaterthan! 0.05 !ampersand! NodeActiveTime !greaterthan! 0.03",
     "turnstop": "NPCHeadingOffset !greaterthan!= -0.05 !ampersand! NPCHeadingOffset !lessthan!= 0.05 !ampersand! "
-                f"NodeActiveTime !greaterthan! {TURN_HOLD_S:g}"}
+                f"NodeActiveTime !greaterthan! {TURN_HOLD_S:g}",
+    # backing up: Skyrim's engine says so by event, Starfield's by the walking direction (0..1 clockwise from ahead);
+    # the limits are Creature_NonStrafing_IdleLocomotion's own
+    "movebackward": "Direction !lessthan!= 0.625 !ampersand! Direction !greaterthan!= 0.375",
+    "moveforward": "(Direction !greaterthan! 0.75 | Direction !lessthan! 0.25)"}
+TURN_EVENTS = ("turnleft", "turnright")
+# an idle Skyrim's engine starts (skyrimidles) that only loops, until the engine sends its stop: ended after this long
+# (Creature_Graze's own GrazeStop timer)
+IDLE_STAYS_S = (10.0, 60.0)
+IDLE_STOP = re.compile(r"stop|exit|out$|end$", re.I)
 ENGINE_START_VARIABLES = ("isyncidlelocomotion",)     # a machine starting where one of these says reads it ("Variable")
 GRAPH_BUILTINS = frozenset({"nodeactivetime", "syncelapsedtime"})    # condition words no variable table lists
 # declared iSync* variables no shipped graph reads or writes and Starfield.exe does not name: where a machine keeps its
@@ -127,7 +136,9 @@ def condition(expr: Optional[str], strict: bool = False) -> str:
 
 class Translator:
     def __init__(self, b: Dict, reader=None, prefix: str = "Graph", starts: Optional[Dict[str, str]] = None,
-                 state_tags: bool = False, complete: bool = False, taken=()):
+                 state_tags: bool = False, complete: bool = False, taken=(), idles: Optional[Dict] = None):
+        self.idles = dict(idles or {})                   # {event of a standing idle: (soonest, latest) seconds}
+        self.timers: Dict[int, List[tuple]] = {}         # clip generator -> [(event, soonest, latest)] sent around it
         self.clip_tags: Dict[int, str] = {}              # complete: clip generator -> its node's tag
         self.taken = {t.lower() for t in taken}          # tags it may not use (descriptors the build writes itself)
         self.complete = complete                         # carry over what the first (dragon) translation left out
@@ -159,7 +170,7 @@ class Translator:
                                disabled_transitions=0, from_nested_transitions=0, start_variables=Counter(),
                                mirrored_clips=[], random_starts=[],
                                unreachable_states=0, sync_tags=set(), slow_copies_left_out=[], speed_scales=0,
-                               turns_by_angle=0)
+                               turns_by_angle=0, turns_ended_on_heading=0, idles={}, idles_left_out=[])
 
     def _blend(self, effect) -> float:
         if effect is not None and self.r is not None and self.N.get(effect, {}).get("class") == "hkbBlendingTransitionEffect":
@@ -181,8 +192,12 @@ class Translator:
             if c not in WRAPPERS:
                 return o, mods
             gens = [ch for ch in n["children"] if self.N[ch]["class"] not in ("hkbVariableBindingSet",)]
-            mods += [self.N[ch]["class"] for ch in gens if "Modifier" in self.N[ch]["class"]]
-            nxt = [ch for ch in gens if "Modifier" not in self.N[ch]["class"]]
+            # a wrapper can stand right inside another one (the bear's reference to QuadrupedBehavior); the dragon's
+            # translation loses what is under those and keeps doing so (its graphs were tuned in game)
+            is_mod = {ch: "Modifier" in self.N[ch]["class"]
+                      and not (self.complete and self.N[ch]["class"] in WRAPPERS) for ch in gens}
+            mods += [self.N[ch]["class"] for ch in gens if is_mod[ch]]
+            nxt = [ch for ch in gens if not is_mod[ch]]
             o = nxt[0] if nxt else None
         return o, mods
 
@@ -405,6 +420,131 @@ class Translator:
             node["props"] = props
         return node
 
+    def _timed_clip(self, gen, tag, nodes, links) -> int:
+        """Clip generator gen into a blend tree's nodes, behind the timers that send its events; returns the index of
+        the outermost node."""
+        top = len(nodes)
+        for ev, lo, hi in self.timers.get(gen, ()):
+            nodes.append({"kind": "timer", "props": {"Min time": f"{lo:g}", "Max time": f"{hi:g}", "Event Name": ev}})
+        nodes.append(self._clip_node(gen, tag))
+        links += [(i + 1, i, {"data": True, "input": 0}) for i in range(top, len(nodes) - 1)]
+        return top
+
+    def _taken_by(self, m, s) -> List[tuple]:
+        """[(event, target state object)] machine m takes in state s: the state's own transitions, then its wildcards."""
+        by_id = {self.N[x]["state_id"]: x for x in self.N[m]["states"] if x in self.N}
+        return [(self.E[t["event"]], by_id[t["to_state"]]) for a in (self.N[s].get("transitions"), self.N[m].get("wildcard"))
+                for t in (self.N.get(a) or {}).get("transitions") or []
+                if 0 <= t["event"] < len(self.E) and t["to_state"] in by_id and not t["flags"] & T_DISABLED]
+
+    def _standing(self, root):
+        """([(machine, state)], clip generator) the graph rests in: from root through every machine's start state."""
+        value = dict(zip(self.b["variables"], self.b.get("initial_values") or []))
+        path, o, seen = [], root, set()
+        while o is not None:
+            gen, _m = self._unwrap(o)
+            n = self.N.get(gen, {})
+            c = n.get("class")
+            if gen in seen or c is None:
+                break
+            seen.add(gen)
+            if c == "hkbClipGenerator":
+                return path, gen
+            if c == "hkbStateMachine":
+                by_id = {self.N[x]["state_id"]: x for x in n["states"] if x in self.N}
+                var = self._bound(gen, "startStateId")
+                k = value.get(var, 0) if var else n["start_state"]
+                s = by_id.get(k, by_id.get(n["start_state"]))
+                if s is None:
+                    break
+                path.append((gen, s))
+                o = self.N[s].get("generator")
+            elif c == "hkbBlenderGenerator":
+                o = next((self.N[k].get("generator") for k in n.get("blend_children", []) if k in self.N), None)
+            elif c == "hkbManualSelectorGenerator":
+                gens = [x for x in n["children"] if self.N[x]["class"] != "hkbVariableBindingSet"]
+                k = value.get(self._bound(gen, "selectedGeneratorIndex"), 0)
+                o = gens[int(k) if 0 <= int(k) < len(gens) else 0] if gens else None
+            else:
+                break
+        return path, None
+
+    def _plan_idles(self, root):
+        """Put a timer around the standing clip for each of Skyrim's standing idles (self.idles) the graph takes while
+        it stands, and one around each clip such an idle loops, sending what ends it. Only what a machine inside the
+        standing state takes: walking (moveStart) ends that. A dog's lying down is a state of the whole graph that waits
+        for the engine's IdleStop, so it would lie on under an attack: left out, reported."""
+        path, clip = self._standing(root)
+        walks = [i for i, (m, s) in enumerate(path) if any(e.lower() == "movestart" for e, _t in self._taken_by(m, s))]
+        takes = {}
+        for m, s in path[walks[-1] + 1:] if walks else []:
+            for e, to in self._taken_by(m, s):
+                if to != s:
+                    takes.setdefault(e.lower(), (e, m, s, to))
+        for ev, (lo, hi) in sorted(self.idles.items()):
+            got = takes.get(ev.lower())
+            if clip is None or got is None:
+                self.report["idles_left_out"].append(ev)
+                continue
+            e, m, s, to = got
+            self.timers.setdefault(clip, []).append((e, lo, hi))
+            self.report["idles"][e] = [lo, hi]
+            back = next((x for x, t in self._taken_by(m, to) if t == s), "")
+            self._stop_loops(self.N[to].get("generator"), back, set())
+        for tl in self.timers.values():
+            self.report["sent_events"].update(e for e, _lo, _hi in tl)
+
+    def _stop_loops(self, o, stop: str, seen):
+        """Timers sending `stop` (or a nearer state's own way out, IDLE_STOP) around the clips under generator o that
+        loop with nothing else playing beside them that would end."""
+        gen, _m = self._unwrap(o)
+        n = self.N.get(gen, {})
+        if gen in seen:
+            return
+        seen.add(gen)
+        if n.get("class") == "hkbStateMachine":
+            for s in n["states"]:
+                if s in self.N:
+                    own = [self.E[t["event"]] for t in (self.N.get(self.N[s].get("transitions")) or {}).get("transitions")
+                           or [] if 0 <= t["event"] < len(self.E)]
+                    self._stop_loops(self.N[s].get("generator"), next((e for e in own if IDLE_STOP.search(e)), stop), seen)
+            return
+        clips, todo = [], [gen]
+        while todo:
+            x = self._unwrap(todo.pop())[0]
+            c = self.N.get(x, {}).get("class")
+            if c == "hkbClipGenerator":
+                clips.append(x)
+            elif c == "hkbStateMachine":                 # beside the others in a blend: its own states end or loop
+                self._stop_loops(x, stop, seen)
+            elif c in ("hkbBlenderGenerator", "hkbManualSelectorGenerator"):
+                todo += [self.N[k].get("generator") if self.N[k]["class"] == "hkbBlenderGeneratorChild" else k
+                         for k in self.N[x]["children"] if self.N[k]["class"] != "hkbVariableBindingSet"]
+        if clips and stop and all(self.N[x].get("mode") == 1 for x in clips):
+            self.timers.setdefault(min(clips), [(stop,) + IDLE_STAYS_S])
+
+    def _orient(self, node: Dict) -> Dict:
+        """A standing turn's state so that it ends on the creature's heading (a set orient around what it plays), as
+        every turn in the shipped creature graphs does (Creature_IdleTurning, Critter_IdleTurn). Skyrim's four-legged
+        animals loop a plain clip there; _turn has done the ones that blend theirs."""
+        if node["kind"] == "sm":
+            node["graph"]["nodes"] = [self._orient(x) for x in node["graph"]["nodes"]]
+            return node
+        end = {"kind": "set_orient"}
+        if node["kind"] == "anim":
+            keep = {k: node.pop(k) for k in ("enter_events", "exit_events", "user_id", "skyrim_flags", "takes_cast")
+                    if k in node}
+            node = dict({"kind": "blendtree", "name": node["tag"], "graph": {
+                "type": "blendtree", "nodes": [end, node], "links": [(1, 0, {"data": True, "input": 0})]}}, **keep)
+        elif node["kind"] == "blendtree" and not any(x["kind"] == "set_orient" for x in node["graph"]["nodes"]):
+            g = node["graph"]
+            g["nodes"] = [end] + g["nodes"]
+            g["links"] = [(1, 0, {"data": True, "input": 0})] + [(a + 1, b + 1, p) for a, b, p in g["links"]]
+        else:
+            return node
+        self.report["turns_ended_on_heading"] += 1
+        return node
+
     def _param_blend(self, gen, nodes, links, var: str, cyclic: bool = False) -> int:
         """A blend on a variable: one input per child, weight 1 at its own parameter, 0 at its neighbours'. cyclic: the
         parameters run around a circle of 0..1 (walking directions), so the first input also weighs 1 at the end, as
@@ -535,7 +675,7 @@ class Translator:
             nodes.append(ref)
             return idx
         if c == "hkbClipGenerator":
-            nodes.append(self._clip_node(gen, n.get("name")))
+            return self._timed_clip(gen, n.get("name"), nodes, links)
         elif self.complete and c == CYCLIC and self._cyclic_child(gen) is not None:
             return self._param_blend(self._cyclic_child(gen), nodes, links, self._bound(gen, "fBlendParameter"), True)
         elif c == "hkbStateMachine":
@@ -656,7 +796,13 @@ class Translator:
                 nodes.append(ref)
             elif c == "hkbClipGenerator":
                 tag = self.N[gen].get("name") or st.get("name")
-                nodes.append(self._clip_node(gen, tag))
+                if gen in self.timers:
+                    tnodes, tlinks = [], []
+                    self._timed_clip(gen, tag, tnodes, tlinks)
+                    nodes.append({"kind": "blendtree", "name": tag,
+                                  "graph": {"type": "blendtree", "nodes": tnodes, "links": tlinks}})
+                else:
+                    nodes.append(self._clip_node(gen, tag))
             elif c == "hkbStateMachine":
                 nodes.append({"kind": "sm", "name": self.N[gen].get("name") or st.get("name"),
                               "graph": self.machine(gen, nested)})
@@ -676,6 +822,8 @@ class Translator:
                 nodes[-1]["skyrim_flags"] = own_flags
             if self._takes_cast(st):
                 nodes[-1]["takes_cast"] = True
+
+        turning = set()                                      # the states a standing turn plays in
 
         def add(frm, t):
             to = index.get(t["to_state"])
@@ -698,6 +846,8 @@ class Translator:
                 props["condition"] = f"({props['condition']}) !ampersand! {told}" if props["condition"] else told
                 props["event"] = ""
                 self.report["engine_conditions"][ev] += 1
+                if ev.lower() in TURN_EVENTS:
+                    turning.add(to)
                 ev = ""
             if props["condition"]:
                 self.report["conditions"] += 1
@@ -714,6 +864,8 @@ class Translator:
                 if self.N[s]["state_id"] != t["to_state"] or (self.complete and t["flags"] & T_SELF):
                     add(i, t)
                     self.report["wildcard_links"] += 1
+        for i in turning:
+            nodes[i] = self._orient(nodes[i])
         out = {"nodes": nodes, "links": links}
         if self.complete:
             ids = {self.N[s]["state_id"] for s in states}
@@ -850,7 +1002,7 @@ def mark_skyrim_flags(g: Dict, extra: Dict[str, Dict]) -> Dict[str, int]:
 
 
 def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, starts: Optional[Dict[str, str]] = None,
-              state_tags: bool = False, complete: bool = False, taken=()):
+              state_tags: bool = False, complete: bool = False, taken=(), idles: Optional[Dict] = None):
     """(.agx model, report) for the state machine object `machine` (default: the graph's root, unwrapped).
     report["extra_graphs"] = {graph name: model} holds the shared parts, each its own .agx (<name>.agx).
     starts: {state machine name: state name} to start in instead of the machine's own start state.
@@ -859,15 +1011,19 @@ def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, 
     complete: also carry over what the dragon's translation leaves out: cyclic direction blends, transitions into a
     nested state (one copy of the target state per nested start), clip speeds, crops and foot sync, start variables,
     the events a state's modifiers send, and Starfield's own walking / turning variables in place of the events
-    Skyrim's engine sends (ENGINE_CONDITIONS); report["clip_tags"] = {clip generator: its tag}, none in taken."""
+    Skyrim's engine sends (ENGINE_CONDITIONS); report["clip_tags"] = {clip generator: its tag}, none in taken.
+    idles (complete): {event: (soonest, latest) s} of the idles Skyrim's engine starts on a standing creature
+    (skyrimidles.read), which the graph then starts itself."""
     t = Translator(b, reader, prefix=name.rsplit(".", 1)[0], starts=starts, state_tags=state_tags, complete=complete,
-                   taken=taken)
+                   taken=taken, idles=idles)
     root = machine
     if root is None:
         root, _ = t._unwrap(b["root"])
     if t.N.get(root, {}).get("class") != "hkbStateMachine":
         raise ValueError(f"not a state machine: {t.N.get(root, {}).get('class')}")
     t.shared.discard(root)
+    if complete and idles:
+        t._plan_idles(root)
     g = t.machine(root)
     g["name"] = GRAPH_DIR + name
     while t.pending:
@@ -947,6 +1103,24 @@ def _at(points, v: float) -> float:
         if v <= x1:
             return w0 if x1 == x0 else w0 + (w1 - w0) * (v - x0) / (x1 - x0)
     return pts[-1][1]
+
+
+def events_to_conditions(g: Dict, conditions: Dict[str, str]) -> int:
+    """Transitions on an event named in conditions {lower-case event: condition} take the condition instead, in place
+    (nested graphs too); returns how many."""
+    count, links = 0, []
+    for n in g.get("nodes", []):
+        if isinstance(n.get("graph"), dict):
+            count += events_to_conditions(n["graph"], conditions)
+    for frm, to, p in g.get("links", []):
+        told = conditions.get((p.get("event") or "").lower())
+        if told:
+            own = p.get("condition")
+            p = dict(p, event="", condition=f"({own}) !ampersand! {told}" if own else told)
+            count += 1
+        links.append((frm, to, p))
+    g["links"] = links
+    return count
 
 
 def abs_sine_curves(curves, steps: int = 8):
