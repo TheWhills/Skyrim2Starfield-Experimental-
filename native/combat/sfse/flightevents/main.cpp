@@ -614,6 +614,81 @@ int WrapWalk() {
     return n;
 }
 
+// --- v11 (run 96: 180 of 268 walk requests ended in state 6; agent W's trace, docs/spikes/dragon-expected-behaviour.md
+// 2026-12-20). Question: which branch fails the landed dragon's ground path, and with what start location? The update
+// FUN_141e20380 asks the path follower for the status: 0 -> FUN_141e20750 (not held; fails when the start location is
+// unresolved, the goal is in an avoid sphere, or the request is still in state 1), -1 -> FUN_141e20920 (search
+// failed); FUN_141e20280 also calls FUN_141e20750. The three calls are wrapped; for the dragon's walk requests only
+// (the one GroundPath last returned) each call is counted, and logged (the first 3 per branch, then every 3 s) with the
+// pathing request (request vfunc +0x90): the start location (+0x18) resolved (FUN_1426731d0), its type byte (+0x40;
+// 2 = spatial graph / flight builder, supported), the raw words +0x18 .. +0x58, radius +0x148, traversal flags
+// +0x164 (0x10 = large actor) and +0x160, and the request's state before and after. Log only.
+using Branch_t = void(std::uintptr_t);
+using Resolved_t = bool(std::uintptr_t);
+struct WalkBranch {
+    std::uintptr_t at, want;
+    const char* what;
+    Branch_t* orig = nullptr;
+    std::atomic<std::uint32_t> n{ 0 };
+    std::atomic<std::int64_t> logAt{ -100 };
+};
+WalkBranch g_branch[] = { { 0x141e20491, 0x141e20750, "status 0, not held (FUN_141e20750)" },
+                          { 0x141e204a3, 0x141e20920, "status -1, search failed (FUN_141e20920)" },
+                          { 0x141e20365, 0x141e20750, "update, not held (FUN_141e20280 -> FUN_141e20750)" } };
+std::string PathingDump(std::uintptr_t req) {
+    const auto vt = At<std::uintptr_t>(req);
+    const auto f = vt ? At<std::uintptr_t>(vt + 0x90) : 0;
+    if (!f) return "no pathing request";
+    const auto pr = reinterpret_cast<std::uintptr_t (*)(std::uintptr_t)>(f)(req);
+    if (!pr) return "pathing request null";
+    const bool resolved = reinterpret_cast<Resolved_t*>(REL::Offset(0x1426731d0 - kImageBase).address())(pr + 0x18);
+    std::string raw;
+    for (int i = 0; i < 9; ++i) raw += std::format(" {:X}", At<std::uint64_t>(pr + 0x18 + 8 * i));
+    return std::format("pathing request {:X}: start resolved {} type {} | +0x18..+0x58{} | radius +0x148 {:.2f} "
+                       "traversal +0x164 {:X} +0x160 {:X} | goal +0x60 {:.1f} {:.1f} {:.1f}", pr, resolved,
+                       At<std::uint8_t>(pr + 0x40), raw, At<float>(pr + 0x148), At<std::uint32_t>(pr + 0x164),
+                       At<std::uint32_t>(pr + 0x160), At<float>(pr + 0x60), At<float>(pr + 0x64), At<float>(pr + 0x68));
+}
+template <int I>
+void BranchHook(std::uintptr_t req) {
+    auto& b = g_branch[I];
+    if (!req || req != g_walkReq.load()) {
+        b.orig(req);
+        return;
+    }
+    const auto n = ++b.n;
+    const auto before = At<std::int32_t>(req + 0x14);
+    std::string dump;
+    const auto now = NowS();
+    auto last = b.logAt.load();
+    const bool log = (n <= 3 || now - last >= 3) && b.logAt.compare_exchange_strong(last, now);
+    if (log) dump = PathingDump(req);
+    b.orig(req);
+    if (log)
+        REX::INFO("walk branch {}: call {} request {:X} state {} -> {} | {} | counts: not held {} search failed {} "
+                  "update not held {}", b.what, n, req, before, At<std::int32_t>(req + 0x14), dump,
+                  g_branch[0].n.load(), g_branch[1].n.load(), g_branch[2].n.load());
+}
+template <int... I>
+int WrapBranches(std::integer_sequence<int, I...>) {
+    int n = 0;
+    ((void)[&n] {
+        auto& b = g_branch[I];
+        const auto site = REL::Offset(b.at - kImageBase).address();
+        const auto* p = reinterpret_cast<const std::uint8_t*>(site);
+        std::int32_t rel;
+        std::memcpy(&rel, p + 1, sizeof(rel));
+        if (p[0] != 0xE8 || site + 5 + rel != REL::Offset(b.want - kImageBase).address()) {
+            REX::ERROR("walk branch call at {:X} is not a plain call to {:X}; not logged", b.at, b.want);
+            return;
+        }
+        REL::Relocation<std::uintptr_t> r{ REL::Offset(b.at - kImageBase) };
+        b.orig = reinterpret_cast<Branch_t*>(r.write_call<5>(&BranchHook<I>));
+        ++n;
+    }(), ...);
+    return n;
+}
+
 void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
     if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad) {
         HookHandlers(std::make_integer_sequence<int, std::size(g_handlers)>{});
@@ -622,6 +697,8 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
         REX::INFO("melee attack picker logged at {} of {} call sites",
                   WrapPicker(std::make_integer_sequence<int, std::size(g_pick)>{}), std::size(g_pick));
         REX::INFO("landed walk logged at {} of 3 call sites", WrapWalk());
+        REX::INFO("walk failure branches logged at {} of {} call sites",
+                  WrapBranches(std::make_integer_sequence<int, std::size(g_branch)>{}), std::size(g_branch));
         int h = 0, w = 0;
         for (auto& x : g_handlers) h += x.orig != nullptr;
         for (auto& x : g_sites) w += x.orig != nullptr;
@@ -633,8 +710,8 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 }  // namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
-    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 17 calls
-    REX::INFO("S2SFlightEvents v10 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
+    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 23 calls
+    REX::INFO("S2SFlightEvents v11 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
