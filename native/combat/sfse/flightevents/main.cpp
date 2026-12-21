@@ -547,6 +547,18 @@ bool WalkLogDue(std::uint32_t n) {
     auto last = g_walkLogAt.load();
     return (n == 1 || now - last >= 2) && g_walkLogAt.compare_exchange_strong(last, now);
 }
+// v14 TEST SWITCH (runs 102, 104: the AI kept the breath selected, so it never asked for a walk and the question
+// "which arbiter call ends the walk path" got no data; owner 2026-12-21: "Yes, add the walk switch and run it"). For a
+// landed actor of a flying race (+0x4b0 bit 0x80, fly state 0) the walk check uses the bite's distances whatever item
+// is selected: farther than 9 m it is told the target is beyond the walk distance, and the path asked for ends 7.17 m
+// from the target (the bite's +0x160 / +0x164). It changes what the AI asks for: tests only, never for the dragon's
+// normal build.
+constexpr bool kForceWalk = true;
+constexpr float kBiteWalk = 9.0f, kBiteReach = 7.17f;
+std::atomic<std::uint32_t> g_forced{ 0 };
+bool ForceWalkFor(std::uintptr_t actor) {
+    return kForceWalk && actor && (At<std::uint32_t>(actor + 0x4b0) & 0x80) && Fly(actor) == 0;
+}
 float WalkDist(std::uintptr_t actor, std::uintptr_t target) {
     const float d2 = g_walkDist(actor, target);
     const auto ctrl = ComCtrl();
@@ -559,6 +571,10 @@ float WalkDist(std::uintptr_t actor, std::uintptr_t target) {
                   "(+0x164 {:.2f}) | ground path asks {} built {}", n, g_walkFar.load(), Id(actor),
                   actor ? Fly(actor) : 9, d2 > 0 ? std::sqrt(d2) : 0.0f, walkAt, inv ? At<float>(inv + 0x164) : -1.0f,
                   g_walkAsks.load(), g_walkBuilt.load());
+    if (ForceWalkFor(actor) && walkAt > kBiteWalk && d2 > kBiteWalk * kBiteWalk && d2 <= walkAt * walkAt) {
+        ++g_forced;
+        return walkAt * walkAt * 1.01f + 1.0f;   // just past the check, no other use of the value
+    }
     return d2;
 }
 // v10 (run 95: 648 asks, each replaced a frame later, speed 0): the state the previous request ended in, read when the
@@ -585,6 +601,7 @@ std::uintptr_t GroundPath(std::uintptr_t actor, std::uintptr_t target, float ran
         const auto st = At<std::int32_t>(prev + 0x14);
         g_walkEnd[st >= 0 && st < 8 ? st : 8]++;
     }
+    if (ForceWalkFor(actor) && range > kBiteReach) range = kBiteReach;   // v14 test switch: the bite's reach
     const auto r = g_groundPath(actor, target, range, flags);
     const auto n = ++g_walkAsks;
     if (r) ++g_walkBuilt;
@@ -802,7 +819,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 768 });   // 14 bytes per wrapped call, 33 calls
-    REX::INFO("S2SFlightEvents v13 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
+    REX::INFO("S2SFlightEvents v14 TEST (walk forced beyond 9 m for a landed flyer) loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

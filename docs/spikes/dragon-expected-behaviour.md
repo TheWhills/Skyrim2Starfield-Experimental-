@@ -2895,3 +2895,8 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Runs 102 and 104 (2 of the last 3) gave no walk asks. The question needs asks on demand, not more plain runs.
     Proposed: a test switch in the logger that sets the walk distance to the bite's 9 m for the dragon's checks
     (test build only).
+- **S2SFlightEvents v14 TEST (2026-12-21; staged C:\Modding\work\s2s\S2S FlightEvents v14 TEST; owner: "Yes, add the
+  walk switch and run it").** v13 plus a test switch (kForceWalk): for a landed actor of a flying race the Ground
+  Attack walk check uses the bite's distances whatever item is selected - beyond 9 m the target counts as out of walk
+  distance, and the path asked for ends 7.17 m from it. It changes what the AI asks for, so it is for tests only; the
+  previous logger is in stale\2026-12-21_before_flightevents_v14.
