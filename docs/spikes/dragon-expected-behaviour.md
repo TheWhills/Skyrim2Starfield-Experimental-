@@ -2842,3 +2842,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   FUN_141755720, the player's zero-g check) are not affected. Logged each second ("weightless: N checks answered no
   for a landed flyer"). The run tells: walk requests with a resolved navmesh start, then search / follow (arbiter
   state 1 / 2), the dragon moving on the ground (Speed > 0, ST_Ground_Locomotion_Forward), landings unchanged.
+- **Run 101 (2026-12-21 09:49, S2SFlight v10 + probe without the walk check, auto69; Riverwood 600 s; owner: "Yes";
+  logs C:\Modding\work\s2s\tests\2026-12-21_0948_flight_v10_walk_10min). One step further: the start is on the
+  navmesh; the path still dies (verified, logs).**
+  - No loading screens (walk check off). 10 landings at 6 13 1 10 9 1 9 8 32 7 m. Combat 1 in 1213 of 1279 probe
+    lines. Flight and landings look as with v9.
+  - S2SFlight: 3 of 3 slots patched; "checks answered no for a landed flyer" in 172 one-second lines. Flyer checks
+    in flight still answered yes.
+  - All 14 logged walk requests: **start resolved true, type 0 (navmesh)**, triangles 0x32 / 0xB1, traversal +0x164
+    0x14 (0x10 large actor + 0x04; the 0x08 from vfunc 0x3c0 is gone). Agent set 2 (once 0).
+  - Still 1350 of 1350 "not held" (arbiter state 0 = it failed or cleared the path), search failed 0 on the combat
+    side. The dragon never moved on the ground (2 of 261 landed samples with speed > 0.5; no ground locomotion state).
+  - Left (first trace): the arbiter-level search fails. Candidates: the large-actor triangle filter (0x10;
+    fPathingLargeActorRadius, triangle runtime bit 0x01), the 4.64 m radius, or the goal (the player) not
+    resolving.
