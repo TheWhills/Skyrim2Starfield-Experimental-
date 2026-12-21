@@ -2952,3 +2952,23 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Reading: stage 0 = navmesh missing or no route between navmeshes; 2 = start or goal; 4 = A* found nothing; 5 =
     smoothing or goal check. If 2 m passes and 4.64 m fails, the radius is the cause; if both fail at the same stage, it
     is not.
+- **Run 107 (2026-12-21 12:54, logger v15 TEST: walk switch, 2 m radius on every second walk request; dragon race with
+  Walks + Floats; S2SFlight v10; Riverwood 300 s; owner: "Yes run it"; logs
+  C:\Modding\work\s2s\tests\2026-12-21_1252_searchstage_v15). The landed dragon walked, and the search fails on room.**
+  - Verified (probe, behaviour log): at the first landing (12:54:56) it went from 12.5 m to 7.9 m from the player (5.2 m
+    net) in ST_Ground_Locomotion_Forward at 6.86 m/s (Skyrim 5.5). Between 12:54:59 and 12:55:02 it went **back and
+    forth** over a line about 3.5 m long, with the target 39 to 90 deg off its facing. Cause unresolved.
+  - Verified (log): that walk's path was built with the 2 m radius (ask 1, ok at stage 1, the straight-line shortcut),
+    0.1 s after the same trip failed with 4.64 m (ask 0). One pair, so the radius as the cause there is supported.
+  - Verified (log): own radius 1 ok, 140 failed; 2 m 2 ok, 138 failed. All failures at stage 4, retries 1, 9 - 19
+    portals blocked. In FUN_14110df40 a retry happens only after smoothing failed and added blocked portals, so A* found
+    a route first, the smoother could not fit the radius through it, and the retry had no route left.
+  - All but one of those failures were at the fourth landing (12:58:38, 15.5 m from the player).
+  - Navmesh check (offline, 0.25 m grid over 90 x 90 m of FO4Port.esm): distance to the nearest edge has median 1.41 m;
+    38% of the ground has 2 m or more, 9% has 4.64 m or more. Fourth landing -> player: the start is 0.25 m from an edge
+    and the player on one; the best route's middle has 2.57 m. So 4.64 m cannot fit there, and 2 m does not fit at the
+    ends (supported: the smoother's handling of the end points was not read).
+  - Landings 12.5, 2.9, 4.7 and 15.5 m from the player. Logger v13 is back in S2S Probe; Walks stays installed.
+  - Proposed rule (S2SFlight v11): cap the radius at 1 m for a navmesh combat path of a flying race (traversal bit 0x04
+    on CombatPathBuilderNavmeshStandard, slot 0x144c299d0). General for every flying creature; flight paths use another
+    builder and keep the full radius. Cost: a landed dragon may brush past walls and trees.
