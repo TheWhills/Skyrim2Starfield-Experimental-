@@ -2786,3 +2786,18 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     reverted (the flag finding stays above).
   - Next: keep Floats for flight and make the "weightless" check (vfunc 0x3c0) false only while landed (fly state
     0), in S2SFlight. Separately: why a resolved start still gives "not held" (the follower didn't take the path).
+- **Run 99 (2026-12-21 09:05, auto70 again, no Floats; Riverwood 600 s; owner: "Yes" to a rerun to tell randomness from
+  the flag; logs C:\Modding\work\s2s\tests\2026-12-21_0904_auto70_nofloat_rerun). The flag, not chance: rolled back
+  again.**
+  - The flight looked normal: orbit, a 19 s hover (Hover Enter / Idle / Exit), cruise, Ground Attack, landing path
+    built, Land Approach.
+  - At touch-down (FlightLandHandler 09:06:56.5) the dragon was thrown: 3 s later it stood 1766 m from the player and
+    1283 m up (1575.9 -830.9 1466.3), outside the loaded area (3D false). It spent the remaining 9 minutes there in
+    Search.
+  - Both no-Floats runs went wrong exactly at touch-down: a fall from about 50 m (run 98), then this throw. The 16
+    landings in runs 95 / 96 (Floats on) touched down 2 - 25 m from the player. Verified from the logs; that the cause
+    is gravity / the character controller meeting a touch-down that isn't at the ground is supported.
+  - The probe's position doesn't update in flight (it repeats the spawn spot), so run 98's 160 m landing distances
+    say where it ended up, not where it flew.
+  - auto69 restored in S2S Creatures; the converter rule stays reverted. Any later "weightless off when landed" fix
+    meets the same touch-down, so the touch-down has to be at the ground first.
