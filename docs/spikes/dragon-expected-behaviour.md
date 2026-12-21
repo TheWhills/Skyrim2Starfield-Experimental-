@@ -2484,3 +2484,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Unresolved: whether the attack picker sees the new attacks now (its list count / +0x84); the fewer ground breaths
     may be chance or the attack data taking the AI's ground turn. Next: log the picker (FUN_141d42350) - the probe
     agent M wrote down.
+- **Run 87 (2026-12-20 19:00, auto64 + S2SFlightEvents v8 = the attack picker logged (commit 207f2394; v7 in
+  stale\2026-12-20_before_flightevents_v8); Riverwood 240 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_1900_auto64_picker). Verified from the logs:**
+  - The melee Attack node runs: the picker was called 105 times from its attack-start site (0 from the other two)
+    and picked nothing every time, the controller's +0x80 / +0x84 at -FLT_MAX: no attack had hit data.
+  - 3 landings, 7 breaths (shoutStart accepted 7 times), hover breaths seen again - run 86's low breath count was
+    chance (supported), not the attack data.
+  - Cause (supported, by run 26's precedent and the data): the race graph's ClipGeneratorData
+    (clipgeneratordata\1848208465.txt, Creature_Flying) lists only vanilla clip names; ours were never added, so the
+    clip lookup of each attack's AnimEventInfo record found no clip and no HitFrame.
+  - Format (verified, all 45 shipped files read byte for byte): an entry's 18 fixed bytes end in a u32 event count,
+    then per event its name and 5 bytes (all 248 shipped: f32 0.0 and a byte 1; AttackEnd on every melee clip).
+    clipgendata reads it now; creature_tables.write_attack_clip_names adds our attack clips with the table's own
+    melee entry tail. creatures_auto65 = auto64 + that file (only change; 32 shipped entries kept).

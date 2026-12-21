@@ -103,6 +103,31 @@ class MeleeEventInfoTests(unittest.TestCase):
         self.assertEqual([r.event for r in t.records], ["MeleeAttackStartBite"])
         self.assertEqual(reps["dragon"]["event_info"][0]["added"], {"MeleeAttackStartBite": "CLIP_Bite"})
 
+    def test_attack_clips_join_the_graphs_clip_names(self):
+        """The clip lookup needs the name in the graph's ClipGeneratorData (run 87): ours added with the tail of the
+        shipped table's melee entries (AttackEnd), the shipped entries kept byte for byte."""
+        import creature_tables as CT
+        from fo4sf import clipgendata as CG
+        fly = "AnimTextData\\Tables\\Graphs\\Creature_Flying.agx"
+        melee_tail = CG.PLAIN_TAIL[:14] + struct.pack("<I", 1) + bytes([10]) + b"AttackEnd\0" + bytes(4) + b"\x01"
+        shipped = CG.to_bytes(CG.Table(fly, [("CastSelf", "CastSelf", CG.PLAIN_TAIL),
+                                             ("MeleeAttack_Head01", "MeleeAttack_Head01", melee_tail)]))
+        self.assertEqual(CG.to_bytes(CG.parse(shipped)), shipped)           # entries with events read whole
+        key = f"{CG.DIR}1848208465.txt"
+        index = {key: shipped}
+        p = SimpleNamespace(name="dragon", plugin_folder="Actors\\S2S\\Dragon")
+        reps = {"dragon": {"melee_clips": {"graph": fly, "clips": {"MeleeAttackStartBite": "CLIP_Bite",
+                                                                    "MeleeAttackStartBiteLeft": "CLIP_Bite"}}}}
+        with tempfile.TemporaryDirectory() as out:
+            CT.write_event_info([p], reps, index.get, index, out)
+            with open(os.path.join(out, *key.split("/")), "rb") as fh:
+                t = CG.parse(fh.read())
+        self.assertEqual([c[0] for c in t.clips], ["CastSelf", "MeleeAttack_Head01", "CLIP_Bite"])
+        self.assertEqual(t.clips[2], ("CLIP_Bite", "CLIP_Bite", melee_tail))
+        self.assertEqual(reps["dragon"]["attack_clip_names"]["added"], ["CLIP_Bite"])
+        with self.assertRaises(ValueError):
+            CG.parse(shipped[:-1])
+
 
 class GraphSideTests(unittest.TestCase):
     AFX = (b'<?xml version="1.0"?><descriptor><tag>T</tag><filename>T.af</filename><events><event><frame>90</frame>'

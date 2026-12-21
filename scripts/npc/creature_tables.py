@@ -344,6 +344,32 @@ def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
     for root, users in sorted(root_clips.items()):
         write_root_offsets(root, users, reps, read, index, out)
         write_root_clip_names(root, users, reps, read, index, out)
+    for p in profiles:
+        mc = reps.get(p.name, {}).get("melee_clips") or {}
+        if mc.get("clips"):
+            write_attack_clip_names(mc["graph"], p, sorted(set(mc["clips"].values())), reps, read, index, out)
+
+
+def write_attack_clip_names(graph: str, p, names, reps: dict, read, index, out: str) -> None:
+    """The race graph's ClipGeneratorData with our attack clips added (run 87: the attack picker ran 105 times with no
+    attack's hit data, max reach +0x84 at -FLT_MAX, while the graph's shipped table listed only vanilla clip names;
+    the clip data lookup finds a name there before it reads the set's AnimationOffsets - run 26, agent report6). Each
+    entry copies the tail of the table's own melee attack entries (AttackEnd at the end, clipgendata.attack_tail). The
+    shipped file is copied under its own name with ours added (a ValueError for a file this reader cannot account for)."""
+    from fo4sf import clipgendata as CG
+    key = f"{CG.DIR}{AT.path_hash(AT.norm(graph))}.txt"
+    path = os.path.join(out, *key.split("/"))
+    if os.path.isfile(path):                          # written by this run already (the root graph's, say)
+        with open(path, "rb") as fh:
+            t = CG.parse(fh.read())
+    else:
+        data = read(key) if key in index else None
+        t = CG.parse(data) if data else CG.Table(graph, [])
+    t, added = CG.with_clips(t, names, CG.attack_tail(t))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(CG.to_bytes(t))
+    reps[p.name]["attack_clip_names"] = {"file": key, "added": added}
 
 
 def write_root_clip_names(root: str, users, reps: dict, read, index, out: str) -> None:
