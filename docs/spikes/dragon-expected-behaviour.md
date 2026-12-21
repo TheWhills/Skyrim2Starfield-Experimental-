@@ -2530,3 +2530,18 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     from the variables Starfield does write (S2SBehavior's program already raises events from conditions, e.g.
     FlightCruiseToFeatherStop); (2) Starfield's ground-attack AI gives no move speed, so the step-in would not happen
     even then. Ours touches down at 5.5 m, already inside Skyrim's 7 m, so the turn matters more than the step.
+- **Facing values Starfield gives a creature's graph (2026-12-20, offline, Ghidra; owner: "Yes"):**
+  - Verified (decompile): no move or turn events; per-frame data channels instead. FUN_140b92d60 (TESObjectREFR)
+    builds Speed (global 0x145e8a040), Direction (0x145e8a0a0), the vertical direction (0x145e8a0a8) and TurnDelta
+    (0x145e8a048); FUN_1418ef9b0 (Actor) adds Pitch, PitchDelta, Roll, TurnDeltaSmoothed, SpeedSmoothed, TimeDelta,
+    weapon speeds, bCCSupport / bCCOnStairs / fCCNormDotUp, iWantBlock, BoneWeightsAction. The movement update
+    FUN_1412af0e0 writes NPCHeadingOffset (0 unless the actor's virtual +0x610 says otherwise) and NPCHeading = heading
+    + offset straight into the graph (FUN_140f0a450 on actor+0x60).
+  - Skyrim's engine never sent the dragon a turn event either (trace dragon03_aggro: only moveStart / moveStop, 6 of
+    each accepted on the ground). Its TurnLeft / turnStop came out of its own graph: moveStart put it into
+    BHR_Ground_Locomotion, a blend on Direction over CLIP_Ground_Locomotion_Forward / _Forward_TurnLeft /
+    _Forward_TurnRight / _Backward, and that clip turned and stepped it ~2 m.
+  - Our converted locomotion blend reads Direction, a channel Starfield fills, so only the trigger is missing: Skyrim's
+    engine sends moveStart when the actor starts moving and moveStop when it stops. S2SBehavior's program can raise
+    them from Speed / TurnDelta (it already reads both). Speed was 0 in all 91 landed seconds of run 88; TurnDelta,
+    Direction and NPCHeadingOffset while landed are unresolved (not logged).
