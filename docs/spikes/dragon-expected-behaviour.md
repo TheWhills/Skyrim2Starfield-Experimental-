@@ -2913,3 +2913,22 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Next: which statuses the search gives and when (offline), then the large-actor filter against our navmesh data.
     Run 103 (large-actor bit off) had 3 paths past the search and one real step, so the filter is part of it
     (supported).
+- **Why the search finds no path (2026-12-21, offline; owner: "Yes, start the offline trace"): the dragon's race has no
+  Walks flag.**
+  - Verified (checked, decompile): FUN_141960940 sets traversal bit 0x01 only from actor+0x4b0 & 0x100 (race flag
+    Walks). FUN_140fce210 copies it to search+0x9a. The edge test FUN_141e2f690, called for each neighbour at
+    0x140fd7e03, returns 0 for a triangle that is not water (+0x14 & 4) when that byte is 0. So without Walks a path
+    can enter no land triangle.
+  - Verified (data): S2S_DragonRace 0x2420400108899 is the only one of our 43 races without Walks (copied from
+    FlyerARace). Logged traversal bytes: 0x14 in run 105, 0x04 and 0x14 in run 103; 0x15 only in auto70's run 98.
+  - Verified: the large-actor filter tests triangle byte +0x14 bit 0x01, which is 0 on all 11256 of our Riverwood
+    triangles, so it cannot reject them. This corrects run 103's "large-actor filter blocks part of the searches".
+  - Open: run 98 had Walks and one resolved start that still failed (auto70 also dropped Floats, and that start was the
+    dragon's old spot). So Walks is necessary, not proven sufficient. Next suspect if it still fails: the 4.64 m
+    radius in the smoother (agent W). The value to log is the builder's stage (+0x4c), vtable slot 0x144c299d0.
+  - Rule (creature_race.set_flies, walks=True): a flying race whose Skyrim race also walks gets Walks and **keeps
+    Floats** (auto70 changed both at once, so its failed touch-downs cannot be pinned on either). Vanilla has both on
+    FloaterARace and MantaARace. Not tested in game.
+  - Staged: C:\Modding\work\s2s\dragon_walks_plugin\S2SCreatures.esm = the installed plugin (with the other-creatures
+    session's troll) with one byte changed, 0x2420400108899 -> 0x2420400108999. Installing a full build from this branch
+    would undo that session's troll.
