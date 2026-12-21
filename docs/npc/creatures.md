@@ -4,6 +4,97 @@ Goal: Skyrim's creatures in Starfield on their own skeletons (no retarget), the 
 Oblivion / Morrowind creatures (docs/research/tes4skyrim.md). The chicken comes first: 33 bones, 20 clips, ambient.
 Probe: `scripts/armor/creature_probe.py` (read-only).
 
+## Every Skyrim creature: where it stands (Claude, 2026-12-21)
+Source: `creature_auto.py` over Skyrim.esm, Update, Dawnguard, HearthFires and Dragonborn (161 races), the installed
+S2SCreatures.esm, and the in-game notes below. About 60 % of the list has never been built.
+
+| | races |
+|---|---|
+| Creature races an NPC uses | **112** |
+| Built and installed | **43** (42 animals + the dragon) |
+| Seen in game, of those 42 | **9** (list below) |
+| Not built: no Starfield body set up | **68** (3 of them dragons) |
+| Left out on purpose | 1 (DLC2FakeCoffinRace, a quest prop without a body) |
+| Creature races no NPC uses | 10 (last table) |
+| People's races, not creatures | 39 |
+
+**Missing on every built animal:** its own Skyrim sounds; the foot-plant block in its clips (byte 50 is 0 in the installed wolf and
+bear walks, so feet may drag); Skyrim's attack damage and reach (the race still has the template's attacks: 21 on QuadrupedA, 4 on Critter). Only the wolf
+and chicken were seen dying; one dead deer was seen. "Seen" is one or two runs each, so *supported* unless it says verified.
+
+### Built (42 animals)
+| Skyrim races | base | Skyrim temperament | seen in game | missing / to check |
+|---|---|---|---|---|
+| WolfRace | QuadrupedA | hunts | **verified:** walks, runs, goes limp when killed; charges from 15 m and attacks | damage |
+| BearBlackRace | QuadrupedA | hunts | charges from 15 m and attacks | small dark slits in the fur; death |
+| BearBrownRace, BearSnowRace | QuadrupedA | hunts | no | everything (same clips as the black bear) |
+| TrollRace | QuadrupedA | hunts | stood still on the first try, attacked on the second (owner) | why it stood still; blocking, bleed-out |
+| TrollFrostRace, DLC1TrollRaceArmored, DLC1TrollFrostRaceArmored | QuadrupedA | hunts | no | everything |
+| ChaurusRace | QuadrupedA | hunts | model, idle, walk, turn | charge not tried since the wild-animal fix; its spit (a clip is mapped, no projectile) |
+| ChaurusReaperRace, DLC1_BF_ChaurusRace | QuadrupedA | hunts | no | everything; the spit |
+| MammothRace | QuadrupedA | territorial | model, idle, walk, turn | warning, then charge |
+| DeerRace | QuadrupedA | flees | idles, grazes, lies down, flees from 12 m; lies on its side when dead | - |
+| ElkRace, WhiteStagRace, DLC1DeerGlowRace | QuadrupedA | flees | no | everything |
+| CowRace | QuadrupedA | tame | walks about, ignores the player | death |
+| ChickenRace | Critter | tame | **verified:** idles, walks, turns, dies | falls stiffly |
+| HareRace | Critter | flees | model, idle, walk, turn | fleeing not tried since the fix |
+| FoxRace, GoatRace | QuadrupedA | flees | no | everything |
+| GoatDomesticsRace | QuadrupedA | neutral, from an audio-only NPC | no | everything; should be tame |
+| HorseRace, CartHorseRace | QuadrupedA | tame | no | everything; no walk-back clip; riding |
+| SabreCatRace, SabreCatSnowyRace, DLC1SabreCatGlowRace | QuadrupedA | hunts | no | everything |
+| SkeeverRace, SkeeverWhiteRace | QuadrupedA | hunts | no | everything |
+| HorkerRace, DLC2BoarRace | QuadrupedA | territorial | no | everything |
+| DLC2MountedRieklingRace | QuadrupedA | hunts | no | everything; the rider's weapon |
+| DogRace, DogCompanionRace, DA03BarbasDogRace, DLC1HuskyBareRace, DLC1HuskyArmoredRace, DLC1HuskyArmoredCompanionRace | QuadrupedA | neutral | no | everything; following the player |
+| MG07DogRace | QuadrupedA | hunts | no | wears the base creature's skin (Skyrim's is effect shaders only) |
+| C06WolfSpiritRace, DLC1DeathHoundRace | QuadrupedA | hunts | no | everything |
+| DLC1DeathHoundCompanionRace | QuadrupedA | neutral | no | everything; following the player |
+
+### Not built (68)
+The base is a proposal. Starfield's animal bases that can sidestep (HexapodA, OctopedeA, MantidA, Terrormorph) suit Skyrim's
+bipeds and spiders, which strafe; BipedA and QuadrupedA cannot (their graph is Creature_NonStrafing; verified).
+
+| Skyrim races | proposed base | what the converter still needs |
+|---|---|---|
+| GiantRace, C00GiantOutsideWhiterunRace, DLC2GhostFrostGiantRace | two legs: BipedA or Terrormorph | the base; the club |
+| WerewolfBeastRace, DLC2WerebearBeastRace | two legs | the base; runs on all fours |
+| DLC1GargoyleRace, DLC1GargoyleVariantBossRace, DLC1GargoyleVariantGreenRace | two legs | the base; breaking out of stone |
+| DwarvenCenturionRace, DLC1LD_ForgemasterRace | two legs | the base; steam breath |
+| AtronachFrostRace, AtronachFlameRace, DLC2LurkerRace | two legs | the base; ranged magic (flame, lurker) |
+| SprigganRace, SprigganMatronRace, SprigganEarthMotherRace, DLC2SprigganBurntRace, HagravenRace | two legs | the base; spells |
+| DraugrRace, DraugrMagicRace, DLC2HulkingDraugrRace, DLC2AshSpawnRace | two legs | the base; **weapons in the hand**, bows, shields, shouts |
+| SkeletonRace, SkeletonNecroRace, SkeletonArmorRace, RigidSkeletonRace, DLC2RigidSkeletonRace, DLC1BlackSkeletonRace, DLC1SoulCairnSkeletonArmorRace, DLC1SoulCairnSkeletonNecroRace, DLC1SoulCairnKeeperRace | two legs | the same as the draugr (same graph) |
+| FalmerRace, FalmerFrozenVampRace, DLC2RieklingRace | two legs | the base; weapons in the hand |
+| MudcrabRace | HexapodA | the base (sideways walking); hiding as a rock |
+| FrostbiteSpiderRace, FrostbiteSpiderRaceLarge, FrostbiteSpiderRaceGiant, DLC2ExpSpiderBaseRace, DLC2ExpSpiderPackmuleRace | OctopedeA | the base; the poison spit |
+| DLC2AshHopperRace | HexapodA | the base; counted as 8 legs, it has 6 (its teeth count as feet) |
+| DwarvenSpiderRace | HexapodA | the base; counted as legless, it has 6 (its hips are only 0.18 m up) |
+| DLC2DwarvenBallistaRace | QuadrupedA or HexapodA | counted as legless, it has 4 feet; the bolt shot |
+| DwarvenSphereRace | two legs | counted as legless: it rolls on a wheel and unfolds to fight; blade and crossbow |
+| DragonPriestRace, DLC2AcolyteDragonPriestRace, SkeletonNecroPriestRace, DLC2SeekerRace | FloaterA | counted as two-legged, they float; spells |
+| DLC1VampireBeastRace (vampire lord) | two legs | the base; switching between walking and floating; spells |
+| WispRace, WispShadeRace, AtronachStormRace, dlc2AshGuardianRace | FloaterA | the base; ranged magic |
+| IceWraithRace, DLC2dunKarstaagIceWraithRace, MagicAnomalyRace, dlc2SpectralDragonRace | FloaterA | the base |
+| WitchlightRace, SprigganSwarmRace, DLC1SoulCairnSoulWispRace, DLC2dunInstrumentsRace | FloaterA | the base; a body made of effects (one or two bones) |
+| DLC2NetchRace, DLC2NetchCalfRace | FloaterA | counted as two-legged, they float 5 m up |
+| DLC1ChaurusHunterRace | FlyerA or FloaterA | counted as two-legged: it hovers at 2 m and flies in fights |
+| SlaughterfishRace | SwimmerA | the base; needs water that Starfield's swimmers path in (unresolved) |
+| AlduinRace, UndeadDragonRace, DLC1UndeadDragonRace | the dragon's | after the dragon works: they use its graph and its rules |
+
+### Creature races no NPC uses (10)
+DLC01SoulCairnBonemanRace, testDraugrRace (draugr graph); DLC1HuskyBareCompanionRace, ccBGSSSE035_NixHoundCompanionRace,
+ccBGSSSE036_BoneWolfCompanionRace (dog); DLC2MudcrabSolstheimRace; DLC2ThirskRieklingRace; SwarmRace (witchlight);
+DragonBlackRace, DLC2DragonBlackRace. The converter skips a race without an NPC, because temperament comes from one. Each shares
+a skeleton with a race above, so it can follow at no extra cost with that race's temperament.
+
+### Order proposed
+1. The body-plan rule, fixed for the eleven races counted wrongly above, with the tests; then the five new bases, simplest first:
+   HexapodA and OctopedeA (mudcrab, spiders, ash hopper, dwarven spider), then two legs without weapons or magic (giant,
+   werewolf, gargoyle, centurion), then FloaterA, then SwimmerA.
+2. Spit, spells and breath as one general ranged-attack rule (the chaurus, spiders, atronachs, spriggans, priests).
+3. Weapon users last (16 races): Starfield's animal graphs hold no weapon; how to do it is unresolved.
+4. In game, a few per run: first the 33 built animals nobody has looked at, in passing with each new base.
+
 ## What the probes showed (owner's runs, 2026-11-17)
 * Verified: Skyrim ChickenRace 000A919D: skeleton 'NPC Root [Root]' 33 bones + a 7-bone ragdoll skeleton, one
   behaviour (ChickenBehavior.hkx), 20 clips (list in docs/research/tes4skyrim.md).
