@@ -2511,3 +2511,22 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     ground; 3 shoutStart refused on the ground mid-attack). Combat 506 of 555 lines, no crash.
   - Unresolved: whether the hits damage (the test runs in god mode; no health logged); tail attacks never chosen
     (the player was never behind it); fewer ground breaths than Skyrim (1 of 5 visits).
+- **Ground walking trace (2026-12-20, offline, owner: "Yes, trace the ground walking"):**
+  - Skyrim (trace dragon03_aggro, verified): the landed dragon mostly stands (moving in 22 of 260 landed samples). On
+    6 of its landings the engine sent moveStart and moveStop 17 ms apart, the graph answered TurnLeft / turnStop, and
+    the dragon stepped ~2 m closer (9 m -> 7 m at ~2 m/s) while turning to face the player. Its other moveStarts
+    came mid-attack and were refused. So Skyrim's "walking" is a turn-and-step after touch-down, not walking around.
+  - Ours (run 88, verified): moving in 1 of 215 landed samples; the graph never entered a move or turn state.
+  - Graph side (verified): Skyrim's converted ground graph (BHR_Ground_Combat_Default) leaves its standing idle only
+    on the events moveStart, turnLeft, turnRight (and shouts); turnStop / moveStop bring it back. Starfield's engine
+    sends none of them: 0 uses of moveStart / moveStop / turnLeft / turnRight / turnStop in all 347 vanilla graphs,
+    0 received by our dragon in run 88. Starfield's creature graphs walk on a variable instead (blend tree with
+    "Desired Speed Var" Speed over Idle / Walk / Run, creature_nonstrafing_idlelocomotion.agx) and turn in place on
+    variables (ActiveTurnInPlace, NPCHeading / NPCHeadingOffset, "Is Using Code Driven Rotation",
+    creature_idleturning.agx).
+  - Engine side (supported): Starfield never asked the landed dragon to move: the graph's Speed (read by S2SBehavior
+    as TargetSpeed) was 0.0 in all 91 landed seconds. Whether it asks it to turn is unresolved (no heading logged).
+  - So two gaps: (1) Skyrim's graph needs move / turn events Starfield never sends - a converter rule can raise them
+    from the variables Starfield does write (S2SBehavior's program already raises events from conditions, e.g.
+    FlightCruiseToFeatherStop); (2) Starfield's ground-attack AI gives no move speed, so the step-in would not happen
+    even then. Ours touches down at 5.5 m, already inside Skyrim's 7 m, so the turn matters more than the step.
