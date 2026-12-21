@@ -782,16 +782,21 @@ def combat_styles(profiles, starfield_data: str, skyrim_data: str) -> dict:
     return out
 
 
-def flying_races(profiles, skyrim_data: str) -> set:
-    """The profiles whose Skyrim race has the Flies flag (creature_race.skyrim_flies): their race gets Starfield's
+def flying_races(profiles, skyrim_data: str) -> dict:
+    """{creature: creature_race.FLIES or FLIES_AND_WALKS} for the profiles whose Skyrim race has the Flies flag
+    (creature_race.skyrim_flies): their race gets Starfield's, and Walks without Floats when Skyrim's also walks
     (creature_race.set_flies)."""
     from fo4sf import creature_race, sfplugin
     want = {p.name: p.skyrim.get("race", "").lower() for p in profiles if p.skyrim.get("race")}
     if not want or not skyrim_data:
-        return set()
+        return {}
     races = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(os.path.join(skyrim_data, "Skyrim.esm"), [b"RACE"])}
-    return {name for name, race in want.items() if race in races and creature_race.skyrim_flies(
-        next((bytes(d) for s, d in races[race][2] if s == b"DATA"), b""))}
+    out = {}
+    for name, race in want.items():
+        data = next((bytes(d) for s, d in races[race][2] if s == b"DATA"), b"") if race in races else b""
+        if creature_race.skyrim_flies(data):
+            out[name] = creature_race.FLIES_AND_WALKS if creature_race.skyrim_walks(data) else creature_race.FLIES
+    return out
 
 
 def flight_radii(profiles, skyrim_data: str) -> dict:
@@ -982,7 +987,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
             graphs=reps[p.name].get("graph_paths"), style=styles.get(p.name), height=p.height,
             bound=reps[p.name].get("bound_m"), wild=wild.get(p.name), ranged=ranged.get(p.name),
             flight_radius=radii.get(p.name), movement=moves.get(p.name, ()),
-            unarmed=attacks.get(p.name, {}).get("unarmed"), flies=p.name in flying,
+            unarmed=attacks.get(p.name, {}).get("unarmed"), flies=flying.get(p.name, 0),
             shouts=shouts.get(p.name, {}).get("race"), melee=melee.get(p.name)))
     idles = idle_records(profiles, starfield_data, skyrim_data, reps)
     weapons = [r for at in attacks.values() for r in at["records"]]

@@ -2746,3 +2746,24 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     air-space start location, and the request fails before any search.
   - Next: find what sets the movement agent's location space (agent vfunc +0x18; navmesh vs spatial graph) and why
     it stays in the spatial graph after a landing (offline trace).
+- **Why the landed dragon's start location is in flight space (2026-12-21, offline; owner: "Yes"). Trace by agent W
+  (scratchpad agentW/x7-x24); the lines marked (checked) were re-read by Claude.**
+  - Verified (agent): the location type is not set by landing. Every query re-picks it from one predicate, actor
+    vfunc 0x3c0 = FUN_141960ab0. When true, the actor gets a spatial-graph (flight space) location; when false, a
+    navmesh one (FUN_141925480; the per-process cache re-resolves when that predicate changes). Nothing in the
+    landing chain touches it.
+  - Verified (checked): FUN_141960ab0 = vfunc 0x3b8 (FUN_1418dada0: actor+0x4b0 & 0x400000000, race-flags bit 34)
+    || gravity == 0 (FUN_141945630: cell gravity x actor+0x3b0).
+  - Verified (checked, data): S2S_DragonRace's DAT2 flags were 0x2420400108899: Flies (7) and **Floats (34)**, no
+    Walks (8). The flags came from the FlyerARace template (0x2420400108819). In Starfield.esm, Floats is on 3 races
+    (FloaterARace, FlyerARace, MantaARace). Skyrim's DragonRace DATA flags are 0x1158D80: Flies (7) and **Walks
+    (8)**; Skyrim has no Floats.
+  - Supported: bit 34 is the Floats flag (actor_probe.py's DAT2 table; the player's zero-g check FUN_141755720
+    tests the same bit).
+  - Converter rule (creature_race.set_flies, creature_build.flying_races): a flying race whose Skyrim race also
+    walks gets Walks and loses Floats. A flyer that doesn't walk keeps the template's flags.
+  - auto70 (C:\Modding\work\s2s\creatures_auto70): against the installed plugin, the only change is S2S_DragonRace's
+    DAT2, 2420400108899 -> 2420000108999. The other 250 records and all other files are identical. S2SProbe.esm has
+    no RACE override.
+  - Floats also goes to the character controller (+0x4b4, FUN_141953f60). Whether flight, hover or landing height
+    change without it: a game run decides.

@@ -88,7 +88,8 @@ class CreatureRecords(tuple):
     attack (set_ranged's spec; None: none) and the race's flight radius in metres (set_flight_radius; None keeps the
     template's) and its own speeds ([(template MOVT record, cruise m/s)], scaled_speeds / set_speeds; empty keeps the
     movement types' own) and the race's own unarmed weapon (FormID, creature_weapons.unarmed_record; None keeps the
-    template's) and whether the race flies (set_flies: Skyrim's race has the Flies flag) and its converted shouts
+    template's) and whether the race flies (set_flies: Skyrim's race has the Flies flag; 0 no, FLIES 1 flies only,
+    FLIES_AND_WALKS 2 also has Skyrim's Walks flag) and its converted shouts
     ({"spells": [FormID], "slot": the race's equip slot they need, "weights": the combat style's CSGD weapon weights
     or None}, fo4sf.creature_spells; None: none) and the race's melee attacks (race subrecords ATKD / ATKE / ATKW,
     fo4sf.creature_melee: Skyrim's, replacing the template's and kept when the ranged spec drops melee; None keeps the
@@ -99,7 +100,7 @@ class CreatureRecords(tuple):
         return super().__new__(cls, (race, skin, addon, npc, old_prefix, new_prefix, name, prefix, tuple(objects),
                                      dict(ai or {}), None if factions is None else tuple(factions),
                                      dict(graphs or {}), style, float(height), bound, wild, ranged, flight_radius,
-                                     tuple(movement or ()), unarmed, bool(flies), shouts,
+                                     tuple(movement or ()), unarmed, int(flies), shouts,
                                      None if melee is None else tuple(melee)))
 
 
@@ -165,6 +166,8 @@ SPED_COLUMNS = 7
 SPED_WALK, SPED_RUN, SPED_SPRINT = 1, 3, 4
 SKYRIM_SPED_FORWARD_WALK = 4
 SKYRIM_RACE_FLIES = 1 << 7          # Skyrim RACE DATA u32 @32 (xEdit TES5): bit 7 Flies
+SKYRIM_RACE_WALKS = 1 << 8          # bit 8 Walks (DragonRace 0x1158D80: Flies and Walks; WolfRace 0x108948: Walks)
+FLIES, FLIES_AND_WALKS = 1, 2       # CreatureRecords.flies
 MOVEMENT_SIGS = (b"WKMV", b"RNMV", b"SWMV", b"FLMV", b"SNMV")
 SKYRIM_FLYING_SIG = b"FLMV"
 
@@ -172,6 +175,11 @@ SKYRIM_FLYING_SIG = b"FLMV"
 def skyrim_flies(data: bytes) -> bool:
     """Whether a Skyrim RACE DATA has the Flies flag (DragonRace, AlduinRace, UndeadDragonRace)."""
     return len(data) >= 36 and bool(struct.unpack_from("<I", data, 32)[0] & SKYRIM_RACE_FLIES)
+
+
+def skyrim_walks(data: bytes) -> bool:
+    """Whether a Skyrim RACE DATA has the Walks flag (the dragon races have it with Flies: they land and walk)."""
+    return len(data) >= 36 and bool(struct.unpack_from("<I", data, 32)[0] & SKYRIM_RACE_WALKS)
 
 
 def skyrim_cruise(sped: bytes):
@@ -232,22 +240,32 @@ def set_speeds(subs, overrides):
 
 RACE_FLAGS_AT = 32                  # Starfield RACE DAT2: u64 flags at 32 (scripts/game/actor_probe.py RACE_FLAGS)
 RACE_FLIES = 1 << 7                 # Flies, as Skyrim's bit 7; the actor's race-flags copy +0x4b0 bit 0x80 follows it
+RACE_WALKS = 1 << 8                 # Walks, as Skyrim's bit 8
+RACE_FLOATS = 1 << 34               # Floats: Starfield only (FlyerARace, FloaterARace, MantaARace have it)
 
 
-def set_flies(subs):
+def set_flies(subs, walks=False):
     """(subs, changes) with the RACE's Flies flag set (DAT2 flags bit 7). Skyrim's flying races have it; no vanilla
     Starfield race does. Since 2026-12-15 the dragon flew in every test with it, set by the probe plugin's race override
     (S2SProbe.esm, `--race-flag S2S_DragonRace:Flies`), which also masked every later race change; the converter sets
-    it itself now (2026-12-20)."""
+    it itself now (2026-12-20).
+    walks (Skyrim's race also has Walks, as the dragons do): Walks set and Floats cleared. Floats comes with the
+    FlyerARace template; the engine treats a floating actor as weightless and asks for its paths from the flight space
+    (the actor's vfunc 0x3c0 FUN_141960ab0: race-flags bit 34, or zero gravity), so a landed dragon's ground paths all
+    failed before any search (run 97, 444 of 444; docs/spikes/dragon-expected-behaviour.md 2026-12-21)."""
     out, ch = [], []
     for s, d in subs:
         if s == b"DAT2" and len(d) >= RACE_FLAGS_AT + 8:
             old = struct.unpack_from("<Q", bytes(d), RACE_FLAGS_AT)[0]
-            if not old & RACE_FLIES:
-                d = bytes(d[:RACE_FLAGS_AT]) + struct.pack("<Q", old | RACE_FLIES) + bytes(d[RACE_FLAGS_AT + 8:])
-                ch.append(f"DAT2 flags {old:X} -> {old | RACE_FLIES:X} (Flies)")
+            new = old | RACE_FLIES
+            if walks:
+                new = (new | RACE_WALKS) & ~RACE_FLOATS
+            what = "Flies" + (", Walks, Floats cleared" if walks else "")
+            if new != old:
+                d = bytes(d[:RACE_FLAGS_AT]) + struct.pack("<Q", new) + bytes(d[RACE_FLAGS_AT + 8:])
+                ch.append(f"DAT2 flags {old:X} -> {new:X} ({what})")
             else:
-                ch.append("DAT2 flags: Flies already set")
+                ch.append(f"DAT2 flags: {what} already set")
         out.append((s, d))
     if not ch:
         raise ValueError("the race has no DAT2 to set its flags in")
@@ -529,7 +547,7 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 s2, c2 = set_flight_radius(s2, flight_radius)
                 ch += c2
                 if flies:
-                    s2, c2 = set_flies(s2)
+                    s2, c2 = set_flies(s2, walks=flies == FLIES_AND_WALKS)
                     ch += c2
                 if speeds:
                     s2, c2 = set_speeds(s2, speeds)

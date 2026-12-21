@@ -87,6 +87,23 @@ class RaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             R.set_flies(subs[:1])
 
+    def test_set_flies_walks(self):
+        # Skyrim's DragonRace has Flies and Walks; the FlyerARace template's Floats makes the engine ask for a landed
+        # actor's paths from the flight space (run 97), so a race that walks keeps Walks and loses Floats
+        dat2 = bytearray(221)
+        struct.pack_into("<Q", dat2, R.RACE_FLAGS_AT, 0x2420400108819)      # FlyerARace's flags: Floats (bit 34)
+        subs = [(b"EDID", z("R")), (b"DAT2", bytes(dat2))]
+        out, ch = R.set_flies(subs, walks=True)
+        flags = struct.unpack_from("<Q", dict(out)[b"DAT2"], R.RACE_FLAGS_AT)[0]
+        self.assertEqual(flags, (0x2420400108819 | R.RACE_FLIES | R.RACE_WALKS) & ~R.RACE_FLOATS)
+        self.assertEqual(flags, 0x2420000108999)
+        self.assertEqual(ch, ["DAT2 flags 2420400108819 -> 2420000108999 (Flies, Walks, Floats cleared)"])
+        again, ch2 = R.set_flies(out, walks=True)
+        self.assertEqual(again, out)
+        self.assertEqual(ch2, ["DAT2 flags: Flies, Walks, Floats cleared already set"])
+        only, _ = R.set_flies(subs)                                           # flies only: Floats kept
+        self.assertTrue(struct.unpack_from("<Q", dict(only)[b"DAT2"], R.RACE_FLAGS_AT)[0] & R.RACE_FLOATS)
+
     def test_set_bounds(self):
         subs = [(b"EDID", z("N")), (b"OBND", struct.pack("<6f", -1, -1, 0, 1, 1, 1))]
         out, ch = R.set_bounds(subs, ((0, 0, 2.5), (4.5, 5, 2.5)))
@@ -232,6 +249,10 @@ class RaceTests(unittest.TestCase):
         struct.pack_into("<I", data, 32, 0x780)                                          # Flies, Walks, NotPushable
         self.assertTrue(R.skyrim_flies(bytes(data)))
         self.assertFalse(R.skyrim_flies(bytes(40)))
+        self.assertTrue(R.skyrim_walks(bytes(data)))
+        struct.pack_into("<I", data, 32, 0x80)                                           # Flies alone
+        self.assertFalse(R.skyrim_walks(bytes(data)))
+        self.assertFalse(R.skyrim_walks(b""))
         table, line = R.scaled_speeds(flyer, 2000 / 70)
         f = struct.unpack("<63f", table)
         k = 2000 / 70 / 10
