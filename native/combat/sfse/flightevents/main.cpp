@@ -17,6 +17,8 @@
 #include <intrin.h>
 #include <cstring>
 #include <cmath>
+#include <array>
+#include <string>
 
 namespace {
 
@@ -556,18 +558,45 @@ float WalkDist(std::uintptr_t actor, std::uintptr_t target) {
                   g_walkAsks.load(), g_walkBuilt.load());
     return d2;
 }
+// v10 (run 95: 648 asks, each replaced a frame later, speed 0): the state the previous request ended in, read when the
+// next one is asked (the node asks only after releasing it: state outside 1 - 4, or the give-up check below true;
+// the memory may be freed by then, so the value is a supported reading), counted by state; and the give-up check
+// FUN_141c2c5b0 at 0x141d335e2 (called only for a live request), counted by answer.
+std::array<std::atomic<std::uint32_t>, 9> g_walkEnd{};   // 0 - 7 by state, 8 any other
+std::atomic<std::uint32_t> g_giveUpTrue{ 0 }, g_giveUpFalse{ 0 };
+using GiveUp_t = std::uint64_t();
+GiveUp_t* g_giveUp = nullptr;
+std::uint64_t GiveUp() {
+    const auto r = g_giveUp();
+    ((r & 0xff) ? g_giveUpTrue : g_giveUpFalse)++;
+    return r;
+}
+std::string WalkEnds() {
+    std::string t;
+    for (std::size_t i = 0; i < g_walkEnd.size(); ++i)
+        if (const auto n = g_walkEnd[i].load()) t += std::format(" {}:{}", i < 8 ? std::to_string(i) : "other", n);
+    return t.empty() ? " none" : t;
+}
 std::uintptr_t GroundPath(std::uintptr_t actor, std::uintptr_t target, float range, std::uint32_t flags) {
+    if (const auto prev = g_walkReq.load()) {
+        const auto st = At<std::int32_t>(prev + 0x14);
+        g_walkEnd[st >= 0 && st < 8 ? st : 8]++;
+    }
     const auto r = g_groundPath(actor, target, range, flags);
     const auto n = ++g_walkAsks;
     if (r) ++g_walkBuilt;
     g_walkReq = r;
-    REX::INFO("walk: ground path ask {} actor {:08X} fly state {} range {:.2f} flags {} -> request {:X} state {}", n,
-              Id(actor), actor ? Fly(actor) : 9, range, flags, r, r ? At<std::int32_t>(r + 0x14) : -1);
+    if (n <= 5 || WalkLogDue(n))
+        REX::INFO("walk: ground path ask {} actor {:08X} fly state {} range {:.2f} flags {} -> request {:X} state {} | "
+                  "earlier requests ended in state{} | give-up check true {} false {}", n, Id(actor),
+                  actor ? Fly(actor) : 9, range, flags, r, r ? At<std::int32_t>(r + 0x14) : -1, WalkEnds(),
+                  g_giveUpTrue.load(), g_giveUpFalse.load());
     return r;
 }
 int WrapWalk() {
     int n = 0;
-    for (auto [at, want] : { std::pair{ 0x141d336dbull, 0x141c21dc0ull }, std::pair{ 0x141d33708ull, 0x141e43000ull } }) {
+    for (auto [at, want] : { std::pair{ 0x141d336dbull, 0x141c21dc0ull }, std::pair{ 0x141d33708ull, 0x141e43000ull },
+                             std::pair{ 0x141d335e2ull, 0x141c2c5b0ull } }) {
         const auto site = REL::Offset(at - kImageBase).address();
         const auto* b = reinterpret_cast<const std::uint8_t*>(site);
         std::int32_t rel;
@@ -578,6 +607,7 @@ int WrapWalk() {
         }
         REL::Relocation<std::uintptr_t> r{ REL::Offset(at - kImageBase) };
         if (want == 0x141c21dc0ull) g_walkDist = reinterpret_cast<Dist_t*>(r.write_call<5>(WalkDist));
+        else if (want == 0x141c2c5b0ull) g_giveUp = reinterpret_cast<GiveUp_t*>(r.write_call<5>(GiveUp));
         else g_groundPath = reinterpret_cast<GroundPath_t*>(r.write_call<5>(GroundPath));
         ++n;
     }
@@ -591,7 +621,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
         HookAi();
         REX::INFO("melee attack picker logged at {} of {} call sites",
                   WrapPicker(std::make_integer_sequence<int, std::size(g_pick)>{}), std::size(g_pick));
-        REX::INFO("landed walk logged at {} of 2 call sites", WrapWalk());
+        REX::INFO("landed walk logged at {} of 3 call sites", WrapWalk());
         int h = 0, w = 0;
         for (auto& x : g_handlers) h += x.orig != nullptr;
         for (auto& x : g_sites) w += x.orig != nullptr;
@@ -604,7 +634,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 17 calls
-    REX::INFO("S2SFlightEvents v9 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
+    REX::INFO("S2SFlightEvents v10 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

@@ -2672,3 +2672,25 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     and the last request's state in the ground snapshot.
   - Probe: the walk check moves the player in 2 m steps (20 SetPosition calls, 0.05 s apart) to avoid the loading
     screen; compiled to C:\Modding\work\s2s\probe_walkcheck3\Scripts.
+- **Run 95 (2026-12-20 22:04, logger v9 + stepped walk check; Riverwood 600 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_2204_auto69_walk3_10min). Flagged spoiled; the walk lines are readable
+  (verified from the logs):**
+  - **Correction:** the walk distance is +0x160 = **33.91 m** with the breath selected, not 21.62 (that is +0x164,
+    the walk's stop range; run 92's entry and the walk trace read the column one off). With the bite selected the
+    pair is 9.00 / 7.17.
+  - The walk step's distance check runs every frame on the ground (~110 a second). With the target 4 - 16 m away it
+    never asked.
+  - **The AI does ask to walk:** 648 ground path asks (FUN_141e43000, range 7.17, flags 4) from three dragons, each
+    while landed with the bite selected (+0x160 9.00) and the target 18 - 25 m away. Every ask returned a request
+    (state 0 at creation), and a new ask followed about a frame later, so the node released each request at once.
+    Speed stayed 0, there was no move event, and the graph stayed in its standing / attack states.
+  - Even 2 m SetPosition steps of the player brought up a loading screen (22:11:03). The spawn command repeated:
+    98 probe inits, 196 placeatme. ConsoleCommandRunner has no run-once option (MaxFire in its DLL is a gamepad
+    name).
+- **Logger v10 + probe (2026-12-20, built, not installed). Question: why is each walk request released a frame after
+  it is made?**
+  - S2SFlightEvents v10 (staged in C:\Modding\work\s2s\S2S FlightEvents v10) adds the state each request ended in
+    (read at the next ask) and counts the Ground Attack node's give-up check FUN_141c2c5b0 (0x141d335e2) by answer.
+  - Probe (C:\Modding\work\s2s\probe_walkcheck4\Scripts): the first probed creature sets itself as the player's
+    linked reference, and a later one that finds another live creature there deletes itself, so a loading screen
+    adds no dragons.

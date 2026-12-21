@@ -15,7 +15,10 @@ where it lands. 3 s after each touch-down of a creature that has flown, the play
 4 times a run; logged ("walk check"). The player is moved in 2 m steps (20 SetPosition calls, one per 0.05 s):
 MoveTo, and a single 40 m SetPosition, bring up a loading screen, after which the test's spawn command places another
 creature (run 93: MoveTo, each new creature's own walk check, 313 spawns; run 94: SetPosition, one). For 4 s after the
-move, a fall of more than 25 m (through the ground) puts the player back where they stood.}
+move, a fall of more than 25 m (through the ground) puts the player back where they stood.
+One creature per test (2026-12-20): the first probed creature sets itself as the player's linked reference; a later
+one that finds another live creature there deletes itself at once (the spawn command runs after every loading screen;
+runs 93 - 95 filled with 98 - 313 dragons).}
 
 float t0
 int ticks
@@ -150,6 +153,14 @@ Event OnInit()
 	t0 = Utility.GetCurrentRealTime()
 	Log("init " + self)
 	Actor p = Game.GetPlayer()
+	Actor first = p.GetLinkedRef() as Actor
+	if first && first != self && !first.IsDead()
+		Log("extra spawn: " + first + " is already probed, deleting " + self)
+		Disable()
+		Delete()
+		return
+	endif
+	p.SetLinkedRef(self)
 	holdX = p.GetPositionX()
 	holdY = p.GetPositionY()
 	holdZ = p.GetPositionZ()
