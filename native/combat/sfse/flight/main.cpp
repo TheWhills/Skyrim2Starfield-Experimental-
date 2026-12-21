@@ -562,6 +562,53 @@ void InstallWeightless() {
     REX::INFO("weightless: a landed flyer counts as not weightless (its paths start on the navmesh); {} of 3 slots", n);
 }
 
+// walking size of a landed flyer (2026-12-21; run 107; docs/spikes/dragon-expected-behaviour.md): the navmesh path
+// search fits a circle of the actor's own radius (request +0x148, the dragon's 4.64 m, wings included) through the route
+// it found, and gives up when it does not fit. Around Riverwood's test spot 9% of the walkable ground has that much room,
+// so 140 of 141 walk paths failed; one walk of the dragon came from a 2 m path, but 2 m did not fit at the edges either.
+// For a pathing request of a flying race (traversal +0x164 bit 0x04) in the combat navmesh builder the radius is capped
+// at kWalkRadius before the search. Flight paths use the spatial-graph builder and keep the full radius. Cost: a landed
+// dragon may brush past walls and trees. FUN_141e29710 (builder): +8 request, +0x48 status (4 ok, 5 fail, 3 paused),
+// +0x4c stage. Logged each second.
+constexpr float kWalkRadius = 1.0f;
+constexpr std::uintptr_t kBuilderRun = 0x141e29710 - kImageBase, kBuilderRunSlot = 0x144c299d0 - kImageBase;
+constexpr std::uintptr_t kReqRadius = 0x148, kReqTraversal = 0x164;
+using BuilderRun_t = bool(std::uint8_t* a_builder);
+BuilderRun_t* g_builderRun = nullptr;
+std::atomic<std::uint32_t> g_walkOk{ 0 }, g_walkFail{ 0 }, g_walkFailStage{ 0 };
+std::atomic<float> g_walkOwn{ 0.0f };
+
+bool BuilderRun(std::uint8_t* a_builder) {
+    auto* const req = a_builder ? Get<std::uint8_t*>(a_builder + 8) : nullptr;
+    if (!req || !(U32(req + kReqTraversal) & 0x04)) return g_builderRun(a_builder);
+    const float own = Get<float>(req + kReqRadius);
+    if (own > kWalkRadius) {
+        g_walkOwn.store(own, std::memory_order_relaxed);
+        std::memcpy(req + kReqRadius, &kWalkRadius, sizeof(kWalkRadius));
+    }
+    const bool r = g_builderRun(a_builder);
+    const auto status = U32(a_builder + 0x48);
+    if (status == 4) {
+        g_walkOk.fetch_add(1, std::memory_order_relaxed);
+    } else if (status == 5) {
+        g_walkFail.fetch_add(1, std::memory_order_relaxed);
+        g_walkFailStage.store(U32(a_builder + 0x4c), std::memory_order_relaxed);
+    }
+    return r;
+}
+void InstallWalkRadius() {
+    const auto have = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(REL::Offset(kBuilderRunSlot).address()));
+    if (have != REL::Offset(kBuilderRun).address()) {
+        REX::ERROR("walk radius: slot {:X} holds {:X}, not the 1.16.244 path builder; not patched",
+                   kBuilderRunSlot + kImageBase, have);
+        return;
+    }
+    g_builderRun = reinterpret_cast<BuilderRun_t*>(have);
+    REL::Relocation<std::uintptr_t> vt{ REL::Offset(kBuilderRunSlot) };
+    vt.write_vfunc(0, BuilderRun);
+    REX::INFO("walk radius: a flyer's ground paths are searched with at most {:.2f} m", kWalkRadius);
+}
+
 void LogKept() {
     for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -587,6 +634,10 @@ void LogKept() {
         const auto wg = g_groundedAsks.exchange(0), wt = g_weightlessTrue.exchange(0);
         if (wg)
             REX::INFO("weightless: {} checks answered no for a landed flyer ({} flyer checks in flight answered yes)", wg, wt);
+        const auto wo = g_walkOk.exchange(0), wf = g_walkFail.exchange(0);
+        if (wo || wf)
+            REX::INFO("walk radius: {} ground paths of a flyer found, {} failed (last at stage {}); own radius {:.2f} m, "
+                      "searched with {:.2f} m", wo, wf, g_walkFailStage.load(), g_walkOwn.load(), kWalkRadius);
         const auto sf = g_setFlight.exchange(0), so = g_setOther.exchange(0);
         if (sf)
             REX::INFO("agent set: {} re-picks gave a flying actor the flight set ({} other re-picks left as they were)",
@@ -650,6 +701,7 @@ bool Install() {
     InstallGroundAttack();
     InstallAgentSet();
     InstallWeightless();
+    InstallWalkRadius();
     return true;
 }
 
@@ -661,9 +713,9 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });
-    REX::INFO("S2SFlight v10 loading (fly-state step, full update for flyers, foot-IK hold off (landed flyers too), "
+    REX::INFO("S2SFlight v11 loading (fly-state step, full update for flyers, foot-IK hold off (landed flyers too), "
               "Skyrim hover ring, hover start on the finished path, landing arrival speed, landing start on the "
-              "finished path, ground attack kept through the landing, flight agent set kept in flight, redraw after landing, landed flyers not weightless)");
+              "finished path, ground attack kept through the landing, flight agent set kept in flight, redraw after landing, landed flyers not weightless, 1 m walk radius for landed flyers)");
     InstallHoverStart();   // at load: the handler is registered once, when its manager is built (run 44)
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;

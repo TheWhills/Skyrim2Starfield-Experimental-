@@ -2972,3 +2972,7 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Proposed rule (S2SFlight v11): cap the radius at 1 m for a navmesh combat path of a flying race (traversal bit 0x04
     on CombatPathBuilderNavmeshStandard, slot 0x144c299d0). General for every flying creature; flight paths use another
     builder and keep the full radius. Cost: a landed dragon may brush past walls and trees.
+- **S2SFlight v11 (2026-12-21; staged C:\Modding\work\s2s\S2S Flight v11; owner: "Yes").** The rule proposed under run
+  107: a pathing request of a flying race (traversal bit 0x04) in the combat navmesh builder (slot 0x144c299d0, checked at
+  load) is searched with a radius of at most 1 m. Flight paths use the spatial-graph builder and are not touched. It logs
+  ground paths found / failed each second. v10 is in stale\2026-12-21_before_flight_v11.
