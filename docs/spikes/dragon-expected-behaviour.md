@@ -2736,9 +2736,9 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
 - **Run 97 (2026-12-20 23:18, S2SFlightEvents v11; Riverwood 600 s; owner: "Yes"; logs
   C:\Modding\work\s2s\tests\2026-12-20_2317_auto69_walk5_10min). Verified from the logs: the landed dragon's walk
   fails because its start location is still a flight-space location.**
-  - Every logged failure (349 of 349 calls) took the "not held" branch (status 0 -> FUN_141e20750). The path search
-    never ran (search failed 0).
-  - In each one, the pathing request's start location was **type 2** (the spatial graph, i.e. the 3D flight space;
+  - All 444 failures of the dragon's walk requests took the "not held" branch (status 0 -> FUN_141e20750). The path
+    search never ran (search failed 0).
+  - In all 13 logged ones (the first 3, then one every 3 s), the pathing request's start location was **type 2** (the spatial graph, i.e. the 3D flight space;
     supported reading of the type value) and **unresolved** (FUN_1426731d0 false). The raw location had triangle
     word FFFFFFFF.
   - Pathing flags +0x164 = 0x1C: flying (0x04), 0x08 (actor vfunc 0x3c0), large actor (0x10). Radius 4.64 m.
