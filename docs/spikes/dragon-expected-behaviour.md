@@ -2856,3 +2856,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Left (first trace): the arbiter-level search fails. Candidates: the large-actor triangle filter (0x10;
     fPathingLargeActorRadius, triangle runtime bit 0x01), the 4.64 m radius, or the goal (the player) not
     resolving.
+- **Run 102 (2026-12-21 10:04, [Pathfinding] fPathingLargeActorRadius=50 in the owner's StarfieldCustom.ini (owner:
+  "Yes"; the ini was restored from stale\2026-12-21_ini_before_largeactor right after), S2SFlight v10, auto69;
+  Riverwood 600 s; logs C:\Modding\work\s2s\tests\2026-12-21_1002_largeactor50_10min). Inconclusive: the AI never
+  asked for a walk.**
+  - 5 landings at 9 29 4 2 27 m. 0 ground path asks. In 30 of 33 walk checks the breath was the selected item
+    (walk distance +0x160 33.91 m) with the player at most 28.8 m away. In the other 3 the bite was selected (9.00 m)
+    with the player within it. In run 101 the bite was selected in 14 of 67 checks, which gave its asks.
+  - So whether the large-actor filter blocks the search is still open. The AI's choice (breath vs bite) and the
+    touch-down distance decide whether a walk is asked for at all.
