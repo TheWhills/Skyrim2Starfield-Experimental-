@@ -62,6 +62,44 @@ Proven by that run: the choice action in a plugin of ours, an item created on a 
 set by answers, the end of the quest. Not reported either way: voices, objective text and markers, the 25 credits, whether
 it starts on an older save. Not used by this quest and unproven: scenes that start scenes (deeper trees), timers.
 
+## Objects that move (2026-12-21, Golden Claw, part 1)
+Owner: "yes, start on golden claw". First piece: Bleak Falls Barrow's gates, levers and puzzles, offline. **Not yet run
+in game.**
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1 -Objects SkyrimBleakFalls.esm -NoInstall
+```
+| Part | File |
+|---|---|
+| Skyrim's object graph (project, character, skeleton, behaviour) -> rig, clips, Starfield graph | src/fo4sf/skyrimobject.py |
+| The model: parts under their bone, moving bodies keyframed | sfnif.build_object_nif, skyrimconvert.convert_object_sse |
+| Which placed ones, the activators and the references | src/fo4sf/questobjects.py |
+| Files (.nif, .rig, .af/.afx, .agx), checked by reading them back | scripts/quests/build_objects.py |
+| Parents that open a gate; a furniture lever's animation | scripts/quests/papyrus/S2SActivateParents.psc, S2SPlayOnActivate.psc |
+
+- **Graph:** Skyrim's own, state for state: each state's clip at 30 fps, a held pose is a 2-frame looping clip, the
+  events Skyrim sends at a time (`Opening`, `Done` ...) are .afx events on that frame; the start state is the rest pose.
+  The scripts stay Skyrim's (`PlayAnimationAndWait("Open", "Opening")`). Sounds (`SoundPlay.*`) are listed, not played yet.
+- **Which:** an object moves when its model converts; the references are the town's own (same numbers, overridden in
+  SkyrimQuests.esm), or placed anew when the town left them out and everything they hang on is there (links, activate
+  parents, script properties). What one needs that is missing keeps it and what hangs on it out, with the reason.
+- **Activate parents** (a lever that opens a gate) are a script on the child, which listens for the parent's
+  OnActivate and then activates itself after Skyrim's delay.
+- **Scripts:** a script's own function with the name of an engine function (SetOpen on default2StateActivator, in 12
+  of Skyrim's scripts) is renamed S2S_<name> with its calls; Starfield's compiler refuses the override.
+
+Bleak Falls Barrow, measured: 13 objects of 8 kinds move: both portcullises (one placed anew), the lever, three pull
+chains, the pull bar, the sarcophagus lid, the three puzzle pillars and their lever. 5 stay out: the claw door (needs
+MS13, the Golden Claw and the door's light effect) with its base and three rings. Build with the quest: 11 s; all
+clips read back within tolerance. Not covered yet: traps (blades, darts, oil, swinging walls, pressure plates), the
+hidden cave door (Gamebryo controller sequence, no graph), webs, the word wall, 174 of 381 Skyrim object graphs whose
+states have no clip (Gamebryo sequences, magic).
+
+To check in game, after the owner's yes: the pillars turn when activated and the lever opens the gate when they match;
+the pull chains open the first portcullis after 1.5 s; the lever opens the large portcullis; nothing is in the way when
+open (the moving bodies); Papyrus log: no `Skyrim:` errors and no hang in default2StateActivator's OnLoad (it plays
+`close` while already closed: a **supported hypothesis** that this event is just ignored).
+
 ## Next
-1. The scripted events, on Golden Claw (MS13): levers, traps, triggers, ambushes.
+1. The scripted events, on Golden Claw (MS13): objects that move (part 1, above), then traps, triggers, ambushes, the
+   claw door with the quest.
 2. The small quests that are ready on paper, then the four blockers above by how many quests each opens.

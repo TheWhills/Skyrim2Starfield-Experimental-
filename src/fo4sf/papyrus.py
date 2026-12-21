@@ -14,6 +14,9 @@ tokens, a few are replaced, everything else is copied as it stands.
 * Functions with no twin (shouts, training menu ...) -> Skyrim:Compat, which logs the call (compat_source).
 * Events whose parameters grew take Starfield's list (a wider type is cast back inside); a script's own events become
   functions (Starfield lets only the engine's scripts declare new ones).
+* A function of the script's own with the name of one of Starfield's engine functions (SetOpen, Get, Repair ...: 20 of
+  Skyrim's scripts; Skyrim's compiler let a script override a native function, Starfield's does not) is renamed
+  S2S_<name>, with its calls in that script and in others on a variable of that type.
 * Events Starfield sends only to who asked (a hit, an effect, an item moved) are asked for in S2S_Register, which the
   script's first event calls; an actor's event in a script that extends ObjectReference becomes a remote event.
 """
@@ -239,6 +242,23 @@ class Library:
                     out[k] = (n if k not in out else "ScriptObject", ret, ps, tail)
         return out
 
+    def clashes(self, name: str) -> Set[str]:
+        """Functions (lower case) the script or a converted parent defines whose names Starfield's engine type below
+        them already has."""
+        k = ("clash", name.lower())
+        if k not in self._h:
+            root = self.engine_root(name)
+            engine: Set[str] = set()
+            for a in (self.chain("sf", root) if root else []) + ["scriptobject"]:
+                engine |= set(self.header("sf", a).functions) if self.header("sf", a) else set()
+            own: Set[str] = set()
+            for n in self.chain("sky", name):
+                if not self.is_ours(n):
+                    break
+                own |= {f for f, v in self.header("sky", n).functions.items() if "native" not in v[3]}
+            self._h[k] = own & engine - {"get", "set"}             # a full property's accessors
+        return self._h[k]
+
     def references(self, name: str) -> Set[str]:
         """The other converted scripts a script names (its parent, types, static calls)."""
         toks = tokens(self.read(self.sky[name.lower()]))
@@ -406,9 +426,15 @@ def convert(name: str, lib: Library, missing: Dict, notes: Optional[List[str]] =
         if t in UPDATE_EVENTS and nxt == "(":
             toks[i] = UPDATE_EVENTS[t]
             continue
+        dotted = prev == "."
+        if nxt == "(" and t in (lib.clashes(_type_of(lib, low, k - 2, line_start)) if dotted and at(k - 2) not in (
+                "self", "parent") else lib.clashes(name)):
+            toks[i] = "S2S_" + toks[i]
+            if at(k - 1) == "function":
+                notes.append(f"{name}: its function {toks[i][4:]} is one of Starfield's engine functions: {toks[i]} now")
+            continue
         if nxt != "(" or (line_start[k] is False and at(k - 1) in ("function", "event")):
             continue
-        dotted = prev == "."
         if t in RENAMED:
             toks[i], av = RENAMED[t]
             if av:
@@ -525,6 +551,19 @@ def _typed_ours(lib: Library, low: List[str], var: str, line_start: List[bool]) 
     if var == ")":                                       # (x as SomeScript).GotoState(): the last word before it
         return any(low[k] == ")" and low[k - 2] == "as" and lib.is_ours(low[k - 1]) for k in range(2, len(low)))
     return False
+
+
+def _type_of(lib: Library, low: List[str], k: int, line_start: List[bool]) -> str:
+    """The converted script type of the expression ending at low[k] (a variable declared with it, or a cast), or ''."""
+    if low[k] == ")" and k >= 2 and low[k - 2] == "as" and lib.is_ours(low[k - 1]):
+        return low[k - 1]
+    var = low[k]
+    for j in range(1, len(low)):
+        if low[j] == var and not line_start[j]:
+            t = j - 2 if low[j - 1] == "property" else j - 1
+            if t >= 0 and lib.is_ours(low[t]):
+                return low[t]
+    return ""
 
 
 def _defined_by(lib: Library, name: str, fn: str) -> bool:

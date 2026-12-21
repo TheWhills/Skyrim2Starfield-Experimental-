@@ -3,6 +3,7 @@
 # enable "S2S Quests" and SkyrimQuests.esm in MO2, below FO4Port.esm. Starfield must be closed.
 #   powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1
 #   ... -Quest FreeformRiverwood01,<another>    ... -NoInstall (only <Work>\out)
+#   ... -Objects SkyrimBleakFalls.esm: that dungeon's gates, levers, pull chains and puzzle pillars move (docs\quests\README.md)
 param(
     [string[]]$Quest = @("FreeformRiverwood01"),
     [string]$Sky = "C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data",
@@ -11,6 +12,8 @@ param(
     [string]$S2S = "C:\Modding\work\s2s",                # the town builds' work folders (their source_map.json)
     [string]$Work = "C:\Modding\work\s2s\quests",
     [string]$Wwise = "C:\Audiokinetic\Wwise_2021.1.14.8108\Authoring\x64\Release\bin\WwiseConsole.exe",
+    [string]$Objects = "",                                # a town plugin whose moving objects come along
+    [string]$Calumi = "$env:USERPROFILE\Modding\sf_animation_io\sf_animation_io-master\CALUMI.Animation.dll",
     [switch]$NoInstall,
     [switch]$Force                                        # install even when a quest cannot be played through
 )
@@ -25,7 +28,7 @@ foreach ($p in "$Sky\Skyrim.esm", "$Sky\Source\Scripts", "$SF\Data\Starfield.esm
 }
 # every town installed: FO4Port.esm (Riverwood) and Skyrim<Town>.esm, in the game's Data folder or an MO2 mod
 $towns = @()
-foreach ($d in Get-ChildItem $S2S -Directory | Where-Object { $_.Name -eq "riverwood_doors" -or $_.Name -like "*_interiors" }) {
+foreach ($d in Get-ChildItem $S2S -Directory | Where-Object { $_.Name -in "riverwood_doors", "bleak_falls" -or $_.Name -like "*_interiors" }) {
     $map = "$($d.FullName)\convert\source_map.json"
     $esm = Get-ChildItem "$($d.FullName)\convert" -Filter *.esm -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $esm -or -not (Test-Path $map)) { continue }
@@ -47,6 +50,10 @@ $out = if ($NoInstall) { "$Work\out" } else { "$Mods\S2S Quests" }
 $a = @("scripts\quests\convert_quest.py", "--skyrim-data", $Sky, "--starfield", $SF, "--face", $face, "--work", $Work,
        "--out", $out) + $towns + $voice
 foreach ($q in $Quest) { $a += @("--quest", $q) }
+if ($Objects) {
+    if (-not (Test-Path $Calumi)) { Fail "missing $Calumi (writes the animations)" }
+    $a += @("--objects", $Objects, "--calumi", $Calumi)
+}
 if ($Force) { $a += "--force" }
 python @a
 if ($LASTEXITCODE -ne 0) { Fail "see the lines above and $Work\report.json" }

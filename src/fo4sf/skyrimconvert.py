@@ -21,6 +21,7 @@ import json
 import math
 import os
 import re
+import struct
 import tempfile
 from typing import Dict, List, Optional
 
@@ -760,6 +761,99 @@ def convert_skinned_sse(shapes: List[nifmod.Fo4Shape], out_name: str, material_p
     return files
 
 
+def bone_owners(src: nifmod.NifFile, bones) -> Dict[int, int]:
+    """{block: bone index} for every block under a node named as a bone (the nearest one above it wins)."""
+    at = {b.lower(): i for i, b in enumerate(bones)}
+    out, kids, named = {}, {}, {}
+    for i in range(len(src.blocks)):
+        if src.type_of(i).endswith("Node"):
+            try:                                      # BSFurnitureMarkerNode: no node, whatever its name says
+                kids[i] = [c for c in nifmod.node_children(src, i) if c >= 0]
+            except struct.error:
+                continue
+            named[i] = at.get(skyrimnif._name(src, src.blocks[i]).decode("latin-1").lower())
+    below = {c for cs in kids.values() for c in cs}
+    todo = [(i, None) for i in kids if i not in below]
+    while todo:
+        i, bone = todo.pop()
+        bone = named[i] if named.get(i) is not None else bone
+        if bone is not None:
+            out[i] = bone
+        todo += [(c, bone) for c in kids.get(i, ())]
+    return out
+
+
+def convert_object_sse(src: nifmod.NifFile, shapes: List[nifmod.Fo4Shape], out_name: str, material_paths: list,
+                       rig: dict, report: dict, sf_mesh_template: Optional[bytes] = None,
+                       collision_template: Optional[bytes] = None, donor: Optional[bytes] = None) -> Dict[str, bytes]:
+    """convert_static_sse for a model an animation graph moves (rig: skyrimobject.starfield's bones / parents / rest):
+    what hangs under a node named as a bone goes into that bone's frame, the rest stays still (sfnif.build_object_nif).
+    Still bodies are Skyrim's own triangles; a moving one is a box around Skyrim's body, keyframed with `donor` (the
+    body of a vanilla door leaf: the only moving body seen to work in game, docs/spikes/WP-doors-research.md). No donor:
+    moving parts get no body, since a still one would hold the part in place."""
+    from . import meshcollision
+    world, owner = nifmod.world_transforms(src), bone_owners(src, rig["bones"])
+    nodes = {}
+    for i in range(len(src.blocks)):
+        if src.type_of(i).endswith("Node"):
+            nodes.setdefault(skyrimnif._name(src, src.blocks[i]).decode("latin-1").lower(), i)
+    frames = {k: world(nodes[rig["bones"][k].lower()]) for k in set(owner.values())}
+    files, still, moving, lo, hi = {}, [], {}, [float("inf")] * 3, [float("-inf")] * 3
+    for i, s in enumerate(shapes):
+        if material_paths[i] is None:
+            continue
+        for v in s.positions:
+            w = _mv(s.rotation, v)
+            for a in range(3):
+                c = (s.scale * w[a] + s.translation[a]) * UNIT
+                lo[a], hi[a] = min(lo[a], c), max(hi[a], c)
+        bone = owner.get(s.block)
+        if bone is not None:
+            t, r, _sc = frames[bone]
+            s = dataclasses.replace(s, rotation=_m3(_t3(r), s.rotation),
+                                    translation=_mv(_t3(r), [s.translation[a] - t[a] for a in range(3)]))
+        m = convert_static.shape_to_mesh(s, UNIT)
+        data = sfmesh.serialize(m)
+        d, f = convert_static.mesh_file_path(data)
+        files[f"geometries/{d}/{f}.mesh"] = data
+        sphere, box = sfnif.bounds_from_points([sfmesh.decode_position(p, m.scale) for p in m.positions])
+        st = sfnif.StaticShape(s.name or f"Shape{i}".encode(), f"{d}\\{f}".encode(), len(m.triangles) * 3,
+                               len(m.positions), material_paths[i], sphere, box)
+        (still if bone is None else moving.setdefault(bone, [])).append(st)
+    if not moving:
+        raise nifmod.NifError("nothing hangs under a bone")
+    seen, by_bone, blobs = {}, {}, []
+    for (layer, pts, tris), info in zip(skyrimnif.collision_bodies(src, seen), seen.get("body_list", [])):
+        if not tris or layer in meshcollision.NON_SOLID_LAYERS:
+            continue
+        bone = owner.get(info["node"])
+        if bone is not None:
+            t, r, _sc = frames[bone]
+            by_bone.setdefault(bone, []).extend(_mv(_t3(r), [p[a] - t[a] for a in range(3)]) for p in pts)
+        elif sf_mesh_template is not None:
+            blobs.append(meshcollision.mesh_body([tuple(c * UNIT for c in p) for p in pts], tris, sf_mesh_template, layer))
+    boxes = {}
+    if collision_template is not None and donor is not None:
+        for bone, pts in by_bone.items():
+            a = [min(p[k] for p in pts) * UNIT for k in range(3)]
+            b = [max(p[k] for p in pts) * UNIT for k in range(3)]
+            boxes[bone] = sfcollision.keyframed(sfcollision.box_blob(
+                collision_template, tuple((x + y) / 2 for x, y in zip(a, b)),
+                tuple(max(0.02, (y - x) / 2) for x, y in zip(a, b))), donor)
+    report.update(source="skyrim-object", bodies=len(blobs) + len(boxes),
+                  render_bounds_m=[[round(v, 3) for v in lo], [round(v, 3) for v in hi]],
+                  moving_shapes=sum(map(len, moving.values())), still_shapes=len(still),
+                  moving_bodies=[rig["bones"][k] for k in sorted(boxes)],
+                  **({"unsupported": seen["unsupported"]} if seen.get("unsupported") else {}))
+    out = sfnif.build_object_nif(
+        out_name.rsplit("/", 1)[-1].encode(),
+        [(n.encode("latin-1"), p, tuple(map(float, t)), tuple(map(float, q)))
+         for n, p, t, q in zip(rig["bones"], rig["parents"], rig["rest_t"], rig["rest_q"])],
+        moving, still, boxes, blobs)
+    files[f"meshes/{out_name}.nif"] = nifmod.serialize(out)
+    return files
+
+
 class SkyrimConverter(FlameMixin, pipeline.Converter):
     """pipeline.Converter with a Skyrim source (bsa.SkyrimArchives) and Skyrim materials / geometry / collision."""
 
@@ -785,6 +879,7 @@ class SkyrimConverter(FlameMixin, pipeline.Converter):
         # turning parts (skyrimnif.spin_part) as models of their own: only for callers that place them (make_skyrim_objects
         # convert); elsewhere (interiors, weapons, first run) the part stays in the model, standing still
         self.split_spin = False
+        self.moving_body_donor = None                 # convert_object_sse: a vanilla door leaf's physics blob
 
     def skyrim_material(self, diffuse: str, normal: str, test: bool, blend: bool, ref: int,
                         flat_normal_ok: bool = False, albedo_tint: Optional[tuple] = None,
@@ -1165,11 +1260,12 @@ class SkyrimConverter(FlameMixin, pipeline.Converter):
         return files
 
     def convert_nif(self, nif_name: str, skin_bone: Optional[str] = None, out_suffix: str = "",
-                    alt_textures: Optional[list] = None) -> dict:
+                    alt_textures: Optional[list] = None, rig: Optional[dict] = None) -> dict:
         """skin_bone: write a worn NIF rigidly skinned to that Starfield bone (the shape hook must put the geometry in
         the bone's frame) instead of a static model; out_suffix is appended to the output name. alt_textures: the
         base's alternate textures (skyrimrefs.alternate_textures, matched to shapes by alt_texture_blocks): the model
-        is written as <name>_alt<id> with those shapes' texture sets swapped."""
+        is written as <name>_alt<id> with those shapes' texture sets swapped. rig: a model
+        an animation graph moves (skyrimobject.starfield): its parts stay apart, on the rig's bones."""
         res = {"nif": nif_name, "ok": False}
         self._alt_by_block = {}
         spin_ok = not (skin_bone or out_suffix)
@@ -1283,6 +1379,9 @@ class SkyrimConverter(FlameMixin, pipeline.Converter):
             report = {}
             if skin_bone:
                 files = convert_skinned_sse(shapes, out_name, mats, skin_bone, report)
+            elif rig is not None:
+                files = convert_object_sse(src, shapes, out_name, mats, rig, report, self.sf_mesh_template,
+                                           self.collision_template, self.moving_body_donor)
             else:
                 # a model that is only water (a pool, the Gildergreen's ring) keeps no collision: nobody walks on it
                 files = convert_static_sse(src, shapes, out_name, mats,

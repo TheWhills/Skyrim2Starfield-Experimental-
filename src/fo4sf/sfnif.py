@@ -10,7 +10,7 @@ A minimal static prop is five blocks (see build_static_nif):
 import struct
 import zlib
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from . import nif as nifmod
 
@@ -535,6 +535,68 @@ def build_door_nif(node_name: bytes, static_shapes: List[StaticShape], moving_sh
             pending[frame][3].append(node(b"FrameCollision%d" % i, translation, False, blob, rotation))
     for i in pending:
         finish(i)
+    f.footer = struct.pack("<II", 1, 0)
+    return f
+
+
+def build_object_nif(node_name: bytes, bones, bone_shapes: Dict[int, List[StaticShape]],
+                     static_shapes: List[StaticShape] = (), bone_collision: Optional[Dict[int, bytes]] = None,
+                     static_collision: List[bytes] = (), bs_version: int = 173) -> nifmod.NifFile:
+    """A model whose parts an animation graph moves (gates, levers, puzzle rings): root -> still shapes and bodies, and
+    root -> one node per rig bone, named as the bone and tagged "sgoKeep" as on vanilla doors, at the rig's rest pose.
+    bones: [(name, parent index or -1, (x, y, z) metres, (x, y, z, w))], parents first; bone_shapes / bone_collision by
+    bone index, in that bone's own frame. A bone's body must be keyframed (sfcollision.keyframed) or it pins its node."""
+    f = nifmod.NifFile(endian=1, user_version=12, bs_version=bs_version, author=b"\x00", unknown_int=0,
+                       export_script=b"\x00", sf_data=b"\x7a\x00")
+    s_matid, s_keep = f.string_index(b"MaterialID"), f.string_index(b"sgoKeep")
+    bone_collision = bone_collision or {}
+    pending = {}
+
+    def node(name: bytes, pos=(0.0, 0.0, 0.0), quat=(0.0, 0.0, 0.0, 1.0), keep=False, coll=None) -> int:
+        i = f.add_block("NiNode", b"")                                # filled in below
+        extra = [f.add_block("NiStringExtraData", struct.pack("<ii", s_keep, s_keep))] if keep else []
+        c = -1
+        if coll is not None:
+            c = f.add_block("bhkNPCollisionObject", struct.pack("<iHiI", i, 0x80, len(f.blocks) + 1, 0))
+            f.add_block("bhkPhysicsSystem", struct.pack("<I", len(coll)) + coll)
+        x, y, z, w = quat
+        rot = (1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+               2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+               2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y))
+        pending[i] = [f.string_index(name), extra, pos, rot, c, []]
+        return i
+
+    def shape(s: StaticShape) -> int:
+        base = len(f.blocks)
+        g = BSGeometry(name_idx=f.string_index(s.name), extra_refs=[base + 1], sphere=s.sphere, box=s.box,
+                       shader=base + 2, meshes=[MeshRef(s.indices_size, s.num_verts, 0x40, s.mesh_path), None, None, None])
+        f.add_block("BSGeometry", build_bsgeometry(g))
+        f.add_block("NiIntegerExtraData", struct.pack("<iI", s_matid, material_id(s.material_path)))
+        f.add_block("BSLightingShaderProperty",
+                    struct.pack("<iIi", f.string_index(s.material_path.encode("latin-1")), 0, -1))
+        return base
+
+    if node_name in {b[0] for b in bones}:
+        raise ValueError("the model's name is also a bone's")
+    root = node(node_name)
+    bodies = bool(bone_collision) or bool(static_collision)
+    pending[root][1].append(f.add_block("BSXFlags", struct.pack("<iI", f.string_index(b"BSX"), 0x0A if bodies else 0)))
+    made = []
+    for k, (name, parent, pos, quat) in enumerate(bones):
+        if parent >= k:
+            raise ValueError("a bone's parent must come first")
+        i = node(name, pos, quat, True, bone_collision.get(k))
+        pending[root if parent < 0 else made[parent]][5].append(i)
+        made.append(i)
+    for k, shapes in bone_shapes.items():
+        pending[made[k]][5].extend(shape(s) for s in shapes)
+    pending[root][5].extend(shape(s) for s in static_shapes)
+    for k, blob in enumerate(static_collision):
+        pending[root][5].append(node(b"Collision%d" % k, coll=blob))
+    for i, (name, extra, pos, rot, coll, kids) in pending.items():
+        f.blocks[i] = (struct.pack("<iI", name, len(extra)) + struct.pack(f"<{len(extra)}i", *extra)
+                       + struct.pack("<iI", -1, 0xE) + struct.pack("<3f", *pos) + struct.pack("<9ff", *rot, 1.0)
+                       + struct.pack("<iI", coll, len(kids)) + struct.pack(f"<{len(kids)}i", *kids))
     f.footer = struct.pack("<II", 1, 0)
     return f
 

@@ -16,6 +16,7 @@ SF = {
                     "Event OnHit(ObjectReference akTarget, ObjectReference akAggressor, Form akSource, bool abPower)\nEndEvent\n",
     "Form": "Scriptname Form extends ScriptObject Native Hidden\n",
     "ObjectReference": "Scriptname ObjectReference extends Form Native Hidden\nFunction Delete() native\n"
+                       "Function SetOpen(bool abOpen = true) native\nint Function Get() native\n"
                        "float Function GetValue(ActorValue av) native\nEvent OnActivate(ObjectReference akActionRef)\nEndEvent\n",
     "Actor": "Scriptname Actor extends ObjectReference Native Hidden\nEvent OnDeath(ObjectReference akKiller)\nEndEvent\n",
     "Quest": "Scriptname Quest extends Form Native Hidden\nFunction SetStage(int i) native\n",
@@ -104,6 +105,23 @@ class PapyrusTests(unittest.TestCase):
         self.assertIn('Skyrim:Compat.CallText(Thing, "S2S_GotoState", "y")', out)
         self.assertIn('\nGotoState("z")', out)
         self.assertEqual(self.closure, ["a", "b"])
+
+    def test_an_engine_function_of_its_own_is_renamed(self):
+        lever = ("Scriptname Lever extends ObjectReference\nFunction SetOpen(bool b = true)\nEndFunction\n"
+                 "Event OnActivate(ObjectReference r)\nSetOpen(false)\nself.SetOpen()\nEndEvent\n")
+        out = self.convert("Lever", lever)
+        self.assertIn("Function S2S_SetOpen(bool b = true)", out)
+        self.assertIn("S2S_SetOpen(false)", out)
+        self.assertIn("self.S2S_SetOpen()", out)
+        other = self.convert("User", "Scriptname User extends ObjectReference\nLever Property L Auto\n"
+                             "Function F(ObjectReference r)\nL.SetOpen()\n(r as Lever).SetOpen()\nr.SetOpen()\n"
+                             "EndFunction\n", Lever=lever)
+        self.assertIn("L.S2S_SetOpen()", other)
+        self.assertIn("(r as Skyrim:Lever).S2S_SetOpen()", other)
+        self.assertIn("r.SetOpen()", other)                   # the engine's, on an ObjectReference
+        prop = self.convert("P", "Scriptname P extends ObjectReference\nint Property N\n  int Function Get()\n"
+                            "    Return 1\n  EndFunction\nEndProperty\n")
+        self.assertIn("int Function Get()", prop)               # a property's accessor, not the engine's Get
 
     def test_sound_is_a_wwise_event(self):
         out = self.convert("A", "Scriptname A extends Quest\nSound Property Boom Auto\n")

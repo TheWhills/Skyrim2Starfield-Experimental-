@@ -773,7 +773,7 @@ def collision_bodies(n: nifmod.NifFile, report: Optional[dict] = None,
         layer = blk[4] if len(blk) > 4 else None
         if report is not None:
             report.setdefault("body_list", []).append({
-                "class": n.type_of(body), "layer": layer,
+                "class": n.type_of(body), "layer": layer, "node": target,
                 "translation": [round(c * HAVOK_SCALE, 1) for c in t], "rotated": m != IDENT,
                 "node_translation": [round(c, 1) for c in tr]})
         points = [_apply(tuple(scale * r for r in rot), tr, tuple(c * HAVOK_SCALE for c in x)) for x in v]

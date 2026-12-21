@@ -53,7 +53,7 @@ def u32(v: int) -> bytes:
 class Source:
     """Skyrim.esm, indexed once: records by FormID, a topic's answers, a quest's branches and topics, its strings."""
     TYPES = {b"QUST", b"DLBR", b"DIAL", b"INFO", b"NPC_", b"VTYP", b"BOOK", b"GLOB", b"KYWD", b"FACT", b"REFR", b"ACHR",
-             b"MISC"}
+             b"MISC", b"ACTI", b"FURN"}
 
     def __init__(self, esm: str, strings: Optional[Dict[str, Dict[int, str]]] = None):
         self.plugin = fo4land.Plugin(esm)
@@ -137,6 +137,7 @@ class Converter:
         self.voices: List[Dict] = []                      # {npc, voice_type, info, number, sound}
         self.ids: Dict[int, str] = {}
         self.done: Dict[int, bool] = {}
+        self.placed_refs: Dict[int, int] = {}             # Skyrim references this plugin places itself (questobjects)
 
     # --- FormIDs ---
     def note(self, text: str):
@@ -164,6 +165,8 @@ class Converter:
         if fid in SAME:
             return fid
         t = self.src.type(fid)
+        if fid in self.placed_refs:
+            return self.placed_refs[fid]
         if t in (b"REFR", b"ACHR"):
             if fid in self.targets.refs:
                 return self.other(self.targets.refs[fid])

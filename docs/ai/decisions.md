@@ -3506,3 +3506,16 @@ must play through offline (questwalk) before it is installed. **Why:** saves and
 (79 DLBR against 7,613 scenes); a wrong condition number fails without any message. **Alternatives:** quests inside the
 town plugins (every quest change would rebuild a town); numbers from a formids.json (one more file that must survive);
 scripts written by hand per quest (9,400 of them); unprefixed names (17 clash with Starfield's).
+
+## 2026-12-21: moving objects use Skyrim's own graph, translated; activate parents become a script (Claude)
+**Decision:** a Skyrim object with a behaviour graph (gates, levers, pillars) is converted from its own project: its
+skeleton becomes a .rig with a still root bone, each state's clip an .af (a held pose: 2 frames, looping), the graph an
+.agx with the same states and events, the events Skyrim's clips send at a time an .afx event on that frame; the model
+gets a node per bone with the parts under it and keyframed bodies. Skyrim's scripts stay unchanged. A reference's
+activate parents (XAPR) become S2SActivateParents on it. An object the town left out comes back only when all it hangs
+on is converted. **Why:** the scripts name Skyrim's events and states (`PlayAnimationAndWait("Open","Opening")`), so the
+same names in the graph keep 9,000 scripts usable; vanilla Starfield object graphs work the same way (an anim node per
+pose, events from .afx); Starfield has no activate-parent field on REFR that we have seen. **Alternatives:** Starfield's
+own door and gate models (look different, other events); one generic open/close graph (loses levers with mid
+positions and puzzle states); hand-written scripts per object; placing everything and letting what is missing fail
+(a claw door with no claw would block the barrow).

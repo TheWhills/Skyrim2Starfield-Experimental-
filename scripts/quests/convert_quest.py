@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, HERE)
 
 import build_scripts  # noqa: E402
-from fo4sf import bsa, fo4land, papyrus, questconv, questwalk, sfplugin, skyrimdialog  # noqa: E402
+from fo4sf import bsa, fo4land, papyrus, questconv, questobjects, questwalk, sfplugin, skyrimdialog  # noqa: E402
 
 PLUGIN = "SkyrimQuests.esm"
 PERSISTENT = 0x400
@@ -95,7 +95,9 @@ def load_order(face, towns):
     return sorted(out, key=lambda m: m.lower() != "starfield.esm")
 
 
-def convert(src, t, masters, quests, names=None):
+def convert(src, t, masters, quests, names=None, town=None, mesh=None, files=None, form_version=None):
+    """(converter, quests, objects or None, their CELL groups). town: the plugin whose gates and levers are to move;
+    files(objects) -> (bounds, model paths) by base: their models, made (or None: only names)."""
     c = questconv.Converter(src, t, masters, names)
     ids = {src.edid(f).lower(): f for f, (ty, _o) in src.where.items() if ty == b"QUST"}
     for q in quests:
@@ -103,10 +105,18 @@ def convert(src, t, masters, quests, names=None):
             raise SystemExit(f"no quest {q} in Skyrim.esm")
     for q in quests:
         c.done[ids[q.lower()]] = True
-    return c, [questconv.Quest(c, ids[q.lower()]).build() for q in quests]
+    objects, tail = None, (b"", 0, [])
+    if town is not None:
+        objects = questobjects.Objects(c, town, mesh)
+        objects.form_version = form_version or objects.form_version
+        c.done.update({f: True for f in objects.bases()})
+        bounds, paths = files(objects) if files else ({}, {b: "" for b in objects.bases()})
+        objects.keep(paths)
+        tail = objects.build(bounds, paths)
+    return c, [questconv.Quest(c, ids[q.lower()]).build() for q in quests], objects, tail
 
 
-def plugin_bytes(c, starfield_esm):
+def plugin_bytes(c, starfield_esm, tail=(b"", 0, [])):
     info = sfplugin.header_info(starfield_esm)
     head = bytes(20) + struct.pack("<HH", info["form_version"], 0)
     note = None
@@ -123,7 +133,8 @@ def plugin_bytes(c, starfield_esm):
         return typ, head_, subs_, fid
     recs = sorted(c.records, key=lambda r: r[0] == b"QUST")
     kids = {f: (g, [finish(x, i, s) for x, i, s in rows]) for f, (g, rows) in c.children.items()}
-    return sfplugin.build([finish(*r) for r in recs], info, masters=tuple(c.masters), children=kids)
+    return sfplugin.build([finish(*r) for r in recs], info, masters=tuple(c.masters), children=kids,
+                          tail=tail[0], tail_records=tail[1], tail_fids=tail[2])
 
 
 def main(argv=None):
@@ -133,7 +144,10 @@ def main(argv=None):
     ap.add_argument("--starfield", required=True)
     ap.add_argument("--face", required=True)
     ap.add_argument("--town", action="append", default=[], required=True)
-    ap.add_argument("--quest", action="append", default=[], required=True)
+    ap.add_argument("--quest", action="append", default=[])
+    ap.add_argument("--objects", help="a --town plugin's name: its gates, levers and puzzles move (needs --calumi)")
+    ap.add_argument("--calumi", help="CALUMI.Animation.dll (writes .rig / .af)")
+    ap.add_argument("--texconv", default=r"C:\Modding\tools\texconv.exe")
     ap.add_argument("--work", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--voice-cache", help="skyrim_voice.py --out folder (default: <work>\\voice)")
@@ -152,23 +166,44 @@ def main(argv=None):
     order = load_order(a.face, towns)
     print(f"people placed: {len(t.actors)}, references known: {len(t.refs)}")
 
-    first, _q = convert(src, t, order, a.quest)          # which scripts and masters it takes
+    town = None
+    if a.objects:
+        at = [p for p, _b in towns if os.path.basename(p).lower() == a.objects.lower()]
+        if not at or not a.calumi:
+            ap.error("--objects needs that plugin as a --town, and --calumi")
+        town = questobjects.Town(at[0])
+    # which scripts and masters it takes
+    first, _q, _o, _t = convert(src, t, order, a.quest, town=town, mesh=sky.mesh)
     lib = papyrus.Library(a.skyrim_source or os.path.join(a.skyrim_data, "Source", "Scripts"),
                           os.path.join(a.starfield, "Data", "Scripts", "Source"))
     source = os.path.join(a.work, "src")
     os.makedirs(source, exist_ok=True)
-    wanted, script_notes = build_scripts.write_sources(first.scripts, lib, source)
+    helpers = [os.path.join(HERE, "papyrus", f"{n}.psc") for n in (questobjects.PARENTS, questobjects.PLAY)] if town else []
+    wanted, script_notes = build_scripts.write_sources(first.scripts, lib, source, helpers)
     errors, log = build_scripts.compile_all(a.starfield, source, os.path.join(a.work, "pex"))
     pex = os.path.join(a.work, "pex", papyrus.NAMESPACE)
     built = {f[:-4].lower() for f in os.listdir(pex)} if os.path.isdir(pex) else set()
     failed = sorted(set(wanted) - built)
     print(f"scripts: {len(first.scripts)} attached, {len(wanted)} with what they need, {len(failed)} failed")
 
-    c, quests = convert(src, t, [m for m in order if m in first.used], a.quest,
-                         {n: set(lib.header("sky", n).functions) for n in built if lib.header("sky", n)})
-    data = plugin_bytes(c, os.path.join(a.starfield, "Data", "Starfield.esm"))
-    stage = os.path.join(a.work, "mod")
+    stage, problems = os.path.join(a.work, "mod"), []
     shutil.rmtree(stage, ignore_errors=True)
+    os.makedirs(stage)
+
+    def files(objects):
+        import build_objects
+        bounds, paths, bad = build_objects.build(objects, build_objects.converter(sky, stage, a.starfield, a.texconv),
+                                                 stage, a.calumi)
+        problems.extend(bad)
+        return bounds, paths
+    c, quests, objects, tail = convert(src, t, [m for m in order if m in first.used], a.quest,
+                                       {n: set(lib.header("sky", n).functions) for n in built if lib.header("sky", n)},
+                                       town, sky.mesh, files,
+                                       sfplugin.header_info(os.path.join(a.starfield, "Data", "Starfield.esm"))["form_version"])
+    data = plugin_bytes(c, os.path.join(a.starfield, "Data", "Starfield.esm"), tail)
+    if objects:
+        print(f"objects that move: {len(objects.refs)} placed, {len(objects.bases())} kinds; "
+              f"{len(objects.left_out)} stay out" + (f"; PROBLEMS: {'; '.join(problems)}" if problems else ""))
     os.makedirs(os.path.join(stage, "Scripts", papyrus.NAMESPACE))
     with open(os.path.join(stage, PLUGIN), "wb") as fh:
         fh.write(data)

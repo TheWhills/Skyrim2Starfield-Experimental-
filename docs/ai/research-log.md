@@ -877,3 +877,18 @@ Read-only over Skyrim.esm, Starfield.esm, both games' script sources and the Cre
   and given to the player, the item-count condition and the quest's end work: **verified** for that route. The session's
   Papyrus log has no line naming a `Skyrim:` script. Its "GetItemCount: Type mismatch" lines are in the three sessions
   before the quest mod as well (41, 41, 115, then 115): not from the quests.
+
+## 2026-12-21: Skyrim's moving objects for Starfield (Claude)
+- 381 of Skyrim's 420 object behaviour projects read (project -> character -> skeleton + graph); 207 convert, 174 have
+  states with no clip (Gamebryo sequences, magic): **verified** offline (skyrimobject census, 7 s).
+- Vanilla Starfield object graphs hold a pose with an anim node and send "Done" from an .afx event on the last frame
+  (minebreakawaywall stage2transition: frame 170 of 171): **verified** (Starfield's files).
+- Starfield's compiler refuses a script function that overrides a native one ("functions defined in non-native scripts
+  cannot override functions in native scripts"): **verified** (default2StateActivator.SetOpen). Twelve of Skyrim's
+  scripts do it; Get/Set inside a full property are accessors, not overrides.
+- SkyrimBleakFalls.esm places town references at Skyrim's position / 70 with the same rotation (2,955 of about 3,000
+  exact): **verified**.
+- Starfield.esm's records carry form version 581 (the TES4 header's); questobjects had 555 hardcoded: corrected.
+- Playing an event the current state has no transition for (default2StateActivator's OnLoad `close` while Closed) is
+  ignored and PlayAnimationAndWait does not hang: **supported hypothesis**, to check in the Papyrus log.
+- None of this is run in game yet: **unresolved**.
