@@ -201,7 +201,7 @@ confirmed nor refuted.**
 * Cause: when a hit's target is not an actor, the plugin searches the hit event's words for actors, for a log line. One word pointed at an object whose first 8 bytes are 1; the class
   name is looked up at 1 - 8, and the check "may this be read" added the length to that address, which wraps to 1 and passes. The hit was the bear's (its weapon 17000D43 is in the event).
 * Any creature can set it off: eight of the dragon's runs did the same search 30 times and got away with it. Fix (length compared without adding, no class below address 0x10000, test):
-  built from the camera-lock line, installed 2026-12-21 14:28, not yet committed there (patch in the shared note).
+  built from the camera-lock line, installed 2026-12-21 14:28, committed there as 460add51.
 * Deer, first time in the picture: stands, stretches its neck and calls, runs off past the player at 5 s. Bear: charges in, 1 hit (AttackLeft1). Wolf: 2 hits with Attack1 at 28 s; in the first
   run its first hit came after 3 min.
 
