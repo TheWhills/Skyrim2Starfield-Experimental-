@@ -2733,3 +2733,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     (+0x40), resolved space / triangle (+0x28 / +0x38), traversal flags (+0x164) and radius (+0x148), and counts of
     FUN_141e20920 (search failed) against FUN_141e20750 (not held). Cheap cross-check: [Pathfinding]
     fPathingLargeActorRadius=50 in StarfieldCustom.ini (owner's ini).
+- **Run 97 (2026-12-20 23:18, S2SFlightEvents v11; Riverwood 600 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_2317_auto69_walk5_10min). Verified from the logs: the landed dragon's walk
+  fails because its start location is still a flight-space location.**
+  - Every logged failure (349 of 349 calls) took the "not held" branch (status 0 -> FUN_141e20750). The path search
+    never ran (search failed 0).
+  - In each one, the pathing request's start location was **type 2** (the spatial graph, i.e. the 3D flight space;
+    supported reading of the type value) and **unresolved** (FUN_1426731d0 false). The raw location had triangle
+    word FFFFFFFF.
+  - Pathing flags +0x164 = 0x1C: flying (0x04), 0x08 (actor vfunc 0x3c0), large actor (0x10). Radius 4.64 m.
+  - So the landed dragon (fly state 0, standing on Riverwood's navmesh) still asks for its ground path from an
+    air-space start location, and the request fails before any search.
+  - Next: find what sets the movement agent's location space (agent vfunc +0x18; navmesh vs spatial graph) and why
+    it stays in the spatial graph after a landing (offline trace).
