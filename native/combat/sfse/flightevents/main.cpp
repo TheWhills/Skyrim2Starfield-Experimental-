@@ -419,11 +419,108 @@ void HookAi() {
               std::size(g_nodes), eq);
 }
 
+// --- v8: the melee attack picker (agent M's trace, docs/spikes/dragon-expected-behaviour.md 2026-12-20; owner:
+// "Yes"). Run 86: the race now carries Skyrim's attacks, yet no attack event reached the graph. FUN_141d42350 picks an
+// attack (context, ...): it returns null when the melee controller's max reach ctl+0x84 is negative (ctl =
+// *(context + 0x10); FUN_141d436e0 resets +0x80 / +0x84 to -FLT_MAX and only attacks with hit data raise them), else
+// tests distance, cool-down, angle and chance. Logged at its 3 call sites: calls, picks, +0x80 / +0x84 and the picked
+// attack's event (+0x10), a line whenever that changes and a count every 5 s while it is called. Log only.
+using Pick_t = std::uintptr_t(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
+                              std::uintptr_t);
+struct PickSite {
+    std::uintptr_t at;
+    const char* what;
+    Pick_t* orig = nullptr;
+    std::atomic<std::uint32_t> calls{ 0 }, picked{ 0 };
+    std::atomic<std::int64_t> lastKey{ -1 };
+};
+PickSite g_pick[] = { { 0x141d441ca, "attack start" }, { 0x141c6440f, "FUN_141c641e0" },
+                      { 0x141d44ddc, "FUN_141d44cf0" } };
+std::atomic<std::int64_t> g_pickSummary{ 0 };
+
+bool ReadFloat(std::uintptr_t a, float& out) {
+    __try {
+        std::memcpy(&out, reinterpret_cast<const void*>(a), sizeof(out));
+        return true;
+    } __except (1) {
+        return false;
+    }
+}
+bool ReadPtr(std::uintptr_t a, std::uintptr_t& out) {
+    __try {
+        std::memcpy(&out, reinterpret_cast<const void*>(a), sizeof(out));
+        return true;
+    } __except (1) {
+        return false;
+    }
+}
+bool EventName(std::uintptr_t fixed, char (&buf)[64]) {   // a BSFixedString at fixed: its text, or false
+    __try {
+        const char* t = reinterpret_cast<const RE::BSFixedString*>(fixed)->c_str();
+        if (!t) return false;
+        std::size_t i = 0;
+        for (; i + 1 < sizeof(buf) && t[i]; ++i) buf[i] = t[i];
+        buf[i] = 0;
+        return true;
+    } __except (1) {
+        return false;
+    }
+}
+
+template <int I>
+std::uintptr_t PickHook(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e,
+                        std::uintptr_t f) {
+    auto& s = g_pick[I];
+    const auto r = s.orig(a, b, c, d, e, f);
+    const auto n = ++s.calls;
+    if (r) ++s.picked;
+    std::uintptr_t ctl = 0;
+    float lo = 0, hi = 0;
+    const bool have = a && ReadPtr(a + 0x10, ctl) && ctl && ReadFloat(ctl + 0x80, lo) && ReadFloat(ctl + 0x84, hi);
+    char ev[64] = "-";
+    if (r && !EventName(r + 0x10, ev)) strcpy_s(ev, "?");
+    // a line when the outcome changes: picked or not, and +0x84 by the metre
+    const std::int64_t key = (r ? 1 : 0) | (static_cast<std::int64_t>(have ? (hi < -1e30f ? -1 : static_cast<int>(hi)) : -2)
+                                            << 1);
+    if (s.lastKey.exchange(key) != key)
+        REX::INFO("picker at {}: call {} -> {} {} | controller {} +0x80 {:.2f} +0x84 {:.2f}", s.what, n,
+                  r ? "picked" : "nothing", ev, have ? "ok" : "unreadable", lo, hi);
+    const auto now = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    auto last = g_pickSummary.load();
+    if (now - last >= 5 && g_pickSummary.compare_exchange_strong(last, now))
+        REX::INFO("picker counts: attack start {} calls {} picked | FUN_141c641e0 {} / {} | FUN_141d44cf0 {} / {}",
+                  g_pick[0].calls.load(), g_pick[0].picked.load(), g_pick[1].calls.load(), g_pick[1].picked.load(),
+                  g_pick[2].calls.load(), g_pick[2].picked.load());
+    return r;
+}
+template <int... I>
+int WrapPicker(std::integer_sequence<int, I...>) {
+    int n = 0;
+    ((void)[&n] {
+        auto& s = g_pick[I];
+        const auto site = REL::Offset(s.at - kImageBase).address();
+        const auto* b = reinterpret_cast<const std::uint8_t*>(site);
+        std::int32_t rel;
+        std::memcpy(&rel, b + 1, sizeof(rel));
+        if (b[0] != 0xE8 || site + 5 + rel != REL::Offset(0x141d42350 - kImageBase).address()) {
+            REX::ERROR("picker call at {:X} is not a plain call to FUN_141d42350; not logged", s.at);
+            return;
+        }
+        REL::Relocation<std::uintptr_t> at{ REL::Offset(s.at - kImageBase) };
+        s.orig = reinterpret_cast<Pick_t*>(at.write_call<5>(&PickHook<I>));
+        ++n;
+    }(), ...);
+    return n;
+}
+
 void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
     if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad) {
         HookHandlers(std::make_integer_sequence<int, std::size(g_handlers)>{});
         WrapSites(std::make_integer_sequence<int, std::size(g_sites)>{});
         HookAi();
+        REX::INFO("melee attack picker logged at {} of {} call sites",
+                  WrapPicker(std::make_integer_sequence<int, std::size(g_pick)>{}), std::size(g_pick));
         int h = 0, w = 0;
         for (auto& x : g_handlers) h += x.orig != nullptr;
         for (auto& x : g_sites) w += x.orig != nullptr;
@@ -435,8 +532,8 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 }  // namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
-    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 14 calls
-    REX::INFO("S2SFlightEvents v7 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs)");
+    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 17 calls
+    REX::INFO("S2SFlightEvents v8 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
