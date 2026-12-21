@@ -18,11 +18,13 @@ S2SCreatures.esm, and the in-game notes below. About 60 % of the list has never 
 | Creature races no NPC uses | 10 (last table) |
 | People's races, not creatures | 39 |
 
-**Missing on every built animal:** its own Skyrim sounds; the foot-plant block in its clips (byte 50 is 0 in the installed wolf and
-bear walks, so feet may drag); Skyrim's own attacks with their damage and angles (the race still has the template's attacks: 21
-on QuadrupedA, 4 on Critter). Skyrim's reach is in for 30 of the 42 (installed plugin read); the 12 without it are all DLC
-races, because creature_build's `attack_entries` reads Skyrim.esm only (nine more places in that script do too). Only the wolf and
-chicken were seen dying; one dead deer was seen. "Seen" is one or two runs each, so *supported* unless it says verified.
+**Two builds.** *Installed:* the 42 animals on a Starfield animal's graph, except the troll, which is on its own Skyrim graph. *Built, not installed and not
+run in game:* all 42 on their own Skyrim graphs (`C:\Modding\work\s2s\creatures_all_b\final`, rules below). "Seen in game" in the table is about the installed ones.
+
+**Missing on every built animal:** its own Skyrim sounds; the foot-plant block in its clips (byte 50 is 0 in both builds, so feet may drag: the fix,
+af_writer.foot_plant_preamble, is on claude/items and covers human legs only). In the new build every animal has Skyrim's reach and those of Skyrim's attacks that its graph plays; the
+installed one still has the template's attacks, except the troll. Only the wolf and chicken were seen dying; one dead deer was seen. "Seen" is
+one or two runs each, so *supported* unless it says verified.
 
 ### Built (42 animals)
 | Skyrim races | base | Skyrim temperament | seen in game | missing / to check |
@@ -156,16 +158,41 @@ own clip. The rules (behavior_to_agx `complete`, off for the dragon, whose 38 gr
 * A creature's input is added to the shared vanilla graph on top of the ones already there; the vanilla part stays as shipped.
 
 Known gaps: a layer on a few bones is left out (the combat idle over the troll's combat turn); random starts take the first (the recoils);
-mirrored clips are not mirrored; stagger sizes are assumed to be 0 / 1 / 2; a graph that plays
-another behaviour file (bear, wolf, cow, deer) is refused with a message for now. On `complete`, 79 of 82 creature files translate; the
+stagger sizes are assumed to be 0 / 1 / 2. On `complete`, 79 of 82 creature files translate; the
 other 3 are distance-LOD files without a state machine.
+
+**All 42 animals on B (2026-12-21; owner: "I'd say rebuild"; built and checked offline, NOT yet run in game).** What the other animals
+needed beyond the troll, each a rule for every translated creature (tests/test_linked_graph.py; the dragon's 38 graphs stay byte-identical):
+* **Behaviour in several files.** Ten four-legged families are `<X>Behavior -> QuadrupedBehavior -> ForwardLocomotion + NonCombatIdle` (verified on the
+  files). They are read as one tree, events and variables joined by name; the animal's own file sets the start values, so the shared graph knows it is
+  a wolf (iCharacterSelector 10) or a cow (1). A wrapper right inside a wrapper is followed too: before, most of the bear's graph was lost.
+* **Mirrored clips are mirrored.** The four-legged animals' right turns and some right attacks and recoils are the left clip played mirrored. The build now writes a
+  mirrored clip for each (verified on the built files: deer, cow and wolf turn +90 left, -90 right).
+* **Plain turning clips** end on the heading like every shipped creature turn (a set orient around them; the troll's blended turns had it already).
+* **`iState` is held.** Skyrim's is the species' movement number, Starfield's its engine's movement type: the graph no longer reads or writes it.
+* **Backing up** goes by Starfield's walking direction, with the limits of Starfield's own animal graph.
+* **Run and walk limits** (runStart above 425 units/s, walkStart below 375) are asked of Starfield's Speed directly. With this none of the 42 needs a S2SBehavior program.
+* **Grazing, howling, looking around.** Skyrim's engine starts these from its IDLE records, and Starfield never sends those names. The graph now raises them itself with timers
+  around the standing clip, as Starfield's own graphs do (SoarStart, GrazeStop). Chance, pause and race come from the records (`skyrimidles`): deer graze and forage, only
+  wolves howl, bears dig and shake, cows moo, goats lie down. How often Skyrim draws an idle is in no record: 8 s is chosen.
+* **Combat stance.** The animals' combat walk and idle hang on combatStanceStart, which Skyrim sends when an actor draws (ActionDraw, ten families). It is
+  now Starfield's draw event (Equip / Unequip), like the troll's weapons. That Starfield sends it to an unarmed animal: supported by the troll only.
+* **Attacks** are those of Skyrim's race that the creature's graph plays. Skyrim lists more: the wolf's four single swings, the deer's ten lunges, the cart horse's nine have
+  no transition in their graph (verified), and the boar's and horker's right swing hangs on bMirroredAttack, which nothing in the graph changes. Chicken and hare have none.
+* **Warnings.** The event Skyrim sends to warn someone off (ActionIdleWarn: growl, stamp, roar) is now Starfield's threat display (DynamicThreat). The two horses, the skeevers and
+  the tame goat have none in Skyrim. Whether Starfield's AI sends it to our races: not seen.
+
+Still missing on B: what an idle does outside the standing state is left out, because the animal could not leave it when attacked (dogs sitting, lying and barking; chickens, hares and
+chaurus sleeping; bears lying); 90 and 180 degree fixed turns, swimming and the horse's sprint are in the graph but nothing starts them; Starfield's own hiding is gone with its body
+graph; the get-up after a fall is Starfield's; clips are registered by name for all creatures together, and five names loop in one animal and play once in another (Main_Idle:
+goat, mammoth). Each of the five sends its own end on its last frame, so none should repeat, but a sixth might not (creatures_all_b/names.py lists them); some walking clips curve (the cow's side walks carry 88 degrees), not seen in game.
 
 DLC races are now read everywhere. In the next build the 12 creatures without Skyrim's reach get it (42 of 42).
 
 ### Order proposed
 1. General groundwork: the converter works out the `rig_graph` settings by itself, the parentheses fix, the cyclic blend, DLC races read
    everywhere, the body-plan rule for the eleven races counted wrongly above. With tests.
-2. **Prove B on the troll** (done: holds, third run above; next is B as the default)**:** it is built the A way and was seen attacking, so the two can be compared. If B holds, it becomes the default
+2. **Prove B on the troll** (done: holds, third run above; the other 41 are rebuilt on it, not yet run in game)**:** it is built the A way and was seen attacking, so the two can be compared. If B holds, it becomes the default
    and A the fallback; if not, stay on A and say why.
 3. The new bodies on the way that won: mudcrab, spiders, ash hopper, dwarven spider; then two legs without weapons; then FloaterA; then
    SwimmerA. Then rebuild the 42 animals the same way.

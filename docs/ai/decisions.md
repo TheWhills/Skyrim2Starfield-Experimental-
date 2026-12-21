@@ -3146,3 +3146,11 @@ S2SAnimTags reads our fragments' anim_states and registers those names as loopin
 asking SAM's author to honour the table (worth doing; our plugin then has nothing left to correct). It is a plugin of its own, not part of
 S2SBehavior, which the dragon's work changes. It hooks after SAM, which gives up when it finds the slot taken. **In game 2026-12-21 (one run):** the troll's
 walk and idle keep going; owner: "looks right to me".
+
+## 2026-12-21 Claude: a translated creature starts Skyrim's idles itself, from Skyrim's IDLE records
+**Decision:** the converter reads what Skyrim's engine has a standing creature do (skyrimidles: event, chance, pause, race) and puts timers that send those events around the
+graph's standing clip. An idle that only loops gets a timer sending its way out (10 to 60 s, Creature_Graze's own). Only idles inside the standing state are taken.
+**Why:** Starfield sends none of those names, so on its own graph a deer would never graze. Shipped graphs raise their own events with NT_TIMER_EVENT (verified: SoarStart / SoarStop in
+Creature_Flying, GrazeStop in Creature_Graze).
+**Alternatives:** IDLE records of our own under ActionIdleFlavor (Starfield's AI would then pick, but every creature adds records to the shared plugin); Starfield's IdleFlavorLarge with a
+random clip (loses Skyrim's start / loop / stop chains and chances). Offline only so far: not run in game.

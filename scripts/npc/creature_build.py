@@ -1145,27 +1145,41 @@ def melee_events(skyrim_data: str, p) -> dict:
     return creature_melee.event_names(creature_melee.skyrim_attacks(race[2])) if race else {}
 
 
+def awaited_events(graphs) -> set:
+    """Every event (lower case) a transition of these translated graphs waits for, in nested graphs too."""
+    out = set()
+    for g in graphs:
+        out |= {(props.get("event") or "").lower() for _f, _t, props in g.get("links", ()) if props}
+        out |= awaited_events(n["graph"] for n in g["nodes"] if n.get("graph"))
+    return out - {""}
+
+
 def melee_entries(profiles, skyrim_data: str, attacks: dict, reps: dict) -> dict:
     """{creature: race attack subrecords}: the Skyrim race's attacks (creature_melee) for a creature that plays
     Skyrim's own graph with its attack events renamed (rep["melee_clips"], set by rig_graph) and has its own unarmed
-    weapon (attack_entries), whose equip slot the attacks use. Others keep the template's attacks."""
+    weapon (attack_entries), whose equip slot the attacks use. Others keep the template's attacks.
+
+    A race on its whole Skyrim graph (complete) gets only the attacks that graph plays: Skyrim's wolf lists four swings
+    and its deer ten lunges no graph of theirs waits for, and an actor sent one would just stand. A chicken has none."""
     from fo4sf import creature_melee
     out = {}
     for p in profiles:
         mc = (reps.get(p.name) or {}).get("melee_clips")
         at = attacks.get(p.name) or {}
         race = skyrim_race(skyrim_data, p.skyrim.get("race", "")) if skyrim_data else None
-        if not mc or not race:
+        complete = bool(((reps.get(p.name) or {}).get("skyrim_graph") or {}).get("complete"))
+        if not race or not (mc or complete):
             continue
+        listed, clips = creature_melee.skyrim_attacks(race[2]), (mc or {"clips": {}})["clips"]
         unarmed = next((r for r in at.get("records", ()) if r[3] == at.get("unarmed")), None)
         if unarmed is None:
             reps[p.name].setdefault("notes", []).append("melee attacks: no unarmed weapon of ours, template's kept")
             continue
-        subs, ch = creature_melee.attack_subs(creature_melee.skyrim_attacks(race[2]),
-                                              creature_melee.item_slot(unarmed[2]))
+        subs, ch = creature_melee.attack_subs(
+            [a for a in listed if not complete or creature_melee.starfield_event(a[1]) in clips],
+            creature_melee.item_slot(unarmed[2]))
         out[p.name] = subs
-        no_clip = [e for e in (creature_melee.starfield_event(n) for _a, n in creature_melee.skyrim_attacks(race[2]))
-                   if e not in mc["clips"]]
+        no_clip = [e for e in (creature_melee.starfield_event(n) for _a, n in listed) if e not in clips]
         reps[p.name]["melee_attacks"] = {"attacks": ch, "no_clip": no_clip}
     return out
 
@@ -1674,7 +1688,8 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: di
         # clip each starts, for the AnimEventInfo records of the race's graph the attack picker reads its hit data from
         from fo4sf import creature_melee
         mc = {e: sg["event_clips"][e] for e in sg["events"]
-              if e.lower().startswith(creature_melee.PREFIXES) and sg["event_clips"].get(e)}
+              if e.lower().startswith(creature_melee.PREFIXES) and sg["event_clips"].get(e)
+              and (not sg.get("complete") or e.lower() in awaited_events(sg["graphs"].values()))}
         if mc:
             rep["melee_clips"] = {"graph": rep["flight_idles"]["graph"], "clips": mc}
         # the race's root graph (NAM6): Starfield files every creature action idle under it (47 in Starfield.esm, FNAM

@@ -102,6 +102,27 @@ class FourLeggedTests(unittest.TestCase):
         B.rename_behavior_events(b, B.DRAW_EVENTS)
         self.assertEqual(b["events"], ["Equip", "Unequip", "go"])
 
+    def test_a_race_gets_only_the_attacks_its_graph_plays(self):
+        inner = {"nodes": [], "links": [(0, 1, {"event": "MeleeBite", "condition": ""}), (1, 0, {"data": True, "input": 0})]}
+        self.assertEqual(B.awaited_events([{"nodes": [{"kind": "sm", "graph": inner}], "links": [(0, 0, {"event": "Go"})]}]),
+                         {"meleebite", "go"})
+        race = (b"RACE", b"", [x for e in (b"MeleeBite", b"MeleeLunge") for x in ((b"ATKD", bytes(44)), (b"ATKE", e + b"\0"))], 1)
+        weapon = (b"WEAP", b"", [(b"ETYP", struct.pack("<I", 7))], 9)
+        p = mock.Mock(skyrim={"race": "WolfRace"})
+        p.name = "wolf"
+
+        def attacks(rep, race=race):
+            with mock.patch.object(B, "skyrim_race", lambda *_a: race):
+                got = B.melee_entries([p], "data", {"wolf": {"records": [weapon], "unarmed": 9}}, {"wolf": rep})
+            return None if "wolf" not in got else [d for k, d in got["wolf"] if k == b"ATKE"]
+        clips, whole = {"clips": {"MeleeBite": "Bite"}}, {"skyrim_graph": {"complete": True}}
+        rep = dict(whole, melee_clips=clips)
+        self.assertEqual(attacks(rep), [b"MeleeBite\0"])
+        self.assertEqual(rep["melee_attacks"]["no_clip"], ["MeleeLunge"])
+        self.assertEqual(attacks({"melee_clips": clips}), [b"MeleeBite\0", b"MeleeLunge\0"])       # the dragon's: as before
+        self.assertEqual(attacks(dict(whole), (b"RACE", b"", [], 1)), [])                         # a chicken fights nobody
+        self.assertIsNone(attacks({}))                                          # on Starfield's graph: the template's
+
     def test_species_number_is_never_starfields(self):
         self.assertIn("istate", B.ENGINE_ONLY)
         g = {"nodes": [{"kind": "anim", "tag": "A"}] * 2, "links": [(0, 1, {"condition": "iState = 50"})]}
