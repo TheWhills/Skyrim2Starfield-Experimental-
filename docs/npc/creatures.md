@@ -30,7 +30,7 @@ chicken were seen dying; one dead deer was seen. "Seen" is one or two runs each,
 | WolfRace | QuadrupedA | hunts | **verified:** walks, runs, goes limp when killed; charges from 15 m and attacks | damage |
 | BearBlackRace | QuadrupedA | hunts | charges from 15 m and attacks | small dark slits in the fur; death |
 | BearBrownRace, BearSnowRace | QuadrupedA | hunts | no | everything (same clips as the black bear) |
-| TrollRace | QuadrupedA | hunts | stood still on the first try, attacked on the second (owner) | why it stood still; blocking, bleed-out |
+| TrollRace | QuadrupedA | hunts | on its own Skyrim graph: idles, walks, runs, turns and attacks, "looks right to me" (owner, 2026-12-21, third run) | why it sometimes stands by the player without attacking; blocking, bleed-out |
 | TrollFrostRace, DLC1TrollRaceArmored, DLC1TrollFrostRaceArmored | QuadrupedA | hunts | no | everything |
 | ChaurusRace | QuadrupedA | hunts | model, idle, walk, turn | charge not tried since the wild-animal fix; its spit (a clip is mapped, no projectile) |
 | ChaurusReaperRace, DLC1_BF_ChaurusRace | QuadrupedA | hunts | no | everything; the spit |
@@ -132,10 +132,17 @@ in H2H_IdleStanding for the last 107 s without visible movement. Speeds were rig
 attacked once, then did not attack again although the player stood 15 degrees off its facing: not explained.
 * **Cause (verified in Starfield.exe 1.16.244):** every clip name has a play-once byte. The reader gives 1 to the names of `anim_actions.xtbl` and 0 to those of
   `anim_states.xtbl`; none of the 9,760 shipped play-once clips is in the second. We listed all new names in the first, and SAM, which brings them in,
-  gives every name 1 whichever table it is in (its source, TagRegistrar.cpp). That this byte is what stopped our clips is supported, not yet seen cured.
-* **Fix, built, not yet seen in game:** creature_tables lists a complete translation's looping clips (is_state 1 in the .afx, 42 for the troll) in
+  gives every name 1 whichever table it is in (its source, TagRegistrar.cpp). That this byte is what stopped our clips: supported (cured in the third run).
+* **Fix:** creature_tables lists a complete translation's looping clips (is_state 1 in the .afx, 42 for the troll) in
   `anim_states.xtbl`; the new plugin S2SAnimTags registers those names with 0. The dragon's 38 looping clips have the same byte; they are
   left as they are for its own session to decide.
+
+**Third run (2026-12-21 12:22, looping names registered as looping; supported: one run).** Owner: "looks right to me". The plugin registered the 42 names
+before SAM did. Of the seconds the troll moved through at over 1 m/s, 44 of 49 had foot events (second run: 4 of 18); the longest gap, 4 s, is the owner's open
+console, which pauses the game. 15 hit frames (5 before), 12 bashes, two kinds of attack, no crash. Seen in the log, open:
+* For the last 11 s it stood in H2H_IdleStanding with the player 20 degrees off its facing and did not attack, as in the second run. Not explained. It was
+  out of the picture, so the shots do not show whether a long idle keeps moving; the owner's word is the evidence for the idle.
+* With detection switched off (`tdetect`) it walked slowly at a boulder for 27 s until it was hit. Path finding or the search package: not looked into.
 
 **What the troll on B is.** `creature_build.py --own-race --skyrim-graph troll` needs nothing in
 the troll's profile. Verified on the built files: 98 states and 14 graph files, 100 clip names (82 since the near-stopped copies are left out) that all have a clip, every graph
@@ -158,7 +165,7 @@ DLC races are now read everywhere. In the next build the 12 creatures without Sk
 ### Order proposed
 1. General groundwork: the converter works out the `rig_graph` settings by itself, the parentheses fix, the cyclic blend, DLC races read
    everywhere, the body-plan rule for the eleven races counted wrongly above. With tests.
-2. **Prove B on the troll:** it is built the A way and was seen attacking, so the two can be compared. If B holds, it becomes the default
+2. **Prove B on the troll** (done: holds, third run above; next is B as the default)**:** it is built the A way and was seen attacking, so the two can be compared. If B holds, it becomes the default
    and A the fallback; if not, stay on A and say why.
 3. The new bodies on the way that won: mudcrab, spiders, ash hopper, dwarven spider; then two legs without weapons; then FloaterA; then
    SwimmerA. Then rebuild the 42 animals the same way.

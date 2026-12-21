@@ -3144,4 +3144,5 @@ S2SAnimTags reads our fragments' anim_states and registers those names as loopin
 **Why:** new names played one round and held (docs/npc/creatures.md, second run). SAM registers every name as play-once, so the table alone does nothing.
 **Alternatives:** Starfield's own 108 looping names for our loops (no plugin, but the bigger creatures have more loops, and some names carry a meaning);
 asking SAM's author to honour the table (worth doing; our plugin then has nothing left to correct). It is a plugin of its own, not part of
-S2SBehavior, which the dragon's work changes. It hooks after SAM, which gives up when it finds the slot taken. **Not yet tested in game.**
+S2SBehavior, which the dragon's work changes. It hooks after SAM, which gives up when it finds the slot taken. **In game 2026-12-21 (one run):** the troll's
+walk and idle keep going; owner: "looks right to me".
