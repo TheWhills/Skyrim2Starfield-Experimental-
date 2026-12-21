@@ -2775,6 +2775,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Landings: 2 touch-downs, 193 m and 161 m from the player and 120 m / 73 m above them. Runs 95 / 96 had 6-10
     touch-downs at 2-25 m. After the second, combat 0 / no target for the remaining 9 minutes. Standing idle, one 23 m
     slide downhill.
+  - Closer look (owner asked whether the landing broke or the spot changed): the landing itself ran both times
+    (Land Approach -> TouchDown -> ground standing; FlightLand / LandEnd handlers). What changed is the spot. On the
+    first, the dragon touched down about 50 m above the ground and fell (z 303 -> 291 -> 253 in 2 s). Without Floats
+    gravity acts; the earlier "lands a bit above the ground" was likely the same high touch-down, held in the air by
+    Floats (supported, one run). After the second landing it took its first ground step under its own control:
+    ST_Ground_Locomotion_Forward, Speed up to 8.6, about 2.3 m. No combat by then, so not toward the player.
   - So without Floats, flight / landing changes (where it lands and what it can see from there). Rolled back: the
     auto69 plugin is back in S2S Creatures (auto70 in stale\2026-12-21_auto70_rolled_back). The converter rule is
     reverted (the flag finding stays above).
