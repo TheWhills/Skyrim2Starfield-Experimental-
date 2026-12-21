@@ -2976,3 +2976,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   107: a pathing request of a flying race (traversal bit 0x04) in the combat navmesh builder (slot 0x144c299d0, checked at
   load) is searched with a radius of at most 1 m. Flight paths use the spatial-graph builder and are not touched. It logs
   ground paths found / failed each second. v10 is in stale\2026-12-21_before_flight_v11.
+- **Run 108 (2026-12-21 13:12, S2SFlight v11, logger v13, dragon race with Walks + Floats; Riverwood 300 s; owner:
+  "Yes"; logs C:\Modding\work\s2s\tests\2026-12-21_1310_walkradius_v11). The 1 m radius was not really tested.**
+  - Verified (log): 0 ground paths found, 36 failed (first at stage 5, then 4), all from one landing (13:15:47). The cap
+    worked (own 4.64, searched with 1.00). In all five logged requests the start was not resolved on the navmesh.
+  - Verified (offline): that landing (planet 2673.5 -1385.0 188.2, 5.3 m above the player) has no navmesh triangle under
+    it. What the dragon stands on there is not identified (the buildings are in another plugin). The other landing was
+    4.5 m from the player and did not ask for a walk. No landed movement.
+  - No regression seen: 2 landings, 4.5 and 12 m away. One run.
+- **Where the dragon lands (2026-12-21, offline; probe positions of 9 Riverwood runs, 100 - 108, against FO4Port.esm's
+  navmesh; the last sample of each landing).** 59 landings: 35 within 1.5 m of a navmesh triangle, 8 above one by 1.8 -
+  12.5 m, 16 with no triangle under them. So 24 of 59 landings end where no walk can start. This also fits the owner's
+  "lands a bit above the ground". How the engine picks the touch-down spot is not traced yet.
+- Correction to run 107: at its fourth landing the dragon did stand on the navmesh (0.1 m above it, same navmesh as the
+  player, 19 triangles apart, narrowest portal 1.51 m), so that spot is a fair test for v11's radius.
