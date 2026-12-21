@@ -2767,3 +2767,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     no RACE override.
   - Floats also goes to the character controller (+0x4b4, FUN_141953f60). Whether flight, hover or landing height
     change without it: a game run decides.
+- **Run 98 (2026-12-21 08:44, auto70: dragon race without Floats, with Walks; Riverwood 600 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-21_0843_auto70_nofloat_10min). Regression, rolled back.**
+  - Walking: on the first landing the walk request's start location came out as a navmesh location (type 0,
+    resolved, triangle 0xEF). That one request was against the dragon's old cached spot. The next ones, at the real
+    landing spot, were unresolved. All 699 still failed "not held" (status 0), search failed 0.
+  - Landings: 2 touch-downs, 193 m and 161 m from the player and 120 m / 73 m above them. Runs 95 / 96 had 6-10
+    touch-downs at 2-25 m. After the second, combat 0 / no target for the remaining 9 minutes. Standing idle, one 23 m
+    slide downhill.
+  - So without Floats, flight / landing changes (where it lands and what it can see from there). Rolled back: the
+    auto69 plugin is back in S2S Creatures (auto70 in stale\2026-12-21_auto70_rolled_back). The converter rule is
+    reverted (the flag finding stays above).
+  - Next: keep Floats for flight and make the "weightless" check (vfunc 0x3c0) false only while landed (fly state
+    0), in S2SFlight. Separately: why a resolved start still gives "not held" (the follower didn't take the path).
