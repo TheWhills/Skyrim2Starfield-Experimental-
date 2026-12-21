@@ -2570,3 +2570,19 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   when Starfield snaps the landed dragon round (run 89), the graph goes into Skyrim's walking blend and plays its
   turn / step clips instead of standing still while the body rotates. creatures_auto66 = auto65 + this (only the
   S2SBehavior program differs: 3 vars, 2 inputs, 1 modifier).
+- **Run 90 (2026-12-20 20:08, auto66 = the move-event rule; Riverwood 240 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_2008_auto66_moveevents; auto65's program in stale\2026-12-20_before_auto66).
+  Verified from the logs: A REGRESSION.**
+  - The graph took the events (63 moveStart, 61 moveStop accepted) and played Skyrim's walking blend
+    (ST_Ground_Locomotion_Forward), but they flickered: NPCHeadingOffset swings within each second (-0.23 .. 2.79 at
+    the last landing), so "moving" flipped and S2SBehavior sent moveStart / moveStop about once a second each (its
+    1 s repeat gate), the graph flipping between the standing idle and the walking blend.
+  - The last landing (20:13:37, 28 m from the player) stuck: no position change for 63 s, facing 135 - 160 degrees
+    away the whole time, to the end of the run. Starfield's turn never finished.
+  - No attack was accepted (run 88: 22, run 89: 19): 9 requests with the weapon drawn refused during the first
+    landing while the graph flipped; on landings 2 and 3 the weapon was away (weapon state 0) and the requests were
+    refused (that part may be chance: S2SFlight's redraw asked once). 2 breaths, 4 landings.
+  - Skyrim does it differently (trace dragon03_aggro): moveStart and moveStop arrive together, 17 ms apart, once
+    per move - a pulse that starts the turn-and-step clip, not a held "moving" state. A better rule: one
+    moveStart + moveStop pulse when Starfield starts a turn of more than 20 degrees from the standing idle, not
+    again until the turn is done.
