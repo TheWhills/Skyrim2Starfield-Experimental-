@@ -2943,3 +2943,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Asks came with the player 9.7 - 35.7 m away, starts mostly resolved (13 of 15 logged).
   - Next question, written before the diagnostic: at which builder stage (+0x4c) do these requests fail, and does the
     same request pass with a 2 m radius instead of 4.64 m?
+- **S2SFlightEvents v15 TEST (2026-12-21; staged C:\Modding\work\s2s\S2S FlightEvents v15 TEST, not installed).** v14's
+  walk switch plus the question written under run 106: it wraps the navmesh path builder's run (vtable slot 0x144c299d0 ->
+  FUN_141e29710; slot content checked at load) and, for the dragon's walk requests, counts status (+0x48) by stage
+  (+0x4c), with retries (+0x64) and blocked portals (+0x68). Every second walk request gets a 2 m radius (request
+  +0x148) before its run, so one run compares both.
+  - Verified (decompile of FUN_14110bb90): builder+8 is the request whose +0x148 radius goes to the smoother.
+  - Reading: stage 0 = navmesh missing or no route between navmeshes; 2 = start or goal; 4 = A* found nothing; 5 =
+    smoothing or goal check. If 2 m passes and 4.64 m fails, the radius is the cause; if both fail at the same stage, it
+    is not.

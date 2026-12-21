@@ -753,6 +753,67 @@ bool IsWalkPr(std::uintptr_t pr) {
         if (w.load() == pr) return true;
     return false;
 }
+// v15 TEST (run 106: with Walks set, 403 of 425 walk paths still ended in the search). Question: at which builder stage do
+// they fail, and does the same kind of request pass with a 2 m radius instead of the dragon's 4.64 m? The navmesh path
+// builder's run (CombatPathBuilderNavmeshStandard vtable slot 0x144c299d0 -> FUN_141e29710, rcx = builder, builder+8 = the
+// pathing request) leaves its status at +0x48 (4 ok, 5 fail, 3 paused) and the stage it stopped at in +0x4c (agent W:
+// 0 no navmesh / route, 2 start or goal, 4 A*, 5 smoothing or goal check), retries +0x64, blocked portals +0x68. Every
+// second walk request gets radius (+0x148) 2 m before its run. Tests only.
+constexpr bool kRadiusTest = true;
+constexpr float kSmallRadius = 2.0f;
+constexpr std::uintptr_t kBuilderRunSlot = 0x144c299d0, kBuilderRun = 0x141e29710;
+using BuilderRun_t = bool(std::uintptr_t);
+BuilderRun_t* g_builderRun = nullptr;
+std::atomic<std::uint32_t> g_stage[2][3][8]{};   // [small radius][ok, failed, other][stage 0 - 6, 7 any other]
+std::atomic<std::uint32_t> g_builderRuns{ 0 };
+std::atomic<std::int64_t> g_stageLogAt{ -100 };
+int WalkPrIndex(std::uintptr_t pr) {             // the newest ask that used this request address, or -1
+    if (!pr) return -1;
+    const auto at = g_walkPrAt.load();
+    for (std::uint32_t k = 1; k <= g_walkPr.size() && k <= at; ++k)
+        if (g_walkPr[(at - k) % g_walkPr.size()].load() == pr) return static_cast<int>((at - k) & 0x7fffffff);
+    return -1;
+}
+std::string StageCounts() {
+    std::string t;
+    const char* kinds[] = { "ok", "failed", "other" };
+    for (int r = 0; r < 2; ++r) {
+        t += r ? " | radius 2 m:" : " | own radius:";
+        for (int k = 0; k < 3; ++k)
+            for (int i = 0; i < 8; ++i)
+                if (const auto n = g_stage[r][k][i].load()) t += std::format(" {} at stage {}: {}", kinds[k], i, n);
+    }
+    return t;
+}
+bool BuilderRun(std::uintptr_t builder) {
+    const auto pr = builder ? At<std::uintptr_t>(builder + 8) : 0;
+    const int ask = WalkPrIndex(pr);
+    if (ask < 0) return g_builderRun(builder);
+    const bool small = kRadiusTest && (ask & 1);
+    const float own = At<float>(pr + 0x148);
+    if (small && own > kSmallRadius) *reinterpret_cast<float*>(pr + 0x148) = kSmallRadius;
+    const float used = At<float>(pr + 0x148);
+    const bool r = g_builderRun(builder);
+    const auto status = At<std::uint32_t>(builder + 0x48), stage = At<std::uint32_t>(builder + 0x4c);
+    if (status != 3)   // 3: paused, runs again
+        g_stage[small][status == 4 ? 0 : status == 5 ? 1 : 2][stage < 7 ? stage : 7]++;
+    const auto n = ++g_builderRuns;
+    const auto now = NowS();
+    auto last = g_stageLogAt.load();
+    if (n <= 12 || (now - last >= 3 && g_stageLogAt.compare_exchange_strong(last, now)))
+        REX::INFO("path builder run {} ask {} radius {:.2f} (was {:.2f}): status {} stage {} retries +0x64 {} blocked "
+                  "+0x68 {} | so far{}", n, ask, used, own, status, stage, At<std::uint32_t>(builder + 0x64),
+                  At<std::uint32_t>(builder + 0x68), StageCounts());
+    return r;
+}
+bool WrapBuilder() {
+    REL::Relocation<std::uintptr_t> at{ REL::Offset(kBuilderRunSlot - kImageBase) };
+    const auto want = REL::Offset(kBuilderRun - kImageBase).address();
+    if (At<std::uintptr_t>(at.address()) != want) return false;
+    g_builderRun = reinterpret_cast<BuilderRun_t*>(want);
+    at.write_vfunc(0, &BuilderRun);
+    return true;
+}
 template <int I>
 std::uint64_t ArbHook(std::uintptr_t arb, char failed, std::uintptr_t p3, std::uintptr_t p4) {
     auto& site = g_arb[I];
@@ -807,6 +868,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
                   WrapBranches(std::make_integer_sequence<int, std::size(g_branch)>{}), std::size(g_branch));
         REX::INFO("arbiter path ends logged at {} of {} call sites",
                   WrapArb(std::make_integer_sequence<int, std::size(g_arb)>{}), std::size(g_arb));
+        REX::INFO("path builder stage {}", WrapBuilder() ? "logged" : "NOT logged: the slot holds another function");
         int h = 0, w = 0;
         for (auto& x : g_handlers) h += x.orig != nullptr;
         for (auto& x : g_sites) w += x.orig != nullptr;
@@ -819,7 +881,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 768 });   // 14 bytes per wrapped call, 33 calls
-    REX::INFO("S2SFlightEvents v14 TEST (walk forced beyond 9 m for a landed flyer) loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
+    REX::INFO("S2SFlightEvents v15 TEST (walk forced beyond 9 m for a landed flyer; 2 m path radius on every second walk request) loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }
