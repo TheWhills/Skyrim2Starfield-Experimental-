@@ -2608,3 +2608,15 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Only one turn chance: both landings touched down about 20 degrees off and went straight into attacks (Starfield
     sets the offset only from the standing idle). One more turnRight was sent at take-off and refused.
   - No flicker, no stuck dragon, no crash: 2 landings, 11 attacks accepted, 6 breaths.
+- **Run 92 (2026-12-20 20:49, auto68 = turn hold 1.33 s; Riverwood 600 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_2049_auto68_turnhold_10min; auto67's program in stale\2026-12-20_before_auto68).
+  Verified from the logs, against Skyrim's 10 minutes (run 9):**
+  - Turns: 20 turn events sent, 10 taken; the graph entered Standing_Turn_Left / _Right_State 10 times, each the
+    right way (target -90 -> turnLeft, +93 -> turnRight). A turn mostly lasts under a second: the AI's next attack
+    takes the graph out of the turn state (Skyrim's graph allows it), with the facing error gone (-90 -> +4 degrees
+    within 2 s). Standing idle seconds facing more than 45 degrees off: 1 of 9.
+  - Landings 9 (Skyrim 15); hovers 9 (Skyrim 10), with 9 hover breaths (Skyrim 9); ground breaths 2 (Skyrim 10);
+    flight breaths 2; shoutStart accepted 13 (Skyrim 19 breaths).
+  - Attacks accepted 35 (Skyrim 32 bites): bite 3, bite left 5, bite right 7, tail left 6, wing left 7, wing right 7.
+    None in flight.
+  - Combat 1306 of 1363 probe lines; never moved while landed (262 of 262 landed samples still); no crash.
