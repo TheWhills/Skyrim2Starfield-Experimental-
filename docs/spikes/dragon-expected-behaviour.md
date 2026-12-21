@@ -2932,3 +2932,14 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Staged: C:\Modding\work\s2s\dragon_walks_plugin\S2SCreatures.esm = the installed plugin (with the other-creatures
     session's troll) with one byte changed, 0x2420400108899 -> 0x2420400108999. Installing a full build from this branch
     would undo that session's troll.
+- **Run 106 (2026-12-21 12:38, dragon race with Walks + Floats, S2SFlight v10, S2SFlightEvents v13; Riverwood 600 s;
+  owner: "Yes go ahead"; logs C:\Modding\work\s2s\tests\2026-12-21_1236_walks_flag_10min). Walks is not enough.**
+  - Verified (logs): the traversal byte is now 0x15 in every logged request (Walks seen). 425 asks; 403 ended at the
+    arbiter's update 1, failed, state searching; none reached following. The other 22 are not explained by the logs.
+  - Verified (probe): 8 landings; the dragon moved at most 0.5 m in any of them. ST_Ground_Locomotion_Forward showed
+    twice (12:43:37, 12:48:07), both right before a take-off, not as a walk.
+  - No regression seen in this one run: landings 4 - 36 m from the player, no throw at touch-down (runs 98 and 99,
+    without Floats, had that). Walks stays installed.
+  - Asks came with the player 9.7 - 35.7 m away, starts mostly resolved (13 of 15 logged).
+  - Next question, written before the diagnostic: at which builder stage (+0x4c) do these requests fail, and does the
+    same request pass with a 2 m radius instead of 4.64 m?
