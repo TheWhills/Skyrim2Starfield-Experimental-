@@ -5,6 +5,7 @@ import re
 import struct
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -216,6 +217,38 @@ class CreatureTablesTests(unittest.TestCase):
         self.assertEqual(out, "<root>\r\n<table>\r\n\t<entry><name>CLIP_Flap</name></entry>\r\n"
                               "\t<entry><name>CLIP_Glide</name></entry>\r\n</table>\r\n</root>\r\n")
         self.assertTrue(tool.TAG_FRAGMENT.endswith("fragments/S2SCreatures/tables/anim_actions.xtbl"))
+
+    def test_looping_names_go_in_the_states_table(self):
+        # Starfield: anim_actions = plays once, anim_states = loops; only the complete translations' clips are sorted, an
+        # earlier build's names stay in the table they were in
+        def names(root, fragment):
+            path = os.path.join(root, *fragment.split("/"))
+            return re.findall(r"<name>([^<]+)<", open(path).read()) if os.path.isfile(path) else None
+        with tempfile.TemporaryDirectory() as mod, tempfile.TemporaryDirectory() as old:
+            for folder, clips in (("troll", {"T_Run": 1, "T_Bite": 0}), ("dragon", {"D_Glide": 1})):
+                d = os.path.join(mod, "meshes", "actors", folder, "animations")
+                os.makedirs(d)
+                for tag, loops in clips.items():
+                    with open(os.path.join(d, tag + ".afx"), "w") as fh:
+                        fh.write(f"<root><is_state>{loops}</is_state><tag>{tag}</tag><filename>{tag}.af</filename></root>")
+            self.assertEqual(tool.looping_tags(mod, "actors\\troll"), {"t_run"})
+            gdir = os.path.join(mod, "meshes", "animtextdata", "tables", "graphs")
+            os.makedirs(gdir)
+            with open(os.path.join(gdir, "g.agx"), "w") as fh:
+                fh.write("".join("<value>TagName</value> </prop>\n<prop> <type>2</type> <value>%s</value>" % x
+                                 for x in ("T_Run", "T_Bite", "D_Glide")))
+            for fragment, had in ((tool.TAG_FRAGMENT, ["T_Run", "Old_Bite"]), (tool.STATE_FRAGMENT, ["Old_Idle"])):
+                path = os.path.join(old, *fragment.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as fh:
+                    fh.write(tool.tag_fragment(had))
+            profiles = [types.SimpleNamespace(name=n, plugin_folder="actors\\" + n, edid_prefix=n) for n in ("troll", "dragon")]
+            reps = {"troll": {"skyrim_graph": {"complete": True}}, "dragon": {"skyrim_graph": {}}}
+            with mock.patch.multiple(tool, race_sets=lambda _p: {}, shipped_sets=lambda _i: {}, write_event_info=mock.DEFAULT,
+                                     creature_tables=lambda *_a: ({}, {}, [])):
+                tool.write(mod, profiles, lambda _k: None, {}, {}, reps, keep_events_from=old)
+            self.assertEqual(names(mod, tool.TAG_FRAGMENT), ["D_Glide", "Old_Bite", "T_Bite"])
+            self.assertEqual(names(mod, tool.STATE_FRAGMENT), ["Old_Idle", "T_Run"])
 
     def test_event_fragment(self):
         # the flight events our clips carry, registered as Both (the game drops unregistered clip event names)

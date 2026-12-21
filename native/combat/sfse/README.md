@@ -108,3 +108,8 @@ Build: `xmake build S2SGrass`. Installed by `tools\owner\grass_hook.ps1` into th
 docs/re/ground-cover-density.md, route B. Log: `S2SGrass.log` ("overlay palette (world ...): N entries, M given our
 ground cover"; "hook installed"; "K of L ground textures have a ground cover"). Inactive (logged) on another game
 version: it checks the call bytes before patching.
+
+## S2SAnimTags (looping clips of the converted creatures, 2026-12-21)
+Goes into the creatures mod's `SFSE\Plugins`. `animtags/main.cpp` says what it does and why (docs/npc/creatures.md, the troll's second run). Build:
+`xmake build S2SAnimTags`; from Git Bash name the platform first (`xmake f -p windows -a x64 --vs=2022 -m releasedbg -y`). Log: `S2SAnimTags.log`
+("N clip names loop (M were registered as play-once)"). Inactive (logged) on another game version.

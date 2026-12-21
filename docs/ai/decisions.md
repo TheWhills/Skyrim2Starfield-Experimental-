@@ -3135,4 +3135,13 @@ inside an NT_SET_ORIENT, and Skyrim's near-stopped copies of a clip (under a qua
 carries Skyrim's walk / run / back speeds for the movement type its graph reports.
 **Why:** the troll's first run (docs/npc/creatures.md). Every shipped walk and creature turn is built this way.
 **Alternatives:** the template's speeds with only a speed scale (the troll would move at the wrong pace); NT_PATHING_ANIMATIONS around the
-whole graph as shipped (not needed so far; next if the feet still slide). **Not yet tested in game.**
+whole graph as shipped (not needed so far; next if the feet still slide). **In game 2026-12-21:** the speeds are right; the freeze and the slide had
+another cause, next entry.
+
+## 2026-12-21 Claude: looping clips are registered as looping, by a small plugin of our own (S2SAnimTags)
+**Decision:** creature_tables sorts a complete translation's clip names into anim_actions (play once) and anim_states (loop) as Starfield does. The plugin
+S2SAnimTags reads our fragments' anim_states and registers those names as looping before the first graph is read.
+**Why:** new names played one round and held (docs/npc/creatures.md, second run). SAM registers every name as play-once, so the table alone does nothing.
+**Alternatives:** Starfield's own 108 looping names for our loops (no plugin, but the bigger creatures have more loops, and some names carry a meaning);
+asking SAM's author to honour the table (worth doing; our plugin then has nothing left to correct). It is a plugin of its own, not part of
+S2SBehavior, which the dragon's work changes. It hooks after SAM, which gives up when it finds the slot taken. **Not yet tested in game.**

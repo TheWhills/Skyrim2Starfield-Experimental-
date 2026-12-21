@@ -349,6 +349,7 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(sorted(c[0] for c in sg["clips"]), ["IdleClip_2", "WalkClip"])     # idleclip is taken
         self.assertEqual({c[1] for c in sg["clips"]}, {"bite"})                              # neither loops
         self.assertEqual((sg["events"], sg["program_needed"]), ([], False))
+        self.assertIs(sg["report"]["complete"], True)          # creature_tables sorts this creature's looping clips by it
 
     def test_foot_marks_only_where_there_are_none(self):
         from unittest import mock

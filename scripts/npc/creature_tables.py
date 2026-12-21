@@ -152,6 +152,10 @@ def events_to_register(clips: dict) -> list:
 # CLIP_Flight_Default_Flap_Default gave the bind pose where Idle played; SAM test 2026-11-23). SAM declares the names a
 # fragment's tables\anim_actions.xtbl lists before the first graph loads.
 TAG_FRAGMENT = AT.TABLE_DIR + "fragments/S2SCreatures/tables/anim_actions.xtbl"
+# A name's table says how its clip plays: anim_actions once, anim_states in a loop (verified 2026-12-21: Starfield.exe gives
+# the names of the first a play-once byte, and none of the 9,760 shipped play-once descriptors is in the second). SAM gives
+# every name that byte, so the plugin S2SAnimTags (native/combat/sfse/animtags) reads our anim_states and clears it.
+STATE_FRAGMENT = AT.TABLE_DIR + "fragments/S2SCreatures/tables/anim_states.xtbl"
 SHIPPED_TAG_TABLES = (AT.TABLE_DIR + "tables/anim_actions.xtbl", AT.TABLE_DIR + "tables/anim_states.xtbl")
 _TAG = re.compile(r"<value>TagName</value> </prop>\s*<prop> <type>\d+</type> <value>([^<]+)</value>")
 
@@ -171,8 +175,21 @@ def shipped_tags(read) -> set:
     return names
 
 
+def looping_tags(mod: str, folder: str) -> set:
+    """Lower-case tags of a creature's looping clips (is_state 1 in the .afx under <mod>\\meshes\\<folder>)."""
+    out = set()
+    for d, _dirs, names in os.walk(os.path.join(mod, "meshes", *folder.replace("/", "\\").split("\\"))):
+        for n in names:
+            if n.lower().endswith(".afx"):
+                with open(os.path.join(d, n), "rb") as fh:
+                    desc = agx.read_descriptor(fh.read())
+                if desc["is_state"] == "1":
+                    out.add(desc["tag"].lower())
+    return out
+
+
 def tag_fragment(names) -> bytes:
-    """anim_actions.xtbl naming `names` (sorted, each once), in the layout SAM's own fragments use."""
+    """anim_actions.xtbl (or anim_states.xtbl) naming `names` (sorted, each once), in the layout SAM's own fragments use."""
     rows = "".join(f"\t<entry><name>{n}</name></entry>\r\n" for n in sorted(set(names)))
     return ("<root>\r\n<table>\r\n" + rows + "</table>\r\n</root>\r\n").encode("ascii")
 
@@ -251,18 +268,35 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
                 with open(os.path.join(gdir, fn), "rb") as fh:
                     graphs.append(fh.read())
     declare = set(tags_to_declare(graphs, shipped_tags(read)))
+    # looping clips of the complete translations go in anim_states; the dragon's hand-tuned graph keeps its names where
+    # they were until its own session moves them
+    loops = set()
+    for p in profiles:
+        if ((reps.get(p.name) or {}).get("skyrim_graph") or {}).get("complete"):
+            loops |= looping_tags(mod, p.plugin_folder)
     if keep_events_from:
-        old = os.path.join(keep_events_from, *TAG_FRAGMENT.split("/"))
-        if os.path.isfile(old):
+        def kept(fragment):
+            old = os.path.join(keep_events_from, *fragment.split("/"))
+            if not os.path.isfile(old):
+                return []
             with open(old, "rb") as fh:
-                declare.update(re.findall(r"<name>([^<]+)</name>", fh.read().decode("utf-8")))
-    if declare:
-        path = os.path.join(out or mod, *TAG_FRAGMENT.split("/"))
+                return re.findall(r"<name>([^<]+)</name>", fh.read().decode("utf-8"))
+        declare.update(kept(TAG_FRAGMENT))
+        for t in kept(STATE_FRAGMENT):
+            declare.add(t)
+            loops.add(t.lower())
+    states = {n for n in declare if n.lower() in loops}
+    for fragment, names in ((TAG_FRAGMENT, declare - states), (STATE_FRAGMENT, states)):
+        if not names:
+            continue
+        path = os.path.join(out or mod, *fragment.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as fh:
-            fh.write(tag_fragment(declare))
+            fh.write(tag_fragment(names))
+    if declare:
         for p in profiles:
             reps.setdefault(p.name, {})["declared_tags"] = len(declare)
+            reps[p.name]["looping_tags"] = len(states)
     return need_kit
 
 

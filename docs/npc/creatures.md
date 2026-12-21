@@ -115,17 +115,27 @@ path finding, not to its graph.
 
 **The troll on B, first run (2026-12-21 11:43, supported: one run).** Owner: "the attack looks right, it idles (sometimes looks frozen) and
 when it walks it slides a bit". The shots show about 5 s of creeping, then one fixed pose for 82 s, until the player moved. Fixed as
-rules for every translated graph, built, not yet seen in game:
-* **Frozen:** Skyrim ends a walk or turn blend with a copy of its slowest clip at 1/20 speed; its `TurnDelta` is a turn rate (verified: the
-  180 degree clip lasts 1 s and sits at 180, the 90 degree one at half speed at 90), and we fed it Starfield's angle left, so a small angle played the
-  near-stopped copy. That this caused the freeze is supported, not proven. Now those copies are left out, the clip nearest the angle plays at full speed
-  and ends on the heading (NT_SET_ORIENT, as every shipped creature turn has).
+rules for every translated graph (these did not cure it, see the second run):
+* **Turns:** Skyrim ends a walk or turn blend with a copy of its slowest clip at 1/20 speed; its `TurnDelta` is a turn rate (verified: the
+  180 degree clip lasts 1 s and sits at 180, the 90 degree one at half speed at 90), and we fed it Starfield's angle left. Now those copies are left
+  out, the clip nearest the angle plays at full speed and ends on the heading (NT_SET_ORIENT, as every shipped creature turn has).
 * **Sliding:** Starfield's own walks all stand behind an NT_SPEED_SCALE, which fits the clip to the actor's speed (verified, 45 nodes); ours had
   none. And the troll moved at its template's 2.0 / 5.5 m/s on clips made for 1.47 / 3.85. Now a speed scale stands around each walk, and the race
   carries Skyrim's walk, run and back speeds, read from the movement type its own graph names (iState_TrollDefault).
 * The rules also run on the other creatures' graphs (offline): 83 of 86 files translate, 150 walks and 40 turns wrapped. The sphere and
   the ballista get no speed scale yet.
 * `--behavior-log troll` makes a test build whose plugin log names the troll's states, speed and heading, so a freeze names itself.
+
+**Second run (2026-12-21 12:02, with the state log): looping clips played one round and held their last frame.** While the troll ran at a
+steady 3.85 m/s its foot events came for one round of the clip after each start and then stopped, for 10 s and more (3 walks, 1 chase); it stood
+in H2H_IdleStanding for the last 107 s without visible movement. Speeds were right (walk and run up to 3.85 m/s). It bashed three times and
+attacked once, then did not attack again although the player stood 15 degrees off its facing: not explained.
+* **Cause (verified in Starfield.exe 1.16.244):** every clip name has a play-once byte. The reader gives 1 to the names of `anim_actions.xtbl` and 0 to those of
+  `anim_states.xtbl`; none of the 9,760 shipped play-once clips is in the second. We listed all new names in the first, and SAM, which brings them in,
+  gives every name 1 whichever table it is in (its source, TagRegistrar.cpp). That this byte is what stopped our clips is supported, not yet seen cured.
+* **Fix, built, not yet seen in game:** creature_tables lists a complete translation's looping clips (is_state 1 in the .afx, 42 for the troll) in
+  `anim_states.xtbl`; the new plugin S2SAnimTags registers those names with 0. The dragon's 38 looping clips have the same byte; they are
+  left as they are for its own session to decide.
 
 **What the troll on B is.** `creature_build.py --own-race --skyrim-graph troll` needs nothing in
 the troll's profile. Verified on the built files: 98 states and 14 graph files, 100 clip names (82 since the near-stopped copies are left out) that all have a clip, every graph

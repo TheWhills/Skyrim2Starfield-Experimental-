@@ -149,6 +149,20 @@ target("S2SCrashLog")
     add_includedirs("src")
     set_pcxxheader("src/pch.h")
 
+-- S2SAnimTags: registers our looping clip names as looping (SAM registers every new name as play-once). Goes with the
+-- creatures mod. Not built by a plain `xmake`: `xmake build S2SAnimTags`.
+target("S2SAnimTags")
+    set_default(false)
+    add_rules("commonlibsf.plugin", {
+        name = "S2SAnimTags",
+        author = "Skyrim2Starfield",
+        description = "Registers the converted creatures' looping clips as looping"
+    })
+
+    add_files("animtags/**.cpp")
+    add_includedirs("src")
+    set_pcxxheader("src/pch.h")
+
 -- S2SFrameRate: frame-rate log for tests (one line per second: fps, average and longest frame). Not built by a plain
 -- `xmake`: `xmake build S2SFrameRate`.
 target("S2SFrameRate")

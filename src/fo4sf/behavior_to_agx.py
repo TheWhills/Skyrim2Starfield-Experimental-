@@ -106,9 +106,7 @@ SPARE_SYNC_VARIABLES = ("iSyncStateAB", "iSyncTransitions")
 # sends on entry / exit (Creature_Melee, 2026-12-16)
 ATTACK_VARIABLE, ATTACK_EVENTS = "IsAttacking", ("AttackStart", "AttackStop")
 # Skyrim closes a walking or turning blend with a copy of its slowest clip played at 1/20 speed for speeds near nothing.
-# Starfield needs none (its speed scale slows the walk down, its turns end on their own), and in the troll's first run
-# the copy stood still: 82 s in one pose after about 5 s of creeping, the time that clip takes to its second foot mark
-# (2026-12-21, supported)
+# Starfield needs none: its speed scale slows the walk down, its turns end on their own
 SLOW_COPY = 0.25
 MASK_KEEPS = 0.5             # a layer whose bone weights average less covers part of the body only
 
