@@ -212,6 +212,8 @@ std::uintptr_t g_snapActor = 0, g_snapInv = 0;
 std::atomic<std::uint32_t> g_walkChecks{ 0 }, g_walkFar{ 0 }, g_walkAsks{ 0 }, g_walkBuilt{ 0 };
 std::atomic<std::uintptr_t> g_walkReq{ 0 };
 std::atomic<std::uintptr_t> g_walkActor{ 0 };   // v12: the actor of the last ground path ask
+std::array<std::atomic<std::uintptr_t>, 16> g_walkPr{};   // v13: pathing requests of the last 16 walk asks
+std::atomic<std::uint32_t> g_walkPrAt{ 0 };
 std::string SetItems(std::uintptr_t set) {
     const auto n = At<std::uint32_t>(set);
     const auto d = At<std::uintptr_t>(set + 8);
@@ -587,6 +589,11 @@ std::uintptr_t GroundPath(std::uintptr_t actor, std::uintptr_t target, float ran
     const auto n = ++g_walkAsks;
     if (r) ++g_walkBuilt;
     g_walkActor = actor;
+    if (r) {   // v13: remember the walk request's pathing request (request vfunc +0x90), as the arbiter holds it
+        const auto vt = At<std::uintptr_t>(r);
+        const auto f = vt ? At<std::uintptr_t>(vt + 0x90) : 0;
+        if (f) g_walkPr[g_walkPrAt++ % g_walkPr.size()] = reinterpret_cast<std::uintptr_t (*)(std::uintptr_t)>(f)(r);
+    }
     g_walkReq = r;
     if (n <= 5 || WalkLogDue(n))
         REX::INFO("walk: ground path ask {} actor {:08X} fly state {} range {:.2f} flags {} -> request {:X} state {} | "
@@ -702,6 +709,75 @@ int WrapBranches(std::integer_sequence<int, I...>) {
     return n;
 }
 
+// --- v13 (run 103: with the large-actor filter off, 3561 walk requests still "not held"; agent W follow-up #3). The
+// arbiter (MovementPathManagerArbiter) holds the pathing request at +0x40 and its state at +0x60; only FUN_142708e50
+// (arbiter, failed) sets it back to 0 (failed 1: PathFailed, 0: PathCleared). Question: which of its 10 callers ends
+// the dragon's walk paths - the update's search result (FUN_142707540, 2 sites) or follower check, the event handler
+// (FUN_1427095a0, 2), the submit refusing (FUN_142707dc0), clear / stop / fail (FUN_142708000 / 100 / 250, 142709370)?
+// Each call site is wrapped; calls whose held request is one of the last 16 walk asks' are counted per site and flag,
+// logged every 3 s with the arbiter's state before. Log only.
+using ArbFail_t = std::uint64_t(std::uintptr_t, char, std::uintptr_t, std::uintptr_t);
+struct ArbSite {
+    std::uintptr_t at;
+    const char* what;
+    ArbFail_t* orig = nullptr;
+    std::atomic<std::uint32_t> failed{ 0 }, cleared{ 0 };
+};
+ArbSite g_arb[] = { { 0x1427075d1, "update 1 (FUN_142707540)" }, { 0x14270768e, "update 2 (FUN_142707540)" },
+                    { 0x14270966f, "event 1 (FUN_1427095a0)" }, { 0x1427096e9, "event 2 (FUN_1427095a0)" },
+                    { 0x142707f52, "submit (FUN_142707dc0)" }, { 0x1427080a4, "FUN_142708000" },
+                    { 0x1427081ee, "FUN_142708100" }, { 0x1427093cc, "FUN_142709370 a" },
+                    { 0x142709480, "FUN_142709370 b" }, { 0x142708256, "FUN_142708250" } };
+std::atomic<std::int64_t> g_arbLogAt{ -100 };
+std::atomic<std::uint32_t> g_arbStateBefore[4]{};
+bool IsWalkPr(std::uintptr_t pr) {
+    if (!pr) return false;
+    for (auto& w : g_walkPr)
+        if (w.load() == pr) return true;
+    return false;
+}
+template <int I>
+std::uint64_t ArbHook(std::uintptr_t arb, char failed, std::uintptr_t p3, std::uintptr_t p4) {
+    auto& site = g_arb[I];
+    if (arb && IsWalkPr(At<std::uintptr_t>(arb + 0x40))) {
+        (failed ? site.failed : site.cleared)++;
+        const auto st = At<std::uint32_t>(arb + 0x60);
+        g_arbStateBefore[st < 3 ? st : 3]++;
+        const auto now = NowS();
+        auto last = g_arbLogAt.load();
+        if (now - last >= 3 && g_arbLogAt.compare_exchange_strong(last, now)) {
+            std::string sites;
+            for (const auto& a : g_arb)
+                if (a.failed.load() || a.cleared.load())
+                    sites += std::format(" | {}: failed {} cleared {}", a.what, a.failed.load(), a.cleared.load());
+            REX::INFO("arbiter ended a walk path at {} (failed {}, state before {}); so far{} | states before: 0 {} "
+                      "1 searching {} 2 following {} other {}", site.what, static_cast<int>(failed), st, sites,
+                      g_arbStateBefore[0].load(), g_arbStateBefore[1].load(), g_arbStateBefore[2].load(),
+                      g_arbStateBefore[3].load());
+        }
+    }
+    return site.orig(arb, failed, p3, p4);
+}
+template <int... I>
+int WrapArb(std::integer_sequence<int, I...>) {
+    int n = 0;
+    ((void)[&n] {
+        auto& a = g_arb[I];
+        const auto site = REL::Offset(a.at - kImageBase).address();
+        const auto* p = reinterpret_cast<const std::uint8_t*>(site);
+        std::int32_t rel;
+        std::memcpy(&rel, p + 1, sizeof(rel));
+        if (p[0] != 0xE8 || site + 5 + rel != REL::Offset(0x142708e50 - kImageBase).address()) {
+            REX::ERROR("arbiter call at {:X} is not a plain call to FUN_142708e50; not logged", a.at);
+            return;
+        }
+        REL::Relocation<std::uintptr_t> r{ REL::Offset(a.at - kImageBase) };
+        a.orig = reinterpret_cast<ArbFail_t*>(r.write_call<5>(&ArbHook<I>));
+        ++n;
+    }(), ...);
+    return n;
+}
+
 void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
     if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad) {
         HookHandlers(std::make_integer_sequence<int, std::size(g_handlers)>{});
@@ -712,6 +788,8 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
         REX::INFO("landed walk logged at {} of 3 call sites", WrapWalk());
         REX::INFO("walk failure branches logged at {} of {} call sites",
                   WrapBranches(std::make_integer_sequence<int, std::size(g_branch)>{}), std::size(g_branch));
+        REX::INFO("arbiter path ends logged at {} of {} call sites",
+                  WrapArb(std::make_integer_sequence<int, std::size(g_arb)>{}), std::size(g_arb));
         int h = 0, w = 0;
         for (auto& x : g_handlers) h += x.orig != nullptr;
         for (auto& x : g_sites) w += x.orig != nullptr;
@@ -723,8 +801,8 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 }  // namespace
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
-    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 23 calls
-    REX::INFO("S2SFlightEvents v12 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
+    SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 768 });   // 14 bytes per wrapped call, 33 calls
+    REX::INFO("S2SFlightEvents v13 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

@@ -2879,3 +2879,10 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Supported (one run against runs 100 / 101): the large-actor filter blocks part of the searches, but most still
     fail with it off. Not a fix as it stands: the radius is a global ini setting. Next: which arbiter call fails the
     rest (FUN_142708e50's callers: search result, follower, submit), and the touch-down that ends above the ground.
+- **S2SFlightEvents v13 (2026-12-21; built, staged C:\Modding\work\s2s\S2S FlightEvents v13, not installed).** Asks
+  which arbiter call ends the dragon's walk paths. All 10 call sites of FUN_142708e50 (the only setter of arbiter
+  state 0; checked: +0x40 held request, +0x60 state) are wrapped: update FUN_142707540 x2, event FUN_1427095a0 x2,
+  submit FUN_142707dc0, FUN_142708000 / 100 / 250, FUN_142709370 x2. Calls whose held request is one of the last 16
+  walk asks' (each ask's pathing request, request vfunc +0x90) are counted per site and failed / cleared, with the
+  arbiter's state before (1 searching, 2 following); logged every 3 s. Reading: update + state 1 = the search found
+  no path; update or event + state 2 = the follower gave it up; submit = refused.
