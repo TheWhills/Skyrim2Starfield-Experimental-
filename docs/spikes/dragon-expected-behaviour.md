@@ -2498,3 +2498,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     then per event its name and 5 bytes (all 248 shipped: f32 0.0 and a byte 1; AttackEnd on every melee clip).
     clipgendata reads it now; creature_tables.write_attack_clip_names adds our attack clips with the table's own
     melee entry tail. creatures_auto65 = auto64 + that file (only change; 32 shipped entries kept).
+- **Run 88 (2026-12-20 19:14, auto65 = + the race graph's clip-name table with our attack clips; Riverwood 240 s;
+  owner: "Yes"; logs C:\Modding\work\s2s\tests\2026-12-20_1914_auto65_clipnames). Verified from the logs: THE DRAGON
+  BITES.**
+  - The picker now has hit data (+0x84 3.66 = the bite's reach) and picked 24 times in 237 calls; the graph accepted
+    22 attacks (bite left 8, bite right 7, wing left 4, wing right 3), all landed (fly state 0). 14 attack states
+    played across 4 of 5 ground visits (2, 4, 5, 0, 3 per visit; Skyrim: 1 - 4 bites per landing), Skyrim's clips
+    (ST_Ground_Combat_Attack_Bite / _Left / _Right, Wing_Left / Right); the graph heard their HitFrame (48 lines).
+    Attacks at 5.5 m (Skyrim 6.9 - 8.7). The refused ones are the AI repeating its request mid-attack, and 15
+    bite requests during take-off (fly state 1), all refused: none in flight.
+  - Ground visits 15 - 16 s (Skyrim 10 - 18 s). 5 landings, 3 breaths (one hover, one in flight, one on the
+    ground; 3 shoutStart refused on the ground mid-attack). Combat 506 of 555 lines, no crash.
+  - Unresolved: whether the hits damage (the test runs in god mode; no health logged); tail attacks never chosen
+    (the player was never behind it); fewer ground breaths than Skyrim (1 of 5 visits).
