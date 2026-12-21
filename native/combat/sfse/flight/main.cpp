@@ -520,6 +520,48 @@ void InstallAgentSet() {
               kDefaultChoiceSlot + kImageBase);
 }
 
+// not weightless when landed (2026-12-21; runs 97 and 100, agent W's traces; docs/spikes/dragon-expected-behaviour.md):
+// the engine picks an actor's path start from its "weightless" check, actor vfunc 0x3c0 = FUN_141960ab0 (race flag
+// Floats, bit 34, or zero gravity): true -> a flight-space (spatial graph) location, false -> a navmesh one, re-picked
+// on every query. The dragon's race keeps Floats (without it touch-downs failed: a 50 m fall, run 98; thrown 1.7 km,
+// run 99), so every ground path of the landed dragon started from an unresolved flight-space location and died before
+// any search (run 100: 1569 of 1569, on the ground agent set). For an actor of a flying race (+0x4b0 bit 0x80) in fly
+// state 0 the check answers false; everyone else gets the original. The slot is +0x3c0 in three actor vtables (each
+// referenced by its class constructor); only those holding FUN_141960ab0 are patched. Logged each second.
+constexpr std::uintptr_t kWeightless = 0x141960ab0 - kImageBase;
+constexpr std::uintptr_t kWeightlessSlots[] = { 0x144c7f120 - kImageBase, 0x144cb9608 - kImageBase,
+                                                0x144cbc808 - kImageBase };
+using Weightless_t = bool(std::uint8_t* a_actor);
+Weightless_t* g_weightless = nullptr;
+std::atomic<std::uint32_t> g_groundedAsks{ 0 }, g_weightlessTrue{ 0 };
+
+bool Weightless(std::uint8_t* a_actor) {
+    if (a_actor && (U32(a_actor + kFlyerRace) & 0x80) && ((U32(a_actor + kFlyState) >> 14) & 7) == 0) {
+        g_groundedAsks.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    const bool r = g_weightless(a_actor);
+    if (r && a_actor && (U32(a_actor + kFlyerRace) & 0x80))
+        g_weightlessTrue.fetch_add(1, std::memory_order_relaxed);
+    return r;
+}
+void InstallWeightless() {
+    g_weightless = reinterpret_cast<Weightless_t*>(REL::Offset(kWeightless).address());
+    int n = 0;
+    for (const auto slot : kWeightlessSlots) {
+        const auto at = REL::Offset(slot).address();
+        const auto have = Get<std::uintptr_t>(reinterpret_cast<const std::uint8_t*>(at));
+        if (have != REL::Offset(kWeightless).address()) {
+            REX::ERROR("weightless: slot {:X} holds {:X}, not the 1.16.244 check; not patched", slot + kImageBase, have);
+            continue;
+        }
+        REL::Relocation<std::uintptr_t> vt{ REL::Offset(slot) };
+        vt.write_vfunc(0, Weightless);
+        ++n;
+    }
+    REX::INFO("weightless: a landed flyer counts as not weightless (its paths start on the navmesh); {} of 3 slots", n);
+}
+
 void LogKept() {
     for (;;) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -542,6 +584,9 @@ void LogKept() {
         const auto rd = g_redraws.exchange(0), rs = g_redrawStarted.exchange(0);
         if (rd)
             REX::INFO("ground attack: {} draws asked for a landed flyer with its weapon away ({} started drawing)", rd, rs);
+        const auto wg = g_groundedAsks.exchange(0), wt = g_weightlessTrue.exchange(0);
+        if (wg)
+            REX::INFO("weightless: {} checks answered no for a landed flyer ({} flyer checks in flight answered yes)", wg, wt);
         const auto sf = g_setFlight.exchange(0), so = g_setOther.exchange(0);
         if (sf)
             REX::INFO("agent set: {} re-picks gave a flying actor the flight set ({} other re-picks left as they were)",
@@ -604,6 +649,7 @@ bool Install() {
     g_landBuild = WrapCall<LandBuild_t>(kLandBuildSite, kLandBuild, LandBuild, "landing arrival speed");
     InstallGroundAttack();
     InstallAgentSet();
+    InstallWeightless();
     return true;
 }
 
@@ -615,9 +661,9 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 256 });
-    REX::INFO("S2SFlight v9 loading (fly-state step, full update for flyers, foot-IK hold off (landed flyers too), "
+    REX::INFO("S2SFlight v10 loading (fly-state step, full update for flyers, foot-IK hold off (landed flyers too), "
               "Skyrim hover ring, hover start on the finished path, landing arrival speed, landing start on the "
-              "finished path, ground attack kept through the landing, flight agent set kept in flight, redraw after landing)");
+              "finished path, ground attack kept through the landing, flight agent set kept in flight, redraw after landing, landed flyers not weightless)");
     InstallHoverStart();   // at load: the handler is registered once, when its manager is built (run 44)
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;

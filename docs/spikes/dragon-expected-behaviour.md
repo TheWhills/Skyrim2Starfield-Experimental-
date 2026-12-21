@@ -2833,3 +2833,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     true). The run-75 "set 0 through landings" no longer holds (S2SFlight v8+).
   - Fix direction: keep Floats on the race and make vfunc 0x3c0 false for a flyer in fly state 0 (S2SFlight).
   - Probe: walk check off (WALK_MOVES_MAX 0), compiled to C:\Modding\work\s2s\probe_walkoff (not installed).
+- **S2SFlight v10 (2026-12-21; built, staged C:\Modding\work\s2s\S2S Flight v10, not installed): a landed flyer is not
+  weightless.** The weightless check (actor vfunc 0x3c0, FUN_141960ab0) is wrapped in the three actor vtables that
+  hold it at +0x3c0 (0x144c7f120, 0x144cb9608, 0x144cbc808; each vtable's start, slot - 0x3c0, is referenced by its
+  class constructor, checked). For an actor of a flying race (+0x4b0 bit 0x80) in fly state 0 it answers false;
+  everyone else gets the original. The race keeps Floats, and the character controller's own copy of it (+0x4b4) is
+  untouched, so flight and touch-down physics stay as with auto69. Direct calls to FUN_141960ab0 (FUN_141a3ce80,
+  FUN_141755720, the player's zero-g check) are not affected. Logged each second ("weightless: N checks answered no
+  for a landed flyer"). The run tells: walk requests with a resolved navmesh start, then search / follow (arbiter
+  state 1 / 2), the dragon moving on the ground (Speed > 0, ST_Ground_Locomotion_Forward), landings unchanged.
