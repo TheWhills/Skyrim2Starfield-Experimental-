@@ -19,8 +19,10 @@ S2SCreatures.esm, and the in-game notes below. About 60 % of the list has never 
 | People's races, not creatures | 39 |
 
 **Missing on every built animal:** its own Skyrim sounds; the foot-plant block in its clips (byte 50 is 0 in the installed wolf and
-bear walks, so feet may drag); Skyrim's attack damage and reach (the race still has the template's attacks: 21 on QuadrupedA, 4 on Critter). Only the wolf
-and chicken were seen dying; one dead deer was seen. "Seen" is one or two runs each, so *supported* unless it says verified.
+bear walks, so feet may drag); Skyrim's own attacks with their damage and angles (the race still has the template's attacks: 21
+on QuadrupedA, 4 on Critter). Skyrim's reach is in for 30 of the 42 (installed plugin read); the 12 without it are all DLC
+races, because creature_build's `attack_entries` reads Skyrim.esm only (nine more places in that script do too). Only the wolf and
+chicken were seen dying; one dead deer was seen. "Seen" is one or two runs each, so *supported* unless it says verified.
 
 ### Built (42 animals)
 | Skyrim races | base | Skyrim temperament | seen in game | missing / to check |
@@ -87,13 +89,39 @@ ccBGSSSE036_BoneWolfCompanionRace (dog); DLC2MudcrabSolstheimRace; DLC2ThirskRie
 DragonBlackRace, DLC2DragonBlackRace. The converter skips a race without an NPC, because temperament comes from one. Each shares
 a skeleton with a race above, so it can follow at no extra cost with that race's temperament.
 
+### Which dragon work the other creatures get (2026-12-21, owner: "make sure we are building based on what will be the best long term for a converter")
+There are two ways to animate a converted creature, and only the dragon uses the second:
+* **A, clips on Starfield's graph** (all 42 animals): Skyrim's clips fill the slots of a Starfield animal's graph. It moves and fights soon,
+  but only as that Starfield animal can: what has no slot (blocking, bleed-out, ambush, weapon stances, most attacks) is dropped.
+* **B, Skyrim's own graph translated** (the dragon: behavior_to_agx, skyrim_expressions, S2SBehavior.dll): the creature keeps its own
+  states, attacks and events. Starfield supplies the AI and the race.
+
+| dragon work | the other creatures today |
+|---|---|
+| rig, size, ragdoll, animation tables without the kit, stand-ins for missing clips, wild-animal fields | have it |
+| Skyrim's reach (own unarmed weapon) | 30 of 42 |
+| graph translation, clip events and hit times, graph logic, turn hold, move events from Speed | no: a hand-written `rig_graph` in dragon.json switches it on |
+| Skyrim's attacks on the race | no: needs B |
+| spells and shouts the AI casts | no: needs a hand-written `breath` |
+| combat style from Skyrim | no: only its flight section is converted |
+| S2SFlight, hover ring, forced breath, bank / pitch blends | dragon only, and should stay so |
+
+**Does B fit the others? (verified offline, nothing built):** the dragon's translator, unchanged, takes 70 of the 86 creature behaviour
+files. 3 of the 16 failures are distance-LOD files. 12 of the other 13 pass once a condition may stand in its own parentheses (scratch
+patch; this includes the four-legged graph shared by ten folders, and the draugr's: 231 clips). The horse compares two variables.
+Still empty after translation: `BSCyclicBlendTransitionGenerator` in 23 files that translate, 29 times in the draugr's. Not known:
+whether a ground creature on B moves and fights in game. The dragon's own ground walk does not work yet; that was traced to
+path finding, not to its graph.
+
 ### Order proposed
-1. The body-plan rule, fixed for the eleven races counted wrongly above, with the tests; then the five new bases, simplest first:
-   HexapodA and OctopedeA (mudcrab, spiders, ash hopper, dwarven spider), then two legs without weapons or magic (giant,
-   werewolf, gargoyle, centurion), then FloaterA, then SwimmerA.
-2. Spit, spells and breath as one general ranged-attack rule (the chaurus, spiders, atronachs, spriggans, priests).
-3. Weapon users last (16 races): Starfield's animal graphs hold no weapon; how to do it is unresolved.
-4. In game, a few per run: first the 33 built animals nobody has looked at, in passing with each new base.
+1. General groundwork: the converter works out the `rig_graph` settings by itself, the parentheses fix, the cyclic blend, DLC races read
+   everywhere, the body-plan rule for the eleven races counted wrongly above. With tests.
+2. **Prove B on the troll:** it is built the A way and was seen attacking, so the two can be compared. If B holds, it becomes the default
+   and A the fallback; if not, stay on A and say why.
+3. The new bodies on the way that won: mudcrab, spiders, ash hopper, dwarven spider; then two legs without weapons; then FloaterA; then
+   SwimmerA. Then rebuild the 42 animals the same way.
+4. Spit, spells and breath as one general rule (creature_spells, taken from Skyrim's records instead of a hand-written `breath`).
+5. Weapon users last (16 races): B brings their weapon stances and swings; holding the weapon is unresolved.
 
 ## What the probes showed (owner's runs, 2026-11-17)
 * Verified: Skyrim ChickenRace 000A919D: skeleton 'NPC Root [Root]' 33 bones + a 7-bone ragdoll skeleton, one
