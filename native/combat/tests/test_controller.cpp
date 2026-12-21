@@ -522,6 +522,11 @@ static void class_names() {
     CHECK(rtti_class_name(base + 0x308, all) == ".?AVActor@@");
     CHECK(rtti_class_name(base + 0x300, all).empty());                 // no COL in front
     CHECK(rtti_class_name(0, all).empty());
+    // an object whose first word is 1 (crash 2026-12-21 13:44): 1 - 8 wraps to the top of memory
+    CHECK(rtti_class_name(1, all).empty());
+    const auto top = ~static_cast<std::uintptr_t>(0) - 6;                          // -7
+    CHECK(!in_range(0x10000, 0x20000, top, 8) && !in_range(0x10000, 0x20000, 0xFFFF, 1));
+    CHECK(in_range(0x10000, 0x20000, 0x10000, 0x10000) && !in_range(0x10000, 0x20000, 0x1FFF9, 8));
     CHECK(is_combat_reaction_event("BlockHitStart", "") && is_combat_reaction_event("SoundPlay", "WPNHandHandBlockUp3rd"));
     CHECK(is_combat_reaction_event("staggerStart", "") && is_combat_reaction_event("recoilLargeStart", ""));
     CHECK(!is_combat_reaction_event("FootLeft", "") && !is_combat_reaction_event("SoundPlay", "FST_Foley_Walk"));

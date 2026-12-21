@@ -244,6 +244,11 @@ int spark_score(std::string_view editor_id);
 struct HitHandles { std::uint32_t aggressor = 0, target = 0; };
 constexpr std::ptrdiff_t kHitAggressor = 0x40, kHitTarget = 0x48;
 HitHandles hit_handles(const void* event);
+// [at, at + len) inside [start, end). Written without at + len, which wraps to a small number for an address near the top
+// of memory (crash 2026-12-21 13:44: -7 + 8 = 1 counted as inside a known region).
+constexpr bool in_range(std::uintptr_t start, std::uintptr_t end, std::uintptr_t at, std::size_t len) {
+    return at >= start && at <= end && len <= end - at;
+}
 std::string rtti_class_name(std::uintptr_t vtable, const std::function<bool(const void*, std::size_t)>& readable);
 
 // Arrays of actor handles inside an engine object whose layout is not known (Starfield's ProcessLists: CommonLibSF's

@@ -91,7 +91,7 @@ bool Readable(const void* a_ptr, std::size_t a_len) {
     thread_local std::size_t next = 0;
     const double now = Now();
     for (const auto& r : cache)
-        if (a >= r.start && a + a_len <= r.end && now < r.until) return true;
+        if (combat::in_range(r.start, r.end, a, a_len) && now < r.until) return true;
     const auto t0 = std::chrono::steady_clock::now();
     REX::W32::MEMORY_BASIC_INFORMATION mbi{};
     const auto got = REX::W32::VirtualQuery(a_ptr, &mbi, sizeof(mbi));
@@ -103,7 +103,7 @@ bool Readable(const void* a_ptr, std::size_t a_len) {
     const auto ok = mbi.protect & (REX::W32::PAGE_READONLY | REX::W32::PAGE_READWRITE | REX::W32::PAGE_WRITECOPY |
                                    REX::W32::PAGE_EXECUTE_READ | REX::W32::PAGE_EXECUTE_READWRITE | 0x80u);
     const auto start = reinterpret_cast<std::uintptr_t>(mbi.baseAddress), end = start + mbi.regionSize;
-    if (!ok || a + a_len > end) return false;
+    if (!ok || !combat::in_range(start, end, a, a_len)) return false;
     cache[next] = {start, end, now + 10.0};
     next = (next + 1) % cache.size();
     return true;

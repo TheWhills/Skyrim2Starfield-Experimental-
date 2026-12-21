@@ -269,7 +269,8 @@ std::string rtti_class_name(std::uintptr_t vt, const std::function<bool(const vo
         std::memcpy(&out, reinterpret_cast<const void*>(a), 4);
         return true;
     };
-    if (!vt || !readable(reinterpret_cast<const void*>(vt - 8), 8)) return {};
+    if (vt < 0x10000) return {};             // no vtable there (Windows keeps the first 64 KB empty)
+    if (!readable(reinterpret_cast<const void*>(vt - 8), 8)) return {};
     std::uintptr_t col = 0;
     std::memcpy(&col, reinterpret_cast<const void*>(vt - 8), 8);
     std::uint32_t sig = 0, td = 0, self = 0;
