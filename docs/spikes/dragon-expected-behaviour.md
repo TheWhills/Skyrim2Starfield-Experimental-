@@ -2706,3 +2706,30 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     flags 4).
   - The walk check's 2 m SetPosition steps brought 19 loading screens; the spawn guard deleted every extra spawn
     (80). The walk check is not needed: the bite selection and a 15 m distance trigger the walk on their own.
+- **Why the landed dragon's ground paths fail (2026-12-20, offline; owner: "Yes"). Trace by agent W (raw outputs in
+  the session scratchpad agentW/w1-w21); the lines marked (checked) were re-read by Claude.**
+  - Verified (agent): FUN_141e5ff30 builds CombatPathT<CombatPath, CombatPathRequestStandard, CombatPathDestinationRef>
+    (vtable 0x144cfedf8). The flags argument's low 3 bits (4) pick a speed / mode from DAT_144a53c68 (which mode:
+    unresolved). Slots: +0x28 update FUN_141e20280, +0x38 start FUN_141e1d550, +0x30 stop.
+  - Verified (agent): state 6 comes from (a) the path follower reporting a failed search (-1, FUN_141e20920);
+    (b) the path not held by the follower (0, FUN_141e20750), which fails when the start location is unresolved
+    (no space / triangle), the goal is in an avoid sphere, or the request is still in state 1; (c) the combat area
+    rejecting the goal; (d) the target lost. The combat-path layer has no "flying" or "too big" check: size and
+    flight act inside the search.
+  - Verified (checked): the actor counts as large (FUN_1418dadc0) when actor+0x4b0 bit 0x80000000000 is set, or
+    when its larger bound half-size passes fPathingLargeActorRadius (a [Pathfinding] INI setting, string at
+    0x144d97580). A large actor's start / goal triangle lookup (FindTriangleForLocationTraversableFilter
+    FUN_14267fff0, checked) rejects any triangle whose runtime byte +0x14 has bit 0x01. Which record flag sets that
+    runtime bit: unresolved.
+  - The start location's type picks the builder: 2 -> spatial-graph (3D, flight) builder, anything else -> navmesh
+    (agent; supported). If the landed dragon still holds a type-2 location, its ground path goes to the flight builder.
+  - Data (verified, FO4Port.esm against Starfield.esm): run 96's spot (planet frame 2690.2 -1381.9; minus the session
+    shift from the coc arrival, 290.2 -681.9 in the exterior's frame) lies on a converted Riverwood triangle (cell
+    (2, -7), navmesh 0x9000e2f, flags 0x800). The navmesh is 1.8 - 1.9 m below where both the player and the dragon
+    stand, so that gap is not dragon-specific. Our 11,256 triangles carry flags like vanilla's (0x800 on 99.6 %, 0x40
+    7.6 %; vanilla 100 % / 20.7 %). Neither uses 0x10 (Skyrim's "no large creatures"). Vanilla has 0x1000 on 6.3 %;
+    ours have none.
+  - Next (not built): one log naming the failing branch - after start, the pathing request's (+0x78) location type
+    (+0x40), resolved space / triangle (+0x28 / +0x38), traversal flags (+0x164) and radius (+0x148), and counts of
+    FUN_141e20920 (search failed) against FUN_141e20750 (not held). Cheap cross-check: [Pathfinding]
+    fPathingLargeActorRadius=50 in StarfieldCustom.ini (owner's ini).
