@@ -16,6 +16,9 @@ where it lands. 3 s after each touch-down of a creature that has flown, the play
 MoveTo, and a single 40 m SetPosition, bring up a loading screen, after which the test's spawn command places another
 creature (run 93: MoveTo, each new creature's own walk check, 313 spawns; run 94: SetPosition, one). For 4 s after the
 move, a fall of more than 25 m (through the ground) puts the player back where they stood.
+Walk check off (2026-12-21, WALK_MOVES_MAX 0): every 2 m step still brought a loading screen (owner saw the player
+backed up through repeated loads), and the AI asks for ground paths without it (runs 95 - 100: whenever the target is
+out of bite range). Set WALK_MOVES_MAX above 0 to use it again.
 One creature per test (2026-12-20): the first probed creature sets itself as the player's linked reference; a later
 one that finds another live creature there deletes itself at once (the spawn command runs after every loading screen;
 runs 93 - 95 filled with 98 - 313 dragons).}
@@ -36,6 +39,7 @@ float lastHold
 bool hasFlown
 int landedTicks
 int walkMoves
+int WALK_MOVES_MAX = 0   ; the walk check's player moves per run (0: off)
 float backX
 float backY
 float backZ
@@ -193,7 +197,7 @@ Function WalkCheck(Actor p)
 		landedTicks = 0
 		return
 	endif
-	if !hasFlown || walkMoves >= 4 || IsDead()
+	if !hasFlown || walkMoves >= WALK_MOVES_MAX || IsDead()
 		return
 	endif
 	landedTicks += 1

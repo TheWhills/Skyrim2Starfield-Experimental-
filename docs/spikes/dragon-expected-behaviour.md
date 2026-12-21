@@ -2821,3 +2821,15 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     Question for one run: which set is the landed dragon on when its walk path is dropped? If it isn't a ground set,
     the fix is to have the landed dragon's ground states re-pick (Motion Driven, or FUN_142738ef0 from S2SFlight once
     landed). If it is a ground set, the navmesh search itself fails (size / triangle filters, first trace).
+- **Run 100 (2026-12-21 09:29, S2SFlightEvents v12, auto69 (Floats on); Riverwood 600 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-21_0928_auto69_agentset_10min). The agent set is not the blocker (verified,
+  logs).**
+  - 8 landings at 13 13 17 29 9 8 8 3 m from the player (the owner watched one). The summary's "spoiled" was the
+    probe's walk check moving the player (loading screens; the owner saw the player backed up through repeated
+    loads).
+  - All 1569 walk requests failed "not held". In all 29 logged ones: **agent set +0xc0 2 (ground set, standard
+    follower)**, mode 2, fly state 0, start resolved false, type 2.
+  - So the follower is there. The request dies because its start is a flight-space location (Floats -> vfunc 0x3c0
+    true). The run-75 "set 0 through landings" no longer holds (S2SFlight v8+).
+  - Fix direction: keep Floats on the race and make vfunc 0x3c0 false for a flyer in fly state 0 (S2SFlight).
+  - Probe: walk check off (WALK_MOVES_MAX 0), compiled to C:\Modding\work\s2s\probe_walkoff (not installed).
