@@ -112,6 +112,28 @@ class SkyrimExpressionsTests(unittest.TestCase):
         x = SX.extract(dragonish(), starts={"Root": "ST_Ground"})
         self.assertEqual(x["machines"]["Root"]["start"], "ST_Ground")
 
+    def test_engine_move_events(self):
+        """Starfield sends no moveStart / moveStop (run 89): a graph that takes them gets them raised from Speed and
+        NPCHeadingOffset by one always-live modifier, and only then."""
+        x = SX.extract(dragonish())
+        plain = SX.program(x, {"S2SSt0": "ST_Flight"}).splitlines()
+        self.assertFalse([ln for ln in plain if "S2SMov" in ln or "moveStart" in ln])
+        lines = SX.program(x, {"S2SSt0": "ST_Flight"}, engine_moves=True).splitlines()
+        self.assertIn("var S2SMoving 0.0", lines)
+        self.assertIn("input S2SMoveSpeed graph Speed 1.0", lines)
+        self.assertIn("input S2SHeadingOffset graph NPCHeadingOffset 1.0", lines)
+        i = lines.index("mod S2S_EngineMoveEvents 0 - - 0 1")
+        self.assertLess(max(k for k, ln in enumerate(lines) if ln.startswith(("var ", "input "))), i)
+        self.assertEqual(lines[i + 2:i + 4], ["event moveStart send_on_false_to_true $S2SMoving",
+                                              "event moveStop send_on_false_to_true $S2SMoving !"])
+        self.assertEqual(lines[-1], "end")
+        post = lines[i + 1].split()[2:]
+        moving = lambda speed, off: SX.evaluate(post, {"S2SMoveSpeed": speed, "S2SHeadingOffset": off})
+        self.assertEqual(moving(0.0, 0.0), 0)                  # standing
+        self.assertEqual(moving(0.0, -1.59), 1)                # being turned (run 89's snap)
+        self.assertEqual(moving(0.0, 0.2), 0)                  # a few degrees
+        self.assertEqual(moving(5.0, 0.0), 1)                  # walking / flying
+
     def test_program(self):
         x = SX.extract(dragonish())
         x["race"] = "S2S_DragonRace"

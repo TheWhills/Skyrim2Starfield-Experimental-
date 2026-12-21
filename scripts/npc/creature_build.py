@@ -1342,9 +1342,12 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     reads = set()
     for model in graphs.values():
         reads |= T.variables_read(model)
-    prog = SX.program(behavior, rep["state_tags"], T.declared_types(variables_xtbl), spec.get("variables") or {}, reads)
+    moves = {e.lower() for e in events} >= {e.lower() for e in SX.MOVE_EVENTS}
+    prog = SX.program(behavior, rep["state_tags"], T.declared_types(variables_xtbl), spec.get("variables") or {}, reads,
+                      engine_moves=moves)
     report["program"] = {k: sum(1 for ln in prog.splitlines() if ln.startswith(k + " "))
                          for k in ("assign", "event", "active", "interp", "input", "output", "skip")}
+    report["program"]["engine_move_events"] = moves
     # which clip each event the graph waits for starts (animeventinfo: the flight AI plans a hover / landing path from
     # the clip an IDLE's event names, looked up in Meshes\AnimTextData\AnimEventInfo; with none it plans nothing)
     from fo4sf import animeventinfo

@@ -2562,3 +2562,11 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - 5 landings, 19 attacks accepted (bites, wing and tail attacks), 4 breaths, no crash.
   - So for the ground: no walk request exists to translate; the turn exists but snaps. Skyrim turns with a clip
     (moveStart into its locomotion blend, which emitted TurnLeft and stepped ~2 m).
+- **Move events from Starfield's values (2026-12-20, converter rule; owner: "Yes"):** a converted Skyrim graph that
+  takes moveStart and moveStop gets them from S2SBehavior: one always-live modifier (skyrim_expressions.move_lines)
+  reads the Speed channel and NPCHeadingOffset, counts the creature as moving above 0.1 m/s or 20 degrees still to
+  turn (chosen; Skyrim's own thresholds unknown), and raises moveStart when that turns true and moveStop when it
+  turns false. Only the dragon's three ground graphs take these events, so in flight they are refused. Expected:
+  when Starfield snaps the landed dragon round (run 89), the graph goes into Skyrim's walking blend and plays its
+  turn / step clips instead of standing still while the body rotates. creatures_auto66 = auto65 + this (only the
+  S2SBehavior program differs: 3 vars, 2 inputs, 1 modifier).

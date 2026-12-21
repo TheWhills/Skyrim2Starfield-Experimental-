@@ -13,7 +13,7 @@ states that must all be active for it to run (outermost first), plus each state 
 so the runtime can tell which modifiers are live from the states the graph reports (the S2SSt<n> enter events).
 """
 from collections import Counter
-from typing import Dict, Optional
+from typing import Tuple, List, Dict, Optional
 
 KINDS = ("hkbEvaluateExpressionModifier", "BSIsActiveModifier", "BSInterpValueModifier")
 EVENT_MODES = ("send_once", "send_on_true", "send_on_false_to_true", "send_every_frame_once_true")
@@ -270,8 +270,32 @@ INPUTS = {
 }
 
 
+# Skyrim's engine sends a creature's graph moveStart when it starts moving and moveStop when it stops (the dragon's
+# ground graph walks, and turns with its walking clips, only on them: trace dragon03_aggro, 6 of each on the ground);
+# Starfield's engine sends neither (0 uses in its 347 graphs) and feeds values instead: the Speed channel (m/s) and,
+# when it turns an actor that stands, NPCHeadingOffset (radians left to turn; run 89: -1.59 .. +1.70 for under a
+# second while it snapped the landed dragon round by code). A graph that takes them gets them raised from those:
+# moving = Speed above MOVE_SPEED or the heading offset above MOVE_TURN (chosen: a creep or a few degrees is not a
+# move; Skyrim's own thresholds are not known).
+MOVE_EVENTS = ("moveStart", "moveStop")
+MOVE_SPEED = 0.1                      # m/s
+MOVE_TURN = 0.35                      # radians, 20 degrees
+
+
+def move_lines() -> Tuple[List[str], List[str], List[str]]:
+    """(var lines, input lines, modifier lines) raising Skyrim's moveStart / moveStop from Starfield's values, as one
+    always-live modifier (no states on its path)."""
+    var = ["var S2SMoveSpeed 0.0", "var S2SHeadingOffset 0.0", "var S2SMoving 0.0"]
+    inp = ["input S2SMoveSpeed graph Speed 1.0", "input S2SHeadingOffset graph NPCHeadingOffset 1.0"]
+    mod = ["mod S2S_EngineMoveEvents 0 - - 0 1",
+           f"assign S2SMoving $S2SMoveSpeed #{MOVE_SPEED} > $S2SHeadingOffset fabs/1 #{MOVE_TURN} > ||",
+           "event moveStart send_on_false_to_true $S2SMoving",
+           "event moveStop send_on_false_to_true $S2SMoving !"]
+    return var, inp, mod
+
+
 def program(x: Dict, state_tags: Dict[str, str], declared=(), renamed: Optional[Dict[str, str]] = None,
-            graph_reads=None) -> str:
+            graph_reads=None, engine_moves: bool = False) -> str:
     """The plugin's program text for an extract() result: variables with start values, inputs, outputs (variables
     the modifiers set that the game declares under the same name, with its type (declared: lower-case name ->
     "Float" / "Integer" / "Boolean", behavior_to_agx.declared_types; other types are not written), less the ones
@@ -281,7 +305,8 @@ def program(x: Dict, state_tags: Dict[str, str], declared=(), renamed: Optional[
     machines, states with their S2SSt tag (state_tags: tag -> state name; states without one are not in the
     translated graph and count as always active, so they leave the modifiers' paths), then each modifier and its
     lines. Expressions that don't compile are left out with a "skip" comment line. A modifier listed under several
-    paths (a shared node) runs once a frame, when any of its paths is live."""
+    paths (a shared node) runs once a frame, when any of its paths is live. engine_moves (the translated graph takes
+    moveStart / moveStop): those are raised from Starfield's values (move_lines)."""
     renamed = dict(renamed or {})
     tag_of = {name: tag for tag, name in state_tags.items()}
     vals = {k: float(v) for k, v in x["variables"].items()}
@@ -290,6 +315,8 @@ def program(x: Dict, state_tags: Dict[str, str], declared=(), renamed: Optional[
             vals[v] = src[1]
     lines = ["S2SBehavior 1", f"race {x.get('race', '-')}"]
     lines += [f"var {v} {repr(val)}" for v, val in vals.items()]
+    mv_var, mv_in, mv_mod = move_lines() if engine_moves else ([], [], [])
+    lines += mv_var
     sources = set()
     for v, src in INPUTS.items():
         if v not in vals or src[0] == "const":
@@ -299,6 +326,7 @@ def program(x: Dict, state_tags: Dict[str, str], declared=(), renamed: Optional[
             sources.add(src[1].lower())
         else:
             lines.append(f"input {v} {src[0]}")
+    lines += mv_in
     body, assigned = [], []
     for m in x["modifiers"]:
         path = [st for st in m["states"] if st in tag_of]
@@ -341,4 +369,4 @@ def program(x: Dict, state_tags: Dict[str, str], declared=(), renamed: Optional[
         lines.append(f"machine {name.replace(' ', '_')} {'|'.join(parents) if parents and not top else '-'} "
                      f"{mc.get('start') or '-'}")
         lines += [f"state {st} {name.replace(' ', '_')} {tag_of.get(st, '-')}" for st in mc["states"]]
-    return "\n".join(lines + body + ["end"]) + "\n"
+    return "\n".join(lines + body + mv_mod + ["end"]) + "\n"
