@@ -8,7 +8,11 @@ moves again - the dragon's freezes (docs/spikes/dragon-flight.md, 2026-12-15).
 Player hold (2026-12-19): now and then the player falls through the ground within 2 s of the test save's load (the
 ground's collision is not ready yet; 4 of 46 runs, 616 m to the world's floor, then the game's rescue loading screen).
 For the first 15 s after the creature appears, the player is put back where they stood whenever they drop more than
-0.3 m, checked every 0.05 s; the count is logged ("player hold").}
+0.3 m, checked every 0.05 s; the count is logged ("player hold").
+Walk check (2026-12-20): Starfield's AI walks a landed flyer only while its target is farther than the combat
+inventory's +0x160 (the dragon's: 21.6 m; Ground Attack update FUN_141d33410), and the test player stands 5 - 8 m from
+where it lands. 3 s after each touch-down of a creature that has flown, the player is moved 40 m away from it, at most
+4 times a run; logged ("walk check").}
 
 float t0
 int ticks
@@ -23,6 +27,9 @@ float holdY
 float holdZ
 int holds
 float lastHold
+bool hasFlown
+int landedTicks
+int walkMoves
 
 Function SendEvent(int offset, string name)
 	Idle i = Game.GetFormFromFile(0x800 + offset, "S2SProbe.esm") as Idle
@@ -158,6 +165,38 @@ Function HoldPlayer()
 	endif
 EndFunction
 
+Function WalkCheck(Actor p)
+	if GetFlyingState() != 0
+		hasFlown = true
+		landedTicks = 0
+		return
+	endif
+	if !hasFlown || walkMoves >= 4 || IsDead()
+		return
+	endif
+	landedTicks += 1
+	if landedTicks != 12
+		return
+	endif
+	float d = GetDistance(p)
+	if d >= 25.0
+		Log("walk check: landed " + d + " m from the player, not moved")
+		return
+	endif
+	float dx = p.GetPositionX() - GetPositionX()
+	float dy = p.GetPositionY() - GetPositionY()
+	float flat = Math.sqrt(dx * dx + dy * dy)
+	if flat < 0.5
+		dx = 1.0
+		dy = 0.0
+		flat = 1.0
+	endif
+	float k = 40.0 / flat
+	p.MoveTo(self, dx * k, dy * k, p.GetPositionZ() - GetPositionZ() + 1.0, false)
+	walkMoves += 1
+	Log("walk check " + walkMoves + ": player moved from " + d + " m to " + GetDistance(p) + " m from the landed creature, player " + p.GetPositionX() + " " + p.GetPositionY() + " " + p.GetPositionZ())
+EndFunction
+
 Event OnLoad()
 	Actor p = Game.GetPlayer()
 	Log("load 3D=" + Is3DLoaded() + " world " + GetWorldSpace() + " cell " + GetParentCell() + " player " + p.GetPositionX() + " " + p.GetPositionY() + " " + p.GetPositionZ() + " player canfly " + p.CanFlyHere())
@@ -180,6 +219,7 @@ Event OnTimer(int aiTimerID)
 		RegisterAll()
 	endif
 	FreezeCheck()
+	WalkCheck(p)
 	if !IsDead()
 		StartTimer(0.25, 1)
 	endif

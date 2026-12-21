@@ -150,6 +150,8 @@ std::optional<Program> parse(std::istream& in) {
             if (w[2] == "time_step" && w.size() == 3) {
             } else if (w[2] == "move_dir_z" && w.size() == 3) {
                 i.kind = Input::MoveDirZ;
+            } else if (w[2] == "fly_state" && w.size() == 3) {   // Starfield's fly state, 0 on the ground
+                i.kind = Input::FlyState;
             } else if (w[2] == "graph" && w.size() == 5 && number(w[4], i.scale)) {
                 i.kind = Input::Graph;
                 i.graph = w[3];

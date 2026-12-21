@@ -2620,3 +2620,26 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Attacks accepted 35 (Skyrim 32 bites): bite 3, bite left 5, bite right 7, tail left 6, wing left 7, wing right 7.
     None in flight.
   - Combat 1306 of 1363 probe lines; never moved while landed (262 of 262 landed samples still); no crash.
+- **Why the landed dragon never walks (2026-12-20, offline after run 92; owner: "It needs to be able to walk").**
+  - Verified (decompile + instructions, FUN_141d33410 at 0x141d336c9 - 0x141d33760): in the Ground Attack node's ground
+    phase, with no path of its own, the AI compares the squared distance to the target with the combat inventory's
+    +0x160 squared (inventory = FUN_14102f5c0, combat context +0xa8) and, when farther, asks for a ground path
+    FUN_141e43000(actor, target, +0x164, 4) (fly state 0 -> FUN_141e5ff30). That is its only walk.
+  - Verified (run 92 log, "ai: Ground Attack start"): +0x160 = +0x164 = **21.62 m** (from the breath's range). The test
+    player stands 5 - 8 m from where the dragon lands, so the walk never triggers. Run 92's five full landings kept the
+    node from touch-down to its own take-off (12 - 16 s), so the walk step was live each time.
+  - Run 90's 28 m landing did not walk because that node had already ended 3 s before touch-down (then Orbit / Hover
+    in fly state 0).
+  - Skyrim's ground graph walks only on moveStart / moveStop (ST_Ground_Locomotion_Forward; run 90 showed it plays),
+    which Starfield never sends.
+  - Unresolved: the walk speed. Skyrim's Dragon_Default_MT forward walk is 384 units/s = 5.5 m/s. Our race's speed pair
+    FlyerA_Default_MT has forward walk 17.1, run 28.6 (the flight cruise); which column a ground path uses is not known.
+- **Walk build (2026-12-20, auto69; built, not installed):**
+  - Converter: moveStart / moveStop again (SX.move_lines, now on), raised from Speed > 0.1 m/s **and fly state 0**
+    only (run 90 also used the heading offset, flickered, and its take-off state took a moveStart).
+  - S2SBehavior 2026-12-20d: new program input `fly_state` (actor +0xf8 >> 14 & 7). Staged in
+    C:\Modding\work\s2s\S2SBehavior 2026-12-20d.
+  - Probe (S2S_ActorProbe.psc, compiled to C:\Modding\work\s2s\probe_walkcheck\Scripts): "walk check" - 3 s after
+    each touch-down of a creature that has flown, the player is moved 40 m away from it, at most 4 times a run, so
+    the AI's walk step has a reason to run. The probe plugin itself is unchanged.
+  - Only S2S_DragonRace.txt differs from the installed mod (3 vars, 2 inputs, the move modifier).

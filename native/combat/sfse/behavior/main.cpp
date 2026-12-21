@@ -352,6 +352,8 @@ void Step(std::uintptr_t a_actor) {
                 const float dx = pos.x - c.last_pos.x, dy = pos.y - c.last_pos.y, dz = pos.z - c.last_pos.z;
                 const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
                 v[i.var] = len > 1e-4f ? dz / len : 0.0f;
+            } else if (i.kind == Input::FlyState) {
+                v[i.var] = static_cast<float>((Read<std::uint32_t>(a_actor + kFlyBits) >> 14) & 7);
             }
         }
         c.last = c.seen = now;
@@ -531,7 +533,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse);
-    REX::INFO("S2SBehavior loading (Skyrim behaviour-graph logic for converted creatures; weapon-draw log + breath follow (converted shouts) + machines under several states + facing log, build 2026-12-20c)");
+    REX::INFO("S2SBehavior loading (Skyrim behaviour-graph logic for converted creatures; weapon-draw log + breath follow (converted shouts) + machines under several states + facing log + fly-state input, build 2026-12-20d)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

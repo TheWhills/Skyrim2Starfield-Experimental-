@@ -113,26 +113,28 @@ class SkyrimExpressionsTests(unittest.TestCase):
         self.assertEqual(x["machines"]["Root"]["start"], "ST_Ground")
 
     def test_engine_move_events(self):
-        """Starfield sends no moveStart / moveStop (run 89): a graph that takes them gets them raised from Speed and
-        NPCHeadingOffset by one always-live modifier, and only then."""
+        """Starfield sends no moveStart / moveStop (run 89): a graph that takes them gets them raised from Speed alone
+        on the ground by one always-live modifier, and only then; turning on the spot is no move (run 90)."""
         x = SX.extract(dragonish())
         plain = SX.program(x, {"S2SSt0": "ST_Flight"}).splitlines()
         self.assertFalse([ln for ln in plain if "S2SMov" in ln or "moveStart" in ln])
         lines = SX.program(x, {"S2SSt0": "ST_Flight"}, engine_moves=True).splitlines()
         self.assertIn("var S2SMoving 0.0", lines)
         self.assertIn("input S2SMoveSpeed graph Speed 1.0", lines)
-        self.assertIn("input S2SHeadingOffset graph NPCHeadingOffset 1.0", lines)
+        self.assertFalse([ln for ln in lines if "S2SHeadingOffset" in ln])
         i = lines.index("mod S2S_EngineMoveEvents 0 - - 0 1")
         self.assertLess(max(k for k, ln in enumerate(lines) if ln.startswith(("var ", "input "))), i)
         self.assertEqual(lines[i + 2:i + 4], ["event moveStart send_on_false_to_true $S2SMoving",
                                               "event moveStop send_on_false_to_true $S2SMoving !"])
         self.assertEqual(lines[-1], "end")
         post = lines[i + 1].split()[2:]
-        moving = lambda speed, off: SX.evaluate(post, {"S2SMoveSpeed": speed, "S2SHeadingOffset": off})
-        self.assertEqual(moving(0.0, 0.0), 0)                  # standing
-        self.assertEqual(moving(0.0, -1.59), 1)                # being turned (run 89's snap)
-        self.assertEqual(moving(0.0, 0.2), 0)                  # a few degrees
-        self.assertEqual(moving(5.0, 0.0), 1)                  # walking / flying
+        self.assertIn("input S2SFlyState fly_state", lines)
+        moving = lambda speed, fly=0: SX.evaluate(post, {"S2SMoveSpeed": speed, "S2SFlyState": fly})
+        self.assertEqual(moving(0.0), 0)                       # standing, or turned on the spot
+        self.assertEqual(moving(0.05), 0)                      # a creep
+        self.assertEqual(moving(5.0), 1)                       # walking
+        self.assertEqual(moving(5.0, 1), 0)                    # taking off
+        self.assertEqual(moving(28.0, 2), 0)                   # flying
 
     def test_turn_hold(self):
         """Starfield's code turn ends within a second (run 91): TurnDelta is held for the turn clips' length, by a

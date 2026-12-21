@@ -277,24 +277,23 @@ INPUTS = {
 
 
 # Skyrim's engine sends a creature's graph moveStart when it starts moving and moveStop when it stops (the dragon's
-# ground graph walks, and turns with its walking clips, only on them: trace dragon03_aggro, 6 of each on the ground);
-# Starfield's engine sends neither (0 uses in its 347 graphs) and feeds values instead: the Speed channel (m/s) and,
-# when it turns an actor that stands, NPCHeadingOffset (radians left to turn; run 89: -1.59 .. +1.70 for under a
-# second while it snapped the landed dragon round by code). A graph that takes them gets them raised from those:
-# moving = Speed above MOVE_SPEED or the heading offset above MOVE_TURN (chosen: a creep or a few degrees is not a
-# move; Skyrim's own thresholds are not known).
+# ground graph walks only on them: trace dragon03_aggro, 6 of each on the ground); Starfield's engine sends neither (0
+# uses in its 347 graphs) and feeds the Speed channel (m/s) instead. A graph that takes them gets them raised from it:
+# moving = on the ground (Starfield fly state 0; Skyrim's trace has them only there, and run 90's take-off state took
+# one) and Speed above MOVE_SPEED (chosen: a creep is not a move; Skyrim's own threshold is not known). Turning on the
+# spot is not a move: Skyrim's graph turns by its own EEM_Turn rule from TurnDelta (INPUTS, with_turn_hold), and
+# raising moves from the heading offset as well made them flicker and stuck the dragon (run 90).
 MOVE_EVENTS = ("moveStart", "moveStop")
 MOVE_SPEED = 0.1                      # m/s
-MOVE_TURN = 0.35                      # radians, 20 degrees
 
 
 def move_lines() -> Tuple[List[str], List[str], List[str]]:
-    """(var lines, input lines, modifier lines) raising Skyrim's moveStart / moveStop from Starfield's values, as one
-    always-live modifier (no states on its path)."""
-    var = ["var S2SMoveSpeed 0.0", "var S2SHeadingOffset 0.0", "var S2SMoving 0.0"]
-    inp = ["input S2SMoveSpeed graph Speed 1.0", "input S2SHeadingOffset graph NPCHeadingOffset 1.0"]
+    """(var lines, input lines, modifier lines) raising Skyrim's moveStart / moveStop from Starfield's Speed on the
+    ground, as one always-live modifier (no states on its path)."""
+    var = ["var S2SMoveSpeed 0.0", "var S2SFlyState 0.0", "var S2SMoving 0.0"]
+    inp = ["input S2SMoveSpeed graph Speed 1.0", "input S2SFlyState fly_state"]
     mod = ["mod S2S_EngineMoveEvents 0 - - 0 1",
-           f"assign S2SMoving $S2SMoveSpeed #{MOVE_SPEED} > $S2SHeadingOffset fabs/1 #{MOVE_TURN} > ||",
+           f"assign S2SMoving $S2SMoveSpeed #{MOVE_SPEED} > $S2SFlyState #0.0 == &&",
            "event moveStart send_on_false_to_true $S2SMoving",
            "event moveStop send_on_false_to_true $S2SMoving !"]
     return var, inp, mod

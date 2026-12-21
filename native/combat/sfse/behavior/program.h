@@ -46,7 +46,7 @@ struct Modifier {
 };
 
 struct Input {
-    enum Kind { TimeStep, Graph, MoveDirZ } kind;
+    enum Kind { TimeStep, Graph, MoveDirZ, FlyState } kind;
     int var = -1;
     std::string graph;                    // Graph: the Starfield graph variable
     float scale = 1;
