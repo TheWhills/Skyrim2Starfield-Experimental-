@@ -300,6 +300,33 @@ def move_lines() -> Tuple[List[str], List[str], List[str]]:
     return var, inp, mod
 
 
+TURN_INPUT = "input TurnDelta graph NPCHeadingOffset -1.0"
+
+
+def with_turn_hold(text: str, seconds: float) -> str:
+    """The program with its TurnDelta held for `seconds` once a turn starts. Starfield turns a standing actor by code
+    in under a second, so NPCHeadingOffset (TurnDelta's source, INPUTS) drops below TurnMin at once and Skyrim's
+    EEM_Turn sent turnStop before its turn clip had played (run 91: Turn_Right_State left within the second). In
+    Skyrim the clip turns the creature, so TurnDelta stays until the clip has. Held = the offset while it is above
+    TurnMin, else the last held value until `seconds` (the turn clips' length) have passed, then 0; one always-live
+    modifier ahead of the others writes TurnDelta from it. Unchanged when the program has no such input, no TurnMin or
+    no TimeStep."""
+    lines = text.splitlines()
+    if TURN_INPUT not in lines or seconds <= 0 or not {"var TurnMin", "var TimeStep"} <= {
+            " ".join(ln.split()[:2]) for ln in lines}:
+        return text
+    lines[lines.index(TURN_INPUT)] = "input S2STurnRaw graph NPCHeadingOffset -1.0"
+    first_mod = next(i for i, ln in enumerate(lines) if ln.startswith("mod ") or ln == "end")
+    lines[first_mod:first_mod] = [
+        "mod S2S_HoldTurn 0 - - 0 1",
+        "assign S2STurnTime $S2STurnHeld fabs/1 #0.0 > $S2STurnTime $TimeStep + #0.0 cond/3",
+        f"assign S2STurnHeld $S2STurnTime #{float(seconds)!r} >= #0.0 $S2STurnRaw fabs/1 $TurnMin > $S2STurnRaw "
+        "$S2STurnHeld cond/3 cond/3",
+        "assign TurnDelta $S2STurnHeld"]
+    lines[2:2] = ["var S2STurnRaw 0.0", "var S2STurnHeld 0.0", "var S2STurnTime 0.0"]
+    return "\n".join(lines) + "\n"
+
+
 def program(x: Dict, state_tags: Dict[str, str], declared=(), renamed: Optional[Dict[str, str]] = None,
             graph_reads=None, engine_moves: bool = False) -> str:
     """The plugin's program text for an extract() result: variables with start values, inputs, outputs (variables

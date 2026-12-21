@@ -134,6 +134,32 @@ class SkyrimExpressionsTests(unittest.TestCase):
         self.assertEqual(moving(0.0, 0.2), 0)                  # a few degrees
         self.assertEqual(moving(5.0, 0.0), 1)                  # walking / flying
 
+    def test_turn_hold(self):
+        """Starfield's code turn ends within a second (run 91): TurnDelta is held for the turn clips' length, by a
+        modifier ahead of Skyrim's EEM_Turn."""
+        text = "\n".join(["S2SBehavior 1", "race R", "var TurnMin 0.1", "var TimeStep 0.0", "var TurnDelta 0.0",
+                          "input TimeStep time_step", SX.TURN_INPUT, "mod EEM_Turn 0 - - 0 1",
+                          "event turnLeft send_on_true $TurnDelta $TurnMin >", "end"]) + "\n"
+        self.assertEqual(SX.with_turn_hold(text, 0.0), text)
+        self.assertEqual(SX.with_turn_hold(text.replace("var TurnMin 0.1\n", ""), 1.3), text.replace("var TurnMin 0.1\n", ""))
+        lines = SX.with_turn_hold(text, 1.3).splitlines()
+        self.assertNotIn(SX.TURN_INPUT, lines)
+        self.assertIn("input S2STurnRaw graph NPCHeadingOffset -1.0", lines)
+        i = lines.index("mod S2S_HoldTurn 0 - - 0 1")
+        self.assertLess(i, lines.index("mod EEM_Turn 0 - - 0 1"))
+        self.assertLess(max(k for k, ln in enumerate(lines) if ln.startswith("var ")), i)
+        code = {ln.split()[1]: ln.split()[2:] for ln in lines[i + 1:i + 4]}
+        v = {"TurnMin": 0.1, "TimeStep": 0.1, "S2STurnRaw": 0.0, "S2STurnHeld": 0.0, "S2STurnTime": 0.0}
+        held = []
+        for raw in [0.5, 0.3, 0.05, 0.0] + [0.0] * 12:          # Starfield's offset gone after 0.3 s
+            v["S2STurnRaw"] = raw
+            for name in ("S2STurnTime", "S2STurnHeld", "TurnDelta"):
+                v[name] = SX.evaluate(code[name], v)
+            held.append(round(v["TurnDelta"], 2))
+        self.assertEqual(held[:4], [0.5, 0.3, 0.3, 0.3])           # kept after the offset is gone
+        self.assertEqual(sum(1 for h in held if h), 13)            # 13 steps of 0.1 s = 1.3 s, then
+        self.assertEqual(held[-2:], [0.0, 0.0])                    # 0: turnStop
+
     def test_program(self):
         x = SX.extract(dragonish())
         x["race"] = "S2S_DragonRace"

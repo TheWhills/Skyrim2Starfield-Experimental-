@@ -478,7 +478,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                                     sg["events"],
                                     follow=skyrim_breath.inhale_states(sg["program"]) if a.skyrim_shouts else ())
         rep["breath_decision"] = dict(br or {}, written=bool(extra))
-        put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", skyrim_breath.into_program(sg["program"], extra).encode("utf-8"))
+        program_text = skyrim_breath.into_program(sg["program"], extra)   # written once the turn clips' length is known
         # a flyer that hovers in Skyrim (a state sends FlightHovering) hovers at Skyrim's distance (S2SFlight)
         if sg["report"]["sent_events"].get("FlightHovering"):
             put(FLIGHT_DIR + p.edid_prefix + "Race.txt",
@@ -573,6 +573,17 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
             # to qualify by the flight event copied onto them; without the copy (with_flight_event) they are named
             # here, or the table loses them and no landing path is built (run 62, 2026-12-19)
             rep["table_clips"]["timed"] = timed_tags
+    if sg:
+        from fo4sf import skyrim_expressions as SX
+        # Skyrim's turn rule keeps turning for its turn clips' length (skyrim_expressions.with_turn_hold): the longest
+        # clip turnLeft / turnRight start (animeventinfo.event_clips)
+        frames = {c["tag"].lower(): c["frames"] for c in rep.get("own_clips") or []}
+        turn = [sg["event_clips"].get(e) for e in ("turnLeft", "turnRight")]
+        secs = max([(frames[c.lower()] - 1) / 30.0 for c in turn if c and c.lower() in frames] or [0.0])
+        program_text = SX.with_turn_hold(program_text, secs)
+        rep["turn_hold"] = {"clips": [c for c in turn if c], "seconds": round(secs, 3),
+                            "written": "S2S_HoldTurn" in program_text}
+        put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", program_text.encode("utf-8"))
     if p.breath and a.own_race:
         rep["breath"] = breath_clip(p, cr, sk, sk_desc, sky, clips_by_stem, sf_read, put, dest, anim_out, a.calumi,
                                     rig_file, rig_name)
