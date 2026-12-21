@@ -197,6 +197,34 @@ class LoadOrder:
         return skyrimnpc.facegen_paths(plugin, local)["mesh"]
 
 
+def vanilla_records(skyrim_data: str, types: Iterable[bytes]) -> List[Tuple[bytes, bytes, list, int]]:
+    """Skyrim.esm's records of these types as sfplugin.records gives them, then the ones its DLC masters add (Update,
+    Dawnguard, HearthFires, Dragonborn: the ones in the Data folder), FormIDs in load order. A DLC's changes to a
+    Skyrim.esm record are left out, so what a converter reads for a base-game creature does not depend on the DLC."""
+    from . import sfplugin
+    types = list(types)
+    out = list(sfplugin.records(os.path.join(skyrim_data, "Skyrim.esm"), types))
+    dlc = [v for v in VANILLA_MASTERS[1:] if os.path.isfile(os.path.join(skyrim_data, v))]
+    if not dlc:
+        return out
+    order = {"skyrim.esm": 0, **{v.lower(): i + 1 for i, v in enumerate(dlc)}}
+    added = {}
+    for v in dlc:
+        path = os.path.join(skyrim_data, v)
+        masters = [order.get(m.lower()) for m in masters_of(path)]
+
+        def rm(fid, masters=masters, own=order[v.lower()]):
+            if fid is None:
+                return None
+            hi = fid >> 24
+            idx = masters[hi] if hi < len(masters) else own
+            return ((idx if idx is not None else 0xFF) << 24) | (fid & 0xFFFFFF)
+        for typ, hdr, subs, fid in sfplugin.records(path, types):
+            if rm(fid) >> 24:
+                added[rm(fid)] = (typ, hdr, rewrite(typ, subs, rm), rm(fid))
+    return out + list(added.values())
+
+
 # FormID fields inside the records the converters read (UESP / xEdit record layouts; a subrecord is rewritten only at
 # its expected size, so a same-named field of another layout is left alone). "fid": the first 4 bytes; "fids": the
 # whole subrecord is an array of FormIDs; "fid@N": 4 bytes at offset N.

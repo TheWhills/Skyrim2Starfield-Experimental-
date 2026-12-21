@@ -23,7 +23,8 @@ from hkRootLevelContainer's first pointer). Fields not listed here are not read.
     enforcedDuration @104, userControlledTimeFraction @108, animationBindingIndex i16 @112, mode u8 @114,
     flags u8 @115
   hkbBlenderGenerator: blendParameter f32 @76, flags i16 @90 (16 = parametric), children (ptr array) @96;  hkbBlenderGeneratorChild: generator @48,
-    weight f32 @64
+    boneWeights ptr @56 (hkbBoneWeightArray: f32 per bone @48), weight f32 @64
+  BSEventOnDeactivateModifier: enable u8 @72, event id i32 @80
   hkbBehaviorReferenceGenerator: behaviorName char* @72 (e.g. Behaviors\\QuadrupedBehavior.hkx)
   hkbVariableBindingSet: bindings (40-byte records: memberPath char* @0, variableIndex i32 @28, bindingType i8 @33)
   hkbExpressionDataArray: 24-byte records @16 (expression char* @0, eventMode i8 @16); hkbEvaluateExpressionModifier:
@@ -191,7 +192,8 @@ def read(data: bytes) -> Dict:
         if c == "hkbStateMachine":
             n.update(start_state=r.u("<i", o, 104)[0], wildcard=r.p(o, 160),
                      states=[x for x in r.ptr_array(o, 144) if x is not None],
-                     start_mode=SM_MODES.get(r.u("<B", o, 134)[0]), self_transition=r.u("<B", o, 135)[0])
+                     start_mode=SM_MODES.get(r.u("<B", o, 134)[0]), self_transition=r.u("<B", o, 135)[0],
+                     sync_variable=r.u("<i", o, 124)[0])
         elif c == "hkbStateMachineStateInfo":
             n.update(name=r.string(o, 96), state_id=r.u("<i", o, 104)[0], generator=r.p(o, 88),
                      transitions=r.p(o, 80), enter_events=r.p(o, 64), exit_events=r.p(o, 72),
@@ -221,7 +223,18 @@ def read(data: bytes) -> Dict:
         elif c == "hkbBehaviorReferenceGenerator":
             n.update(behavior=r.string(o, 72))
         elif c == "hkbBlenderGeneratorChild":
+            # boneWeights (hkbBoneWeightArray: hkArray<f32> @48) @56: per bone of the skeleton, how much this child
+            # moves it (2026-12-21, trollbehavior.hkx: the combat idle over the turn weighs five spine bones of 55)
             n.update(generator=r.p(o, 48), weight=r.u("<f", o, 64)[0])
+            bw = r.p(o, 56)
+            if bw is not None and r.cls.get(bw) == "hkbBoneWeightArray":
+                d, cnt = r.array(bw, 48)
+                if d is not None and cnt > 0:
+                    n["bone_weights"] = list(r.pf.unpack(f"<{cnt}f", d))
+        elif c == "BSEventOnDeactivateModifier":
+            # hkbModifier: enable u8 @72; the event it sends when its state ends, id i32 @80 (2026-12-21, the troll's
+            # attackStop_OnDeactivateModifier: 104 = attackStop)
+            n.update(enable=bool(r.u("<B", o, 72)[0]), event=r.u("<i", o, 80)[0])
         elif c == "hkbClipTriggerArray":
             # triggers (hkArray @16) of 32-byte hkbClipTrigger: localTime f32 @0, event (hkbEventProperty: id i32 @8,
             # payload ptr @16), relativeToEndOfClip u8 @24, acyclic @25, isAnnotation @26 (2026-11-16, smithing_probe;

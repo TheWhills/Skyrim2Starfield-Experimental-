@@ -232,7 +232,7 @@ def write(mod: str, profiles, sf_read, index, roots: dict, reps: dict, out: str 
         sg = rep.get("skyrim_graph") or {}
         register.update(e for e in list(sg.get("sent_events", {})) + list(sg.get("events", []))
                         if e and e.lower() not in vanilla_events)
-    write_event_info(profiles, reps, read, index, out or mod)
+    write_event_info(profiles, reps, read, index, out or mod, keep_events_from)
     if keep_events_from:
         old = os.path.join(keep_events_from, *EVENT_FRAGMENT.split("/"))
         if os.path.isfile(old):
@@ -310,11 +310,25 @@ def compare_set(ours: str, kit: str, sid: str) -> list:
     return out
 
 
-def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
+def built_before(reuse: str, key: str):
+    """The file an earlier build of the mod (creature_build --reuse) wrote under this archive key, or None."""
+    path = os.path.join(reuse, *key.split("/")) if reuse else ""
+    if not path or not os.path.isfile(path):
+        return None
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def write_event_info(profiles, reps: dict, read, index, out: str, reuse: str = None) -> None:
     """AnimEventInfo records for the events our flight idles send (rep["flight_idles"]["clips"], creature_build): the
     flight AI's path builders look an IDLE's event up there, by the graph its DNAM names, for the clip whose movement
     shapes the path, and build none without it (animeventinfo). The graph's shipped file is copied under its own name
-    (a second file keyed by the same graph would compete with it) with our records added; the ones it has stay."""
+    (a second file keyed by the same graph would compete with it) with our records added; the ones it has stay. A
+    creature on a complete Skyrim graph (creature_build --skyrim-graph) adds to the file the reused build wrote, which
+    holds the other creatures' records of that graph."""
+    def kept(graph):
+        return reuse if any((reps.get(p.name, {}).get("melee_clips") or {}).get("graph") == graph
+                            and (reps[p.name].get("skyrim_graph") or {}).get("complete") for p in profiles) else None
     from fo4sf import animeventinfo as AEI
     by_graph, root_clips = {}, {}
     for p in profiles:
@@ -329,6 +343,8 @@ def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
             root_clips.setdefault(fi["root_graph"], []).append((p, fi))
     for graph, clips in sorted(by_graph.items()):
         key, table = AEI.shipped_for(graph, index, read)
+        earlier = built_before(kept(graph), key or f"{AEI.DIR}{AT.path_hash(graph)}.txt")
+        table = AEI.parse(earlier) if earlier else table
         table, added = AEI.with_events(table, graph, clips)
         key = key or f"{AEI.DIR}{AT.path_hash(graph)}.txt"
         path = os.path.join(out, *key.split("/"))
@@ -347,10 +363,11 @@ def write_event_info(profiles, reps: dict, read, index, out: str) -> None:
     for p in profiles:
         mc = reps.get(p.name, {}).get("melee_clips") or {}
         if mc.get("clips"):
-            write_attack_clip_names(mc["graph"], p, sorted(set(mc["clips"].values())), reps, read, index, out)
+            write_attack_clip_names(mc["graph"], p, sorted(set(mc["clips"].values())), reps, read, index, out,
+                                    kept(mc["graph"]))
 
 
-def write_attack_clip_names(graph: str, p, names, reps: dict, read, index, out: str) -> None:
+def write_attack_clip_names(graph: str, p, names, reps: dict, read, index, out: str, reuse: str = None) -> None:
     """The race graph's ClipGeneratorData with our attack clips added (run 87: the attack picker ran 105 times with no
     attack's hit data, max reach +0x84 at -FLT_MAX, while the graph's shipped table listed only vanilla clip names;
     the clip data lookup finds a name there before it reads the set's AnimationOffsets - run 26, agent report6). Each
@@ -363,7 +380,7 @@ def write_attack_clip_names(graph: str, p, names, reps: dict, read, index, out: 
         with open(path, "rb") as fh:
             t = CG.parse(fh.read())
     else:
-        data = read(key) if key in index else None
+        data = built_before(reuse, key) or (read(key) if key in index else None)
         t = CG.parse(data) if data else CG.Table(graph, [])
     t, added = CG.with_clips(t, names, CG.attack_tail(t))
     os.makedirs(os.path.dirname(path), exist_ok=True)

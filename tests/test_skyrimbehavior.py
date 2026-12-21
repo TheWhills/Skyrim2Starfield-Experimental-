@@ -14,7 +14,7 @@ from fo4sf import skyrimbehavior as SB  # noqa: E402
 from test_skyrim_hkx import Hkx2010  # noqa: E402
 
 
-def graph(bias=0, triggers=False, enter=False, mirror=False, speed_start=None, expressions=False):
+def graph(bias=0, triggers=False, enter=False, mirror=False, speed_start=None, expressions=False, masks=False):
     h = Hkx2010()
     B = bias
     root = h.obj("hkRootLevelContainer", 16 + B)
@@ -39,6 +39,20 @@ def graph(bias=0, triggers=False, enter=False, mirror=False, speed_start=None, e
         edm = h.obj("hkbEventDrivenModifier", 104 + B)
         eem = h.obj("hkbEvaluateExpressionModifier", 96 + B)
         eda = h.obj("hkbExpressionDataArray", 32 + B)
+    if masks:                                          # a blender child on some bones, an event on deactivation
+        kid = h.obj("hkbBlenderGeneratorChild", 80 + B)
+        bones = h.obj("hkbBoneWeightArray", 64 + B)
+        leave = h.obj("BSEventOnDeactivateModifier", 96 + B)
+        h.ptr(kid + B + 48, c0)
+        h.ptr(kid + B + 56, bones)
+        h.put(kid + B + 64, "<f", 0.5)
+        h.put(leave + B + 72, "<B", 1)
+        h.put(leave + B + 80, "<i", 1)
+        h.put(sm + B + 124, "<i", 0)
+        h.put(sm + B + 134, "<B", 1)
+        weights = h.alloc(12)
+        h.put(weights, "<3f", 0.0, 1.0, 0.25)
+        h.array(bones + B + 48, weights, 3)
     nv = h.alloc(24)
     h.array(root + B, nv, 1)
     h.ptr(nv + 16, g)
@@ -130,6 +144,16 @@ class SkyrimBehaviorTests(unittest.TestCase):
             self.assertEqual((walk["animation"], walk["speed"]), ("Animations\\Walk.hkx", 1.25))
             self.assertEqual(b["checks"], [])
             self.assertEqual(SB.summary(b)["transitions"], 1)
+
+    def test_bone_weights_sync_variable_and_deactivate_event(self):
+        for bias in (0, 8):
+            N = SB.read(graph(bias, masks=True))["nodes"].values()
+            by = {n["class"]: n for n in N}
+            self.assertEqual((by["hkbBlenderGeneratorChild"]["bone_weights"], by["hkbBlenderGeneratorChild"]["weight"]),
+                             ([0.0, 1.0, 0.25], 0.5))
+            self.assertEqual((by["hkbStateMachine"]["start_mode"], by["hkbStateMachine"]["sync_variable"]), ("sync", 0))
+            self.assertEqual((by["BSEventOnDeactivateModifier"]["enable"], by["BSEventOnDeactivateModifier"]["event"]),
+                             (True, 1))
 
     def test_expression_modifiers(self):
         # 2026-12-17: Skyrim's dragon runs its flight speed model and wing events in these (EEM_Wing_State ...)

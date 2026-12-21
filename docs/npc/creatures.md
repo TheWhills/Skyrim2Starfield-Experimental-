@@ -113,6 +113,24 @@ Still empty after translation: `BSCyclicBlendTransitionGenerator` in 23 files th
 whether a ground creature on B moves and fights in game. The dragon's own ground walk does not work yet; that was traced to
 path finding, not to its graph.
 
+**The troll on B is built, not yet installed or run (2026-12-21).** `creature_build.py --own-race --skyrim-graph troll` needs nothing in
+the troll's profile. Verified on the built files: 98 states and 14 graph files, 100 clip names that all have a clip, every graph
+reference resolves, no condition on a variable Starfield lacks; all 17 of Skyrim's troll attacks are on the race, each pointing at its
+own clip. The rules (behavior_to_agx `complete`, off for the dragon, whose 38 graphs come out byte-identical):
+* The state graph is Skyrim's; death, knock-down, bleed-out, stun and draw / sheathe around it stay Starfield's.
+* Skyrim's moveStart / moveStop and turnLeft / turnRight events become conditions on what Starfield's engine sets itself
+  (iSyncIdleLocomotion, NPCHeadingOffset), so a ground creature needs no plugin program (supported, not seen in game).
+* Transitions into a nested state start there (attack B is not attack A), direction blends close their circle, clips keep Skyrim's
+  speed and crop, blended walks keep step by foot.
+* A creature's input is added to the shared vanilla graph on top of the ones already there; the vanilla part stays as shipped.
+
+Known gaps: a layer on a few bones is left out (the combat idle over the troll's combat turn); random starts take the first (the recoils);
+mirrored clips are not mirrored; stagger sizes are assumed to be 0 / 1 / 2; the troll walks at its template's speeds; a graph that plays
+another behaviour file (bear, wolf, cow, deer) is refused with a message for now. On `complete`, 79 of 82 creature files translate; the
+other 3 are distance-LOD files without a state machine.
+
+DLC races are now read everywhere. In the next build the 12 creatures without Skyrim's reach get it (42 of 42).
+
 ### Order proposed
 1. General groundwork: the converter works out the `rig_graph` settings by itself, the parentheses fix, the cyclic blend, DLC races read
    everywhere, the body-plan rule for the eleven races counted wrongly above. With tests.

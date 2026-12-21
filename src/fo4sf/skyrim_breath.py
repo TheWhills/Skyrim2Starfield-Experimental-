@@ -40,12 +40,16 @@ def read(skyrim_data: str, race_edid: str) -> Optional[Dict]:
     esm = os.path.join(skyrim_data, "Skyrim.esm")
     if not race_edid or not os.path.isfile(esm):
         return None
-    recs = {}
-    want = (b"RACE", b"NPC_", b"SHOU", b"SPEL", b"MGEF", b"PROJ")
-    for t, _h, subs, fid in sfplugin.records(esm, list(want)):
-        recs[fid] = (t, subs)
-    race = next((fid for fid, (t, s) in recs.items() if t == b"RACE"
-                 and (sfplugin.edid(s) or "").lower() == race_edid.lower()), None)
+    want = [b"RACE", b"NPC_", b"SHOU", b"SPEL", b"MGEF", b"PROJ"]
+
+    def find(records):
+        recs = {fid: (t, subs) for t, _h, subs, fid in records}
+        return recs, next((fid for fid, (t, s) in recs.items() if t == b"RACE"
+                           and (sfplugin.edid(s) or "").lower() == race_edid.lower()), None)
+    recs, race = find(sfplugin.records(esm, want))
+    if race is None:                                     # a DLC's race
+        from . import skyrimload
+        recs, race = find(skyrimload.vanilla_records(skyrim_data, want))
     if race is None:
         return None
     shouts = Counter()

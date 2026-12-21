@@ -2,6 +2,8 @@
 
     graph = {"name": "Data\\\\Meshes\\\\AnimTextData\\\\Tables\\\\Graphs\\\\X.agx",
              "start_variable": "", "start_method": "Default" | "Sync" | "Variable", "default": 0,
+             "start_keep": True for a Sync variable kept when the machine is left; a node's "user_id" (default its
+             index) is the value that names it,
              "nodes": [node, ...], "links": [(from_index, to_index, link_props), ...]}
     node  = {"kind": "anim", "tag": "Idle", "flags": [...], "props": {...}}               NT_ANIMATION_NODE
           | {"kind": "empty"}                                                             NT_ANIMATION_NODE, TagName None
@@ -158,7 +160,7 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
                   f"{ind}\t<pos_x>{200 + 220 * (i % 6)}</pos_x>", f"{ind}\t<pos_y>{150 + 160 * (i // 6)}</pos_y>",
                   f"{ind}\t<expanded_pos_x>{200 + 220 * (i % 6)}</expanded_pos_x>",
                   f"{ind}\t<expanded_pos_y>{150 + 160 * (i // 6)}</expanded_pos_y>",
-                  f"{ind}\t<use_color_2>False</use_color_2>", f"{ind}\t<user_id>{i}</user_id>",
+                  f"{ind}\t<use_color_2>False</use_color_2>", f"{ind}\t<user_id>{n.get('user_id', i)}</user_id>",
                   f"{ind}\t<collapsed>True</collapsed>", f"{ind}\t<guid>{ids.guid()}</guid>"]
         in_names = n.get("inputs") or [""]
         groups = [[x for x in incoming[i] if x[2].get("input", 0) == k] for k in range(len(in_names))]
@@ -257,8 +259,10 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
     method = g.get("start_method") or ("Variable" if sv else "Default")
     rows = [r if r[0] != "Start Selection Method" else (r[0], r[1], method, START_METHODS.index(method))
             for r in GRAPH_ROWS]
-    lines += _sheet(rows, {"Start Selection Variable": sv}, gi)
-    lines += _table(["State Name", "Node ID"], [2, 0], [[state_name(n), str(i)] for i, n in enumerate(nodes)], gi)
+    lines += _sheet(rows, dict({"Start Selection Variable": sv}, **(
+        {"Maintain Sync Selection Variable When Exiting": "True"} if g.get("start_keep") else {})), gi)
+    lines += _table(["State Name", "Node ID"], [2, 0],
+                    [[state_name(n), str(n.get("user_id", i))] for i, n in enumerate(nodes)], gi)
     lines += _table(["Non Instanced", "Enter Events", "Payload"], [3, 2, 2], [], gi)
     lines += _table(["Non Instanced", "Exit Events", "Payload"], [3, 2, 2], [], gi)
     lines += _table(["Swap Graph Events", "Blend Time"], [2, 1], [], gi)

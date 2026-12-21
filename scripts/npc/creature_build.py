@@ -463,9 +463,13 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                           {posixpath.basename(k)[:-len(".afx")].lower() for k, _s in plan}
                           | {t.lower() for t, _l, _c in p.own_clips},
                           variables_xtbl=sf_read(VARIABLES_TABLE), state_tags=True,
-                          rename_events=melee_events(a.skyrim_data, p) if a.skyrim_attacks else None)
+                          rename_events=melee_events(a.skyrim_data, p) if a.skyrim_attacks else None,
+                          **({"root_hkx": root_behavior(p, sk_side, lambda n: bsa.norm(n) in sky_names),
+                              "like": graph_descriptors(anims, sf_names, sf_read)}
+                             if p.rig_graph["skyrim_graph"].get("complete") else {}))
         rep["skyrim_graph"] = sg["report"]
-        put(BEHAVIOR_DIR + p.edid_prefix + "Race.json", json.dumps(sg["behavior"], indent=1).encode("utf-8"))
+        if sg["program_needed"]:
+            put(BEHAVIOR_DIR + p.edid_prefix + "Race.json", json.dumps(sg["behavior"], indent=1).encode("utf-8"))
         # the breath: Skyrim's AI decides it (shoutStart / Release / Stop) and Starfield's flying AI never fires a
         # ranged weapon (runs 28 - 30), so the plugin decides it the Skyrim way from the race's shout (fo4sf.skyrim_breath)
         from fo4sf import skyrim_breath
@@ -548,6 +552,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                 # dragon's bites copy idle_flavor01's, which has none, so Skyrim's HitFrame was lost and Starfield's
                 # attack picker found no hit time (run 85). Added here when the descriptor lacks that event
                 afx = graph_clip_events_into(afx, events, spelled, r["frames"])
+                if tag in sg["sync_tags"]:
+                    afx = foot_sync_marks(afx, r["frames"])
                 if a.skyrim_shouts:                      # Skyrim's voice-cast moment releases Starfield's cast too
                     from fo4sf import creature_spells
                     kept = [(min(int(round(e["time"] * 30)), r["frames"] - 1), e["text"].strip()) for e in events]
@@ -583,7 +589,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         program_text = SX.with_turn_hold(program_text, secs)
         rep["turn_hold"] = {"clips": [c for c in turn if c], "seconds": round(secs, 3),
                             "written": "S2S_HoldTurn" in program_text}
-        put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", program_text.encode("utf-8"))
+        if sg["program_needed"]:
+            put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", program_text.encode("utf-8"))
     if p.breath and a.own_race:
         rep["breath"] = breath_clip(p, cr, sk, sk_desc, sky, clips_by_stem, sf_read, put, dest, anim_out, a.calumi,
                                     rig_file, rig_name)
@@ -593,7 +600,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
     modes = getattr(a, "own_graph_modes", None) or {}
     if p.rig_graph and a.own_race and p.name not in modes:
         rig_graph(p, sf_read, put, rep, flight_trees(p, a.skyrim_data)
-                  if p.rig_graph.get("states") or sg else None, sg)
+                  if p.rig_graph.get("states") or sg else None, sg,
+                  shared_read(out, getattr(a, "reuse", "")) if sg and sg["complete"] else None)
     if p.name in modes:
         own_graphs(p, sf_read, put, rep, getattr(a, "graph_test_swap", None) or None, modes[p.name],
                    getattr(a, "embed_tag", None) or EMBED_TEST_TAG)
@@ -766,9 +774,10 @@ def combat_styles(profiles, starfield_data: str, skyrim_data: str) -> dict:
     if not want:
         return {}
     by = {}
-    for side, esm in (("template", os.path.join(starfield_data, "Starfield.esm")),
-                      ("skyrim", os.path.join(skyrim_data, "Skyrim.esm"))):
-        by[side] = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(esm, [b"CSTY"])}
+    from fo4sf import skyrimload
+    for side, recs in (("template", sfplugin.records(os.path.join(starfield_data, "Starfield.esm"), [b"CSTY"])),
+                       ("skyrim", skyrimload.vanilla_records(skyrim_data, [b"CSTY"]))):
+        by[side] = {sfplugin.edid(r[2]).lower(): r for r in recs}
     out = {}
     for p in want:
         for side, name in p.combat_style.items():
@@ -785,11 +794,11 @@ def combat_styles(profiles, starfield_data: str, skyrim_data: str) -> dict:
 def flying_races(profiles, skyrim_data: str) -> set:
     """The profiles whose Skyrim race has the Flies flag (creature_race.skyrim_flies): their race gets Starfield's
     (creature_race.set_flies)."""
-    from fo4sf import creature_race, sfplugin
+    from fo4sf import creature_race, sfplugin, skyrimload
     want = {p.name: p.skyrim.get("race", "").lower() for p in profiles if p.skyrim.get("race")}
     if not want or not skyrim_data:
         return set()
-    races = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(os.path.join(skyrim_data, "Skyrim.esm"), [b"RACE"])}
+    races = {sfplugin.edid(r[2]).lower(): r for r in skyrimload.vanilla_records(skyrim_data, [b"RACE"])}
     return {name for name, race in want.items() if race in races and creature_race.skyrim_flies(
         next((bytes(d) for s, d in races[race][2] if s == b"DATA"), b""))}
 
@@ -797,11 +806,11 @@ def flying_races(profiles, skyrim_data: str) -> set:
 def flight_radii(profiles, skyrim_data: str) -> dict:
     """{creature: flight radius in metres} for the profiles whose Skyrim race has one (creature_race.set_flight_radius;
     only Skyrim's dragon races do)."""
-    from fo4sf import creature_race, sfplugin
+    from fo4sf import creature_race, sfplugin, skyrimload
     want = {p.name: p.skyrim.get("race", "").lower() for p in profiles if p.skyrim.get("race")}
     if not want or not skyrim_data:
         return {}
-    races = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(os.path.join(skyrim_data, "Skyrim.esm"), [b"RACE"])}
+    races = {sfplugin.edid(r[2]).lower(): r for r in skyrimload.vanilla_records(skyrim_data, [b"RACE"])}
     out = {}
     for name, race in want.items():
         rec = races.get(race)
@@ -818,12 +827,11 @@ def movement_types(profiles, races: dict, starfield_data: str, skyrim_data: str)
     flying type (FLMV; the dragon's Dragon_Flying_MT: 28.6 m/s). One table for air and ground: Starfield picks the type
     by the graph's name (FlyerADefault for every FlyerA race), so the race's separate walking type would not be asked.
     races: {creature: the template RACE record}."""
-    from fo4sf import creature_race, sfplugin
+    from fo4sf import creature_race, sfplugin, skyrimload
     want = {p.name: p for p in profiles if p.skyrim.get("race") and p.name in races}
     if not want or not skyrim_data:
         return {}
-    sky_esm = os.path.join(skyrim_data, "Skyrim.esm")
-    sky_races = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(sky_esm, [b"RACE"])}
+    sky_races = {sfplugin.edid(r[2]).lower(): r for r in skyrimload.vanilla_records(skyrim_data, [b"RACE"])}
     sky_movt = None
     sf_movt = None
     out = {}
@@ -833,7 +841,7 @@ def movement_types(profiles, races: dict, starfield_data: str, skyrim_data: str)
         if not creature_race.skyrim_flies(data):
             continue
         if sky_movt is None:
-            sky_movt = {r[3]: r for r in sfplugin.records(sky_esm, [b"MOVT"])}
+            sky_movt = {r[3]: r for r in skyrimload.vanilla_records(skyrim_data, [b"MOVT"])}
             sf_movt = {r[3]: r for r in sfplugin.records(os.path.join(starfield_data, "Starfield.esm"), [b"MOVT"])}
         fly = next((struct.unpack("<I", bytes(d))[0] for s, d in sky[2] if s == creature_race.SKYRIM_FLYING_SIG), None)
         mt = sky_movt.get(fly)
@@ -1016,8 +1024,8 @@ def shout_entries(profiles, starfield_data: str, skyrim_data: str, reps: dict, r
     effect = sf[struct.unpack_from("<I", next(d for s, d in spell[2] if s == b"EFID"))[0]]
     cast_target = sf[CS.VANILLA_CAST_TARGET]
     idle_header = next(r[1] for r in sf.values() if r[0] == b"IDLE")
-    sky_styles = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(os.path.join(skyrim_data, "Skyrim.esm"),
-                                                                           [b"CSTY"])}
+    from fo4sf import skyrimload
+    sky_styles = {sfplugin.edid(r[2]).lower(): r for r in skyrimload.vanilla_records(skyrim_data, [b"CSTY"])}
     out = {}
     for p in want:
         br = skyrim_breath.read(skyrim_data, p.skyrim["race"])
@@ -1056,11 +1064,11 @@ _SKYRIM_RACES = {}
 
 
 def skyrim_race(skyrim_data: str, edid: str):
-    """The Skyrim RACE record (type, header, subs, FormID) by EditorID (Skyrim.esm, read once), or None."""
+    """The Skyrim RACE record (type, header, subs, FormID) by EditorID (Skyrim.esm and its DLC, read once), or None."""
     if skyrim_data not in _SKYRIM_RACES:
-        from fo4sf import sfplugin
-        _SKYRIM_RACES[skyrim_data] = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(
-            os.path.join(skyrim_data, "Skyrim.esm"), [b"RACE"])}
+        from fo4sf import sfplugin, skyrimload
+        _SKYRIM_RACES[skyrim_data] = {sfplugin.edid(r[2]).lower(): r
+                                      for r in skyrimload.vanilla_records(skyrim_data, [b"RACE"])}
     return _SKYRIM_RACES[skyrim_data].get((edid or "").lower())
 
 
@@ -1101,13 +1109,13 @@ def attack_entries(profiles, starfield_data: str, skyrim_data: str, races: dict)
     for a breath with a Skyrim range (skyrim_breath.read), copies of its weapon / ammo / projectile at Skyrim's range
     (items: what its NPC carries instead of the vanilla ones); for a Skyrim race with an unarmed reach, a copy of the
     template race's unarmed weapon (UNWP) at Skyrim's reach (unarmed: its FormID). races: {creature: template RACE}."""
-    from fo4sf import creature_weapons as CW, sfplugin, skyrim_breath
+    from fo4sf import creature_weapons as CW, sfplugin, skyrim_breath, skyrimload
     want = [p for p in profiles if p.skyrim.get("race") and p.name in races]
     if not want or not skyrim_data:
         return {}
     esm = os.path.join(starfield_data, "Starfield.esm")
     sf = {r[3]: r for r in sfplugin.records(esm, [b"WEAP", b"AMMO", b"PROJ"])}
-    sky = {sfplugin.edid(r[2]).lower(): r for r in sfplugin.records(os.path.join(skyrim_data, "Skyrim.esm"), [b"RACE"])}
+    sky = {sfplugin.edid(r[2]).lower(): r for r in skyrimload.vanilla_records(skyrim_data, [b"RACE"])}
     out = {}
     for p in want:
         fids = CW.form_ids(p.form_slot)
@@ -1216,26 +1224,33 @@ _LISTS = {}
 
 
 def skyrim_lists(skyrim_data: str) -> dict:
-    """{FLST FormID: [member FormIDs]} of Skyrim.esm, read once."""
-    from fo4sf import sfplugin
+    """{FLST FormID: [member FormIDs]} of Skyrim.esm and its DLC, read once."""
+    from fo4sf import skyrimload
     esm = os.path.join(skyrim_data, "Skyrim.esm")
     if esm not in _LISTS:
         _LISTS[esm] = {fid: [int.from_bytes(bytes(d[:4]), "little") for sig, d in subs if sig == b"LNAM"]
-                       for _t, _h, subs, fid in sfplugin.records(esm, [b"FLST"])}
+                       for _t, _h, subs, fid in skyrimload.vanilla_records(skyrim_data, [b"FLST"])}
     return _LISTS[esm]
 
 
 def flight_trees(p: CP.Profile, skyrim_data: str) -> list:
     """Skyrim's flight idle trees of the creature (flight_idles.read_trees, the ones filed under a graph in its Skyrim
     actor folder: the model's meshes\\actors\\<folder>\\), Skyrim.esm read once."""
-    from fo4sf import flight_idles, sfplugin
+    from fo4sf import flight_idles, sfplugin, skyrimload
     esm = os.path.join(skyrim_data, "Skyrim.esm")
     if esm not in _IDLE_TREES:
         _IDLE_TREES[esm] = flight_idles.read_trees(sfplugin.records(esm, [b"IDLE"]))
     parts = p.skyrim.get("model", "").replace("/", "\\").lower().split("\\")
     if parts and parts[0] == "meshes":
         parts = parts[1:]
-    return flight_idles.for_folder(_IDLE_TREES[esm], "\\".join(parts[:2])) if len(parts) > 2 else []
+    if len(parts) <= 2:
+        return []
+    found = flight_idles.for_folder(_IDLE_TREES[esm], "\\".join(parts[:2]))
+    if not found:                                        # a DLC's flyer
+        if (esm, "dlc") not in _IDLE_TREES:
+            _IDLE_TREES[esm, "dlc"] = flight_idles.read_trees(skyrimload.vanilla_records(skyrim_data, [b"IDLE"]))
+        found = flight_idles.for_folder(_IDLE_TREES[esm, "dlc"], "\\".join(parts[:2]))
+    return found
 
 
 BEHAVIOR_DIR = "SFSE/Plugins/S2SBehavior/"                            # per race: Skyrim's graph logic, as data
@@ -1274,8 +1289,71 @@ def graph_clip_events_into(afx: bytes, events, spelled: dict, frames: int) -> by
     return afx
 
 
+def foot_sync_marks(afx: bytes, frames: int) -> bytes:
+    """A walking clip's descriptor with the marks the SyncFootsteps system keeps blended clips in step by, where it has
+    none (the critter's run): the right foot at the start, the left one half way, as the shipped walks have them.
+    Skyrim's sync blends keep their clips at the same fraction of the cycle, so the same fractions do it here."""
+    from fo4sf import af_writer, agx
+    if {"SyncRightFoot", "SyncLeftFoot"} & {n for _f, n, _p in agx.read_descriptor(afx)["events"]}:
+        return afx
+    afx = af_writer.add_event(afx, min(1, frames - 1), "SyncRightFoot")
+    return af_writer.add_event(afx, min(1 + frames // 2, frames - 1), "SyncLeftFoot")
+
+
+def creature_graph_spec(p: CP.Profile) -> dict:
+    """The rig_graph of a creature that plays its own Skyrim behaviour graph with nothing said about it in its profile
+    (--skyrim-graph): the template race's graph (its subgraph slot) gets the branch, everything else is worked out
+    from the behaviour itself (skyrim_graph's "complete")."""
+    chain = CP.TEMPLATES[p.template].graph_chain
+    if len(chain) < 2:
+        raise ValueError(f"{p.name}: template {p.template} has no graph chain")
+    return {"graph": chain[1], "name": f"{p.edid_prefix}_{chain[1].split('_', 1)[-1]}",
+            "skyrim_graph": {"complete": True, "name": f"{p.edid_prefix}_Skyrim", "skip": ["sharedkillmoves", "paired_"]}}
+
+
+def root_behavior(p: CP.Profile, side: dict, read) -> str:
+    """The behaviour file a creature's character names (creature_profile.resolve_skyrim), under its actor folder."""
+    own = [x for x in side.get("behaviors") or [] if read(x)]
+    if not own:
+        raise ValueError(f"{p.name}: its Skyrim character names no behaviour file")
+    return own[0]
+
+
+def graph_descriptors(anims: str, names, read) -> dict:
+    """The template animal's descriptors a Skyrim graph's clips copy: "move" its run (foot sounds and sync marks),
+    "loop" its idle, "once" the plainest one-shot (is_state 0, no Additive flag, the fewest flags, events, variables
+    and sounds): what an attack or a stagger does comes from Skyrim's own clip and graph."""
+    from fo4sf import agx
+    once = []
+    for key in sorted(k for k in names if k.startswith(anims) and k.endswith(".afx") and "/" not in k[len(anims):]):
+        raw = read(key)
+        d = agx.read_descriptor(raw)
+        if d["is_state"] != "1" and "Additive" not in d["flags"]:
+            once.append((len(d["flags"]) + len(d["events"]) + len(d["variables"]) + raw.count(b"<audio>"),
+                         key[len(anims):-len(".afx")]))
+    need = {k: anims + v + ".afx" in names for k, v in (("move", "runforward"), ("loop", "idle"))}
+    if not once or not all(need.values()):
+        raise ValueError(f"{anims}: no descriptor to copy ({need}, one-shots {len(once)})")
+    return {"move": "runforward", "loop": "idle", "once": min(once)[1]}
+
+
+# Skyrim's engine tells a graph to draw and sheathe under these names, Starfield's under its own (the events of the
+# IDLEs under ActionDraw / ActionSheathe on Creature_Root)
+DRAW_EVENTS = {"weapEquip": "Equip", "weapUnequip": "Unequip"}
+MOVING_CLIP = re.compile(r"walk|run|trot|gallop|sprint|swim|turn|forward|backward", re.I)
+
+
+def needed_program(text: str, taken_events) -> tuple:
+    """(program text without the events the translated graph does not wait for, whether what is left does anything:
+    an event or an output). Most ground creatures' graphs compute only what Starfield's engine does itself."""
+    want = {e.lower() for e in taken_events}
+    lines = [ln for ln in text.splitlines() if not (ln.startswith("event ") and ln.split()[1].lower() not in want)]
+    return "\n".join(lines) + "\n", any(ln.startswith(("event ", "output ")) for ln in lines)
+
+
 def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict, sf_names, taken,
-                 variables_xtbl: bytes = None, state_tags: bool = False, rename_events: dict = None) -> dict:
+                 variables_xtbl: bytes = None, state_tags: bool = False, rename_events: dict = None,
+                 root_hkx: str = None, like: dict = None) -> dict:
     """Skyrim's own behaviour for the rig graph (dragon stage B, docs/spikes/dragon-expected-behaviour.md): the state
     machine spec["machine"] of the creature's behaviour file spec["hkx"] (under its Skyrim folder), translated
     (behavior_to_agx.translate, starting where spec["starts"] says), its variables renamed to Starfield's
@@ -1287,20 +1365,36 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     values (behavior_to_agx.freeze_undeclared), since a graph reading one closes the game. rename_events: {Skyrim
     event: our name}, applied to the behaviour's event list before anything reads it (the race's melee attacks under
     the names Starfield's attack picker keeps, creature_melee.event_names).
+    spec["complete"] (creature_graph_spec): the whole root machine of root_hkx with every translation rule
+    (behavior_to_agx.translate's complete), Starfield's variables for Skyrim's (creature_variables), like: the
+    descriptors its clips copy (graph_descriptors).
     {"main": name, "graphs": {name: model}, "clips": [...], "events": [...], "report": {...}}."""
     from fo4sf import behavior_to_agx as T, skyrimbehavior as SB, skyrim_expressions as SX
     spec = p.rig_graph["skyrim_graph"]
+    complete = bool(spec.get("complete"))
+    if complete:
+        spec = dict(spec, hkx=root_hkx[len(folder):])
     path = folder + spec["hkx"].lower().replace("/", "\\")
     if path not in sky_names:
         raise ValueError(f"{p.name}: Skyrim has no {path}")
     data = sky._read(path)
     b = SB.read(data)
+    if complete:
+        refs = sorted({n.get("behavior") or "" for n in b["nodes"].values()
+                       if n["class"] == "hkbBehaviorReferenceGenerator"})
+        if refs:
+            raise ValueError(f"{p.name}: {spec['hkx']} plays other behaviour files, not carried over yet: {refs}")
+        rename_events = dict(DRAW_EVENTS, **(rename_events or {}))
     rename_behavior_events(b, rename_events)
-    m = T.find_machine(b, spec["machine"])
-    if m is None:
+    m = None if complete else T.find_machine(b, spec["machine"])
+    if m is None and not complete:
         raise ValueError(f"{p.name}: {spec['hkx']} has no state machine {spec['machine']}")
     main = spec.get("name") or f"{p.edid_prefix}_{spec['machine']}"
-    g, rep = T.translate(b, m, main + ".agx", SB._Reader(data), starts=spec.get("starts"), state_tags=state_tags)
+    g, rep = T.translate(b, m, main + ".agx", SB._Reader(data), starts=spec.get("starts"), state_tags=state_tags,
+                         complete=complete, taken=taken if complete else ())
+    if complete:                                         # from here on a clip generator is known by its tag
+        for o, tag in rep.pop("clip_tags").items():
+            b["nodes"][o]["name"] = tag
     graphs = {main: g}
     graphs.update(rep.pop("extra_graphs"))
     if not variables_xtbl:
@@ -1308,8 +1402,9 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     declared = T.declared_variables(variables_xtbl)
     initial = dict(zip(b["variables"], b.get("initial_values") or []))
     renamed, held = Counter(), Counter()
+    variables = T.creature_variables(b, declared) if complete else spec.get("variables") or {}
     for model in graphs.values():
-        renamed.update(T.retarget(model, spec.get("variables") or {}))
+        renamed.update(T.retarget(model, variables))
         held.update(T.freeze_undeclared(model, declared, initial))
         model["category"] = "Creatures"                 # as Creature_Flying / Creature_Melee's headers
     gens = {n.get("name"): n for n in b["nodes"].values() if n["class"] == "hkbClipGenerator"}
@@ -1327,9 +1422,13 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
         if CP.pick_clip(clips_by_stem, [stem], suffixes) is None:
             left_out[tag] = f"Skyrim has no {anim}"
             continue
-        like = spec.get("like_loop", "runforward") if gens.get(tag, {}).get("mode") == 1 else \
-            spec.get("like_once", "idle_flavor01")
-        clips.append((tag, like, stem))
+        loops = gens.get(tag, {}).get("mode") == 1
+        if complete:
+            moves = tag in rep["sync_tags"] or MOVING_CLIP.search(stem)
+            copied = like["once"] if not loops else like["move" if moves else "loop"]
+        else:
+            copied = spec.get("like_loop", "runforward") if loops else spec.get("like_once", "idle_flavor01")
+        clips.append((tag, copied, stem))
     events = sorted(rep["events"])
     # what the graph hears from its clips: the triggers on each clip generator, named by graph event (see
     # graph_clip_events for the ones left out)
@@ -1343,7 +1442,7 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     # format can't hold: written out for an SFSE plugin to evaluate (fo4sf.skyrim_expressions)
     behavior = SX.extract(b, starts=spec.get("starts"))
     behavior.update(race=p.edid_prefix + "Race", graph=main, hkx=spec["hkx"],
-                    translated_states=list(rep["state_names"]), variables_renamed=dict(spec.get("variables") or {}))
+                    translated_states=list(rep["state_names"]), variables_renamed=dict(variables))
     report = {k: v for k, v in rep.items() if k not in ("tags", "events", "state_names")}
     report.update(main=main, graphs=sorted(graphs), clips=len(clips), left_out=left_out, events=events,
                   variables_renamed=dict(renamed),
@@ -1355,48 +1454,77 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
         reads |= T.variables_read(model)
     # Skyrim's ground graph walks on moveStart / moveStop, which Starfield never sends: raised from Speed alone
     # (SX.move_lines; run 90's version also used the heading offset and flickered); turns go by its EEM_Turn rule
-    moves = True
-    prog = SX.program(behavior, rep["state_tags"], T.declared_types(variables_xtbl), spec.get("variables") or {}, reads,
+    # (a complete translation walks on Starfield's own iSyncIdleLocomotion instead, behavior_to_agx.ENGINE_CONDITIONS)
+    moves = not complete
+    prog = SX.program(behavior, rep["state_tags"], T.declared_types(variables_xtbl), variables, reads,
                       engine_moves=moves)
+    needed = True
+    if complete:
+        prog, needed = needed_program(prog, events)
     report["program"] = {k: sum(1 for ln in prog.splitlines() if ln.startswith(k + " "))
                          for k in ("assign", "event", "active", "interp", "input", "output", "skip")}
     report["program"]["engine_move_events"] = moves
+    if complete:
+        report["program"]["written"] = needed
     # which clip each event the graph waits for starts (animeventinfo: the flight AI plans a hover / landing path from
     # the clip an IDLE's event names, looked up in Meshes\AnimTextData\AnimEventInfo; with none it plans nothing)
     from fo4sf import animeventinfo
-    starts = animeventinfo.event_clips(b, events)
+    starts = animeventinfo.event_clips(b, events, nested=complete)
     return {"main": main, "graphs": graphs, "clips": clips, "events": events, "report": report, "behavior": behavior,
-            "event_clips": starts,
+            "event_clips": starts, "complete": complete, "program_needed": needed,
+            "sync_tags": set(rep.get("sync_tags") or ()),
             "clip_triggers": triggers, "graph_events": keep, "program": prog}
 
 
-def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: dict = None):
+def shared_read(out: str, reuse: str = ""):
+    """read(key) -> the file this build, else the build it reuses (--reuse), wrote under a vanilla name, or None: the
+    vanilla graph and tables several of our creatures add their own entry to, each on top of the ones before it."""
+    def read(key):
+        for root in (out, reuse):
+            path = os.path.join(root, *key.split("/")) if root else ""
+            if path and os.path.isfile(path):
+                with open(path, "rb") as fh:
+                    return fh.read()
+        return None
+    return read
+
+
+def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: dict = None, shared=None):
     """The profile's branch behind the template graph's rig switch (dragon-flight spike, steps 1 - 3): the vanilla
     graph (p.rig_graph["graph"]) with one more rig input, the race's animation folder (Actors\\S2S\\<Name>\\Animations,
     as DNAM / SAPT write it), linked to a graph ref naming our copy, and the copy itself, renamed in its header, its
     forward clips replaced by Skyrim's bank / pitch blends (flight_graph). The race keeps the vanilla graphs; every
     other creature on the vanilla graph keeps its branch. In game the dragon played the copy (supported, step 2).
     spec["states"]: the copy switches hover and flight by the events of Skyrim's flight idles (trees, flight_trees),
-    which plugin_entries writes as IDLE records naming the vanilla graph (rep["flight_idles"])."""
+    which plugin_entries writes as IDLE records naming the vanilla graph (rep["flight_idles"]).
+    shared (shared_read; a complete Skyrim graph): the rig input is added to the copy our other creatures already
+    have one in, and the graph's body is found by its EquipMerge."""
     from fo4sf import flight_graph, graph_fork
     spec = p.rig_graph
     graph = spec["graph"]
     child = spec.get("name") or f"{p.edid_prefix}_{graph.split('_', 1)[-1]}"
     vanilla = sf_read(graph_fork.key_of(graph))
     rig_name = p.plugin_folder + "\\Animations"
-    parent, ref_index = graph_fork.add_rig_input(vanilla, rig_name, child,
-                                                 str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{graph}/{child}")))
+    base = (shared(graph_fork.key_of(graph)) if shared else None) or vanilla
+    if shared and graph_fork.has_rig_input(base, rig_name):      # this creature's own, from the build it reuses
+        parent, ref_index = base, None
+    else:
+        parent, ref_index = graph_fork.add_rig_input(base, rig_name, child,
+                                                     str(uuid.uuid5(uuid.NAMESPACE_URL, f"s2s/{graph}/{child}")))
     if sg is not None:                       # Skyrim's graph behind the vanilla copy's spec["replace"] input
         from fo4sf import agx_write, flight_idles
         data = graph_fork.self_named(vanilla, child)
-        node, name = spec["skyrim_graph"].get("replace", [0, "Alive"])
-        src = graph_fork.input_source(data, node, name)
         # keep Starfield's draw / sheathe handling: replace only the body input of the vanilla EquipMerge, not the
         # merge (the dragon until 2026-12-20: no draw in flight, so its combat movement never reached the flight tree)
-        body = graph_fork.equip_merge_body(data, src)
-        kept_equip = body is not None
-        if kept_equip:
-            src = body
+        if sg["complete"]:                   # and its death, knock-down, bleed-out and stun switches above it
+            src, kept_equip = graph_fork.equip_body(data), True
+        else:
+            node, name = spec["skyrim_graph"].get("replace", [0, "Alive"])
+            src = graph_fork.input_source(data, node, name)
+            body = graph_fork.equip_merge_body(data, src)
+            kept_equip = body is not None
+            if kept_equip:
+                src = body
         nl = "\r\n" if b"\r\n" in data else "\n"
         out_nodes = graph_fork.sinks(data)          # a shipped blend tree has one node no other links to: its output
         if len(out_nodes) != 1:
@@ -1604,6 +1732,9 @@ def main(argv=None):
     ap.add_argument("--own-race", action="store_true",
                     help="each creature as a race of its own (S2SCreatures.esm, files under actors\\s2s\\<name>) "
                          "instead of in the template's place, with its animation tables (creature_tables)")
+    ap.add_argument("--skyrim-graph", action="append", default=[], metavar="CREATURE",
+                    help="(with --own-race) this creature plays its own Skyrim behaviour graph, translated (all: every "
+                         "creature built whose profile names no graph of its own); repeatable")
     ap.add_argument("--skyrim-attacks", action="store_true",
                     help="the creatures' own attack records at Skyrim's ranges (off: a flyer then never flies its combat)")
     ap.add_argument("--skyrim-shouts", action="store_true",
@@ -1665,6 +1796,16 @@ def main(argv=None):
         no_chain = [n for n in a.own_graph if not CP.TEMPLATES[profiles[n].template].graph_chain]
         if no_chain:
             ap.error(f"--own-graph {no_chain}: their template has no graph_chain yet")
+    wanted = {n.strip().lower() for n in a.skyrim_graph}
+    if wanted:
+        stray = sorted(wanted - {"all"} - {p.name for p in chosen})
+        if stray or not a.own_race:
+            ap.error(f"--skyrim-graph {stray}: not among the creatures built" if stray else
+                     "--skyrim-graph needs --own-race")
+        import dataclasses
+        chosen = [dataclasses.replace(p, rig_graph=creature_graph_spec(p))
+                  if not p.rig_graph and (p.name in wanted or "all" in wanted) else p for p in chosen]
+        profiles.update({p.name: p for p in chosen})
     a.graph_test_swap = tuple(x.strip() for x in a.graph_test_swap.split(",") if x.strip())
     if a.graph_test_swap and (len(a.graph_test_swap) != 2
                               or not any(m != "wrap" for m in a.own_graph_modes.values())):

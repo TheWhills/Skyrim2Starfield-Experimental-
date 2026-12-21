@@ -73,11 +73,48 @@ CAST_BLOCKING_FLAGS = ("Animation Driven", "Allow Rotation")
 # flight). Starfield's own jumping, ladder and mantling graphs set it; a flyer's airborne states get it here
 NO_FOOT_IK = "Disable Foot IK"
 
+# --- rules of a "complete" translation (translate(complete=True), the troll's, 2026-12-21). The dragon's graph was
+# tuned in game without them, so they are off unless asked for and its output stays the same byte for byte.
+CYCLIC = "BSCyclicBlendTransitionGenerator"          # eight walking directions around a circle: its child blender on
+                                                     # the variable bound to fBlendParameter
+# hkbStateMachine transition flags. Verified on the 82 creature behaviours (2026-12-21): the 233 transitions with a
+# condition are exactly the ones without 0x100, and 0x2000 marks every transition whose nested state id is used.
+# 0x20 / 0x200 are Havok's DISABLED / ALLOW_SELF_TRANSITION (supported: 2 and 75 transitions carry them)
+T_DISABLED, T_NO_CONDITION, T_SELF, T_FROM_NESTED, T_TO_NESTED = 0x20, 0x100, 0x200, 0x1000, 0x2000
+BLEND_SYNC, BLEND_PARAMETRIC = 1, 16
+CLIP_FPS = 30
+# What Skyrim's engine tells a walking graph by event, Starfield's engine tells it by variable: iSyncIdleLocomotion
+# (0 standing, 1 moving) is one of the names in Starfield.exe's own list, 18 shipped graphs switch on it and only the
+# cover graph writes it; standing turns go by NPCHeadingOffset (radians, + = target on the right) with these thresholds
+# (Creature_IdleTurning, Creature_BleedOut). No shipped graph uses moveStart / turnLeft (0 of 347). A turn is held
+# TURN_HOLD_S, since Starfield turns a standing actor in under a second (run 91)
+TURN_HOLD_S = 0.5
+ENGINE_CONDITIONS = {
+    "movestart": "iSyncIdleLocomotion = 1",
+    "movestop": "iSyncIdleLocomotion = 0",
+    "turnleft": "NPCHeadingOffset !lessthan! -0.05 !ampersand! NodeActiveTime !greaterthan! 0.03",
+    "turnright": "NPCHeadingOffset !greaterthan! 0.05 !ampersand! NodeActiveTime !greaterthan! 0.03",
+    "turnstop": "NPCHeadingOffset !greaterthan!= -0.05 !ampersand! NPCHeadingOffset !lessthan!= 0.05 !ampersand! "
+                f"NodeActiveTime !greaterthan! {TURN_HOLD_S:g}"}
+ENGINE_START_VARIABLES = ("isyncidlelocomotion",)     # a machine starting where one of these says reads it ("Variable")
+GRAPH_BUILTINS = frozenset({"nodeactivetime", "syncelapsedtime"})    # condition words no variable table lists
+# declared iSync* variables no shipped graph reads or writes and Starfield.exe does not name: where a machine keeps its
+# state while it does not run (Skyrim's syncVariableIndex: currentDefaultState brings a staggered troll back to its
+# combat state instead of its relaxed one)
+SPARE_SYNC_VARIABLES = ("iSyncStateAB", "iSyncTransitions")
+# Skyrim's IsAttacking (a BSIsActiveModifier's) is Starfield's AttackStart / AttackStop, which every shipped melee node
+# sends on entry / exit (Creature_Melee, 2026-12-16)
+ATTACK_VARIABLE, ATTACK_EVENTS = "IsAttacking", ("AttackStart", "AttackStop")
+MASK_KEEPS = 0.5             # a layer whose bone weights average less covers part of the body only
 
-def condition(expr: Optional[str]) -> str:
-    """Skyrim expression -> the .agx spelling seen in Starfield's graphs."""
+
+def condition(expr: Optional[str], strict: bool = False) -> str:
+    """Skyrim expression -> the .agx spelling seen in Starfield's graphs. strict: a second comparison left without its
+    variable ("(staggerMagnitude > .3 , < .7)", in most creature graphs) gets it back, joined with and."""
     if not expr:
         return ""
+    if strict:
+        expr = re.sub(r"([A-Za-z_]\w*)(\s*(?:<=|>=|<|>)\s*-?[0-9.]+)\s*,\s*(?=[<>])", r"\1\2 && \1 ", expr)
     s = expr.replace("&&", " !ampersand! ").replace("||", " | ").replace("==", "=")
     s = re.sub(r">=", " !greaterthan!= ", s)
     s = re.sub(r"<=", " !lessthan!= ", s)
@@ -87,7 +124,12 @@ def condition(expr: Optional[str]) -> str:
 
 class Translator:
     def __init__(self, b: Dict, reader=None, prefix: str = "Graph", starts: Optional[Dict[str, str]] = None,
-                 state_tags: bool = False):
+                 state_tags: bool = False, complete: bool = False, taken=()):
+        self.clip_tags: Dict[int, str] = {}              # complete: clip generator -> its node's tag
+        self.taken = {t.lower() for t in taken}          # tags it may not use (descriptors the build writes itself)
+        self.complete = complete                         # carry over what the first (dragon) translation left out
+        self._sync = False                               # inside a sync blend: its clips keep step
+        self._tag_of: Dict[int, str] = {}                # complete: one S2SSt tag per Skyrim state, however often emitted
         self.b, self.N, self.E = b, b["nodes"], b["events"]
         self.state_tags = state_tags                     # test builds: every state also sends S2SSt<n> on entry
         self.r = reader
@@ -108,6 +150,11 @@ class Translator:
                        "tags": {}, "blends": 0, "switches": 0, "blends_without_variable": 0, "graph_refs": 0,
                        "behavior_refs": Counter(), "sent_events": Counter(), "state_tags": {}, "state_names": [],
                        "no_foot_ik_states": 0, "skyrim_flag_states": {}}
+        if complete:
+            self.report.update(engine_conditions=Counter(), nested_starts=0, masked_layers_left_out=[],
+                               disabled_transitions=0, from_nested_transitions=0, start_variables=Counter(),
+                               mirrored_clips=[], random_starts=[],
+                               unreachable_states=0, sync_tags=set())
 
     def _blend(self, effect) -> float:
         if effect is not None and self.r is not None and self.N.get(effect, {}).get("class") == "hkbBlendingTransitionEffect":
@@ -218,8 +265,14 @@ class Translator:
         enter, leave = self._notify(st.get("enter_events")), self._notify(st.get("exit_events"))
         if st.get("name") not in self.report["state_names"]:
             self.report["state_names"].append(st.get("name") or "")
+        if self.complete:
+            on, off = self._modifier_events(st)
+            enter += [e for e in on if e.lower() not in {x.lower() for x in enter}]
+            leave += [e for e in off if e.lower() not in {x.lower() for x in leave}]
         if self.state_tags:
-            tag = f"S2SSt{len(self.report['state_tags'])}"
+            tag = self._tag_of.get(id(st)) or f"S2SSt{len(self.report['state_tags'])}"
+            if self.complete:                            # its copies (nested starts) are one state to S2SBehavior
+                self._tag_of[id(st)] = tag
             self.report["state_tags"][tag] = st.get("name") or ""
             # first: in game (2026-12-17) a state's FlightCruising arrived at the Papyrus probe and its S2SSt tag after
             # it never did. The actor's own event sink hears every enter event of a state (run 58, 2026-12-19:
@@ -230,6 +283,64 @@ class Translator:
         if leave:
             node["exit_events"] = leave
         self.report["sent_events"].update(enter + leave)
+
+    def _modifier_events(self, st):
+        """(enter, exit events) of state st from its wrapper modifiers: what a BSEventOnDeactivateModifier sends when
+        the state ends (attackStop), and AttackStart / AttackStop while its BSIsActiveModifier sets IsAttacking."""
+        on, off, stack, seen = [], [], [st.get("generator")], set()
+        while stack:
+            o = stack.pop()
+            if o is None or o in seen or o not in self.N:
+                continue
+            seen.add(o)
+            n = self.N[o]
+            c = n["class"]
+            if c == "BSEventOnDeactivateModifier":
+                if n.get("enable", True) and 0 <= n.get("event", -1) < len(self.E):
+                    off.append(self.E[n["event"]])
+            elif c == "BSIsActiveModifier":
+                if any(b["kind"] == "variable" and b["member"].startswith("bIsActive")
+                       and 0 <= b["variable"] < len(self.b["variables"])
+                       and self.b["variables"][b["variable"]] == ATTACK_VARIABLE for b in n.get("bindings", [])):
+                    on.append(ATTACK_EVENTS[0])
+                    off.append(ATTACK_EVENTS[1])
+            elif c in WRAPPERS or c == "hkbModifierList":
+                stack += n["children"]
+        return on, sorted({e.lower(): e for e in off}.values())
+
+    def _nested(self, s, t) -> Optional[int]:
+        """The nested state transition t starts state s's own machine in (flag 0x2000), or None: its usual start."""
+        if not t["flags"] & T_TO_NESTED:
+            return None
+        gen, _m = self._unwrap(self.N[s].get("generator"))
+        n = self.N.get(gen, {})
+        if n.get("class") != "hkbStateMachine":
+            return None
+        ids = {self.N[x]["state_id"] for x in n["states"] if x in self.N}
+        k = t["to_nested"]
+        if k not in ids or (k == n["start_state"] and not self._bound(gen, "startStateId")):
+            return None
+        return k
+
+    def _start_rule(self, sm, out: Dict):
+        """Where machine sm starts, when Skyrim lets a variable say it: its startStateId is bound to one (read:
+        "Variable" for the ones Starfield's engine sets, ENGINE_START_VARIABLES), or it keeps its state in one while it
+        does not run (syncVariableIndex: "Sync", kept on exit)."""
+        n = self.N[sm]
+        k = n.get("sync_variable")
+        V = self.b["variables"]
+        var = self._bound(sm, "startStateId")
+        if n.get("start_mode") == "sync" and k is not None and 0 <= k < len(V):
+            out.update(start_variable=V[k], start_method="Sync", start_keep=True)
+        elif var.lower() in ENGINE_START_VARIABLES:
+            out.update(start_variable=var, start_method="Variable")
+        elif var:                                            # nothing sets it here: the state its start value names
+            v = dict(zip(V, self.b.get("initial_values") or [])).get(var, 0)
+            out["default"] = next((i for i, x in enumerate(out["nodes"]) if x["user_id"] == v), 0)
+        elif n.get("start_mode") == "random":
+            self.report["random_starts"].append(n.get("name") or "")
+        if out.get("start_variable"):
+            self.report["start_variables"][out["start_variable"]] += 1
 
     def _ref_node(self, gen, here):
         """An NT_GRAPH_REF for a shared generator (not the one being emitted as a graph root), else None."""
@@ -248,6 +359,98 @@ class Translator:
         parametric, the translation every blend had before the flag was read."""
         return n.get("blend_flags") is None or bool(n["blend_flags"] & 16)
 
+    def _clip_tag(self, gen, name) -> str:
+        """A complete translation's tag for clip generator gen: its name as a file name (the troll's are called
+        "H2HAttackRightA.HKX"), one tag per generator (two can share a name and play different clips)."""
+        if gen not in self.clip_tags:
+            base = re.sub(r"[^A-Za-z0-9_]", "", re.sub(r"\.hkx", "", name or "", flags=re.I)) or f"Clip{gen}"
+            tag, k = base, 2
+            while tag.lower() in self.taken:
+                tag, k = f"{base}_{k}", k + 1
+            self.taken.add(tag.lower())
+            self.clip_tags[gen] = tag
+        return self.clip_tags[gen]
+
+    def _clip_node(self, gen, tag) -> Dict:
+        """An animation node for clip generator gen. A complete translation keeps its playback speed (Speed
+        Multiplier: shipped nodes hold plain numbers such as 0.8 there), its crop and start time (Crop Start / End
+        Frames), and marks the clips of a sync blend SyncFootsteps, as the shipped walking blends are."""
+        if self.complete:
+            tag = self._clip_tag(gen, tag)
+        node = {"kind": "anim", "tag": tag}
+        self.report["clip_states"] += 1
+        self.report["tags"][tag] = self.N[gen].get("animation")
+        if not self.complete:
+            return node
+        n, props = self.N[gen], {}
+        speed = n.get("speed", 1.0)
+        if speed > 0 and abs(speed - 1.0) > 1e-3:
+            props["Speed Multiplier"] = f"{speed:.4g}"
+        crop = n.get("crop") or (0.0, 0.0)
+        for name, sec in (("Crop Start Frames", crop[0] + max(n.get("start_time") or 0.0, 0.0)),
+                          ("Crop End Frames", crop[1])):
+            if sec > 0:
+                props[name] = str(int(round(sec * CLIP_FPS)))
+        if self._sync:
+            props["Sync System"] = "SyncFootsteps"
+            self.report["sync_tags"].add(tag)
+        if n.get("mirror"):
+            self.report["mirrored_clips"].append(tag)
+        if props:
+            node["props"] = props
+        return node
+
+    def _param_blend(self, gen, nodes, links, var: str, cyclic: bool = False) -> int:
+        """A blend on a variable: one input per child, weight 1 at its own parameter, 0 at its neighbours'. cyclic: the
+        parameters run around a circle of 0..1 (walking directions), so the first input also weighs 1 at the end, as
+        in the shipped Direction blends."""
+        n, idx = self.N[gen], len(nodes)
+        kids = [self.N[ch] for ch in n.get("blend_children", []) if ch in self.N]
+        params = [k.get("weight", 0.0) for k in kids]
+        if not var:
+            self.report["blends_without_variable"] += 1
+        lo, hi = (min(params), max(params)) if params and max(params) > min(params) else (0.0, 1.0)
+        around = cyclic and len(set(params)) == len(params) > 1 and min(params) == 0 and max(params) < 1
+        if around:
+            lo, hi = 0.0, 1.0
+        # curve points are on the 0..1 scale of the node's range (Starfield's own: Speed 0..8, NPCHeadingOffset
+        # -2..2 and TurnDeltaSmoothed -90..90 all have points 0..1; verified 2026-12-16, Creature_Flying.agx)
+        norm = [(p - lo) / (hi - lo) for p in params]
+        curves = self._hats(norm) if len(set(params)) == len(params) else None
+        if around:
+            first, last = params.index(min(params)), params.index(max(params))
+            curves[last].append((1.0, 0.0))
+            curves[first] += [(norm[last], 0.0), (1.0, 1.0)]
+        nodes.append({"kind": "blend", "name": n.get("name") or "", "variable": var, "range": (lo, hi),
+                      "inputs": [f"input{i}" for i in range(len(kids))], "curves": curves})
+        self.report["blends"] += 1
+        was, self._sync = self._sync, self._sync or bool(self.complete and (n.get("blend_flags") or 0) & BLEND_SYNC)
+        for i, k in enumerate(kids):
+            child = self._tree_node(k.get("generator"), nodes, links)
+            links.append((child, idx, {"data": True, "input": i}))
+        self._sync = was
+        return idx
+
+    def _whole_layers(self, kids) -> List[Dict]:
+        """A complete translation's layers of a non-parametric blend, less the clips and blends whose bone weights leave
+        most of the body out (the troll's combat turn: its legs turn, the combat idle sits on five spine bones).
+        Starfield's layer blend has no bone weights here, so such a layer would cover the whole body: the troll would
+        not step while turning. A state machine stays: it can take events (the dragon's neck machine)."""
+        def partial(k):
+            w = k.get("bone_weights")
+            c = self.N.get(self._unwrap(k.get("generator"))[0], {}).get("class")
+            return bool(w) and c != "hkbStateMachine" and sum(w) / len(w) < MASK_KEEPS
+        keep = [k for k in kids if not partial(k)]
+        if not keep:
+            return kids
+        self.report["masked_layers_left_out"] += [self.N.get(k.get("generator"), {}).get("name") or "" for k in kids
+                                                  if partial(k)]
+        return keep
+
+    def _cyclic_child(self, gen):
+        """The blender a cyclic blend transition generator plays, or None."""
+        return next((ch for ch in self.N[gen]["children"] if self.N[ch]["class"] == "hkbBlenderGenerator"), None)
+
     def _tree_node(self, o, nodes, links, here=None) -> int:
         """Translate generator o into a node of a blend tree (data-flow) graph; returns its index."""
         gen, mods = self._unwrap(o)
@@ -260,9 +463,9 @@ class Translator:
             nodes.append(ref)
             return idx
         if c == "hkbClipGenerator":
-            nodes.append({"kind": "anim", "tag": n.get("name")})
-            self.report["clip_states"] += 1
-            self.report["tags"][n.get("name")] = n.get("animation")
+            nodes.append(self._clip_node(gen, n.get("name")))
+        elif self.complete and c == CYCLIC and self._cyclic_child(gen) is not None:
+            return self._param_blend(self._cyclic_child(gen), nodes, links, self._bound(gen, "fBlendParameter"), True)
         elif c == "hkbStateMachine":
             nodes.append({"kind": "sm", "name": n.get("name"), "graph": self.machine(gen)})
         elif c == "hkbBlenderGenerator" and not self._parametric(n):
@@ -272,6 +475,10 @@ class Translator:
             # (unresolved): a layer covers the whole body. Before 2026-12-18 these became Standard blends with only
             # the first input on, so the dragon's neck machine (where the breath starts) never ran (run 32)
             kids = [self.N[ch] for ch in n.get("blend_children", []) if ch in self.N]
+            if self.complete:
+                kids = self._whole_layers(kids)
+                if len(kids) == 1:
+                    return self._tree_node(kids[0].get("generator"), nodes, links)
             nodes.append({"kind": "blend", "name": n.get("name") or "", "variable": "", "variable_type": "Layer",
                           "inputs": [f"input{i}" for i in range(len(kids))],
                           "input_params": [f"{k.get('weight', 0.0):g}" for k in kids]})
@@ -281,22 +488,7 @@ class Translator:
                 child = self._tree_node(k.get("generator"), nodes, links)
                 links.append((child, idx, {"data": True, "input": i}))
         elif c == "hkbBlenderGenerator":
-            kids = [self.N[ch] for ch in n.get("blend_children", []) if ch in self.N]
-            params = [k.get("weight", 0.0) for k in kids]
-            var = self._bound(gen, "blendParameter")
-            if not var:
-                self.report["blends_without_variable"] += 1
-            lo, hi = (min(params), max(params)) if params and max(params) > min(params) else (0.0, 1.0)
-            # curve points are on the 0..1 scale of the node's range (Starfield's own: Speed 0..8, NPCHeadingOffset
-            # -2..2 and TurnDeltaSmoothed -90..90 all have points 0..1; verified 2026-12-16, Creature_Flying.agx)
-            norm = [(p - lo) / (hi - lo) for p in params]
-            nodes.append({"kind": "blend", "name": n.get("name") or "", "variable": var, "range": (lo, hi),
-                          "inputs": [f"input{i}" for i in range(len(kids))],
-                          "curves": self._hats(norm) if len(set(params)) == len(params) else None})
-            self.report["blends"] += 1
-            for i, k in enumerate(kids):
-                child = self._tree_node(k.get("generator"), nodes, links)
-                links.append((child, idx, {"data": True, "input": i}))
+            return self._param_blend(gen, nodes, links, self._bound(gen, "blendParameter"))
         elif c == "hkbManualSelectorGenerator":
             gens = [ch for ch in n["children"] if self.N[ch]["class"] not in ("hkbVariableBindingSet",)]
             var = self._bound(gen, "selectedGeneratorIndex")
@@ -319,8 +511,31 @@ class Translator:
         finally:
             self.shared.add(sm)
 
-    def machine(self, sm) -> Dict:
+    def _reachable(self, sm, states, start_id) -> List[int]:
+        """The states (first: the start) a transition can lead to; all of them when a variable says where sm starts.
+        A nested attack copy keeps its one attack instead of all fourteen."""
         n = self.N[sm]
+        if not states or (start_id is None and (n.get("start_mode") == "sync" or self._bound(sm, "startStateId"))):
+            return states
+        by_id = {self.N[s]["state_id"]: s for s in states}
+
+        def targets(a):
+            return [by_id[t["to_state"]] for t in self.N.get(a, {}).get("transitions") or []
+                    if t["to_state"] in by_id and not t["flags"] & T_DISABLED]
+        todo, seen = [states[0]] + targets(n.get("wildcard")), set()
+        while todo:
+            s = todo.pop()
+            if s not in seen:
+                seen.add(s)
+                todo += targets(self.N[s].get("transitions"))
+        self.report["unreachable_states"] += len(states) - len(seen)
+        return [s for s in states if s in seen]
+
+    def machine(self, sm, start_id: Optional[int] = None) -> Dict:
+        """State machine sm as a graph; start_id: start in that state (a transition's nested target) whatever the
+        machine itself says."""
+        n = self.N[sm]
+        was, self._sync = self._sync, False
         self.report["machines"] += 1
         states = [s for s in n["states"] if s in self.N]
         start = n["start_state"]
@@ -330,10 +545,31 @@ class Translator:
             if want not in by_name:
                 raise ValueError(f"{n.get('name')}: no state {want} (has {sorted(by_name)})")
             start = by_name[want]
+        if start_id is not None:
+            start = start_id
         states.sort(key=lambda s: self.N[s]["state_id"] != start)           # start state first
-        index = {self.N[s]["state_id"]: i for i, s in enumerate(states)}
+        if self.complete:
+            states = self._reachable(sm, states, start_id)
+        variants = {s: [None] for s in states}               # {state: the nested starts it is entered with}
+        if self.complete:
+            into = {s: [] for s in states}
+            by_id = {self.N[s]["state_id"]: s for s in states}
+            for a in [self.N[s].get("transitions") for s in states] + [n.get("wildcard")]:
+                for t in self.N.get(a, {}).get("transitions") or []:
+                    s = by_id.get(t["to_state"])
+                    if s is not None and not t["flags"] & T_DISABLED and self._nested(s, t) not in into[s]:
+                        into[s].append(self._nested(s, t))
+            for i, s in enumerate(states):
+                plain = [None] if i == 0 or None in into[s] or not into[s] else []
+                variants[s] = plain + [k for k in into[s] if k is not None]
+                self.report["nested_starts"] += len(variants[s]) - len(plain)
+        flat = [(s, k) for s in states for k in variants[s]]
+        index, at = {}, {}
+        for i, (s, k) in enumerate(flat):
+            index.setdefault(self.N[s]["state_id"], i)
+            at[self.N[s]["state_id"], k] = i
         nodes, links = [], []
-        for s in states:
+        for s, nested in flat:
             st = self.N[s]
             self.report["states"] += 1
             gen, mods = self._unwrap(st.get("generator"))
@@ -342,18 +578,18 @@ class Translator:
             # a state that plays a blend tree holds it (NT_BLEND_TREE_EMBEDDED), shared or not: shipped graphs have 295
             # such states and almost no state that is a graph ref to a blend tree; in game (2026-12-17) the dragon's
             # graph-ref Flap state stalled on re-entry (graph stepping, no motion, no clip markers)
-            ref = None if c in ("hkbBlenderGenerator", "hkbManualSelectorGenerator") else self._ref_node(gen, None)
+            ref = None if c in ("hkbBlenderGenerator", "hkbManualSelectorGenerator") or nested is not None else \
+                self._ref_node(gen, None)
             if ref is not None:
                 nodes.append(ref)
             elif c == "hkbClipGenerator":
                 tag = self.N[gen].get("name") or st.get("name")
-                nodes.append({"kind": "anim", "tag": tag})
-                self.report["clip_states"] += 1
-                self.report["tags"][tag] = self.N[gen].get("animation")
+                nodes.append(self._clip_node(gen, tag))
             elif c == "hkbStateMachine":
                 nodes.append({"kind": "sm", "name": self.N[gen].get("name") or st.get("name"),
-                              "graph": self.machine(gen)})
-            elif c in ("hkbBlenderGenerator", "hkbManualSelectorGenerator"):
+                              "graph": self.machine(gen, nested)})
+            elif c in ("hkbBlenderGenerator", "hkbManualSelectorGenerator") or (
+                    self.complete and c == CYCLIC and self._cyclic_child(gen) is not None):
                 tnodes, tlinks = [], []
                 self._tree_node(gen, tnodes, tlinks, here=gen)
                 nodes.append({"kind": "blendtree", "name": self.N[gen].get("name") or st.get("name"),
@@ -374,22 +610,49 @@ class Translator:
             if to is None:
                 return
             ev = self.E[t["event"]] if 0 <= t["event"] < len(self.E) else ""
-            props = {"event": ev, "condition": condition(t.get("condition_expr")), "blend": self._blend(t.get("effect"))}
+            expr = t.get("condition_expr")
+            if self.complete:
+                if t["flags"] & T_DISABLED:
+                    self.report["disabled_transitions"] += 1
+                    return
+                to = at[t["to_state"], self._nested(flat[to][0], t)]
+                if to == frm:
+                    return
+                self.report["from_nested_transitions"] += bool(t["flags"] & T_FROM_NESTED)
+                expr = None if t["flags"] & T_NO_CONDITION else expr
+            props = {"event": ev, "condition": condition(expr, self.complete), "blend": self._blend(t.get("effect"))}
+            told = ENGINE_CONDITIONS.get(ev.lower()) if self.complete else None
+            if told:                                 # Starfield's engine says it by a variable, not by the event
+                props["condition"] = f"({props['condition']}) !ampersand! {told}" if props["condition"] else told
+                props["event"] = ""
+                self.report["engine_conditions"][ev] += 1
+                ev = ""
             if props["condition"]:
                 self.report["conditions"] += 1
             if ev:
                 self.report["events"][ev] += 1
             links.append((frm, to, props))
             self.report["links"] += 1
-        for i, s in enumerate(states):
+        for i, (s, _k) in enumerate(flat):
             for t in (self.N.get(self.N[s].get("transitions"), {}).get("transitions") or []):
                 add(i, t)
         for t in (self.N.get(n.get("wildcard"), {}).get("transitions") or []):
-            for i in range(len(states)):
-                if index.get(t["to_state"]) != i:
+            for i, (s, _k) in enumerate(flat):
+                # a state's own wildcard leaves it alone, unless it may restart itself (from one nested start to another)
+                if self.N[s]["state_id"] != t["to_state"] or (self.complete and t["flags"] & T_SELF):
                     add(i, t)
                     self.report["wildcard_links"] += 1
         out = {"nodes": nodes, "links": links}
+        if self.complete:
+            ids = {self.N[s]["state_id"] for s in states}
+            free = max(ids | {0}) + 1
+            for i, (s, k) in enumerate(flat):            # a start variable's value names a node by this id
+                own = self.N[s]["state_id"]
+                nodes[i]["user_id"] = own if index[own] == i else free
+                free += index[own] != i
+            if start_id is None and not want:
+                self._start_rule(sm, out)
+        self._sync = was
         sources = sorted({frm for frm, _to, props in links if props["event"] in CAST_START_EVENTS})
         if sources:
             out["cast_sources"] = sources          # mark_skyrim_flags reads and removes it
@@ -515,13 +778,18 @@ def mark_skyrim_flags(g: Dict, extra: Dict[str, Dict]) -> Dict[str, int]:
 
 
 def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, starts: Optional[Dict[str, str]] = None,
-              state_tags: bool = False):
+              state_tags: bool = False, complete: bool = False, taken=()):
     """(.agx model, report) for the state machine object `machine` (default: the graph's root, unwrapped).
     report["extra_graphs"] = {graph name: model} holds the shared parts, each its own .agx (<name>.agx).
     starts: {state machine name: state name} to start in instead of the machine's own start state.
     Each state keeps Skyrim's enter / exit events (report["sent_events"]: name -> count); state_tags adds an S2SSt<n>
-    enter event to every state (report["state_tags"]: S2SSt<n> -> state name), for test builds that log the states."""
-    t = Translator(b, reader, prefix=name.rsplit(".", 1)[0], starts=starts, state_tags=state_tags)
+    enter event to every state (report["state_tags"]: S2SSt<n> -> state name), for test builds that log the states.
+    complete: also carry over what the dragon's translation leaves out: cyclic direction blends, transitions into a
+    nested state (one copy of the target state per nested start), clip speeds, crops and foot sync, start variables,
+    the events a state's modifiers send, and Starfield's own walking / turning variables in place of the events
+    Skyrim's engine sends (ENGINE_CONDITIONS); report["clip_tags"] = {clip generator: its tag}, none in taken."""
+    t = Translator(b, reader, prefix=name.rsplit(".", 1)[0], starts=starts, state_tags=state_tags, complete=complete,
+                   taken=taken)
     root = machine
     if root is None:
         root, _ = t._unwrap(b["root"])
@@ -548,7 +816,39 @@ def translate(b: Dict, machine=None, name: str = "Translated.agx", reader=None, 
     rep["events"], rep["behavior_refs"] = dict(rep["events"].most_common()), dict(rep["behavior_refs"])
     rep["sent_events"] = dict(rep["sent_events"].most_common())
     rep["extra_graphs"] = t.extra
+    if complete:
+        rep.update(engine_conditions=dict(rep["engine_conditions"]), start_variables=dict(rep["start_variables"]),
+                   sync_tags=sorted(rep["sync_tags"]), clip_tags=dict(t.clip_tags))
     return g, rep
+
+
+# What Skyrim's own damped / sampled variables are in Starfield, for every creature (a complete translation): speeds in
+# m/s (Skyrim's units are 1/70 m), the walking direction 0..1 clockwise from ahead in both, the turn left to make as
+# NPCHeadingOffset (radians, + right; Skyrim's TurnDelta: degrees, + left), the turn rate while moving as
+# TurnDeltaSmoothed. staggerMagnitude (0..1, tested at .3 and .7) against Starfield's Small / Medium / Large as 0 / 1 / 2
+# is unverified
+_SPEED = {"variable": "Speed", "scale": 1.0 / 70.0}
+CREATURE_VARIABLES = dict(
+    {v: _SPEED for v in ("Speed", "SampledSpeed", "SpeedSampled", "SpeedDamped", "HorseSpeedSampled")},
+    **{v: "Direction" for v in ("DirDamped", "DirectionDamped", "DirectionBlendA", "DirectionBlendB")},
+    TurnDeltaDamped="TurnDeltaSmoothed", TurnDamped="TurnDeltaSmoothed",
+    TurnDelta={"variable": "NPCHeadingOffset", "scale": -math.pi / 180.0},
+    staggerMagnitude={"variable": "StaggerMagnitude", "scale": 2.1})
+
+
+def creature_variables(b: Dict, declared) -> Dict:
+    """retarget's variables for creature behaviour b: CREATURE_VARIABLES the graph has, and a spare Starfield variable
+    (SPARE_SYNC_VARIABLES) for each one a machine keeps its state in that Starfield does not declare."""
+    out = {v: s for v, s in CREATURE_VARIABLES.items() if v in b["variables"]}
+    spare = [s for s in SPARE_SYNC_VARIABLES if s.lower() in declared]
+    for _o, n in sorted(b["nodes"].items()):
+        k = n.get("sync_variable")
+        if n["class"] == "hkbStateMachine" and n.get("start_mode") == "sync" and k is not None \
+                and 0 <= k < len(b["variables"]):
+            v = b["variables"][k]
+            if v.lower() not in declared and v not in out and spare:
+                out[v] = spare.pop(0)
+    return out
 
 
 def find_machine(b: Dict, name: str):
@@ -591,37 +891,100 @@ def declared_types(xtbl: bytes) -> Dict[str, str]:
             re.finditer(r"<name0>([^<]+)</name0>\s*<name1>([^<]+)</name1>", xtbl.decode("utf-8", "replace"))}
 
 
-_TERM = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:(!greaterthan!=|!lessthan!=|!greaterthan!|!lessthan!|!=|=)"
-                   r"\s*(-?[0-9.]+))?\s*$")
 _OPS = {"=": lambda a, b: a == b, "!=": lambda a, b: a != b, "!greaterthan!": lambda a, b: a > b,
         "!lessthan!": lambda a, b: a < b, "!greaterthan!=": lambda a, b: a >= b, "!lessthan!=": lambda a, b: a <= b}
 
 
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NUMBER = re.compile(r"-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)")
+_COMPARE = re.compile(r"\s*(!greaterthan!=|!lessthan!=|!greaterthan!|!lessthan!|!=|=)\s*")
+
+
+def _split_top(s: str, sep: str) -> List[str]:
+    """s split at sep where no parenthesis is open."""
+    out, depth, last, i = [], 0, 0, 0
+    while i < len(s):
+        if s[i] == "(":
+            depth += 1
+        elif s[i] == ")":
+            depth -= 1
+        elif depth == 0 and s.startswith(sep, i):
+            out.append(s[last:i])
+            i += len(sep)
+            last = i
+            continue
+        i += 1
+    return out + [s[last:]]
+
+
+def _bracketed(s: str) -> bool:
+    """Whether one pair of parentheses holds all of s."""
+    if not (s.startswith("(") and s.endswith(")")):
+        return False
+    depth = 0
+    for i, c in enumerate(s):
+        depth += (c == "(") - (c == ")")
+        if depth == 0:
+            return i == len(s) - 1
+    return False
+
+
+def _names(cond: str) -> List[str]:
+    return _NAME.findall(re.sub(r"![a-z]+!", " ", cond))
+
+
 def _decide(cond: str, frozen) -> Optional[str]:
     """cond (agx spelling) with each term on a frozen variable decided: the condition left, "" if it always holds,
-    None if it never does. frozen(name) -> start value, or None for a variable the game knows."""
-    keep = []
-    for alt in cond.split(" | "):
-        terms, dead = [], False
-        for term in alt.split(" !ampersand! "):
-            names = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", re.sub(r"![a-z]+!", " ", term))
-            if not any(frozen(n) is not None for n in names):
-                terms.append(term.strip())
-                continue
-            m = _TERM.match(term)
-            if not m:
-                raise ValueError(f"condition {cond!r}: cannot decide {term!r} on a variable Starfield does not have")
-            v = frozen(m.group(1))
-            ok = bool(v) if m.group(2) is None else _OPS[m.group(2)](v, float(m.group(3)))
-            if not ok:
-                dead = True
-                break
-        if dead:
-            continue
-        if not terms:
-            return ""
-        keep.append(" !ampersand! ".join(terms))
-    return " | ".join(keep) if keep else None
+    None if it never does. frozen(name) -> start value, or None for a variable the game knows. Parentheses are
+    followed; a comparison between a frozen variable and one the game knows keeps the known one against the frozen
+    one's value (the horse's "Speed < fMinSpeed")."""
+    cond = cond.strip()
+    if not any(frozen(n) is not None for n in _names(cond)):
+        return cond
+    alts = _split_top(cond, "|")
+    if len(alts) > 1:
+        kept = []
+        for a in alts:
+            d = _decide(a, frozen)
+            if d == "":
+                return ""
+            if d is not None:
+                kept.append(d)
+        return " | ".join(kept) if kept else None
+    terms = _split_top(cond, "!ampersand!")
+    if len(terms) > 1:
+        kept = []
+        for t in terms:
+            d = _decide(t, frozen)
+            if d is None:
+                return None
+            if d:
+                kept.append(f"({d})" if len(_split_top(d, "|")) > 1 and len(terms) > 1 else d)
+        if len(kept) == 1 and _bracketed(kept[0]):
+            return kept[0][1:-1].strip()
+        return " !ampersand! ".join(kept)
+    if _bracketed(cond):
+        return _decide(cond[1:-1], frozen)
+    if cond.startswith("!") and not re.match(r"![a-z]+!", cond):
+        raise ValueError(f"condition {cond!r}: cannot decide a negation on a variable Starfield does not have")
+
+    def side(x):                                             # (value, None) or (None, text of what the game knows)
+        x = x.strip()
+        if _NUMBER.fullmatch(x):
+            return float(x), None
+        if _NAME.fullmatch(x):
+            v = frozen(x)
+            return (v, None) if v is not None else (None, x)
+        raise ValueError(f"condition {cond!r}: cannot decide {x!r} on a variable Starfield does not have")
+    parts = _COMPARE.split(cond)
+    if len(parts) == 1:
+        return "" if side(cond)[0] else None
+    if len(parts) != 3:
+        raise ValueError(f"condition {cond!r}: cannot decide it on a variable Starfield does not have")
+    (va, na), (vb, nb) = side(parts[0]), side(parts[2])
+    if na is None and nb is None:
+        return "" if _OPS[parts[1]](va, vb) else None
+    return f"{na if na is not None else format(va, 'g')} {parts[1]} {nb if nb is not None else format(vb, 'g')}"
 
 
 def _freeze_tree(graph: Dict, frozen, counts: Counter):
@@ -687,13 +1050,20 @@ def freeze_undeclared(g: Dict, declared, initial: Dict) -> Counter:
     counts = Counter()
 
     def frozen(name):
-        if not name or name.lower() in declared:
+        if not name or name.lower() in declared or name.lower() in GRAPH_BUILTINS:
             return None
         return float(initial.get(name, 0) or 0)
 
     def walk(graph):
         if graph.get("type") == "blendtree":
             _freeze_tree(graph, frozen, counts)
+        v = graph.get("start_variable")
+        if v and frozen(v) is not None:                      # a start variable: the state its start value names
+            for k in ("start_variable", "start_method", "start_keep"):
+                graph.pop(k, None)
+            graph["default"] = next((i for i, n in enumerate(graph["nodes"]) if n.get("user_id") == int(frozen(v))),
+                                    graph.get("default", 0))
+            counts[v] += 1
         for n in graph.get("nodes", []):
             if isinstance(n.get("graph"), dict):
                 walk(n["graph"])
@@ -726,6 +1096,8 @@ def variables_read(g: Dict) -> set:
                 walk(n["graph"])
             if n.get("variable"):
                 out.add(n["variable"])
+        if graph.get("start_variable"):
+            out.add(graph["start_variable"])
         for link in graph.get("links", []):
             props = link[2] if len(link) > 2 else {}
             out.update(w for w in re.findall(r"[A-Za-z_]\w*", props.get("condition") or "")
@@ -737,11 +1109,25 @@ def variables_read(g: Dict) -> set:
 
 def retarget(g: Dict, variables: Dict) -> Counter:
     """Rename the graph's variables (blends, switches, conditions; nested graphs too) in place to the ones Starfield
-    sets: variables = {Skyrim name: Starfield name, or {"variable", "range", "curve": "abs_sine"}}. Skyrim computes
+    sets: variables = {Skyrim name: Starfield name, or {"variable", "range", "curve": "abs_sine", "scale"}}; scale is what
+    a Skyrim value is multiplied by to give Starfield's (a speed in units / s: 1/70), on blend ranges and on the
+    numbers conditions compare the variable with; a negative one turns the blend around. Skyrim computes
     its damped / blended variables in modifiers this translator leaves out (TurnDeltaDamped, FlightPitchBlend), so
     without this a blend sits at its default forever. Returns how often each name was replaced."""
     counts = Counter()
     names = {k: (v if isinstance(v, str) else v["variable"]) for k, v in variables.items()}
+    scales = {k: v["scale"] for k, v in variables.items() if isinstance(v, dict) and v.get("scale")}
+    turned = {"!greaterthan!": "!lessthan!", "!lessthan!": "!greaterthan!"}
+
+    def scaled(cond):
+        for name, k in scales.items():
+            def one(m, k=k):
+                op = m.group(2)
+                if k < 0:
+                    op = re.sub(r"^!(?:greaterthan|lessthan)!", lambda o: turned[o.group(0)], op)
+                return f"{m.group(1)} {op} {float(m.group(3)) * k:.4g}"
+            cond = re.sub(r"\b(" + re.escape(name) + r")" + _COMPARE.pattern + "(" + _NUMBER.pattern + ")", one, cond)
+        return cond
 
     def walk(graph):
         for n in graph.get("nodes", []):
@@ -757,11 +1143,26 @@ def retarget(g: Dict, variables: Dict) -> Counter:
                     n["curves"] = abs_sine_curves(n["curves"])
                 if spec.get("range"):
                     n["range"] = tuple(float(x) for x in spec["range"])
+                k = spec.get("scale")
+                if k:
+                    lo, hi = (x * k for x in n.get("range", (0.0, 1.0)))
+                    if lo > hi:
+                        lo, hi = hi, lo
+                        n["curves"] = [[(1.0 - x, w) for x, w in reversed(c)] for c in n["curves"]] \
+                            if n.get("curves") else n.get("curves")
+                    n["range"] = (lo, hi)
+            counts[v] += 1
+        v = graph.get("start_variable")
+        if v in names:
+            graph["start_variable"] = names[v]
             counts[v] += 1
         links = []
         for frm, to, props in graph.get("links", []):
             c = props.get("condition")
             if c:
+                was, c = c, scaled(c)
+                if was != c:
+                    props = dict(props, condition=c)
                 new = re.sub(r"[A-Za-z_][A-Za-z0-9_]*", lambda m: names.get(m.group(0), m.group(0)), c)
                 if new != c:
                     counts.update(w for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", c) if w in names)

@@ -3117,3 +3117,14 @@ plugin to a tiny evaluator.
 **Alternatives:** approximate wing changes with Starfield conditions on its own Speed (not Skyrim's logic; arithmetic
 in conditions unknown); evaluate the expression text in C++ (a second parser to keep in step); put it in S2SCombat
 (the installed DLL is from the unmerged casting line). **Not yet tested in game.**
+
+## 2026-12-21 Claude: ground creatures get Skyrim's own graph too, worked out by the converter (proof: the troll)
+**Decision:** creature_build --skyrim-graph translates the behaviour file a creature's character names, whole, and puts it in place of
+the body in the template's graph (behind the EquipMerge, wherever it stands). No per-creature settings. The new translation rules sit
+behind `complete`, off by default. Skyrim's move and turn events become conditions on Starfield's own iSyncIdleLocomotion and
+NPCHeadingOffset instead of events a plugin sends.
+**Why:** owner: "the best long term for a converter", then "Yes, prove it". Filling a Starfield animal's slots drops whatever that
+animal lacks. The dragon's graph was tuned in game, so its output must not change (38 graphs byte-identical). iSyncIdleLocomotion is in
+Starfield.exe's variable list, 18 shipped graphs read it and only the cover graph writes it.
+**Alternatives:** keep filling slots (stays the fallback until the troll has been judged in game); a hand-written rig_graph per creature
+(does not scale to 112 races). **Not yet tested in game.**

@@ -437,6 +437,22 @@ def equip_merge_body(data: bytes, merge: int) -> Optional[int]:
     return body[0] if len(equip) == 1 and len(body) == 1 else None
 
 
+def equip_body(data: bytes) -> int:
+    """The 0-based index of the body node of a creature graph's one EquipMerge (equip_merge_body), wherever it stands:
+    Creature_NonStrafing's merges node 23 under its death, bleed-out and stun switches (verified on the shipped
+    Creature_NonStrafing, Creature_Strafing, Creature_Flying, Critter_NonStrafing and Critter_Strafing, 2026-12-21)."""
+    found = [x for x in (equip_merge_body(data, i) for i in range(len(top_nodes(data.decode("utf-8")))))
+             if x is not None]
+    if len(found) != 1:
+        raise ValueError(f"{len(found)} merges of a body with {EQUIP_GRAPH}, expected 1")
+    return found[0]
+
+
+def has_rig_input(data: bytes, rig_name: str) -> bool:
+    """Whether the graph's rig switch already names this animation folder."""
+    return bool(re.search(r"<input> <name>" + re.escape(rig_name) + r"</name>", data.decode("utf-8"), re.I))
+
+
 def links_from(block: str):
     """0-based indices of the sibling nodes a top-level node block's inputs link to (its embedded graph's skipped)."""
     head, _nested, tail = _own_parts(block)

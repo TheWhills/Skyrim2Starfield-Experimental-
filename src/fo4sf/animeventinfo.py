@@ -129,11 +129,29 @@ def first_clip(b: Dict, node, seen=None) -> Optional[str]:
     return None
 
 
-def event_clips(b: Dict, events: Sequence[str]) -> Dict[str, str]:
+NESTED_TARGET = 0x2000                                  # behavior_to_agx.T_TO_NESTED
+
+
+def _nested_clip(b: Dict, state: Dict, t: Dict) -> Optional[str]:
+    """The first clip of the nested state a transition names, inside the machine its target state plays; None when it
+    names none (then the machine's own start plays)."""
+    nodes, g = b["nodes"], state.get("generator")
+    while t.get("flags", 0) & NESTED_TARGET and g in nodes and nodes[g]["class"] != "hkbStateMachine":
+        g = next((c for c in nodes[g].get("children", []) if "Generator" in nodes[c]["class"]
+                  or nodes[c]["class"] == "hkbStateMachine"), None)
+    if g not in nodes or nodes[g]["class"] != "hkbStateMachine" or not t.get("flags", 0) & NESTED_TARGET:
+        return None
+    s = next((x for x in nodes[g].get("states", []) if x in nodes and nodes[x]["state_id"] == t.get("to_nested")), None)
+    return first_clip(b, nodes[s].get("generator")) if s is not None else None
+
+
+def event_clips(b: Dict, events: Sequence[str], nested: bool = False) -> Dict[str, str]:
     """{event: the first clip of the state the event switches to} for each named event a transition of the graph
     waits for (a state's own or a machine's wildcard). Several transitions on one event: the first found in node
     order. The dragon's HoverStart -> ST_Hover -> CLIP_Hover_Enter_Default, FlyStopHasty -> ST_Land ->
-    CLIP_Land_Default_Approach, TakeOff_Vertical -> ST_TakeOff -> CLIP_TakeOff_Default_Ground."""
+    CLIP_Land_Default_Approach, TakeOff_Vertical -> ST_TakeOff -> CLIP_TakeOff_Default_Ground. nested: follow the nested
+    state a transition starts its target in (the troll's attackStartRightD -> the right attacks' state D, not their
+    usual start A); off, as the dragon's tables were built."""
     nodes, names = b["nodes"], b.get("events", [])
     want = {e.lower(): e for e in events}
     out: Dict[str, str] = {}
@@ -151,6 +169,8 @@ def event_clips(b: Dict, events: Sequence[str]) -> Dict[str, str]:
                     continue
                 s = states.get(t["to_state"])
                 clip = first_clip(b, nodes[s].get("generator")) if s in nodes else None
+                if nested and s in nodes:
+                    clip = _nested_clip(b, nodes[s], t) or clip
                 if clip:
                     out[want[ev.lower()]] = clip
     return out
