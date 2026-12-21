@@ -29,8 +29,8 @@ one or two runs each, so *supported* unless it says verified.
 ### Built (42 animals)
 | Skyrim races | base | Skyrim temperament | seen in game | missing / to check |
 |---|---|---|---|---|
-| WolfRace | QuadrupedA | hunts | **verified:** walks, runs, goes limp when killed; charges from 15 m and attacks. Own graph: stands and moves by the player, 4 bites landed, then 2 in 1 s in the short second run | fur plates; few of its attacks land |
-| BearBlackRace | QuadrupedA | hunts | charges from 15 m and attacks. Own graph: 12 hits with 5 attacks in 26 s, then none for 140 s (cause below) | small dark slits in the fur; death |
+| WolfRace | QuadrupedA | hunts | **verified:** walks, runs, goes limp when killed; charges from 15 m and attacks. Own graph: stands and moves by the player, 4 bites landed, 4 again in the third run | fur plates; few of its attacks land |
+| BearBlackRace | QuadrupedA | hunts | charges from 15 m and attacks. Own graph: 12 hits with 5 attacks in 26 s, then none for 140 s; without the stamina cost 21 hits in 2 min | small dark slits in the fur; death |
 | BearBrownRace, BearSnowRace | QuadrupedA | hunts | no | everything (same clips as the black bear) |
 | TrollRace | QuadrupedA | hunts | on its own Skyrim graph: idles, walks, runs, turns and attacks, "looks right to me" (owner, 2026-12-21, third run) | why it sometimes stands by the player without attacking; blocking, bleed-out |
 | TrollFrostRace, DLC1TrollRaceArmored, DLC1TrollFrostRaceArmored | QuadrupedA | hunts | no | everything |
@@ -201,9 +201,19 @@ confirmed nor refuted.**
 * Cause: when a hit's target is not an actor, the plugin searches the hit event's words for actors, for a log line. One word pointed at an object whose first 8 bytes are 1; the class
   name is looked up at 1 - 8, and the check "may this be read" added the length to that address, which wraps to 1 and passes. The hit was the bear's (its weapon 17000D43 is in the event).
 * Any creature can set it off: eight of the dragon's runs did the same search 30 times and got away with it. Fix (length compared without adding, no class below address 0x10000, test):
-  built from the camera-lock line, not installed; see the shared note.
+  built from the camera-lock line, installed 2026-12-21 14:28, not yet committed there (patch in the shared note).
 * Deer, first time in the picture: stands, stretches its neck and calls, runs off past the player at 5 s. Bear: charges in, 1 hit (AttackLeft1). Wolf: 2 hits with Attack1 at 28 s; in the first
   run its first hit came after 3 min.
+
+**Third run, same creatures, with the fixed S2SCombat.dll (2026-12-21 14:28; `tests\2026-12-21_1428_animals_hit_fix`): 285 s after the spawn, no crash (supported: one run).**
+* Crash fix: two hits on something that is no actor went through the search that crashed before.
+* Bear: 21 hits from 14:31:07 to 14:33:04 with four attacks (Attack2, StandingPower, ForwardPowerShort, AttackLeft1); the picker gave it 25 attacks over the two minutes. At Skyrim's cost it
+  got 12 in 26 s and then none in 140 s. So the missing stamina cost is the cure: supported.
+* Wolf: 4 attacks picked, 4 hits, the last at 14:31:45; then none although it asked on for over a minute. Unresolved (the bear often stands between it and the player; its strike angle is
+  Skyrim's 35 degrees).
+* From 14:33:05 to the end neither attacks: both pace to and fro in front of the player and the AI asks for an attack 12 times in 110 s instead of four times a second. Every hit had moved
+  the player (the view shifts at the hits), at last behind a small tree by the wall. Hypothesis: they have no path to that spot. Not shown to be wrong with the animals.
+* Deer: walks, looks round, gallops off at 5 s. Bear and wolf walk and turn with their legs in step.
 
 Still missing on B: what an idle does outside the standing state is left out, because the animal could not leave it when attacked (dogs sitting, lying and barking; chickens, hares and
 chaurus sleeping; bears lying); 90 and 180 degree fixed turns, swimming and the horse's sprint are in the graph but nothing starts them; Starfield's own hiding is gone with its body
