@@ -29,7 +29,7 @@ one or two runs each, so *supported* unless it says verified.
 ### Built (42 animals)
 | Skyrim races | base | Skyrim temperament | seen in game | missing / to check |
 |---|---|---|---|---|
-| WolfRace | QuadrupedA | hunts | **verified:** walks, runs, goes limp when killed; charges from 15 m and attacks. Own graph: stands and moves by the player, 3 bites landed | fur plates; few of its attacks land |
+| WolfRace | QuadrupedA | hunts | **verified:** walks, runs, goes limp when killed; charges from 15 m and attacks. Own graph: stands and moves by the player, 4 bites landed, then 2 in 1 s in the short second run | fur plates; few of its attacks land |
 | BearBlackRace | QuadrupedA | hunts | charges from 15 m and attacks. Own graph: 12 hits with 5 attacks in 26 s, then none for 140 s (cause below) | small dark slits in the fur; death |
 | BearBrownRace, BearSnowRace | QuadrupedA | hunts | no | everything (same clips as the black bear) |
 | TrollRace | QuadrupedA | hunts | on its own Skyrim graph: idles, walks, runs, turns and attacks, "looks right to me" (owner, 2026-12-21, third run) | why it sometimes stands by the player without attacking; blocking, bleed-out |
@@ -186,11 +186,21 @@ needed beyond the troll, each a rule for every translated creature (tests/test_l
 (`tests\2026-12-21_1328_animals_own_graph`):
 * Cow: walks away, turns, walks back, its legs in step. Not in the picture after 14 s. Deer: never in the picture, so nothing is known about it.
 * Bear: from 13 s on 12 hits with five of its seven attacks (AttackStart_ForwardPower, StandingPower, ForwardPowerShort, Attack1, Attack2). Then it stood by the player to the end, breathing,
-  without an attack, as the troll had. Wolf: stood and moved beside the player, 3 hits near the end. No warning, howl or grazing was seen, in either direction no evidence.
+  without an attack, as the troll had. Wolf: stood and moved beside the player, 4 hits in the last 10 s (first written down as 3). No warning, howl or grazing was seen, in either direction no evidence.
 * **Why it stops (code verified, cure not yet run in game):** the AI went on asking for an attack about four times a second and the picker returned none. Its filter (FUN_141d42df0) lets an
   actor whose value has run out use only attacks that cost nothing. All 396 attacks Starfield ships cost 0, Skyrim's cost 1, and we had copied the 1. That the value had run out: supported
   (the picks stop after 12 and never return). Now a translated creature's attacks cost nothing, and Skyrim's power (4) and turning (0x10) flags are kept, which Starfield's own attacks
-  carry in the same places. The wolf was given an attack about 56 times and landed 3: not explained.
+  carry in the same places. The wolf was given an attack 59 times (logged picks) and hit the player 4 times: not explained; the log records hits on the
+  player only, so its target may have been another animal.
+
+**Second run, with the cost and flags changed (2026-12-21 13:41, installed; `tests\2026-12-21_1341_animals_no_stamina`): the game went away 33 s after the spawn, so the change is neither
+confirmed nor refuted.**
+* The end: the last AI line is 13:44:08.6, the shots of 13:44:09 and 13:44:10 are identical, the process was gone at 13:44:12. The test script did not close it. Nothing in S2SCrashLog, no
+  Windows error entry and no menu opened. Undetermined: a crash without a trace (the dragon's run 35 ended like that) or closed by hand.
+* Suspects if it was a crash, none shown: the turning flag 0x10, new in this build (the bear's first ever turning attack, AttackLeft1, landed 2 s before the freeze; the decompiles at hand
+  never read that flag); the zero cost; the log-only picker hook, which reads the picked list entry as if it were the attack (so the event names it prints mean nothing).
+* Deer, first time in the picture: stands, stretches its neck and calls, runs off past the player at 5 s. Bear: charges in, 1 hit (AttackLeft1). Wolf: 2 hits with Attack1 at 28 s; in the first
+  run its first hit came after 3 min.
 
 Still missing on B: what an idle does outside the standing state is left out, because the animal could not leave it when attacked (dogs sitting, lying and barking; chickens, hares and
 chaurus sleeping; bears lying); 90 and 180 degree fixed turns, swimming and the horse's sprint are in the graph but nothing starts them; Starfield's own hiding is gone with its body
