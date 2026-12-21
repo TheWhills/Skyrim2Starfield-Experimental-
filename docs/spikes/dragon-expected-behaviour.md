@@ -2694,3 +2694,15 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Probe (C:\Modding\work\s2s\probe_walkcheck4\Scripts): the first probed creature sets itself as the player's
     linked reference, and a later one that finds another live creature there deletes itself, so a loading screen
     adds no dragons.
+- **Run 96 (2026-12-20 22:22, logger v10 + the spawn-guard probe; Riverwood 600 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_2222_auto69_walk4_10min). Verified from the logs:**
+  - **The landed dragon's walk paths fail.** At 22:25:54 the dragon (FF01B3FD) stood landed at 2690.2 -1381.9 183.8,
+    15.3 m from the player, with the bite selected. That was before any player move or loading screen. It asked
+    for a ground path 268 times in 5 s (range 7.17, flags 4).
+  - How the earlier requests ended: **state 6 (failed) 180**, state 0 (released before starting) 63, state 4 once,
+    unreadable 23. The give-up check FUN_141c2c5b0 answered false all 264 times. Speed stayed 0.
+  - So the walk step works: it asks every frame, and the pathing fails. Unresolved: why a ground path fails for
+    this actor at this spot (candidates: navmesh at the landing spot, the dragon's size class, the request's
+    flags 4).
+  - The walk check's 2 m SetPosition steps brought 19 loading screens; the spawn guard deleted every extra spawn
+    (80). The walk check is not needed: the bite selection and a 15 m distance trigger the walk on their own.
