@@ -2559,6 +2559,6 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     where a node names one; the converted cruise blend names TurnDeltaSmoothed instead), so S2SBehavior's TurnDelta
     input - Skyrim's flight banking model - reads nothing. PitchDelta is likely the same (not logged); a lead for the
     owner's "doesn't lean up or down" (supported, unchecked).
-  - 4 landings, bites and wing / tail attacks on each, breaths again on the ground.
+  - 5 landings, 19 attacks accepted (bites, wing and tail attacks), 4 breaths, no crash.
   - So for the ground: no walk request exists to translate; the turn exists but snaps. Skyrim turns with a clip
     (moveStart into its locomotion blend, which emitted TurnLeft and stepped ~2 m).
