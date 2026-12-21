@@ -2596,3 +2596,15 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   turnLeft test wants positive for left; Starfield's offset was negative with the target on the left, run 89;
   sign supported, unchecked in game). The held move rule is off (kept in skyrim_expressions.move_lines for
   reference). creatures_auto67 = auto65 + that one input line.
+- **Run 91 (2026-12-20 20:36, auto67 = Skyrim's turn rule fed from NPCHeadingOffset; Riverwood 240 s; owner: "Yes";
+  logs C:\Modding\work\s2s\tests\2026-12-20_2036_auto67_turnrule; auto65's program in stale\2026-12-20_before_auto67).
+  Verified from the logs:**
+  - The turn rule fires the right way: at 20:41:20, the player 19 degrees to the right (NPCHeadingOffset +0.34),
+    EEM_Turn sent turnRight, the graph took it and entered ST_Ground_Combat_Default_Standing_Turn_Right_State
+    (S2SSt198, FootFront heard), then turnStop in the same second back to the standing idle, and the next bite
+    followed. The sign (TurnDelta = -NPCHeadingOffset) is right in this one case (supported).
+  - The clip is cut short: Starfield finishes its code turn in under a second, the offset drops below TurnMin and
+    turnStop follows at once. In Skyrim the turn clip turns the dragon, so TurnDelta stays until it has.
+  - Only one turn chance: both landings touched down about 20 degrees off and went straight into attacks (Starfield
+    sets the offset only from the standing idle). One more turnRight was sent at take-off and refused.
+  - No flicker, no stuck dragon, no crash: 2 landings, 11 attacks accepted, 6 breaths.
