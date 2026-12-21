@@ -110,7 +110,16 @@ struct Creature {
     std::uint64_t equip_queue = 0;
     std::uint32_t equip_pending = 0;
     int busy_frames = 0;                          // frames Wait for Equip would block
+    // facing log (2026-12-20, docs/spikes/dragon-expected-behaviour.md "Facing values"): the values Starfield's engine
+    // writes into the graph (channels Speed / Direction / TurnDelta / TurnDeltaSmoothed, and NPCHeadingOffset from the
+    // movement update), min / max since the last log line, read raw from the graph; and the angle from the actor's
+    // facing to its combat target (degrees, + = target to the right). Question: does Starfield want the landed dragon to
+    // turn or move (any of them non-zero while it stands)?
+    struct Span { float lo = 0, hi = 0; int n = 0; void add(float x) { if (!n++) lo = hi = x; else { lo = std::min(lo, x); hi = std::max(hi, x); } } };
+    std::array<Span, 5> raw{};
+    Span facing{};
 };
+constexpr std::array<const char*, 5> kRawNames{ "Speed", "Direction", "TurnDelta", "TurnDeltaSmoothed", "NPCHeadingOffset" };
 std::mutex g_lock;
 std::unordered_map<std::uintptr_t, Creature> g_creatures;   // by actor address
 
@@ -234,6 +243,14 @@ void LogCreature(Creature& c, std::chrono::steady_clock::time_point a_now) {
     REX::INFO("{:08X}: weapon state {} | equip queue {} | pending {} | wait-for-equip busy {} of {} frames | changes{}",
               c.form, c.wstate, c.equip_queue ? "set" : "empty", c.equip_pending, c.busy_frames, c.frames,
               c.wchanges.empty() ? " none" : c.wchanges);
+    std::string rawl;
+    for (std::size_t r = 0; r < kRawNames.size(); ++r)
+        rawl += c.raw[r].n ? std::format(" {} {:.2f}..{:.2f}", kRawNames[r], c.raw[r].lo, c.raw[r].hi)
+                           : std::format(" {} none", kRawNames[r]);
+    REX::INFO("{:08X}: facing | {} |{} | to target {}", c.form, ActiveStates(c), rawl,
+              c.facing.n ? std::format("{:.0f}..{:.0f} deg", c.facing.lo, c.facing.hi) : std::string("none"));
+    c.raw = {};
+    c.facing = {};
     c.wchanges.clear();
     c.busy_frames = 0;
     c.shots = c.shots_failed = 0;
@@ -294,6 +311,16 @@ void Step(std::uintptr_t a_actor) {
         if (i.kind == Input::Graph)
             if (const auto v = GetValue(holder, i.graph.c_str())) in.emplace_back(i.var, *v * i.scale);
 
+    std::array<std::optional<float>, 5> raw;
+    for (std::size_t r = 0; r < kRawNames.size(); ++r) raw[r] = GetValue(holder, kRawNames[r]);
+    std::optional<float> facing;
+    if (const auto tgt = reinterpret_cast<const RE::BSPointerHandle<RE::Actor>*>(a_actor + kCombatTarget)->get()) {
+        const auto tp = tgt->GetPosition();
+        float d = std::atan2(tp.x - pos.x, tp.y - pos.y) - actor->data.angle.z;
+        while (d > 3.14159265f) d -= 6.2831853f;
+        while (d < -3.14159265f) d += 6.2831853f;
+        facing = d * 57.2958f;
+    }
     first(2, "inputs read", actor->GetFormID());
     std::vector<std::string> events, breath_events;
     RE::NiPointer<RE::Actor> fire_at;
@@ -329,6 +356,9 @@ void Step(std::uintptr_t a_actor) {
         }
         c.last = c.seen = now;
         c.last_pos = pos;
+        for (std::size_t r = 0; r < raw.size(); ++r)
+            if (raw[r]) c.raw[r].add(*raw[r]);
+        if (facing) c.facing.add(*facing);
         events = c.run->step();
         {
             const int ws = Read<std::uint8_t>(a_actor + kWeaponState) & 7;
@@ -501,7 +531,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse);
-    REX::INFO("S2SBehavior loading (Skyrim behaviour-graph logic for converted creatures; weapon-draw log + breath follow (converted shouts) + machines under several states, build 2026-12-20b)");
+    REX::INFO("S2SBehavior loading (Skyrim behaviour-graph logic for converted creatures; weapon-draw log + breath follow (converted shouts) + machines under several states + facing log, build 2026-12-20c)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

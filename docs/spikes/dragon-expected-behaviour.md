@@ -2545,3 +2545,20 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     engine sends moveStart when the actor starts moving and moveStop when it stops. S2SBehavior's program can raise
     them from Speed / TurnDelta (it already reads both). Speed was 0 in all 91 landed seconds of run 88; TurnDelta,
     Direction and NPCHeadingOffset while landed are unresolved (not logged).
+- **Run 89 (2026-12-20 19:52, auto65 + S2SBehavior 2026-12-20c = facing log; Riverwood 240 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_1952_auto65_facing; 2026-12-20b in stale\2026-12-20_before_behavior_20c).
+  Verified from the logs:**
+  - Starfield never asks the landed dragon to move: Speed 0.00 and Direction 0.00 in every landed second.
+  - It does turn it, by code: the dragon touched down 60 - 91 degrees off the player each time. In the standing idle
+    Starfield then set NPCHeadingOffset to the remaining angle (-1.29, -1.41, -1.59, +1.05, +1.70 rad) and the facing
+    error went to 0 within a second (TurnDeltaSmoothed spiking to 40 - 56): a code-driven turn with no turn clip
+    (vanilla turn nodes carry "Is Using Code Driven Rotation"). It happened only from the standing idle; through a
+    chain of attacks it stayed 81 degrees off for 20 s (19:56:17 - :38), while the attack picker chose the matching
+    side attacks (Tail_Left, Bite_Left, Wing_Left with the player at -81) - Skyrim's attack angles at work.
+  - TurnDelta is "none" in all 241 lines: our graph has no TurnDelta variable (Starfield graph variables exist only
+    where a node names one; the converted cruise blend names TurnDeltaSmoothed instead), so S2SBehavior's TurnDelta
+    input - Skyrim's flight banking model - reads nothing. PitchDelta is likely the same (not logged); a lead for the
+    owner's "doesn't lean up or down" (supported, unchecked).
+  - 4 landings, bites and wing / tail attacks on each, breaths again on the ground.
+  - So for the ground: no walk request exists to translate; the turn exists but snaps. Skyrim turns with a clip
+    (moveStart into its locomotion blend, which emitted TurnLeft and stepped ~2 m).
