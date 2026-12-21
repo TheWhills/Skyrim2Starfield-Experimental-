@@ -193,12 +193,15 @@ needed beyond the troll, each a rule for every translated creature (tests/test_l
   carry in the same places. The wolf was given an attack 59 times (logged picks) and hit the player 4 times: not explained; the log records hits on the
   player only, so its target may have been another animal.
 
-**Second run, with the cost and flags changed (2026-12-21 13:41, installed; `tests\2026-12-21_1341_animals_no_stamina`): the game went away 33 s after the spawn, so the change is neither
+**Second run, with the cost and flags changed (2026-12-21 13:41, installed; `tests\2026-12-21_1341_animals_no_stamina`): the game crashed 33 s after the spawn, so the change is neither
 confirmed nor refuted.**
-* The end: the last AI line is 13:44:08.6, the shots of 13:44:09 and 13:44:10 are identical, the process was gone at 13:44:12. The test script did not close it. Nothing in S2SCrashLog, no
-  Windows error entry and no menu opened. Undetermined: a crash without a trace (the dragon's run 35 ended like that) or closed by hand.
-* Suspects if it was a crash, none shown: the turning flag 0x10, new in this build (the bear's first ever turning attack, AttackLeft1, landed 2 s before the freeze; the decompiles at hand
-  never read that flag); the zero cost; the log-only picker hook, which reads the picked list entry as if it were the attack (so the event names it prints mean nothing).
+* **It crashed in our own S2SCombat.dll, not because of the attack data (verified: the game's dump, the plugin's debug file and a test that reproduces it).** The owner did not close it.
+  Starfield writes a dump into its own folder (`Starfield_12-21-18-44.dmp`, the name in UTC) although neither Windows nor S2SCrashLog recorded anything: access violation reading -7 at
+  S2SCombat.dll+66d65 = `rtti_class_name` (controller.cpp:274), from `ActorSlots` and the hit handler (Hooks.cpp:343, 388).
+* Cause: when a hit's target is not an actor, the plugin searches the hit event's words for actors, for a log line. One word pointed at an object whose first 8 bytes are 1; the class
+  name is looked up at 1 - 8, and the check "may this be read" added the length to that address, which wraps to 1 and passes. The hit was the bear's (its weapon 17000D43 is in the event).
+* Any creature can set it off: eight of the dragon's runs did the same search 30 times and got away with it. Fix (length compared without adding, no class below address 0x10000, test):
+  built from the camera-lock line, not installed; see the shared note.
 * Deer, first time in the picture: stands, stretches its neck and calls, runs off past the player at 5 s. Bear: charges in, 1 hit (AttackLeft1). Wolf: 2 hits with Attack1 at 28 s; in the first
   run its first hit came after 3 min.
 
