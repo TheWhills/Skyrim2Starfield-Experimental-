@@ -12,9 +12,10 @@ For the first 15 s after the creature appears, the player is put back where they
 Walk check (2026-12-20): Starfield's AI walks a landed flyer only while its target is farther than the combat
 inventory's +0x160 (the dragon's: 21.6 m; Ground Attack update FUN_141d33410), and the test player stands 5 - 8 m from
 where it lands. 3 s after each touch-down of a creature that has flown, the player is moved 40 m away from it, at most
-4 times a run; logged ("walk check"). It uses SetPosition: MoveTo brings up a loading screen, after which the
-test's spawn command places another creature, whose own walk check moved the player again (run 93: 313 spawns). For
-4 s after the move, a fall of more than 25 m (through the ground) puts the player back where they stood.}
+4 times a run; logged ("walk check"). The player is moved in 2 m steps (20 SetPosition calls, one per 0.05 s):
+MoveTo, and a single 40 m SetPosition, bring up a loading screen, after which the test's spawn command places another
+creature (run 93: MoveTo, each new creature's own walk check, 313 spawns; run 94: SetPosition, one). For 4 s after the
+move, a fall of more than 25 m (through the ground) puts the player back where they stood.}
 
 float t0
 int ticks
@@ -37,6 +38,9 @@ float backY
 float backZ
 float walkZ
 float walkT
+float stepX
+float stepY
+int steps
 
 Function SendEvent(int offset, string name)
 	Idle i = Game.GetFormFromFile(0x800 + offset, "S2SProbe.esm") as Idle
@@ -202,16 +206,30 @@ Function WalkCheck(Actor p)
 	backX = p.GetPositionX()
 	backY = p.GetPositionY()
 	backZ = p.GetPositionZ()
-	walkZ = backZ + 2.0
-	p.SetPosition(GetPositionX() + dx * k, GetPositionY() + dy * k, walkZ)
+	walkZ = backZ + 0.5
+	; from where the player stands to 40 m from the creature, in 20 steps
+	stepX = (GetPositionX() + dx * k - backX) / 20.0
+	stepY = (GetPositionY() + dy * k - backY) / 20.0
+	steps = 0
 	walkT = Utility.GetCurrentRealTime()
-	StartTimer(0.05, 3)
 	walkMoves += 1
-	Log("walk check " + walkMoves + ": player moved from " + d + " m to " + GetDistance(p) + " m from the landed creature, player " + p.GetPositionX() + " " + p.GetPositionY() + " " + p.GetPositionZ())
+	Log("walk check " + walkMoves + ": moving the player from " + d + " m to 40 m from the landed creature in 20 steps")
+	StartTimer(0.05, 3)
 EndFunction
 
 Function WalkGuard()
 	Actor p = Game.GetPlayer()
+	if steps < 20
+		steps += 1
+		p.SetPosition(backX + stepX * steps, backY + stepY * steps, p.GetPositionZ() + 0.5)
+		if steps == 20
+			walkZ = p.GetPositionZ()
+			walkT = Utility.GetCurrentRealTime()
+			Log("walk check " + walkMoves + ": player now " + GetDistance(p) + " m from the creature, at " + p.GetPositionX() + " " + p.GetPositionY() + " " + p.GetPositionZ())
+		endif
+		StartTimer(0.05, 3)
+		return
+	endif
 	if p.GetPositionZ() < walkZ - 25.0
 		Log("walk check: player fell to z " + p.GetPositionZ() + ", put back at " + backX + " " + backY + " " + backZ)
 		p.SetPosition(backX, backY, backZ)

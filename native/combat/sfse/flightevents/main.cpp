@@ -16,6 +16,7 @@
 #include <utility>
 #include <intrin.h>
 #include <cstring>
+#include <cmath>
 
 namespace {
 
@@ -205,6 +206,9 @@ void LogRanges(std::uint32_t n) {
 // Reads only (each through Readable); the pointers are taken at the node's start and dropped at its exit.
 std::mutex g_snapLock;
 std::uintptr_t g_snapActor = 0, g_snapInv = 0;
+// v9's landed-walk counters (WalkDist / GroundPath below), read by the snapshots
+std::atomic<std::uint32_t> g_walkChecks{ 0 }, g_walkFar{ 0 }, g_walkAsks{ 0 }, g_walkBuilt{ 0 };
+std::atomic<std::uintptr_t> g_walkReq{ 0 };
 std::string SetItems(std::uintptr_t set) {
     const auto n = At<std::uint32_t>(set);
     const auto d = At<std::uintptr_t>(set + 8);
@@ -237,6 +241,10 @@ void Snapshots() {
                   proc ? At<std::uint8_t>(proc + 0xe8) : 0xff, proc ? At<std::uint8_t>(proc + 0xe9) : 0xff,
                   At<float>(inv + 0x184), At<float>(inv + 0x170), At<float>(inv + 0x178), At<std::uint32_t>(inv + 0x198),
                   SetItems(inv + 0xf8), SetItems(inv + 0x120), At<std::uint32_t>(inv + 0x148), equipped);
+        if (const auto req = g_walkReq.load())
+            REX::INFO("ground: last walk request {:X} state {} | walk checks {} far {} asks {} built {}", req,
+                      At<std::int32_t>(req + 0x14), g_walkChecks.load(), g_walkFar.load(), g_walkAsks.load(),
+                      g_walkBuilt.load());
     }
 }
 std::uintptr_t ComCtrl() {
@@ -514,6 +522,68 @@ int WrapPicker(std::integer_sequence<int, I...>) {
     return n;
 }
 
+// --- v9: the landed walk (docs/spikes/dragon-expected-behaviour.md 2026-12-20, runs 93 / 94; owner: "It needs to be
+// able to walk"). Question: with the player 40 m from the landed dragon, does the Ground Attack node's walk step ask
+// for a ground path, and is the path built, run or failed? In its update FUN_141d33410, during the ground phase with
+// no path, 0x141d336db calls FUN_141c21dc0(actor, target) = squared distance, compared with the combat inventory's
+// +0x160 squared; when farther, 0x141d33708 calls FUN_141e43000(actor, target, +0x164, 4) for a ground path request
+// (its state at +0x14: 1 - 4 live, 6 failed). Both calls are wrapped; a line on the first call and then every 2 s
+// while called; the last request's state is added to the ground snapshot. Log only.
+using Dist_t = float(std::uintptr_t, std::uintptr_t);
+using GroundPath_t = std::uintptr_t(std::uintptr_t, std::uintptr_t, float, std::uint32_t);
+Dist_t* g_walkDist = nullptr;
+GroundPath_t* g_groundPath = nullptr;
+std::atomic<std::int64_t> g_walkLogAt{ -100 };
+std::int64_t NowS() {
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+bool WalkLogDue(std::uint32_t n) {
+    const auto now = NowS();
+    auto last = g_walkLogAt.load();
+    return (n == 1 || now - last >= 2) && g_walkLogAt.compare_exchange_strong(last, now);
+}
+float WalkDist(std::uintptr_t actor, std::uintptr_t target) {
+    const float d2 = g_walkDist(actor, target);
+    const auto ctrl = ComCtrl();
+    const auto inv = ctrl ? At<std::uintptr_t>(ctrl + 0xa8) : 0;
+    const float walkAt = inv ? At<float>(inv + 0x160) : -1.0f;
+    const auto n = ++g_walkChecks;
+    if (walkAt * walkAt <= d2) ++g_walkFar;
+    if (WalkLogDue(n))
+        REX::INFO("walk: check {} (far {}) actor {:08X} fly state {} | target {:.1f} m, walks beyond +0x160 {:.2f} m "
+                  "(+0x164 {:.2f}) | ground path asks {} built {}", n, g_walkFar.load(), Id(actor),
+                  actor ? Fly(actor) : 9, d2 > 0 ? std::sqrt(d2) : 0.0f, walkAt, inv ? At<float>(inv + 0x164) : -1.0f,
+                  g_walkAsks.load(), g_walkBuilt.load());
+    return d2;
+}
+std::uintptr_t GroundPath(std::uintptr_t actor, std::uintptr_t target, float range, std::uint32_t flags) {
+    const auto r = g_groundPath(actor, target, range, flags);
+    const auto n = ++g_walkAsks;
+    if (r) ++g_walkBuilt;
+    g_walkReq = r;
+    REX::INFO("walk: ground path ask {} actor {:08X} fly state {} range {:.2f} flags {} -> request {:X} state {}", n,
+              Id(actor), actor ? Fly(actor) : 9, range, flags, r, r ? At<std::int32_t>(r + 0x14) : -1);
+    return r;
+}
+int WrapWalk() {
+    int n = 0;
+    for (auto [at, want] : { std::pair{ 0x141d336dbull, 0x141c21dc0ull }, std::pair{ 0x141d33708ull, 0x141e43000ull } }) {
+        const auto site = REL::Offset(at - kImageBase).address();
+        const auto* b = reinterpret_cast<const std::uint8_t*>(site);
+        std::int32_t rel;
+        std::memcpy(&rel, b + 1, sizeof(rel));
+        if (b[0] != 0xE8 || site + 5 + rel != REL::Offset(want - kImageBase).address()) {
+            REX::ERROR("walk call at {:X} is not a plain call to {:X}; not logged", at, want);
+            continue;
+        }
+        REL::Relocation<std::uintptr_t> r{ REL::Offset(at - kImageBase) };
+        if (want == 0x141c21dc0ull) g_walkDist = reinterpret_cast<Dist_t*>(r.write_call<5>(WalkDist));
+        else g_groundPath = reinterpret_cast<GroundPath_t*>(r.write_call<5>(GroundPath));
+        ++n;
+    }
+    return n;
+}
+
 void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
     if (a_msg && a_msg->type == SFSE::MessagingInterface::kPostDataLoad) {
         HookHandlers(std::make_integer_sequence<int, std::size(g_handlers)>{});
@@ -521,6 +591,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
         HookAi();
         REX::INFO("melee attack picker logged at {} of {} call sites",
                   WrapPicker(std::make_integer_sequence<int, std::size(g_pick)>{}), std::size(g_pick));
+        REX::INFO("landed walk logged at {} of 2 call sites", WrapWalk());
         int h = 0, w = 0;
         for (auto& x : g_handlers) h += x.orig != nullptr;
         for (auto& x : g_sites) w += x.orig != nullptr;
@@ -533,7 +604,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 17 calls
-    REX::INFO("S2SFlightEvents v8 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker)");
+    REX::INFO("S2SFlightEvents v9 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

@@ -2654,3 +2654,21 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   - Fix (probe only): SetPosition instead of MoveTo (the player hold already uses it without a loading screen), plus a
     4 s guard that puts the player back if they fall more than 25 m. Compiled to
     C:\Modding\work\s2s\probe_walkcheck2\Scripts (the MoveTo build in stale\2026-12-20_probe_walkcheck_v1).
+- **Run 94 (2026-12-20 21:43, as run 93 with the SetPosition walk check; Riverwood 600 s; owner: "Yes"; logs
+  C:\Modding\work\s2s\tests\2026-12-20_2143_auto69_walk2_10min). Flagged spoiled (loading screen), but readable
+  (verified from the logs):**
+  - The one 40 m SetPosition also brought up a loading screen (21:46:12). This time it caused only one extra spawn
+    (2 probe inits; the second dragon never landed near the player).
+  - The original dragon (FF019085) landed at 21:46:06, 6.7 m from the player, and bit (TailRight, BiteRight
+    accepted). After the move it stood still in fly state 0 at 39.9 m for 7 s (speed 0, no attack requests), then got
+    TakeOff (not TakeOff_Vertical) at 21:46:19.8, 13.7 s after touch-down, within its usual ground time. It did not
+    walk.
+  - Unresolved: whether the walk step asked for a ground path (not logged).
+- **Walk log (2026-12-20, built, not installed). Question: with the player 40 m from the landed dragon, does the AI's
+  walk step ask for a ground path, and is it built, run or failed?**
+  - S2SFlightEvents v9 (staged in C:\Modding\work\s2s\S2S FlightEvents v9) wraps the walk step's two calls in
+    FUN_141d33410: the distance check (0x141d336db, FUN_141c21dc0) and the ground path request (0x141d33708,
+    FUN_141e43000). Logged: checks, how many were beyond +0x160, asks, built, each request and its state (+0x14),
+    and the last request's state in the ground snapshot.
+  - Probe: the walk check moves the player in 2 m steps (20 SetPosition calls, 0.05 s apart) to avoid the loading
+    screen; compiled to C:\Modding\work\s2s\probe_walkcheck3\Scripts.
