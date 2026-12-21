@@ -2643,3 +2643,14 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     each touch-down of a creature that has flown, the player is moved 40 m away from it, at most 4 times a run, so
     the AI's walk step has a reason to run. The probe plugin itself is unchanged.
   - Only S2S_DragonRace.txt differs from the installed mod (3 vars, 2 inputs, the move modifier).
+- **Run 93 (2026-12-20 21:19, auto69 + S2SBehavior 2026-12-20d + the walk-check probe; Riverwood 600 s; owner:
+  "Install and run"; logs C:\Modding\work\s2s\tests\2026-12-20_2119_auto69_walk_10min; the replaced files in
+  stale\2026-12-20_before_auto69). SPOILED - says nothing about walking (verified from the logs).**
+  - First landing 21:22:29, 5.9 m from the player. Walk check at 21:22:35 moved the player to 40 m with MoveTo, which
+    brought up a loading screen. ConsoleCommandRunner runs the spawn command after every loading screen, so it
+    placed another dragon. Each new dragon ran its own walk check after landing, so: 313 spawns (312 probe inits).
+  - The original dragon (FF019543) stood still at 40 m in fly state 0 for 21 s (21:22:35 - :56), then took off.
+    Among hundreds of new dragons, that is no evidence either way.
+  - Fix (probe only): SetPosition instead of MoveTo (the player hold already uses it without a loading screen), plus a
+    4 s guard that puts the player back if they fall more than 25 m. Compiled to
+    C:\Modding\work\s2s\probe_walkcheck2\Scripts (the MoveTo build in stale\2026-12-20_probe_walkcheck_v1).

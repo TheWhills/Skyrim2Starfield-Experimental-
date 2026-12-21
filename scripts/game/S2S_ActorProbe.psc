@@ -12,7 +12,9 @@ For the first 15 s after the creature appears, the player is put back where they
 Walk check (2026-12-20): Starfield's AI walks a landed flyer only while its target is farther than the combat
 inventory's +0x160 (the dragon's: 21.6 m; Ground Attack update FUN_141d33410), and the test player stands 5 - 8 m from
 where it lands. 3 s after each touch-down of a creature that has flown, the player is moved 40 m away from it, at most
-4 times a run; logged ("walk check").}
+4 times a run; logged ("walk check"). It uses SetPosition: MoveTo brings up a loading screen, after which the
+test's spawn command places another creature, whose own walk check moved the player again (run 93: 313 spawns). For
+4 s after the move, a fall of more than 25 m (through the ground) puts the player back where they stood.}
 
 float t0
 int ticks
@@ -30,6 +32,11 @@ float lastHold
 bool hasFlown
 int landedTicks
 int walkMoves
+float backX
+float backY
+float backZ
+float walkZ
+float walkT
 
 Function SendEvent(int offset, string name)
 	Idle i = Game.GetFormFromFile(0x800 + offset, "S2SProbe.esm") as Idle
@@ -192,9 +199,27 @@ Function WalkCheck(Actor p)
 		flat = 1.0
 	endif
 	float k = 40.0 / flat
-	p.MoveTo(self, dx * k, dy * k, p.GetPositionZ() - GetPositionZ() + 1.0, false)
+	backX = p.GetPositionX()
+	backY = p.GetPositionY()
+	backZ = p.GetPositionZ()
+	walkZ = backZ + 2.0
+	p.SetPosition(GetPositionX() + dx * k, GetPositionY() + dy * k, walkZ)
+	walkT = Utility.GetCurrentRealTime()
+	StartTimer(0.05, 3)
 	walkMoves += 1
 	Log("walk check " + walkMoves + ": player moved from " + d + " m to " + GetDistance(p) + " m from the landed creature, player " + p.GetPositionX() + " " + p.GetPositionY() + " " + p.GetPositionZ())
+EndFunction
+
+Function WalkGuard()
+	Actor p = Game.GetPlayer()
+	if p.GetPositionZ() < walkZ - 25.0
+		Log("walk check: player fell to z " + p.GetPositionZ() + ", put back at " + backX + " " + backY + " " + backZ)
+		p.SetPosition(backX, backY, backZ)
+		return
+	endif
+	if Utility.GetCurrentRealTime() - walkT < 4.0
+		StartTimer(0.05, 3)
+	endif
 EndFunction
 
 Event OnLoad()
@@ -210,6 +235,10 @@ EndEvent
 Event OnTimer(int aiTimerID)
 	if aiTimerID == 2
 		HoldPlayer()
+		return
+	endif
+	if aiTimerID == 3
+		WalkGuard()
 		return
 	endif
 	Actor p = Game.GetPlayer()
