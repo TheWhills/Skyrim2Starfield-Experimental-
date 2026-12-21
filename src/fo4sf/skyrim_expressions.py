@@ -255,7 +255,13 @@ UNITS_PER_METRE = 70.0
 INPUTS = {
     "TimeStep": ("time_step",),
     "TargetSpeed": ("graph", "Speed", UNITS_PER_METRE),
-    "TurnDelta": ("graph", "TurnDelta", 1.0),
+    # Skyrim's ground and hover graphs turn on their own rule (EEM_Turn: turnLeft while TurnDelta > TurnMin, turnRight
+    # below -TurnMin, turnStop once within it). Starfield's TurnDelta channel fills only a graph that names the
+    # variable, and the converted ones don't (run 89: none in 241 lines), so the rule never fired. Starfield's
+    # NPCHeadingOffset is the heading left to turn while it turns a standing actor (run 89: -1.59 .. +1.70 rad, negative
+    # with the target on the left); Skyrim's TurnDelta is positive turning left (its turnLeft test), hence -1
+    # (supported: the sign follows Havok's z-up counter-clockwise convention; unchecked in game).
+    "TurnDelta": ("graph", "NPCHeadingOffset", -1.0),
     "PitchDelta": ("graph", "PitchDelta", 1.0),
     "Direction": ("graph", "Direction", 1.0),
     "Injured": ("graph", "Injured", 1.0),

@@ -147,6 +147,7 @@ class SkyrimExpressionsTests(unittest.TestCase):
         self.assertIn("var DistToGoal 100000.0", lines)                       # a constant input
         self.assertIn("input TimeStep time_step", lines)
         self.assertIn("input TargetSpeed graph Speed 70.0", lines)
+        self.assertIn("input TurnDelta graph NPCHeadingOffset -1.0", [ln for ln in SX.program(dict(x, variables=dict(x["variables"], TurnDelta=0)), {}).splitlines()])
         self.assertIn("output IsFlapping IsFlapping bool", lines)                  # set, declared and read by the graph
         self.assertFalse([ln for ln in lines if ln.startswith("output iState")])                       # declared, but the graph doesn't read it
         self.assertFalse([ln for ln in lines if ln.startswith("output Speed")])                         # an input's source

@@ -2586,3 +2586,13 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     per move - a pulse that starts the turn-and-step clip, not a held "moving" state. A better rule: one
     moveStart + moveStop pulse when Starfield starts a turn of more than 20 degrees from the standing idle, not
     again until the turn is done.
+- **Rolled back, and Skyrim's own turn rule fed instead (2026-12-20; owner: "Yes"):** auto65's program is back in
+  the game (auto66's in stale\2026-12-20_rollback_auto66). Reading the program again: Skyrim's ground graph turns by
+  its own expression modifier EEM_Turn (ST_Ground_Default, enabled): turnLeft while TurnDelta > TurnMin (0.1),
+  turnRight below -TurnMin, turnStop once within it - into BHR_Ground_Combat_Default_Standing's Turn_Left / Turn_Right
+  states (CLIP_Ground_Standing_Turn_Left / _Right). Its move rule EEM_Move is disabled in Skyrim (the engine sends
+  moveStart). The trace's "graph -> TurnLeft" was that rule. Our program has had it all along, but its TurnDelta
+  input read a variable the graph lacks, so it never fired. Now TurnDelta reads NPCHeadingOffset x -1 (Skyrim's
+  turnLeft test wants positive for left; Starfield's offset was negative with the target on the left, run 89;
+  sign supported, unchecked in game). The held move rule is off (kept in skyrim_expressions.move_lines for
+  reference). creatures_auto67 = auto65 + that one input line.

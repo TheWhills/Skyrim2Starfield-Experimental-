@@ -1342,7 +1342,9 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     reads = set()
     for model in graphs.values():
         reads |= T.variables_read(model)
-    moves = {e.lower() for e in events} >= {e.lower() for e in SX.MOVE_EVENTS}
+    # held move events from Starfield's values (SX.move_lines) flickered and stuck the dragon (run 90); Skyrim's own
+    # ground graph turns by its EEM_Turn rule from TurnDelta instead (INPUTS), so they stay off
+    moves = False
     prog = SX.program(behavior, rep["state_tags"], T.declared_types(variables_xtbl), spec.get("variables") or {}, reads,
                       engine_moves=moves)
     report["program"] = {k: sum(1 for ln in prog.splitlines() if ln.startswith(k + " "))
