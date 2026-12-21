@@ -215,6 +215,25 @@ class RaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             R.set_inventory(npc[:2], [(1, 1)])
 
+    def test_ground_speeds(self):
+        # Skyrim's TrollDefault_MT: walk 102.7, run 269.5, back 83.1 units/s; the template's table keeps the rest
+        walk = struct.pack("<10f", 100, 260, 100, 260, 102.7, 269.5, 83.1, 83.1, 3.14, 3.14)
+        got = R.skyrim_ground_speeds(walk)
+        for k, v in (("walk", 102.7 / 70), ("run", 269.5 / 70), ("back", 83.1 / 70)):
+            self.assertAlmostEqual(got[k], v, places=3)
+        self.assertEqual(R.skyrim_ground_speeds(walk, struct.pack("<10f", *[700.0] * 10))["run"], 10.0)
+        self.assertIsNone(R.skyrim_ground_speeds(b""))
+        self.assertIsNone(R.skyrim_ground_speeds(struct.pack("<10f", *[0.0] * 10)))
+        sped = [0.0] * 63
+        sped[1:5], sped[22:25], sped[56:60] = [2.0, 3.5, 5.5, 7.5], [2.0, 3.5, 5.5], [3.0] * 4
+        table, line = R.ground_speeds((b"MOVT", HDR, [(b"EDID", z("Quad_MT")), (b"SPED", struct.pack("<63f", *sped))], 5),
+                                      {"walk": 1.5, "run": 4.0, "back": 1.0})
+        f = struct.unpack("<63f", table)
+        self.assertEqual((f[1:5], f[22:25], f[56:60]), ((1.5, 2.75, 4.0, 4.0), (1.0,) * 3, (3.0,) * 4))
+        self.assertIn("-> 1.50 / 2.75 / 4.00 / 4.00 m/s", line)
+        with self.assertRaises(ValueError):
+            R.ground_speeds((b"MOVT", HDR, [(b"EDID", z("None_MT"))], 5), {"walk": 1.0, "run": 1.0, "back": 0.0})
+
     def test_race_speeds(self):
         # a flyer's own speeds for the template's movement type (FlyerA_Default_MT, run 10 m/s) on its race: an MTYP +
         # SPED pair after RBPC (as LarvaARace's), the forward speeds scaled so the run is Skyrim's cruise (the dragon's

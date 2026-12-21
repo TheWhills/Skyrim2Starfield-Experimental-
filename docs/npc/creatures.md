@@ -109,12 +109,26 @@ There are two ways to animate a converted creature, and only the dragon uses the
 **Does B fit the others? (verified offline, nothing built):** the dragon's translator, unchanged, takes 70 of the 86 creature behaviour
 files. 3 of the 16 failures are distance-LOD files. 12 of the other 13 pass once a condition may stand in its own parentheses (scratch
 patch; this includes the four-legged graph shared by ten folders, and the draugr's: 231 clips). The horse compares two variables.
-Still empty after translation: `BSCyclicBlendTransitionGenerator` in 23 files that translate, 29 times in the draugr's. Not known:
-whether a ground creature on B moves and fights in game. The dragon's own ground walk does not work yet; that was traced to
+Still empty after translation: `BSCyclicBlendTransitionGenerator` in 23 files that translate, 29 times in the draugr's. A ground creature on B moves
+and fights in game (the troll, one run, below). The dragon's own ground walk does not work yet; that was traced to
 path finding, not to its graph.
 
-**The troll on B is built, not yet installed or run (2026-12-21).** `creature_build.py --own-race --skyrim-graph troll` needs nothing in
-the troll's profile. Verified on the built files: 98 states and 14 graph files, 100 clip names that all have a clip, every graph
+**The troll on B, first run (2026-12-21 11:43, supported: one run).** Owner: "the attack looks right, it idles (sometimes looks frozen) and
+when it walks it slides a bit". The shots show about 5 s of creeping, then one fixed pose for 82 s, until the player moved. Fixed as
+rules for every translated graph, built, not yet seen in game:
+* **Frozen:** Skyrim ends a walk or turn blend with a copy of its slowest clip at 1/20 speed; its `TurnDelta` is a turn rate (verified: the
+  180 degree clip lasts 1 s and sits at 180, the 90 degree one at half speed at 90), and we fed it Starfield's angle left, so a small angle played the
+  near-stopped copy. That this caused the freeze is supported, not proven. Now those copies are left out, the clip nearest the angle plays at full speed
+  and ends on the heading (NT_SET_ORIENT, as every shipped creature turn has).
+* **Sliding:** Starfield's own walks all stand behind an NT_SPEED_SCALE, which fits the clip to the actor's speed (verified, 45 nodes); ours had
+  none. And the troll moved at its template's 2.0 / 5.5 m/s on clips made for 1.47 / 3.85. Now a speed scale stands around each walk, and the race
+  carries Skyrim's walk, run and back speeds, read from the movement type its own graph names (iState_TrollDefault).
+* The rules also run on the other creatures' graphs (offline): 83 of 86 files translate, 150 walks and 40 turns wrapped. The sphere and
+  the ballista get no speed scale yet.
+* `--behavior-log troll` makes a test build whose plugin log names the troll's states, speed and heading, so a freeze names itself.
+
+**What the troll on B is.** `creature_build.py --own-race --skyrim-graph troll` needs nothing in
+the troll's profile. Verified on the built files: 98 states and 14 graph files, 100 clip names (82 since the near-stopped copies are left out) that all have a clip, every graph
 reference resolves, no condition on a variable Starfield lacks; all 17 of Skyrim's troll attacks are on the race, each pointing at its
 own clip. The rules (behavior_to_agx `complete`, off for the dragon, whose 38 graphs come out byte-identical):
 * The state graph is Skyrim's; death, knock-down, bleed-out, stun and draw / sheathe around it stay Starfield's.
@@ -125,7 +139,7 @@ own clip. The rules (behavior_to_agx `complete`, off for the dragon, whose 38 gr
 * A creature's input is added to the shared vanilla graph on top of the ones already there; the vanilla part stays as shipped.
 
 Known gaps: a layer on a few bones is left out (the combat idle over the troll's combat turn); random starts take the first (the recoils);
-mirrored clips are not mirrored; stagger sizes are assumed to be 0 / 1 / 2; the troll walks at its template's speeds; a graph that plays
+mirrored clips are not mirrored; stagger sizes are assumed to be 0 / 1 / 2; a graph that plays
 another behaviour file (bear, wolf, cow, deer) is refused with a message for now. On `complete`, 79 of 82 creature files translate; the
 other 3 are distance-LOD files without a state machine.
 

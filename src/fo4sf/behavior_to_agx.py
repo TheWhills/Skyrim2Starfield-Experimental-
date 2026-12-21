@@ -105,6 +105,11 @@ SPARE_SYNC_VARIABLES = ("iSyncStateAB", "iSyncTransitions")
 # Skyrim's IsAttacking (a BSIsActiveModifier's) is Starfield's AttackStart / AttackStop, which every shipped melee node
 # sends on entry / exit (Creature_Melee, 2026-12-16)
 ATTACK_VARIABLE, ATTACK_EVENTS = "IsAttacking", ("AttackStart", "AttackStop")
+# Skyrim closes a walking or turning blend with a copy of its slowest clip played at 1/20 speed for speeds near nothing.
+# Starfield needs none (its speed scale slows the walk down, its turns end on their own), and in the troll's first run
+# the copy stood still: 82 s in one pose after about 5 s of creeping, the time that clip takes to its second foot mark
+# (2026-12-21, supported)
+SLOW_COPY = 0.25
 MASK_KEEPS = 0.5             # a layer whose bone weights average less covers part of the body only
 
 
@@ -128,6 +133,7 @@ class Translator:
         self.clip_tags: Dict[int, str] = {}              # complete: clip generator -> its node's tag
         self.taken = {t.lower() for t in taken}          # tags it may not use (descriptors the build writes itself)
         self.complete = complete                         # carry over what the first (dragon) translation left out
+        self._scaled = False                             # inside a speed scale (one around a whole walk)
         self._sync = False                               # inside a sync blend: its clips keep step
         self._tag_of: Dict[int, str] = {}                # complete: one S2SSt tag per Skyrim state, however often emitted
         self.b, self.N, self.E = b, b["nodes"], b["events"]
@@ -154,7 +160,8 @@ class Translator:
             self.report.update(engine_conditions=Counter(), nested_starts=0, masked_layers_left_out=[],
                                disabled_transitions=0, from_nested_transitions=0, start_variables=Counter(),
                                mirrored_clips=[], random_starts=[],
-                               unreachable_states=0, sync_tags=set())
+                               unreachable_states=0, sync_tags=set(), slow_copies_left_out=[], speed_scales=0,
+                               turns_by_angle=0)
 
     def _blend(self, effect) -> float:
         if effect is not None and self.r is not None and self.N.get(effect, {}).get("class") == "hkbBlendingTransitionEffect":
@@ -404,8 +411,29 @@ class Translator:
         """A blend on a variable: one input per child, weight 1 at its own parameter, 0 at its neighbours'. cyclic: the
         parameters run around a circle of 0..1 (walking directions), so the first input also weighs 1 at the end, as
         in the shipped Direction blends."""
-        n, idx = self.N[gen], len(nodes)
+        n = self.N[gen]
         kids = [self.N[ch] for ch in n.get("blend_children", []) if ch in self.N]
+        what = drives(var) if self.complete else ""
+        if what == "NPCHeadingOffset" and kids:
+            return self._turn(n, self._without_slow(kids), nodes, links, var)
+        if (cyclic or what in ("Speed", "Direction")) and self.complete and not self._scaled:
+            at = len(nodes)                              # one speed scale around the whole walk, as shipped
+            nodes.append({"kind": "speed_scale"})
+            self.report["speed_scales"] += 1
+            self._scaled = True
+            links.append((self._param_blend(gen, nodes, links, var, cyclic), at, {"data": True, "input": 0}))
+            self._scaled = False
+            return at
+        still = False
+        if what == "Speed":
+            fast = self._without_slow(kids)
+            still, kids = len(fast) < len(kids), fast
+            if len(kids) == 1:
+                was, self._sync = self._sync, self._sync or bool((n.get("blend_flags") or 0) & BLEND_SYNC)
+                child = self._tree_node(kids[0].get("generator"), nodes, links)
+                self._sync = was
+                return child
+        idx = len(nodes)
         params = [k.get("weight", 0.0) for k in kids]
         if not var:
             self.report["blends_without_variable"] += 1
@@ -413,6 +441,8 @@ class Translator:
         around = cyclic and len(set(params)) == len(params) > 1 and min(params) == 0 and max(params) < 1
         if around:
             lo, hi = 0.0, 1.0
+        if still:                                        # from standing still up to its own speed: the slowest clip left
+            lo = min(lo, 0.0)
         # curve points are on the 0..1 scale of the node's range (Starfield's own: Speed 0..8, NPCHeadingOffset
         # -2..2 and TurnDeltaSmoothed -90..90 all have points 0..1; verified 2026-12-16, Creature_Flying.agx)
         norm = [(p - lo) / (hi - lo) for p in params]
@@ -430,6 +460,50 @@ class Translator:
             links.append((child, idx, {"data": True, "input": i}))
         self._sync = was
         return idx
+
+    def _without_slow(self, kids) -> List[Dict]:
+        """A walking or turning blend's children less the near-stopped copies of another child's clip (SLOW_COPY)."""
+        def clip(k):
+            c = self.N.get(self._unwrap(k.get("generator"))[0], {})
+            return ((c.get("animation") or "").lower(), c.get("speed", 1.0)) if c.get("class") == "hkbClipGenerator" \
+                else ("", 1.0)
+        clips = [clip(k) for k in kids]
+        slow = [bool(a) and s < SLOW_COPY and any(a == b and v >= SLOW_COPY for b, v in clips) for a, s in clips]
+        self.report["slow_copies_left_out"] += [self.N[self._unwrap(k["generator"])[0]].get("name") or ""
+                                                for k, x in zip(kids, slow) if x]
+        return [k for k, x in zip(kids, slow) if not x]
+
+    def _turn(self, n, kids, nodes, links, var) -> int:
+        """A standing turn. Skyrim blends its clips by the turn rate its engine wants (the clips' own: 90 degrees in one
+        second at 90, 180 in one at 180); Starfield's engine gives the angle left, and its graphs pick the clip that
+        turns about that far and end it on the heading (a set orient). So: the clip nearest the angle, one at a time,
+        full speed as written, no foot sync between them."""
+        at = len(nodes)
+        nodes.append({"kind": "set_orient"})
+        self.report["turns_by_angle"] += 1
+        kids = sorted(kids, key=lambda k: abs(k.get("weight", 0.0)))
+        size = [abs(k.get("weight", 0.0)) for k in kids]
+        was, self._sync = self._sync, False
+        if len(set(size)) < len(size) or len(kids) == 1:
+            top = self._tree_node(kids[0].get("generator"), nodes, links)
+        else:
+            top, end = len(nodes), size[-1]
+            left = kids[-1].get("weight", 0.0) > 0
+            half = [(a + b) / 2 / end for a, b in zip(size, size[1:])]
+            e, curves = 0.005, []
+            for i in range(len(kids)):
+                c = ([(0.0, 1.0)] if i == 0 else [(0.0, 0.0), (half[i - 1] - e, 0.0), (half[i - 1] + e, 1.0)]) + (
+                    [(1.0, 1.0)] if i == len(kids) - 1 else [(half[i] - e, 1.0), (half[i] + e, 0.0), (1.0, 0.0)])
+                curves.append(c if left else [(1.0 - x, w) for x, w in reversed(c)])
+            nodes.append({"kind": "blend", "name": n.get("name") or "", "variable": var,
+                          "range": (0.0, end) if left else (-end, 0.0), "inputs": [f"input{i}" for i in range(len(kids))],
+                          "curves": curves})
+            self.report["blends"] += 1
+            for i, k in enumerate(kids):
+                links.append((self._tree_node(k.get("generator"), nodes, links), top, {"data": True, "input": i}))
+        self._sync = was
+        links.append((top, at, {"data": True, "input": 0}))
+        return at
 
     def _whole_layers(self, kids) -> List[Dict]:
         """A complete translation's layers of a non-parametric blend, less the clips and blends whose bone weights leave
@@ -834,6 +908,12 @@ CREATURE_VARIABLES = dict(
     TurnDeltaDamped="TurnDeltaSmoothed", TurnDamped="TurnDeltaSmoothed",
     TurnDelta={"variable": "NPCHeadingOffset", "scale": -math.pi / 180.0},
     staggerMagnitude={"variable": "StaggerMagnitude", "scale": 2.1})
+
+
+def drives(var: str) -> str:
+    """The Starfield variable a creature graph's Skyrim variable becomes (CREATURE_VARIABLES), or ""."""
+    s = CREATURE_VARIABLES.get(var, "")
+    return s["variable"] if isinstance(s, dict) else s
 
 
 def creature_variables(b: Dict, declared) -> Dict:

@@ -468,7 +468,8 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
                               "like": graph_descriptors(anims, sf_names, sf_read)}
                              if p.rig_graph["skyrim_graph"].get("complete") else {}))
         rep["skyrim_graph"] = sg["report"]
-        if sg["program_needed"]:
+        log = {"all", p.name} & {n.lower() for n in getattr(a, "behavior_log", None) or ()}
+        if sg["program_needed"] or log:
             put(BEHAVIOR_DIR + p.edid_prefix + "Race.json", json.dumps(sg["behavior"], indent=1).encode("utf-8"))
         # the breath: Skyrim's AI decides it (shoutStart / Release / Stop) and Starfield's flying AI never fires a
         # ranged weapon (runs 28 - 30), so the plugin decides it the Skyrim way from the race's shout (fo4sf.skyrim_breath)
@@ -589,7 +590,7 @@ def build_creature(p: CP.Profile, a, g: dict, out: str, work: str) -> tuple:
         program_text = SX.with_turn_hold(program_text, secs)
         rep["turn_hold"] = {"clips": [c for c in turn if c], "seconds": round(secs, 3),
                             "written": "S2S_HoldTurn" in program_text}
-        if sg["program_needed"]:
+        if sg["program_needed"] or log:
             put(BEHAVIOR_DIR + p.edid_prefix + "Race.txt", program_text.encode("utf-8"))
     if p.breath and a.own_race:
         rep["breath"] = breath_clip(p, cr, sk, sk_desc, sky, clips_by_stem, sf_read, put, dest, anim_out, a.calumi,
@@ -821,6 +822,67 @@ def flight_radii(profiles, skyrim_data: str) -> dict:
     return out
 
 
+def movement_name(graph: bytes) -> str:
+    """The name a creature graph reports its usual movement type by (Starfield finds the MOVT with that MNAM): the state
+    of value 0 in its "iState Name" sheet (Creature_NonStrafing: CreatureNonStrafingDefault), or ""."""
+    m = re.search(r"<header>iState Name</header>.*?</property_sheet>", graph.decode("utf-8"), re.S)
+    rows = re.findall(r"<value>([^<]+)</value> </prop>\s*<prop> <type>0</type> <value>(-?\d+)</value>",
+                      m.group(0) if m else "")
+    return next((name for name, v in rows if v == "0"), "")
+
+
+def skyrim_movement_name(b: dict) -> str:
+    """The movement type a Skyrim creature's graph starts in: Skyrim looks a MOVT up by its MNAM, which the graph names
+    in a variable iState_<MNAM> holding that type's number, the usual one the number iState starts at (all 58 creature
+    root graphs have them, read 2026-12-21; the troll's: iState_TrollDefault). "" without one."""
+    start = dict(zip(b["variables"], b.get("initial_values") or []))
+    return next((v[len("iState_"):] for v in b["variables"]
+                 if v.startswith("iState_") and start.get(v, 0) == start.get("iState", 0)), "")
+
+
+def ground_movement(profiles, reps: dict, starfield_data: str, skyrim_data: str) -> dict:
+    """{creature: CreatureRecords.movement} for the ground creatures on their own Skyrim graph: Skyrim's walk and run
+    speeds (creature_race.ground_speeds) for the movement type their graph reports. Skyrim's are those of the type its
+    own graph names, else of the race's WKMV / RNMV (18 of our 42 animals' races, the troll's too, have none). The others
+    keep the template's speeds: their clips fill the template's slots."""
+    from fo4sf import creature_race, sfplugin, skyrimload
+    want = {}
+    for p in profiles:
+        sg = reps.get(p.name, {}).get("skyrim_graph") or {}
+        if sg.get("movement_name"):
+            want[p.name] = ((p.skyrim.get("race") or "").lower(), (sg.get("skyrim_movement") or "").lower(),
+                            sg["movement_name"].lower())
+    if not want:
+        return {}
+    sky = {sfplugin.edid(r[2]).lower(): r for r in skyrimload.vanilla_records(skyrim_data, [b"RACE"])}
+
+    def field(r, sig):
+        return next((bytes(d) for s, d in r[2] if s == sig), b"")
+
+    def mnam(r):
+        return field(r, b"MNAM").split(b"\0", 1)[0].decode("latin-1").lower()
+
+    movt, named, by_name = {}, {}, {}
+    for r in skyrimload.vanilla_records(skyrim_data, [b"MOVT"]):
+        movt[r[3]] = named[mnam(r)] = field(r, b"SPED")
+    for r in sfplugin.records(os.path.join(starfield_data, "Starfield.esm"), [b"MOVT"]):
+        by_name.setdefault(mnam(r), []).append(r)
+    out = {}
+    for name, (race, sky_type, graph_type) in want.items():
+        speeds = creature_race.skyrim_ground_speeds(named.get(sky_type, b""))
+        if not speeds and race in sky:
+            ids = {s: struct.unpack("<I", bytes(d))[0] for s, d in sky[race][2]
+                   if s in (b"WKMV", b"RNMV") and len(d) == 4}
+            speeds = creature_race.skyrim_ground_speeds(movt.get(ids.get(b"WKMV"), b""),
+                                                        movt.get(ids.get(b"RNMV"), b""))
+        if speeds and by_name.get(graph_type):
+            out[name] = [(r, speeds) for r in by_name[graph_type]]
+        else:
+            why = f"Starfield has no movement type {graph_type}" if speeds else "Skyrim has no walking speed for it"
+            reps[name].setdefault("notes", []).append("Skyrim's speeds not set: " + why)
+    return out
+
+
 def movement_types(profiles, races: dict, starfield_data: str, skyrim_data: str) -> dict:
     """{creature: CreatureRecords.movement} for the profiles whose Skyrim race flies (creature_race.skyrim_flies): each
     movement type the template race names (WKMV, FLMV ...) gets this race's own speeds, run = the cruise of Skyrim's
@@ -959,6 +1021,7 @@ def plugin_entries(profiles, starfield_data: str, reps: dict, skyrim_data: str =
     chains = {p.name: creature_race.find_chain(by_type, CP.TEMPLATES[p.template].race, CP.TEMPLATES[p.template].npc)
               for p in profiles}
     moves = movement_types(profiles, {n: c[0] for n, c in chains.items()}, starfield_data, skyrim_data)
+    moves = dict(ground_movement(profiles, reps, starfield_data, skyrim_data), **moves)
     attacks = attack_entries(profiles, starfield_data, skyrim_data,
                              {n: c[0] for n, c in chains.items()}) if skyrim_attacks else {}
     melee = melee_entries(profiles, skyrim_data, attacks, reps) if skyrim_attacks else {}
@@ -1466,6 +1529,7 @@ def skyrim_graph(p: CP.Profile, sky, sky_names, folder: str, clips_by_stem: dict
     report["program"]["engine_move_events"] = moves
     if complete:
         report["program"]["written"] = needed
+        report["skyrim_movement"] = skyrim_movement_name(b)
     # which clip each event the graph waits for starts (animeventinfo: the flight AI plans a hover / landing path from
     # the clip an IDLE's event names, looked up in Meshes\AnimTextData\AnimEventInfo; with none it plans nothing)
     from fo4sf import animeventinfo
@@ -1516,6 +1580,8 @@ def rig_graph(p: CP.Profile, sf_read, put, rep: dict, trees: list = None, sg: di
         data = graph_fork.self_named(vanilla, child)
         # keep Starfield's draw / sheathe handling: replace only the body input of the vanilla EquipMerge, not the
         # merge (the dragon until 2026-12-20: no draw in flight, so its combat movement never reached the flight tree)
+        if sg["complete"]:
+            rep["skyrim_graph"]["movement_name"] = movement_name(data)
         if sg["complete"]:                   # and its death, knock-down, bleed-out and stun switches above it
             src, kept_equip = graph_fork.equip_body(data), True
         else:
@@ -1735,6 +1801,9 @@ def main(argv=None):
     ap.add_argument("--skyrim-graph", action="append", default=[], metavar="CREATURE",
                     help="(with --own-race) this creature plays its own Skyrim behaviour graph, translated (all: every "
                          "creature built whose profile names no graph of its own); repeatable")
+    ap.add_argument("--behavior-log", action="append", default=[], metavar="CREATURE",
+                    help="test builds: write this creature's S2SBehavior program (all: every one on a Skyrim graph) even "
+                         "when its graph needs none, so the plugin logs its states, speed and heading; repeatable")
     ap.add_argument("--skyrim-attacks", action="store_true",
                     help="the creatures' own attack records at Skyrim's ranges (off: a flyer then never flies its combat)")
     ap.add_argument("--skyrim-shouts", action="store_true",

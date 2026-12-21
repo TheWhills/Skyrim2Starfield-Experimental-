@@ -57,9 +57,23 @@ SWITCH_VARIABLE_TYPES = ["Event", "Variable", "Event and Variable"]
 TAG_ALTERATIONS = ["Do Nothing", "Prefix", "Suffix"]
 NODE_TYPES = {"anim": "NT_ANIMATION_NODE", "empty": "NT_ANIMATION_NODE", "sm": "NT_STATE_MACHINE_EMBEDDED",
               "ref": "NT_GRAPH_REF", "blendtree": "NT_BLEND_TREE_EMBEDDED", "blend": "NT_BLEND_NODE",
-              "switch": "NT_SWITCH_NODE"}
+              "switch": "NT_SWITCH_NODE", "speed_scale": "NT_SPEED_SCALE", "set_orient": "NT_SET_ORIENT"}
 NODE_NAMES = {"anim": "Animation", "empty": "Animation", "sm": "State Machine Embedded", "ref": "Graph Ref",
-              "blendtree": "Blend Tree Embedded", "blend": "Blend", "switch": "Switch"}
+              "blendtree": "Blend Tree Embedded", "blend": "Blend", "switch": "Switch", "speed_scale": "Speed Scale",
+              "set_orient": "Set Orient"}
+# blend tree nodes that pass one input through and change it, with their input's name and their sheet, as most shipped
+# graphs have them (45 speed scales, 57 set orients read, 2026-12-21). A speed scale plays its input faster or slower so
+# that the feet cover the ground at the actor's Speed: every shipped walk stands behind one. A set orient ends a turning
+# clip facing NPCHeading: every shipped creature turn stands behind one (Creature_IdleTurning)
+PASS_ROWS = {
+    "speed_scale": ("passthrough", [("Desired Speed Var", 1, "Speed"), ("Min Scale", 1, "0.1"), ("Max Scale", 1, "1.5"),
+                                    ("Blend rate when active", 1, "2"), ("Blend rate when inactive", 1, "0"),
+                                    ("Disable Before", 1, "-1"), ("Disable After", 1, "-1")]),
+    "set_orient": ("Input", [("Name", 2, "Set Orient"), ("Type", 2, "End Orient", 1), ("Orient Var", 1, "NPCHeading"),
+                             ("Turn Anim Camera Var", 1, ""), ("Is Using Code Driven Rotation", 3, ""),
+                             ("Max Correction Speed", 1, "2"), ("Max Post Correction Speed", 1, "0.5"),
+                             ("Clamped Blend Time", 1, "0.1"), ("Is Active Bool", 0, "1"), ("Time", 1, "-1"),
+                             ("Disable When Inactive", 3, "False")])}
 
 
 def _esc(s) -> str:
@@ -162,7 +176,7 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
                   f"{ind}\t<expanded_pos_y>{150 + 160 * (i // 6)}</expanded_pos_y>",
                   f"{ind}\t<use_color_2>False</use_color_2>", f"{ind}\t<user_id>{n.get('user_id', i)}</user_id>",
                   f"{ind}\t<collapsed>True</collapsed>", f"{ind}\t<guid>{ids.guid()}</guid>"]
-        in_names = n.get("inputs") or [""]
+        in_names = n.get("inputs") or ([PASS_ROWS[kind][0]] if kind in PASS_ROWS else [""])
         groups = [[x for x in incoming[i] if x[2].get("input", 0) == k] for k in range(len(in_names))]
         trans = [x for x in incoming[i] if not x[2].get("data")]
         if trans and not n.get("inputs"):
@@ -183,8 +197,9 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
                     lines += _sheet(LINK_ROWS, vals, ind + "\t")
                 lines.append(f"{ind}\t\t</link>")
             lines.append(" </input>")
-        out_name = "Out" if kind in ("blend", "switch") else ""
-        for slot, oid in enumerate(outs[i] or ([ids.next()] if kind in ("blend", "switch") else [])):
+        has_out = kind in ("blend", "switch") or kind in PASS_ROWS
+        out_name = "Out" if has_out else ""
+        for slot, oid in enumerate(outs[i] or ([ids.next()] if has_out else [])):
             lines += [f"{ind}\t<output> <name>{out_name}</name> <id>{oid}</id> <idx>{slot}</idx>", " </output>"]
         if kind in ("anim", "empty"):
             vals = dict(n.get("props", {}))
@@ -195,6 +210,8 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
             lines.append(f"{ind}\t<graph>")
             lines += _graph_body(n["graph"], ids, ind + "\t\t")
             lines.append(f"{ind}\t</graph>")
+        elif kind in PASS_ROWS:
+            lines += _sheet(PASS_ROWS[kind][1], n.get("props", {}), ind + "\t")
         elif kind == "ref":
             lines += _sheet(REF_ROWS, {"Graph Ref": n.get("graph_ref", "")}, ind + "\t")
         elif kind == "blendtree":

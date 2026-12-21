@@ -97,6 +97,78 @@ class CompleteTranslationTests(unittest.TestCase):
         self.assertEqual(rep["sync_tags"], ["Back", "Fwd", "Left", "Right"])
         agx_write.write(g)
 
+    def blend(self, variable, clips, flags=17, **kw):
+        """State 0 plays a blend of (parameter, clip name, speed, file) by `variable`."""
+        nodes = {1: machine("M", [2]), 2: state(0, 5),
+                 5: node("hkbBlenderGenerator", "Move", [20 + i for i in range(len(clips))], blend_flags=flags,
+                         blend_children=[20 + i for i in range(len(clips))], bindings=bound("blendParameter", 0), **kw)}
+        for i, (at, name, speed, file) in enumerate(clips):
+            nodes[20 + i] = node("hkbBlenderGeneratorChild", None, [40 + i], generator=40 + i, weight=at)
+            nodes[40 + i] = node("hkbClipGenerator", name, animation=file, speed=speed)
+        g, rep = T.translate(graph(nodes, variables=[variable]), complete=True)
+        agx_write.write(g)
+        return g["nodes"][0]["graph"], rep
+
+    def test_a_walk_stands_behind_one_speed_scale(self):
+        tree, rep = self.blend("Speed", [(5, "Slow", 0.05, "walk.hkx"), (100, "Walk", 1.0, "Walk.hkx"),
+                                         (270, "Run", 1.0, "run.hkx")])
+        kinds = [n["kind"] for n in tree["nodes"]]
+        self.assertEqual((kinds.count("speed_scale"), rep["speed_scales"]), (1, 1))
+        scale, blend = kinds.index("speed_scale"), kinds.index("blend")
+        self.assertIn((blend, scale), [(a, b) for a, b, _p in tree["links"]])
+        self.assertEqual(rep["slow_copies_left_out"], ["Slow"])
+        self.assertEqual([n["tag"] for n in tree["nodes"] if n["kind"] == "anim"], ["Walk", "Run"])
+        self.assertEqual(tree["nodes"][blend]["range"][0], 0.0)                  # below the walk: still the walk
+        self.assertEqual(agx_write._curve_at(tree["nodes"][blend]["curves"][0], 0.0), 1.0)
+
+    def test_a_slow_clip_of_its_own_stays(self):
+        tree, rep = self.blend("Speed", [(5, "Creep", 0.1, "creep.hkx"), (100, "Walk", 1.0, "walk.hkx")])
+        self.assertEqual(rep["slow_copies_left_out"], [])
+        self.assertEqual([n["tag"] for n in tree["nodes"] if n["kind"] == "anim"], ["Creep", "Walk"])
+
+    def test_a_turn_picks_the_clip_near_the_angle(self):
+        for sign in (1, -1):
+            tree, rep = self.blend("TurnDelta", [(9 * sign, "Slow", 0.05, "t90.hkx"), (90 * sign, "T90", 0.5, "t90.hkx"),
+                                                 (180 * sign, "T180", 1.0, "t180.hkx")])
+            blend = next(n for n in tree["nodes"] if n["kind"] == "blend")
+            lo, hi = blend["range"]
+
+            def weights(deg):
+                x = (deg - lo) / (hi - lo)
+                return [round(agx_write._curve_at(c, x), 2) for c in blend["curves"]]
+            self.assertEqual([weights(sign * d) for d in (3, 90, 130, 140, 180)],
+                             [[1, 0], [1, 0], [1, 0], [0, 1], [0, 1]])
+            self.assertEqual((rep["turns_by_angle"], rep["slow_copies_left_out"], rep["speed_scales"]), (1, ["Slow"], 0))
+            self.assertEqual([n["kind"] for n in tree["nodes"]].count("set_orient"), 1)
+            self.assertEqual(rep["sync_tags"], [])                               # no foot sync between turns
+
+    def test_pass_through_nodes_are_written_as_shipped(self):
+        g = {"name": "T.agx", "nodes": [{"kind": "blendtree", "name": "T", "graph": {"nodes": [
+            {"kind": "empty"}, {"kind": "anim", "tag": "Walk"}, {"kind": "speed_scale"}, {"kind": "set_orient"}],
+            "links": [(1, 2, {"data": True, "input": 0}), (2, 3, {"data": True, "input": 0}),
+                      (3, 0, {"data": True, "input": 0})]}}], "links": []}
+        text = agx_write.write(g)
+        text = text.decode("utf-8") if isinstance(text, bytes) else text
+        root = ET.fromstring(text)
+        for kind, inp, first in (("NT_SPEED_SCALE", "passthrough", ("Desired Speed Var", "Speed")),
+                                 ("NT_SET_ORIENT", "Input", ("Name", "Set Orient"))):
+            n = next(x for x in root.iter("node") if (x.findtext("node_type") or "") == kind)
+            self.assertEqual(n.findtext("input/name").strip(), inp)
+            self.assertEqual(n.findtext("output/name").strip(), "Out")
+            row = n.find("property_sheet/row")
+            self.assertEqual(tuple(p.findtext("value") for p in row.findall("prop")), first)
+
+    def test_movement_names(self):
+        self.assertEqual(B.skyrim_movement_name({"variables": ["iState", "iState_DogRun", "iState_DogDefault"],
+                                                 "initial_values": [30, 31, 30]}), "DogDefault")
+        self.assertEqual(B.skyrim_movement_name({"variables": ["Speed"], "initial_values": [0]}), "")
+        row = ("<row><prop> <type>2</type> <value></value> </prop><prop> <type>2</type> <value>{}</value> </prop>"
+               "<prop> <type>0</type> <value>{}</value> </prop></row>")
+        sheet = ("<column> <header>iState Name</header> </column>" + row.format("Bleed", 1) + row.format("Usual", 0)
+                 + "</property_sheet>")
+        self.assertEqual(B.movement_name(sheet.encode()), "Usual")
+        self.assertEqual(B.movement_name(b"<x/>"), "")
+
     def attacks(self):
         """Idle -> (attackB, nested state 1) / (attackA, the usual start) -> the Attack machine; ST 9 leads nowhere."""
         return graph({

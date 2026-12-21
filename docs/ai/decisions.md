@@ -3127,4 +3127,12 @@ NPCHeadingOffset instead of events a plugin sends.
 animal lacks. The dragon's graph was tuned in game, so its output must not change (38 graphs byte-identical). iSyncIdleLocomotion is in
 Starfield.exe's variable list, 18 shipped graphs read it and only the cover graph writes it.
 **Alternatives:** keep filling slots (stays the fallback until the troll has been judged in game); a hand-written rig_graph per creature
-(does not scale to 112 races). **Not yet tested in game.**
+(does not scale to 112 races). **First run 2026-12-21 (one run):** attacks right, the idle froze for 82 s, the walk slid.
+
+## 2026-12-21 Claude: translated walks get Starfield's speed scale and Skyrim's speeds, translated turns go by angle
+**Decision:** in a `complete` translation a walk blend stands inside an NT_SPEED_SCALE, a standing turn plays the one clip nearest the angle left
+inside an NT_SET_ORIENT, and Skyrim's near-stopped copies of a clip (under a quarter speed) are left out. A creature on its own Skyrim graph
+carries Skyrim's walk / run / back speeds for the movement type its graph reports.
+**Why:** the troll's first run (docs/npc/creatures.md). Every shipped walk and creature turn is built this way.
+**Alternatives:** the template's speeds with only a speed scale (the troll would move at the wrong pace); NT_PATHING_ANIMATIONS around the
+whole graph as shipped (not needed so far; next if the feet still slide). **Not yet tested in game.**

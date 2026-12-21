@@ -209,6 +209,37 @@ def scaled_speeds(template, cruise: float):
     return struct.pack(f"<{len(f)}f", *f), line
 
 
+def skyrim_ground_speeds(walking: bytes, running: bytes = b""):
+    """A ground creature's speeds in m/s from its Skyrim walking and (its RNMV, when another) running movement types'
+    SPED: {"walk", "run", "back"}, or None when it does not walk forward."""
+    def row(sped, k):
+        return struct.unpack_from("<f", sped, 4 * k)[0] / SKYRIM_UNITS_PER_M if len(sped) >= 4 * (k + 1) else 0.0
+    f = SKYRIM_SPED_FORWARD_WALK
+    walk = row(walking, f)
+    if walk <= 0:
+        return None
+    return {"walk": walk, "run": max(walk, row(running or walking, f + 1)), "back": max(row(walking, f + 2), 0.0)}
+
+
+def ground_speeds(template, speeds: dict):
+    """(SPED bytes, change line): the template movement type's table with Skyrim's forward walk and run (a creature on
+    its own Skyrim graph: its clips were made for them; the first troll walked at 2.0 / 3.5 / 5.5 m/s on clips for 1.47 and
+    3.85 and slid, 2026-12-21). Skyrim has no jog: half way between; no sprint: its run. Backwards: Skyrim's walk."""
+    subs = template[2]
+    sped = next((bytes(d) for s, d in subs if s == b"SPED"), None)
+    if sped is None or len(sped) != 4 * len(SPED_ROWS) * SPED_COLUMNS:
+        raise ValueError(f"{sfplugin.edid(subs)} has no {4 * len(SPED_ROWS) * SPED_COLUMNS}-byte SPED")
+    f = list(struct.unpack(f"<{len(SPED_ROWS) * SPED_COLUMNS}f", sped))
+    walk, run = speeds["walk"], speeds["run"]
+    before, f[SPED_WALK:SPED_SPRINT + 1] = f[SPED_WALK:SPED_SPRINT + 1], [walk, (walk + run) / 2, run, run]
+    back = SPED_ROWS.index("back") * SPED_COLUMNS
+    if speeds.get("back"):
+        f[back + SPED_WALK:back + SPED_RUN + 1] = [speeds["back"]] * 3
+    line = (f"MTYP {sfplugin.edid(subs)}: forward walk / jog / run / sprint " + " / ".join(f"{x:.2f}" for x in before)
+            + " -> " + " / ".join(f"{x:.2f}" for x in f[SPED_WALK:SPED_SPRINT + 1]) + " m/s (Skyrim's)")
+    return struct.pack(f"<{len(f)}f", *f), line
+
+
 def set_speeds(subs, overrides):
     """(subs, changes) with the RACE's own speeds for movement types: for each (MOVT FormID, SPED bytes, change line) an
     MTYP + SPED pair, replacing the race's pair for that type or else added after RBPC (where LarvaARace, the one
@@ -511,7 +542,8 @@ def build_plugin_multi(creatures, info: Dict, extra: Sequence = ()) -> Tuple[byt
                 raise ValueError(f"{prefix}: combat style object {obj} is taken")
             used.add(obj)
             style_fid = sfplugin.new_form_id(obj)
-        speeds = [(mt[3],) + scaled_speeds(mt, cruise) for mt, cruise in movement]
+        speeds = [(mt[3],) + (ground_speeds if isinstance(cruise, dict) else scaled_speeds)(mt, cruise)
+                  for mt, cruise in movement]
         olds = [race[3], skin[3], addon[3], npc[3]]
         news = [sfplugin.new_form_id(i) for i in objects]
         fid_map = dict(zip(olds, news))
