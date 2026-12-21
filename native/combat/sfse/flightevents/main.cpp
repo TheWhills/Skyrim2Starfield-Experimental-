@@ -211,6 +211,7 @@ std::uintptr_t g_snapActor = 0, g_snapInv = 0;
 // v9's landed-walk counters (WalkDist / GroundPath below), read by the snapshots
 std::atomic<std::uint32_t> g_walkChecks{ 0 }, g_walkFar{ 0 }, g_walkAsks{ 0 }, g_walkBuilt{ 0 };
 std::atomic<std::uintptr_t> g_walkReq{ 0 };
+std::atomic<std::uintptr_t> g_walkActor{ 0 };   // v12: the actor of the last ground path ask
 std::string SetItems(std::uintptr_t set) {
     const auto n = At<std::uint32_t>(set);
     const auto d = At<std::uintptr_t>(set + 8);
@@ -585,6 +586,7 @@ std::uintptr_t GroundPath(std::uintptr_t actor, std::uintptr_t target, float ran
     const auto r = g_groundPath(actor, target, range, flags);
     const auto n = ++g_walkAsks;
     if (r) ++g_walkBuilt;
+    g_walkActor = actor;
     g_walkReq = r;
     if (n <= 5 || WalkLogDue(n))
         REX::INFO("walk: ground path ask {} actor {:08X} fly state {} range {:.2f} flags {} -> request {:X} state {} | "
@@ -662,7 +664,18 @@ void BranchHook(std::uintptr_t req) {
     const auto now = NowS();
     auto last = b.logAt.load();
     const bool log = (n <= 3 || now - last >= 3) && b.logAt.compare_exchange_strong(last, now);
-    if (log) dump = PathingDump(req);
+    if (log) {
+        dump = PathingDump(req);
+        // v12 (agent W follow-up #3, 2026-12-21): the path follower that holds a ground path is in the ground agent
+        // set (movement controller actor+0x240, +0xc0 = 2 / 7 / 8 / 0xa / 0xc); the flight set (3 / 0xb) has only the
+        // flight follower, and run 75 showed set 0 (no follower) through landings. Which set is the landed dragon on?
+        const auto actor = g_walkActor.load();
+        const auto ctrl = actor ? At<std::uintptr_t>(actor + 0x240) : 0;
+        dump += ctrl ? std::format(" | agent set +0xc0 {} +0xc4 {} mode +0x5c {} | fly state {}", At<std::int32_t>(ctrl + 0xc0),
+                                   At<std::uint8_t>(ctrl + 0xc4), At<std::uint8_t>(ctrl + 0x5c),
+                                   (At<std::uint32_t>(actor + 0xf8) >> 14) & 7)
+                     : " | no movement controller";
+    }
     b.orig(req);
     if (log)
         REX::INFO("walk branch {}: call {} request {:X} state {} -> {} | {} | counts: not held {} search failed {} "
@@ -711,7 +724,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse, { .trampoline = true, .trampolineSize = 512 });   // 14 bytes per wrapped call, 23 calls
-    REX::INFO("S2SFlightEvents v11 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
+    REX::INFO("S2SFlightEvents v12 loading (flight-state event log for tests: flight handler calls, fly-state writes, the AI's Ground Attack / Land starts, their ranges, landing paths, the flight tree's other steps, Equip Weapon starts, ground snapshots and events sent to flying-race actors' graphs, the melee attack picker, the landed walk step)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

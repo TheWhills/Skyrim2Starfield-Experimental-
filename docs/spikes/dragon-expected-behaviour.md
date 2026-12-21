@@ -2801,3 +2801,23 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     say where it ended up, not where it flew.
   - auto69 restored in S2S Creatures; the converter rule stays reverted. Any later "weightless off when landed" fix
     meets the same touch-down, so the touch-down has to be at the ground first.
+- **Why the path follower drops the landed dragon's ground path (trace agent W follow-up #3, 2026-12-21; scratchpad
+  agentW/y1-y17; owner: "Yes"). Lines marked (checked) were re-read by Claude.**
+  - Verified (checked): status 0 is not "pending". The query FUN_142708a50 returns the arbiter's state for the request
+    it holds, else -1. 0 = idle / failed / cleared (only FUN_142708e50 sets it, sending PathFailed or PathCleared),
+    1 = searching, 2 = following. A search failure at the arbiter reads as 0, so "search failed 0" on the combat side
+    hid it.
+  - Verified (agent): the submit (FUN_142707dc0) has no fly-state, Floats or size checks. The arbiter and its follower
+    live in the controller's agent set. The ground set (2) holds MovementAgentPathFollowerStandard. The flight set (3)
+    holds only the flight follower. FUN_142738c60 (checked) picks the flight choice when the character state is 4,
+    else the default choice.
+  - Our own record (run 75, S2SFlightDiag above): set 3 until the landing, **set 0 through landing and the ground
+    phase** (animation-driven states), set 2 only from the first cruise after take-off (and S2SFlight v8 now turns
+    that into 3 for a flyer). The re-pick runs on a graph event (FUN_142738ef0 from the MotionDriven handler).
+    Supported: the landed dragon sits on set 0 (no follower) or 3 (flight follower only), so no ground path is
+    held.
+  - S2SFlightEvents v12 (built, staged C:\Modding\work\s2s\S2S FlightEvents v12, not installed): the walk-branch
+    lines also print the movement controller's agent set (+0xc0), +0xc4, its mode +0x5c and the fly state.
+    Question for one run: which set is the landed dragon on when its walk path is dropped? If it isn't a ground set,
+    the fix is to have the landed dragon's ground states re-pick (Motion Driven, or FUN_142738ef0 from S2SFlight once
+    landed). If it is a ground set, the navmesh search itself fails (size / triangle filters, first trace).
