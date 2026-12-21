@@ -18,19 +18,19 @@ S2SCreatures.esm, and the in-game notes below. About 60 % of the list has never 
 | Creature races no NPC uses | 10 (last table) |
 | People's races, not creatures | 39 |
 
-**Two builds.** *Installed:* the 42 animals on a Starfield animal's graph, except the troll, which is on its own Skyrim graph. *Built, not installed and not
-run in game:* all 42 on their own Skyrim graphs (`C:\Modding\work\s2s\creatures_all_b\final`, rules below). "Seen in game" in the table is about the installed ones.
+**Installed since 2026-12-21 13:28:** all 42 animals on their own Skyrim graphs (`C:\Modding\work\s2s\creatures_all_b\final`, rules and first run below; the files they replaced are in
+`stale\creatures_before_all_b_2026-12-21`). "Seen in game" in the table is from the earlier build on Starfield's graphs unless it says own graph.
 
 **Missing on every built animal:** its own Skyrim sounds; the foot-plant block in its clips (byte 50 is 0 in both builds, so feet may drag: the fix,
-af_writer.foot_plant_preamble, is on claude/items and covers human legs only). In the new build every animal has Skyrim's reach and those of Skyrim's attacks that its graph plays; the
-installed one still has the template's attacks, except the troll. Only the wolf and chicken were seen dying; one dead deer was seen. "Seen" is
+af_writer.foot_plant_preamble, is on claude/items and covers human legs only). Every animal has Skyrim's reach and those of Skyrim's attacks that its graph plays. Fur layers (wolf's mane,
+cow's back) are drawn as solid plates: their materials have the cutout (HasOpacity, threshold), the game does not show it; not looked into. Only the wolf and chicken were seen dying; one dead deer was seen. "Seen" is
 one or two runs each, so *supported* unless it says verified.
 
 ### Built (42 animals)
 | Skyrim races | base | Skyrim temperament | seen in game | missing / to check |
 |---|---|---|---|---|
-| WolfRace | QuadrupedA | hunts | **verified:** walks, runs, goes limp when killed; charges from 15 m and attacks | damage |
-| BearBlackRace | QuadrupedA | hunts | charges from 15 m and attacks | small dark slits in the fur; death |
+| WolfRace | QuadrupedA | hunts | **verified:** walks, runs, goes limp when killed; charges from 15 m and attacks. Own graph: stands and moves by the player, 3 bites landed | fur plates; few of its attacks land |
+| BearBlackRace | QuadrupedA | hunts | charges from 15 m and attacks. Own graph: 12 hits with 5 attacks in 26 s, then none for 140 s (cause below) | small dark slits in the fur; death |
 | BearBrownRace, BearSnowRace | QuadrupedA | hunts | no | everything (same clips as the black bear) |
 | TrollRace | QuadrupedA | hunts | on its own Skyrim graph: idles, walks, runs, turns and attacks, "looks right to me" (owner, 2026-12-21, third run) | why it sometimes stands by the player without attacking; blocking, bleed-out |
 | TrollFrostRace, DLC1TrollRaceArmored, DLC1TrollFrostRaceArmored | QuadrupedA | hunts | no | everything |
@@ -39,7 +39,7 @@ one or two runs each, so *supported* unless it says verified.
 | MammothRace | QuadrupedA | territorial | model, idle, walk, turn | warning, then charge |
 | DeerRace | QuadrupedA | flees | idles, grazes, lies down, flees from 12 m; lies on its side when dead | - |
 | ElkRace, WhiteStagRace, DLC1DeerGlowRace | QuadrupedA | flees | no | everything |
-| CowRace | QuadrupedA | tame | walks about, ignores the player | death |
+| CowRace | QuadrupedA | tame | walks about, ignores the player. Own graph: walks, turns, comes back | fur plates; death |
 | ChickenRace | Critter | tame | **verified:** idles, walks, turns, dies | falls stiffly |
 | HareRace | Critter | flees | model, idle, walk, turn | fleeing not tried since the fix |
 | FoxRace, GoatRace | QuadrupedA | flees | no | everything |
@@ -161,7 +161,7 @@ Known gaps: a layer on a few bones is left out (the combat idle over the troll's
 stagger sizes are assumed to be 0 / 1 / 2. On `complete`, 79 of 82 creature files translate; the
 other 3 are distance-LOD files without a state machine.
 
-**All 42 animals on B (2026-12-21; owner: "I'd say rebuild"; built and checked offline, NOT yet run in game).** What the other animals
+**All 42 animals on B (2026-12-21; owner: "I'd say rebuild").** What the other animals
 needed beyond the troll, each a rule for every translated creature (tests/test_linked_graph.py; the dragon's 38 graphs stay byte-identical):
 * **Behaviour in several files.** Ten four-legged families are `<X>Behavior -> QuadrupedBehavior -> ForwardLocomotion + NonCombatIdle` (verified on the
   files). They are read as one tree, events and variables joined by name; the animal's own file sets the start values, so the shared graph knows it is
@@ -182,6 +182,16 @@ needed beyond the troll, each a rule for every translated creature (tests/test_l
 * **Warnings.** The event Skyrim sends to warn someone off (ActionIdleWarn: growl, stamp, roar) is now Starfield's threat display (DynamicThreat). The two horses, the skeevers and
   the tame goat have none in Skyrim. Whether Starfield's AI sends it to our races: not seen.
 
+**First run of four of them (2026-12-21 13:28, supported: one run; cow, deer, bear, wolf at Riverwood, 183 s).** No crash. Read from 135 shots, the hit log and the attack picker log
+(`tests\2026-12-21_1328_animals_own_graph`):
+* Cow: walks away, turns, walks back, its legs in step. Not in the picture after 14 s. Deer: never in the picture, so nothing is known about it.
+* Bear: from 13 s on 12 hits with five of its seven attacks (AttackStart_ForwardPower, StandingPower, ForwardPowerShort, Attack1, Attack2). Then it stood by the player to the end, breathing,
+  without an attack, as the troll had. Wolf: stood and moved beside the player, 3 hits near the end. No warning, howl or grazing was seen, in either direction no evidence.
+* **Why it stops (code verified, cure not yet run in game):** the AI went on asking for an attack about four times a second and the picker returned none. Its filter (FUN_141d42df0) lets an
+  actor whose value has run out use only attacks that cost nothing. All 396 attacks Starfield ships cost 0, Skyrim's cost 1, and we had copied the 1. That the value had run out: supported
+  (the picks stop after 12 and never return). Now a translated creature's attacks cost nothing, and Skyrim's power (4) and turning (0x10) flags are kept, which Starfield's own attacks
+  carry in the same places. The wolf was given an attack about 56 times and landed 3: not explained.
+
 Still missing on B: what an idle does outside the standing state is left out, because the animal could not leave it when attacked (dogs sitting, lying and barking; chickens, hares and
 chaurus sleeping; bears lying); 90 and 180 degree fixed turns, swimming and the horse's sprint are in the graph but nothing starts them; Starfield's own hiding is gone with its body
 graph; the get-up after a fall is Starfield's; clips are registered by name for all creatures together, and five names loop in one animal and play once in another (Main_Idle:
@@ -192,7 +202,7 @@ DLC races are now read everywhere. In the next build the 12 creatures without Sk
 ### Order proposed
 1. General groundwork: the converter works out the `rig_graph` settings by itself, the parentheses fix, the cyclic blend, DLC races read
    everywhere, the body-plan rule for the eleven races counted wrongly above. With tests.
-2. **Prove B on the troll** (done: holds, third run above; the other 41 are rebuilt on it, not yet run in game)**:** it is built the A way and was seen attacking, so the two can be compared. If B holds, it becomes the default
+2. **Prove B on the troll** (done: holds, third run above; the other 41 are rebuilt on it; bear, wolf and cow seen in one run)**:** it is built the A way and was seen attacking, so the two can be compared. If B holds, it becomes the default
    and A the fallback; if not, stay on A and say why.
 3. The new bodies on the way that won: mudcrab, spiders, ash hopper, dwarven spider; then two legs without weapons; then FloaterA; then
    SwimmerA. Then rebuild the 42 animals the same way.

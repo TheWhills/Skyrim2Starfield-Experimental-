@@ -1177,7 +1177,7 @@ def melee_entries(profiles, skyrim_data: str, attacks: dict, reps: dict) -> dict
             continue
         subs, ch = creature_melee.attack_subs(
             [a for a in listed if not complete or creature_melee.starfield_event(a[1]) in clips],
-            creature_melee.item_slot(unarmed[2]))
+            creature_melee.item_slot(unarmed[2]), as_shipped=complete)
         out[p.name] = subs
         no_clip = [e for e in (creature_melee.starfield_event(n) for _a, n in listed) if e not in clips]
         reps[p.name]["melee_attacks"] = {"attacks": ch, "no_clip": no_clip}

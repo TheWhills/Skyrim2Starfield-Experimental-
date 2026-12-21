@@ -21,6 +21,11 @@ ATTACK_SIGS = (b"ATKD", b"ATKE", b"ATKW", b"ATKT", b"ATKS")
 PREFIXES = ("melee", "syncattack")          # what the hit-data collector keeps (FUN_140632460)
 SKYRIM_ATKD = 44
 STARFIELD_ATKD = 48
+# As Starfield ships its own (396 attacks of 31 races, verified 2026-12-21): none costs stamina, Skyrim's flag 4 stands on
+# power attacks only and 0x10 on every attack marked as turning (40, all at 90 degrees or more), no other flag is used.
+# The cost matters: the picker's filter FUN_141d42df0 lets an actor whose value has run out use only attacks that cost
+# nothing (verified in the code); the bear hit 12 times in 26 s at Skyrim's cost of 1, then never again in 140 s.
+STAMINA, FLAGS, KEPT_FLAGS = 10, 3, 0x4 | 0x10
 CLEARED = {2: "spell", 3: "flags", 7: "attack type"}       # float indices holding Skyrim FormIDs / flags
 
 
@@ -44,16 +49,20 @@ def skyrim_attacks(race_subs) -> List[Tuple[bytes, str]]:
     return out
 
 
-def attack_subs(attacks: Sequence[Tuple[bytes, str]], slot: int) -> Tuple[list, List[str]]:
-    """(race subrecords ATKD / ATKE / ATKW for each attack, changes). attacks: skyrim_attacks; slot: the ATKW."""
+def attack_subs(attacks: Sequence[Tuple[bytes, str]], slot: int, as_shipped: bool = False) -> Tuple[list, List[str]]:
+    """(race subrecords ATKD / ATKE / ATKW for each attack, changes). attacks: skyrim_attacks; slot: the ATKW;
+    as_shipped: no stamina cost, and the power / turning flags kept (off for the dragon, as its attacks were built)."""
     subs, ch = [], []
     for atkd, event in attacks:
         if len(atkd) != SKYRIM_ATKD:
             raise ValueError(f"{event}: ATKD of {len(atkd)} bytes, Skyrim's is {SKYRIM_ATKD}")
         words = list(struct.unpack("<11I", atkd)) + [0]
-        cleared = [what for i, what in CLEARED.items() if words[i]]
+        keep = words[FLAGS] & KEPT_FLAGS if as_shipped else 0
+        cleared = [what for i, what in CLEARED.items() if words[i] != (keep if i == FLAGS else 0)]
         for i in CLEARED:
-            words[i] = 0
+            words[i] = keep if i == FLAGS else 0
+        if as_shipped:
+            words[STAMINA] = 0
         name = starfield_event(event)
         f = struct.unpack("<12f", struct.pack("<12I", *words))
         subs += [(b"ATKD", struct.pack("<12I", *words)), (b"ATKE", name.encode("latin-1") + b"\0"),

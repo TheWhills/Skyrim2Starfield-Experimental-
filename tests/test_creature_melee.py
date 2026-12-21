@@ -68,6 +68,18 @@ class CreatureMeleeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             M.set_attacks([(b"EDID", z("R"))], new)
 
+    def test_as_starfield_ships_attacks(self):
+        """No stamina cost; Skyrim's power (4) and turning (0x10) flags stay, its left-hand flag (8) goes."""
+        def atkd(flags):
+            return struct.pack("<ff2I4f3f", 1.5, 0.5, 0xB877E, flags, 90.0, 60.0, 0.0, 0.0, 0.0, 1.75, 1.0)
+        attacks = [(atkd(0x4 | 0x8), "attackStart_Power"), (atkd(0x10), "attackStart_Right"), (atkd(0x8), "attackStart_Left")]
+        flags, stamina = (lambda subs, i, f: [struct.unpack_from("<" + f, d, 4 * i)[0] for s, d in subs if s == b"ATKD"]), 10
+        new, _c = M.attack_subs(attacks, 7, as_shipped=True)
+        self.assertEqual((flags(new, 3, "I"), flags(new, stamina, "f")), ([4, 0x10, 0], [0.0] * 3))
+        self.assertEqual(flags(new, 9, "f"), [1.75] * 3)                                      # Skyrim's recovery stays
+        old, _c = M.attack_subs(attacks, 7)                                                    # the dragon's, as before
+        self.assertEqual((flags(old, 3, "I"), flags(old, stamina, "f")), ([0] * 3, [1.0] * 3))
+
     def test_item_slot(self):
         self.assertEqual(M.item_slot([(b"EDID", z("W")), (b"ETYP", struct.pack("<I", 0x29EAEC))]), 0x29EAEC)
         with self.assertRaises(ValueError):
