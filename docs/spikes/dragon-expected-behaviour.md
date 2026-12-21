@@ -2886,3 +2886,12 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   walk asks' (each ask's pathing request, request vfunc +0x90) are counted per site and failed / cleared, with the
   arbiter's state before (1 searching, 2 following); logged every 3 s. Reading: update + state 1 = the search found
   no path; update or event + state 2 = the follower gave it up; submit = refused.
+- **Run 104 (2026-12-21 11:05, S2SFlightEvents v13, S2SFlight v10, auto69, normal ini; Riverwood 600 s; owner: "Yes";
+  logs C:\Modding\work\s2s\tests\2026-12-21_1103_arbiter_v13_10min). No answer: the AI never asked for a walk.**
+  - 8 landings at 23 8 7 4 6 16 5 5 m; flight and landings as in runs 101 - 103. 0 ground path asks: every walk check
+    had the breath selected (walk distance 33.91 m) with the player at most 23 m away.
+  - The arbiter hook sits on 9 of 10 call sites (0x142708256, FUN_142708250, is not a plain call: a tail jump or
+    different instruction; the other 9 cover the update, event, submit and stop paths).
+  - Runs 102 and 104 (2 of the last 3) gave no walk asks. The question needs asks on demand, not more plain runs.
+    Proposed: a test switch in the logger that sets the walk distance to the bite's 9 m for the dragon's checks
+    (test build only).
