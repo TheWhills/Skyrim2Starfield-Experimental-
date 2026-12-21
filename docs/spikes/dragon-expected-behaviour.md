@@ -2865,3 +2865,17 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
     with the player within it. In run 101 the bite was selected in 14 of 67 checks, which gave its asks.
   - So whether the large-actor filter blocks the search is still open. The AI's choice (breath vs bite) and the
     touch-down distance decide whether a walk is asked for at all.
+- **Run 103 (2026-12-21 10:24, large-actor radius 50 again (owner: "Yes"; ini restored right after), S2SFlight v10,
+  auto69; Riverwood 600 s, unattended; logs C:\Modding\work\s2s\tests\2026-12-21_1022_largeactor50_rerun). The first
+  walk step toward the player; most paths still fail.**
+  - The ini took effect: traversal +0x164 0x4 (no 0x10 large actor) on the logged requests.
+  - 9 landings at 16 22 36 12 12 15 27 34 10 m. 2703 ground path asks. Earlier requests ended in state 6 (failed)
+    2266, 0: 216, 4: 1, 5: 2, unreadable 217; "not held" 3561. Of the 31 logged, 20 had a resolved navmesh start
+    (agent set 2 in 18, 0 in 2) and 11 did not: the dragon stood ~6 m above the player's height after some
+    touch-downs ("up 6"), off the navmesh.
+  - 10:32:06-07: ST_Ground_Locomotion_Forward (with the breath exhale), Speed up to 5.68 (Skyrim's walk: 5.5 m/s).
+    The dragon moved 6.5 m toward the player (14.1 -> 7.4 m) and came down from 6 m above to the ground. The first
+    ground move of ours toward the target (verified, logs).
+  - Supported (one run against runs 100 / 101): the large-actor filter blocks part of the searches, but most still
+    fail with it off. Not a fix as it stands: the radius is a global ini setting. Next: which arbiter call fails the
+    rest (FUN_142708e50's callers: search result, follower, submit), and the touch-down that ends above the ground.
