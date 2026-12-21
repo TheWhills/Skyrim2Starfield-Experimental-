@@ -191,8 +191,39 @@ def column_boxes(points, triangles, max_boxes=None, cell=None, report=None):
 STAIR_HELPER_LAYER = 31               # Skyrim / FO4 / Starfield STAIRHELPER: only the character controller collides
 
 
+def stair_ramps_for(bodies, stair_layer: Optional[int] = STAIR_HELPER_LAYER, name: str = ""):
+    """(ramp points, ramp triangles, report list) of the stair-helper ramps native_collision adds over the flights in
+    these collision bodies (skyrimnif.collision_bodies; points in metres): Starfield's character controller does not
+    glide over Skyrim's step collision (src/fo4sf/stairramp.py). None for stair_layer None, and for a model with its
+    own stair helpers (it keeps those only). name: the model's file (stair-named models' slopes, stairramp.model_ramps)."""
+    from . import meshcollision, stairramp
+    if stair_layer is None or STAIR_HELPER_LAYER in {l for l, _p, t in bodies if t}:
+        return [], [], []
+    solid_p, solid_t = [], []
+    for layer, pts, tris in bodies:
+        if tris and layer not in meshcollision.NON_SOLID_LAYERS:
+            base = len(solid_p)
+            solid_p += [(x * UNIT, y * UNIT, z * UNIT) for x, y, z in pts]
+            solid_t += [(a + base, b + base, c + base) for a, b, c in tris]
+    if not solid_t:
+        return [], [], []
+    return stairramp.model_ramps(solid_p, solid_t, name)
+
+
+def placed_stair_ramps(archives, nif_name: str, stair_layer: Optional[int] = STAIR_HELPER_LAYER):
+    """stair_ramps_for of a placed model as SkyrimConverter.convert_nif reads it (root transform cleared), without
+    converting it: make_skyrim_objects checks a model's checkpoint against the stair code this way. Raises when the
+    mesh cannot be read."""
+    raw = archives.mesh(nif_name)
+    if raw is None:
+        raise FileNotFoundError(nif_name)
+    src = nifmod.parse(raw)
+    skyrimnif.clear_root_transform(src)
+    return stair_ramps_for(skyrimnif.collision_bodies(src, {}), stair_layer, nif_name)
+
+
 def native_collision(src: nifmod.NifFile, sf_mesh_template: bytes, report: dict,
-                     stair_layer: Optional[int] = STAIR_HELPER_LAYER) -> list:
+                     stair_layer: Optional[int] = STAIR_HELPER_LAYER, name: str = "") -> list:
     """The model's own Skyrim collision as native Starfield bodies: one compressed-mesh body per Skyrim rigid body, same
     triangles (metres, root frame), same Havok layer (stair helpers stay stair helpers). Non-solid bodies (triggers,
     portals, AI / sound volumes) get none. Stair flights get an extra ramp body on `stair_layer` (None: no ramps).
@@ -209,17 +240,8 @@ def native_collision(src: nifmod.NifFile, sf_mesh_template: bytes, report: dict,
         m = [(x * UNIT, y * UNIT, z * UNIT) for x, y, z in pts]
         blobs.append(meshcollision.mesh_body(m, tris, sf_mesh_template, layer))
         n_tris += len(tris)
-    if stair_layer is not None and blobs and STAIR_HELPER_LAYER not in {l for l, _p, t in bodies if t}:
-        # Starfield's character controller does not glide over Skyrim's step collision: add a stair-helper ramp body
-        # over each flight (src/fo4sf/stairramp.py). Models with their own stair helpers keep those only.
-        from . import stairramp
-        solid_p, solid_t = [], []
-        for layer, pts, tris in bodies:
-            if tris and layer not in meshcollision.NON_SOLID_LAYERS:
-                base = len(solid_p)
-                solid_p += [(x * UNIT, y * UNIT, z * UNIT) for x, y, z in pts]
-                solid_t += [(a + base, b + base, c + base) for a, b, c in tris]
-        rp, rt, ramps = stairramp.stair_ramps(solid_p, solid_t)
+    if blobs:
+        rp, rt, ramps = stair_ramps_for(bodies, stair_layer, name)
         if rt:
             blobs.append(meshcollision.mesh_body(rp, rt, sf_mesh_template, stair_layer))
             report["stair_ramps"] = ramps
@@ -604,7 +626,8 @@ def convert_static_sse(src: nifmod.NifFile, shapes: List[nifmod.Fo4Shape], out_n
                        collision_template: Optional[bytes], report: dict, landscape: bool = False,
                        sf_mesh_template: Optional[bytes] = None,
                        stair_layer: Optional[int] = STAIR_HELPER_LAYER, allow_empty: bool = False,
-                       animated_node: Optional[bytes] = None, root_collision: Optional[bytes] = None) -> Dict[str, bytes]:
+                       animated_node: Optional[bytes] = None, root_collision: Optional[bytes] = None,
+                       name: str = "") -> Dict[str, bytes]:
     """sf_mesh_template (a vanilla Starfield multi-shape physics blob, meshcollision.UNIVERSAL_TEMPLATE_NIF): Skyrim's
     own collision becomes native Starfield mesh bodies (native_collision, with stair ramps on stair_layer); boxes are
     the fallback, with the reason in report["native_error"]."""
@@ -633,7 +656,7 @@ def convert_static_sse(src: nifmod.NifFile, shapes: List[nifmod.Fo4Shape], out_n
     blobs = None
     if sf_mesh_template is not None:
         try:
-            blobs = native_collision(src, sf_mesh_template, report, stair_layer=stair_layer)
+            blobs = native_collision(src, sf_mesh_template, report, stair_layer=stair_layer, name=name)
         except Exception as e:                       # noqa: BLE001  (fallback by design, reason recorded)
             report["native_error"] = f"{type(e).__name__}: {e}"
             for k in ("source", "bodies", "layers", "skipped_layers", "stair_ramps"):
@@ -1267,7 +1290,8 @@ class SkyrimConverter(FlameMixin, pipeline.Converter):
                                            landscape=bool(LANDSCAPE_RE.search(nif_name)),
                                            sf_mesh_template=None if water_only else self.sf_mesh_template,
                                            stair_layer=self.stair_layer,
-                                           allow_empty=editor_shapes > 0 or bool(spin_shapes) or bool(water))
+                                           allow_empty=editor_shapes > 0 or bool(spin_shapes) or bool(water),
+                                           name=nif_name)
             if spin is not None:
                 files.update(self._spin_model(src, spin, spin_shapes, out_name + SPIN_SUFFIX, res))
             if water_shapes:                          # the water surfaces as their own model (a water activator's)

@@ -279,3 +279,30 @@ five towns' lists, outfits, one face_fit run for 340 NPCs with 994 greeting line
 21 min; step times lists 17 s, outfits 70 s, face_fit 1154 s, guards 7 s, refresh of six plugins 1 s (all 301 face
 NPCs and 33 guards updated, afterwards 0 stale). The same repair by rebuilding: the six towns' builds on top of the
 face run (today's per-town runs 23-80 min each).
+
+### 2026-12-10 Claude: stair-ramp code checked per model, not in the global model signature
+Owner, before rebuilding for the new stair ramps: "will this rebuild ANYTHING else ... I don't want to get stuck in a
+hours long process". stairramp.py was in make_skyrim_objects' checkpoint signature, so any stair change reconverted
+every model of every build. Now it is out (STAIR_MODULES, like the flame modules); each native-collision model's
+checkpoint keeps the digest of its ramps (stair_key + stairramp.ramp_digest), and on a stair change only models whose
+ramps differ are reconverted (the check reads the model's collision and builds its ramps: no conversion).
+scripts/terrain/checkpoint_migrations.json keeps the checkpoints made before this change (checkpoints.signature_matches).
+Measured (owner's PC, same command as riverwood_doors.ps1 -AssetsOnly's convert step, same input: two copies of
+darkwatercrossing_interiors' work folder as built 2026-12-09): main (2c4ce190) 81.0 s, 0 of 190 reused; this branch
+12.6 s, 188 reused (157 after the stair check), 1 reconverted for its ramps; run again 11.9 s, no stair checks.
+Same result: all 929 .nif / .mesh / .mat files byte-identical between the two copies.
+Dry run over every installed build's checkpoints (no writes, 10 s for 3115 models): the 26 town interior builds
+reconvert 0-19 models each (65 in all) instead of all ~11,300; the five cities and the open-world exterior were built
+from older converter code (skyrimconvert / skyrimnif changed since) and reconvert fully either way.
+Tests: tests/test_stair_key.py.
+
+### 2026-12-14 Claude: light rays through an index of the room (lightmodel.ray_hits)
+Bleak Falls' first build spent 1,340 of 1,591 s in step 1: every light ray was tested against every collision triangle
+(9,000 in a Dawnstar house, 173,265 and 317,447 in Bleak Falls' two levels). Now the room's triangles are sorted into
+blocks of 48 neighbours and gearfit.ray_hits gets only those whose block the ray passes through. gearfit itself is
+unchanged (the gear and face fits use it, their cache keys hold).
+Measured (owner's PC, same input): a ray 47.6 -> 1.5 ms (BleakFallsBarrow01), 24.4 -> 0.9 ms (02), 0.6-1.2 -> 0.25-0.36
+ms (five Dawnstar rooms); starfield_rig for 02 under cProfile 249 -> 20 s; clear_of_surfaces 3.8 -> 0.1 s a light;
+riverwood_doors.ps1 step 1 for both levels 1,340 -> 101 s, the whole build 1,591 -> 314 s (other work ran on the PC
+during both). Same result: 8,300 random rays bit-identical; both cells' JSON (2,180 fill lights, moved lights, fits)
+identical apart from the new obstacle marks. Tests: tests/test_lightmodel.py RoomRaysTest.

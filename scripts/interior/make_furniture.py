@@ -158,6 +158,16 @@ WORK_FURNITURE_RE = re.compile(r"dragon|perch|pickaxe|mining|woodchop|chopping|b
                                r"resourceobject|oremine|orevein|fishing|butter|churn", re.I)
 
 
+def creature_spot(rec):
+    """A creature's hiding place (an alcove, a coffin, a spider's ceiling web, a Falmer wall pod), no bed: Skyrim gives
+    them a sleep marker, but neither the "Must Exit to Talk" flag nor a keyword. Verified on Skyrim.esm's 151 sleep
+    furniture: 16 have neither and all are creature spots; the six Orc beds lack the flag but have bed keywords, the
+    children's beds lack the keywords but have the flag. (2026-12-14: Bleak Falls got 19 sleeping spots from them.)"""
+    flags = (rec.get("mnam") or {}).get("flags") or []
+    return rec["type"] == "FURN" and "Has Sleep Marker" in flags and "Must Exit to Talk" not in flags \
+        and not rec.get("keywords")
+
+
 def kind_of(rec, crafting=True):
     """Which Starfield template a Skyrim FURN / IDLM becomes; None = left as it is (a static, or nothing)."""
     edid = rec.get("edid") or ""
@@ -166,6 +176,8 @@ def kind_of(rec, crafting=True):
         return next((k for key, k in IDLE_KINDS if key in anims), "stand")
     if re.match(r"MQ\d", edid):
         return None                                            # quest furniture
+    if creature_spot(rec):
+        return None                                            # left for the creature's own ambush furniture
     kw = {k.lower() for k in rec.get("keywords") or []}
     if "isbarcounter" in kw:
         return "bartender"

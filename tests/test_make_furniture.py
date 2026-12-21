@@ -165,7 +165,8 @@ class MakeFurnitureTests(unittest.TestCase):
                 self.assertFalse(any(x["cell"] == M.EXTERIOR for x in json.load(fh)["refs"]))
 
     def test_kinds(self):
-        self.assertEqual(M.kind_of({"type": "FURN", "edid": "CommonBed01", "keywords": [], "mnam": {"flags": ["Has Sleep Marker"]}}), "bed")
+        self.assertEqual(M.kind_of({"type": "FURN", "edid": "CommonBed01", "keywords": [],
+                                    "mnam": {"flags": ["Must Exit to Talk", "Has Sleep Marker"]}}), "bed")
         self.assertEqual(M.kind_of({"type": "FURN", "edid": "FarmTableBench01", "keywords": ["IsTable"],
                                     "entry_points": [{"type": "Sit"}]}), "bench")
         self.assertIsNone(M.kind_of({"type": "FURN", "edid": "MQ203_EsbernTable", "keywords": []}))
@@ -174,6 +175,14 @@ class MakeFurnitureTests(unittest.TestCase):
         self.assertEqual(M.kind_of({"type": "FURN", "edid": "LeanTableMarker", "keywords": ["isLeanTable"]}), "lean_table")
         self.assertEqual(M.kind_of({"type": "IDLM", "edid": "X", "animations": ["IdleOffsetArmsCrossedStart"]}), "arms_crossed")
         self.assertEqual(M.kind_of({"type": "IDLM", "edid": "X", "animations": ["IdleSomething"]}), "stand")
+        # 2026-12-14: a creature's hiding place has a sleep marker and is no bed; an Orc bed lacks the flag, not the keywords
+        sleep = {"flags": ["Has Sleep Marker"]}
+        for e in ("CreatureAlcoveMarker", "FrostSpiderAmbush01", "FalmerWallPod01"):
+            self.assertIsNone(M.kind_of({"type": "FURN", "edid": e, "keywords": [], "mnam": sleep,
+                                         "nif_markers": [{"anim": "Sleep"}]}), e)
+        self.assertIsNone(M.kind_of({"type": "FURN", "edid": "DragonPriestCoffinMarker", "keywords": [],
+                                     "mnam": {"flags": ["Disables Activation", "Has Sleep Marker"]}}))
+        self.assertEqual(M.kind_of({"type": "FURN", "edid": "OrcBedSingle01", "keywords": ["RaceToScale"], "mnam": sleep}), "bed")
         # 2026-11-13: Skyrim work / creature furniture with Sit markers is no chair (the owner's build made 16 dragon
         # perches, mining spots, chopping blocks ... Starfield canvas chairs)
         sit = [{"type": "Sit"}]

@@ -602,3 +602,26 @@ items or spinning parts; those read Tamriel). Decision in docs/ai/decisions.md (
   shape 5 mm off its surface along its own normals (skyrimconvert.lift_along_normals, DECAL_LIFT_M): 169 shapes in 119
   of Whiterun's 1,034 interior models (rugs, banners, castle wall trims). Starfield's own mesh decals use the
   1LayerStandardDecal shader model (IsDecal); not used here (unmeasured in our pipeline).
+
+## Walk-in exits (2026-12-14, Bleak Falls)
+
+Skyrim's walk-in load doors (AutoLoadDoor01: a DOOR with FNAM's Automatic flag and the invisible AutoLoadMarker01.nif)
+load when the player walks into them; caves and barrow back exits use them. Both halves now become Starfield's own
+walk-in door, AutoloadDoor_Cave (Starfield.esm 24F9CE, FNAM 02, the same marker model): the outside one since
+2026-12-08 (EXTERIOR_DOORS "auto"), the inside one from the batch's "auto_door" mark. Before, the inside half was a
+plain door with the invisible marker: Bleak Falls' back exit could not be used (owner, 2026-12-14).
+
+## Gates (2026-12-14, Bleak Falls)
+
+Skyrim's gates are activators a lever or pull chain opens by script (portcullises, the claw door's five parts, rotating
+and secret doors). Nothing opens them here yet, so a converted one is a solid wall across the way. Same answer as for
+room doors: left out, an open doorway, until gates and levers work. `INNER_DOORS=static` keeps both shut.
+
+* Rule (`skyriminterior.is_gate`): an Activator whose model path holds door / portcullis / gate, minus files named
+  button / lever. Checked over Skyrim.esm's 590 interiors (**verified**): every portcullis, gate pole, claw door part,
+  rotating and secret door matches, also the breakable webs over doorways and the dead bolts; `ImpButton01` (a button in
+  a folder named Door) is what the second half keeps. Skyrim's Obstacle mark alone is not enough: the claw door and the
+  rotating doors lack it, a bridge and falling rocks have it.
+* Towns already built change only when rebuilt (Dragonsreach's secret shelf, Soljund's portcullis).
+* Not a blocker: the swinging blades rest 1.8 m above the floor on one side of the passage (**supported hypothesis**,
+  from their Skyrim collision; not walked in game).

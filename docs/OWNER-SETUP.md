@@ -63,6 +63,7 @@ Starfield must be closed while a script writes into the mods folders.
 | Lux in Skyrim (2026-12-02, the lighting reference; 121 files in `$sky`, two lines in Skyrim's plugins.txt). Undo: `python -I scripts\game\skyrim_mod.py uninstall --manifest C:\Modding\work\s2s\skyrim_mods\lux.json` (Skyrim closed) | `C:\Modding\work\s2s\skyrim_mods\lux.json` |
 | Interior batches (checklist step 11, Oct 23) | `C:\Modding\work\s2s\interiors`, `C:\Modding\work\s2s\checklist` |
 | Riverwood <-> inn door build | `C:\Modding\work\s2s\riverwood_doors` |
+| Bleak Falls Barrow (2026-12-14, `tools\owner\riverwood_doors.ps1 -Plugin SkyrimBleakFalls.esm`, no enemies yet; manifest `$sf\Data\SkyrimBleakFalls.deploy.json`) | `C:\Modding\work\s2s\bleak_falls` |
 | Whiterun's interiors (2026-11-29, `tools\owner\whiterun_interiors.ps1`; plugin SkyrimWhiterun.esm, manifest `$sf\Data\SkyrimWhiterun.deploy.json`) | `C:\Modding\work\s2s\whiterun_interiors` |
 | Whiterun's people (2026-11-30, `tools\owner\whiterun_npcs.ps1`: town_npcs.md, item_convert / face_fit logs) | `C:\Modding\work\s2s\whiterun_npcs` |
 | Exterior navmesh (export, survey, compare.html) | `C:\Modding\work\s2s\riverwood_doors\navmesh` |

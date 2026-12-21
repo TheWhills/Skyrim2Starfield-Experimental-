@@ -22,6 +22,40 @@ def light(radius=700.0, color=(255, 255, 255), fade=1.0, **kw):
     return {"radius": radius, "color": list(color), "fade": fade, **kw}
 
 
+class RoomRaysTest(unittest.TestCase):
+    """2026-12-14 (Bleak Falls: 22 minutes of rays): the indexed ray test gives gearfit.ray_hits' numbers exactly."""
+
+    def test_same_hits_as_every_triangle(self):
+        import numpy as np
+        from fo4sf import gearfit
+        rng = np.random.default_rng(7)
+        mid = rng.uniform(-20, 20, (3000, 1, 3))
+        pts = (mid + rng.normal(0, 0.8, (3000, 3, 3))).reshape(-1, 3)
+        floor = np.array([[-20, -20, -5], [20, -20, -5], [20, 20, -5], [-20, 20, -5]], float)    # flat and large
+        tris = np.vstack([np.arange(9000).reshape(-1, 3), [[9000, 9001, 9002], [9000, 9002, 9003]]])
+        pts = np.vstack([pts, floor])
+        o = rng.uniform(-22, 22, (300, 3))
+        d = rng.normal(0, 1, (300, 3))
+        d[:60], d[60:120] = [0, 0, -1], [1, 0, 0]
+        o[0], d[0] = (0, 0, 0), (0, 0, -1)                         # onto the floor's shared edge
+        o[1], d[1] = (5, 5, 900), (0, 0, 1)                        # away from everything
+        d /= np.linalg.norm(d, axis=1)[:, None]
+        want = gearfit.ray_hits(o, d, pts, tris)
+        got = LM.ray_hits(o, d, pts, tris)
+        np.testing.assert_array_equal(got, want)
+        self.assertGreater(int(np.isfinite(want).sum()), 100)
+        self.assertEqual(got[1], math.inf)
+
+    def test_another_room_and_an_empty_one(self):
+        import numpy as np
+        a = np.array([[0, 0, 0], [4, 0, 0], [0, 4, 0]], float)
+        t = np.array([[0, 1, 2]])
+        o, d = np.array([[1.0, 1.0, 3.0]]), np.array([[0.0, 0.0, -1.0]])
+        self.assertEqual(LM.ray_hits(o, d, a, t)[0], 3.0)
+        self.assertEqual(LM.ray_hits(o, d, a + [0, 0, 1.0], t)[0], 2.0)
+        self.assertEqual(LM.ray_hits(o, d, a, np.zeros((0, 3), int))[0], math.inf)
+
+
 class SkyrimPointTest(unittest.TestCase):
     def test_quadratic_window_no_inverse_square(self):
         L = light(radius=700.0, color=(255, 128, 0), fade=1.5)

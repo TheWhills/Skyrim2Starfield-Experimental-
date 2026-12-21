@@ -119,6 +119,7 @@ foreach (var it in manifestDoc.RootElement.GetProperty("items").EnumerateArray()
 // graph / skeleton / animations; their NIF origin sits at a different point, so references are shifted by origin_offset.
 var bySource = new Dictionary<string, (FormKey key, P3Float offset)>(StringComparer.OrdinalIgnoreCase);
 var itemBySource = items.ToDictionary(i => i.source.Replace('/', '\\'), i => i, StringComparer.OrdinalIgnoreCase);
+var statBySource = new Dictionary<string, Static>(StringComparer.OrdinalIgnoreCase);
 int doors = 0;
 foreach (var (editorId, model, source, door) in items)
 {
@@ -153,6 +154,7 @@ foreach (var (editorId, model, source, door) in items)
     }
     var stat = new Static(Id("STAT:" + editorId), release) { EditorID = editorId, Model = new Model { File = model } };
     mod.Statics.Add(stat);
+    statBySource[source.Replace('/', '\\')] = stat;
     bySource[source.Replace('/', '\\')] = (stat.FormKey, new P3Float(0, 0, 0));
 }
 Console.WriteLine($"{items.Count - doors} statics, {doors} doors");
@@ -621,6 +623,11 @@ string WriteNavmeshes(Cell cell, string cellName, JsonElement root, Dictionary<s
 // The teleport itself is set after every cell is placed (the destination may come later), as XTEL: destination door,
 // position / 70, rotation, flags. Mutagen's Starfield TeleportDestination as in its Skyrim one; unverified until built.
 var loadDoorBases = new Dictionary<string, FormKey>(StringComparer.OrdinalIgnoreCase);
+// Starfield's walk-in load door for caves (DOOR AutoloadDoor_Cave, verified in Starfield.esm: FNAM 02 Automatic, model
+// autoloadmarker01.nif as Skyrim's AutoLoadDoor01; its 92 vanilla references carry only XTEL / XNDP / DATA / XSCL).
+// Skyrim's walk-in doors become it on both sides: outside (EXTERIOR_DOORS "auto") and inside ("auto_door", 2026-12-14)
+var autoloadDoorCave = new FormKey(sfEsm, 0x24F9CE);
+int autoDoors = 0;
 FormKey LoadDoorBase(string source, FormKey fallback)
 {
     if (loadDoorBases.TryGetValue(source, out var have)) return have;
@@ -1845,7 +1852,7 @@ foreach (var cellPath in cellPaths)
     }
     var lit = new List<P3Float>();
     var placedBySource = new Dictionary<string, FormKey>();               // Skyrim / FO4 ref -> its new reference
-    int lights = 0, placed = 0, skipped = 0, disabled = 0, innerDoors = 0, effectRefs = 0, itemsPlaced = 0;
+    int lights = 0, placed = 0, skipped = 0, disabled = 0, innerDoors = 0, gates = 0, effectRefs = 0, itemsPlaced = 0;
     int shadowSpots = 0, windowSpots = 0;
     // 2026-12-01: LIGHT_RIG "starfield" (lighting.json) with the cell JSON's "sf_rig": the rig replaces the converted lights
     // "add" (2026-12-01, light lab round 4): the rig's lights (its fill lights) beside the converted lights, which stay
@@ -1983,13 +1990,34 @@ foreach (var cellPath in cellPaths)
         {
             var srcModel = "meshes\\" + model.TrimStart('\\');
             if (model.Length == 0 || !bySource.TryGetValue(srcModel, out var bas)) { skipped++; continue; }
+            // Skyrim's Obstacle mark (a portcullis, a web over a doorway): NPCs path round it; the same bit in Starfield
+            if (r.TryGetProperty("obstacle", out var obj0) && obj0.ValueKind == JsonValueKind.True
+                && statBySource.TryGetValue(srcModel, out var obst) && (obst.MajorRecordFlagsRaw & 0x2000000) == 0)
+            {
+                obst.MajorRecordFlagsRaw |= 0x2000000;
+                Console.WriteLine($"obstacle: {obst.EditorID} (Skyrim's {r.GetProperty("base_editor_id").GetString()})");
+            }
             var tele = r.TryGetProperty("teleport", out var tj) && tj.ValueKind == JsonValueKind.Object;
             // a Skyrim door that is not a load door (room doors) would be a solid static here: it cannot open, and NPCs
             // walk into it, the navmesh passing through (owner 2026-11-08, Sleeping Giant Inn). Left out: an open
             // doorway, until doors that open are converted. INNER_DOORS=static keeps them.
             if (!tele && r.GetProperty("type").GetString() == "Door" && Setting(src4, "INNER_DOORS", "open") != "static")
             { innerDoors++; continue; }
-            if (tele) bas = (LoadDoorBase(srcModel, bas.key), bas.offset);
+            // a gate Skyrim opens by script (skyriminterior.is_gate: portcullis, claw door, secret door): the same, until
+            // gates and their levers work (2026-12-14, Bleak Falls; INNER_DOORS=static keeps them shut)
+            if (!tele && r.TryGetProperty("gate", out var gj) && gj.ValueKind == JsonValueKind.True
+                && Setting(src4, "INNER_DOORS", "open") != "static")
+            {
+                gates++;
+                Console.WriteLine($"gate left out: {r.GetProperty("base_editor_id").GetString()} {src}");
+                continue;
+            }
+            if (tele && r.TryGetProperty("auto_door", out var adj) && adj.ValueKind == JsonValueKind.True)
+            {
+                bas = (autoloadDoorCave, new P3Float(0, 0, 0));          // the marker itself: no model offset
+                autoDoors++;
+            }
+            else if (tele) bas = (LoadDoorBase(srcModel, bas.key), bas.offset);
             // a Skyrim container (CONTAINERS): our CONT of the same model in place of the static
             JsonElement contRef = default;
             var isCont = !tele && contRefs.TryGetValue(src, out contRef)
@@ -2107,7 +2135,8 @@ foreach (var cellPath in cellPaths)
     if (windowSpots > 0) Console.WriteLine($"  {windowSpots} window spotlights (tilted into the room, WINDOW_SPOTS {Setting(src4, "WINDOW_SPOTS", "off")})");
     Console.WriteLine($"cell {cellName} {cell.FormKey}: placed {placed} references + {lights} lights ({disabled} initially disabled), skipped {skipped}"
         + (effectRefs > 0 ? $", {effectRefs} Starfield effects (particle fires)" : "")
-        + (innerDoors > 0 ? $", {innerDoors} room doors left out (open doorways)" : "") + navNote);
+        + (innerDoors > 0 ? $", {innerDoors} room doors left out (open doorways)" : "")
+        + (gates > 0 ? $", {gates} gate parts left out (nothing opens them yet)" : "") + navNote);
 }
 
 // ---- exterior load doors (2026-11-08, owner: "get the Riverwood inn connected to Riverwood") -------------------------
@@ -2160,9 +2189,6 @@ if (extDir != null)
 P3Float ExtPos(JsonElement p) => new(p[0].GetSingle() / UnitsPerMetre - extOx, p[1].GetSingle() / UnitsPerMetre - extOy,
                                      p[2].GetSingle() / UnitsPerMetre + extOz);
 int extIn = 0, extInLost = 0, extInClosed = 0, extInAuto = 0;
-// Starfield's walk-in load door for caves (DOOR AutoloadDoor_Cave, verified in Starfield.esm: FNAM 02 Automatic, model
-// autoloadmarker01.nif as Skyrim's AutoLoadDoor01; its 92 vanilla references carry only XTEL / XNDP / DATA / XSCL)
-var autoloadDoorCave = new FormKey(sfEsm, 0x24F9CE);
 if (extDir != null && (extDoorsPath != null || extNavPath != null))
 {
     // their masters' styles (Mutagen needs them to read a plugin with masters; as dotnet/ReferenceLinks/PluginReader.cs):
@@ -2687,7 +2713,8 @@ if (teleOut + teleOutLost > 0)
     Console.WriteLine($"doors out to the exterior: {teleOut} linked, {teleOutLost} not (" +
                       (extDir == null ? "no EXTERIOR_DIR / EXTERIOR_DOORS" : "its exterior door was not made a load door") + ")");
 if (pendingTeleports.Count > 0)
-    Console.WriteLine($"load doors: {teleLinked} linked, {teleLost} lost (destination door not placed); {loadDoorBases.Count} door models");
+    Console.WriteLine($"load doors: {teleLinked} linked, {teleLost} lost (destination door not placed); {loadDoorBases.Count} door models" +
+                      (autoDoors > 0 ? $"; {autoDoors} walk-in (Starfield's AutoloadDoor_Cave)" : ""));
 
 // ---- door test cell (FO4PORT_DOORTEST=<door editor id>) ------------------------------------------------------------------
 // One 8x8 m vanilla platform, the converted door at the origin (facing +X like an FO4 door with no rotation), the vanilla
