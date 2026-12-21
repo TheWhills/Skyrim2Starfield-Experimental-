@@ -2900,3 +2900,16 @@ shoutStart / shoutRelease / shoutStop / attackStartBite).
   Attack walk check uses the bite's distances whatever item is selected - beyond 9 m the target counts as out of walk
   distance, and the path asked for ends 7.17 m from it. It changes what the AI asks for, so it is for tests only; the
   previous logger is in stale\2026-12-21_before_flightevents_v14.
+- **Run 105 (2026-12-21 11:19, logger v14 TEST with the walk switch, S2SFlight v10, auto69, normal ini; Riverwood
+  300 s; logs C:\Modding\work\s2s\tests\2026-12-21_1117_walkswitch_v14). The path search itself finds no path.**
+  - Verified (logs): 131 walk requests failed; the arbiter counted 131 ends, **all at update 1 (0x1427075d1), failed
+    1, state before 1 (searching)**. None from the submit, the follower or the event handler. The path never reached
+    state 2 (following).
+  - Verified (checked, decompile of FUN_142707540): that call is made when the search's posted result (FUN_142696f10)
+    has a status other than 0 and there is no usable partial path. The status number says why; it is not logged yet.
+  - All 6 logged requests started on the navmesh (type 0, resolved), with the large-actor bit 0x10 set; agent set 2 in
+    3, 0 in 3. 5 landings at 18 4 2 4 5 m; the dragon never moved on the ground (0 of 23 landed samples).
+  - Logger v13 (no walk switch) is back in S2S Probe.
+  - Next: which statuses the search gives and when (offline), then the large-actor filter against our navmesh data.
+    Run 103 (large-actor bit off) had 3 paths past the search and one real step, so the filter is part of it
+    (supported).
