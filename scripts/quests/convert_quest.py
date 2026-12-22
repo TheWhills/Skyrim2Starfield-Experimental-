@@ -95,10 +95,13 @@ def load_order(face, towns):
     return sorted(out, key=lambda m: m.lower() != "starfield.esm")
 
 
-def convert(src, t, masters, quests, names=None, town=None, mesh=None, files=None, form_version=None):
+def convert(src, t, masters, quests, names=None, town=None, mesh=None, files=None, form_version=None, asleep=False):
     """(converter, quests, objects or None, their CELL groups). town: the plugin whose gates and levers are to move;
     files(objects) -> (bounds, model paths) by base: their models, made (or None: only names)."""
     c = questconv.Converter(src, t, masters, names)
+    c.asleep = asleep
+    if asleep:
+        c.marker()
     ids = {src.edid(f).lower(): f for f, (ty, _o) in src.where.items() if ty == b"QUST"}
     for q in quests:
         if q.lower() not in ids:
@@ -145,6 +148,8 @@ def main(argv=None):
     ap.add_argument("--face", required=True)
     ap.add_argument("--town", action="append", default=[], required=True)
     ap.add_argument("--quest", action="append", default=[])
+    ap.add_argument("--every-quest", action="store_true", help="every quest with objectives, for quest_check.py")
+    ap.add_argument("--asleep", action="store_true", help="a test build: no quest starts by itself")
     ap.add_argument("--objects", help="a --town plugin's name: its gates, levers and puzzles move (needs --calumi)")
     ap.add_argument("--calumi", help="CALUMI.Animation.dll (writes .rig / .af)")
     ap.add_argument("--texconv", default=r"C:\Modding\tools\texconv.exe")
@@ -162,6 +167,8 @@ def main(argv=None):
     strings = {k: skyrimdialog.read_lstrings(sky._read(f"strings\\skyrim_english.{k}"), k != "strings")
                for k in ("strings", "dlstrings", "ilstrings")}
     src = questconv.Source(os.path.join(a.skyrim_data, "Skyrim.esm"), strings)
+    if a.every_quest:
+        a.quest = src.with_objectives()
     t = targets(a.face, towns)
     order = load_order(a.face, towns)
     print(f"people placed: {len(t.actors)}, references known: {len(t.refs)}")
@@ -199,7 +206,8 @@ def main(argv=None):
     c, quests, objects, tail = convert(src, t, [m for m in order if m in first.used], a.quest,
                                        {n: set(lib.header("sky", n).functions) for n in built if lib.header("sky", n)},
                                        town, sky.mesh, files,
-                                       sfplugin.header_info(os.path.join(a.starfield, "Data", "Starfield.esm"))["form_version"])
+                                       sfplugin.header_info(os.path.join(a.starfield, "Data", "Starfield.esm"))["form_version"],
+                                       a.asleep)
     data = plugin_bytes(c, os.path.join(a.starfield, "Data", "Starfield.esm"), tail)
     if objects:
         print(f"objects that move: {len(objects.refs)} placed, {len(objects.bases())} kinds; "

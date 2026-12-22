@@ -77,6 +77,42 @@ Proven by that run: the choice action in a plugin of ours, an item created on a 
 set by answers, the end of the quest. Not reported either way: voices, objective text and markers, the 25 credits, whether
 it starts on an older save. Not used by this quest and unproven: scenes that start scenes (deeper trees), timers.
 
+## Every quest started once: the quick check (2026-12-22, owner: "Yes")
+All 396 quests with objectives in one test plugin (D:\S2S Quest Check, never installed), each started from the same save in
+the hidden copy, every one of its stages set, the script log read. It says the records and scripts work; **not** that a
+quest can be played.
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1 -EveryQuest -Work "D:\S2S Quest Check"
+python scripts\harness\quest_check.py --plugin "D:\S2S Quest Check\out\SkyrimQuests.esm" --instance-dir "D:\S2S Quest Check\game"
+```
+| Result | Quests |
+|---|---|
+| clean | 68 |
+| starts and reaches every stage, but a script used somebody or something that is not there | 289 |
+| starts and reaches every stage, other script errors (22 unheard updates, 10 references not loaded) | 32 |
+| one stage not reached | 4 |
+| does not start | 3 |
+| crashes the game (twice, the second time in a new game) | 0 |
+
+Put together from three runs of one day (47 min for all, then the failed ones and those whose logs were lost): the first
+count did not see the "None object" errors, whose line does not name the script.
+
+What it found and what became of it:
+| Found | Quests | |
+|---|---|---|
+| A thing the quest needs is made at somebody who is not in the world: Starfield does not start the quest at all | 17 | fixed: the thing stays away, the quest starts |
+| 40 scripts did not compile, and every script that names one of them failed with it | not counted | 39 fixed by general rules (papyrus.py: updates asked of another script, events written as functions, self-only functions, parameters that no longer fit, `var` as a name); left: DLC2MQ06MiraakBossBattle |
+| References a script needs exist only while their cell is loaded (23: statues, levers, stands) | 10 | open: the town builds must make them persistent, as Skyrim does |
+| An update that nobody listens to, in Skyrim either | 20 | harmless |
+| The same, but a second script on that person does listen (SwapJobAliasScript) | Favor255, Favor258 | open: the call must reach every script of the form |
+| Not started: C00, C00VilkasTrainingQuest, MQ101 | 3 | open, cause unknown |
+| One stage not reached: CWResolution01 205, DA15 10 (both passed in another run), FreeformRiften20 250, TG02B 200 | 4 | open, cause unknown |
+
+What the scripts miss most, by empty script properties (offline report): quests without objectives that hold others
+together (465: DarkBrotherhood, CW, DialogueFavorGeneric, TGRShell ...), placed references (1,069), leveled lists and
+misc items, rewards among them (218), scenes (125). By quests that need them: Nazir 22, the player as a unique person 11
+(Starfield's player is the forced reference 14), Tolfdir 11, Astrid 11, the Thieves Guild's safe 10, Esbern 10.
+
 ## Objects that move (2026-12-21, Golden Claw, part 1)
 Owner: "yes, start on golden claw". First piece: Bleak Falls Barrow's gates, levers and puzzles. **Run in the hidden game
 copy 2026-12-22: 16 of 16 checks pass** (below); not yet seen by the owner.
@@ -145,4 +181,6 @@ Open:
 ## Next
 1. The scripted events, on Golden Claw (MS13): objects that move (part 1, above), then traps, triggers, ambushes, the
    claw door with the quest.
-2. The small quests that are ready on paper, then the four blockers above by how many quests each opens.
+2. From the quick check, what opens most quests for the least work: quests without objectives, rewards (gold, items,
+   leveled lists), the player as a unique person, persistent references in the towns; then scenes.
+3. The small quests that are ready on paper, then the four blockers above by how many quests each opens.

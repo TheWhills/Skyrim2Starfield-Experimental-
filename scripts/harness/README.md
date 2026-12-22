@@ -161,6 +161,15 @@ python scripts\harness\quest_case.py --plugin C:\Modding\work\s2s\quests\out\Sky
   bring a quest's first lines back; a save does, in about 2 s.
 - Next: claude/headless-test-instance has a bridge (its own v2, 393c4300) whose console replies hold the printed values
   (`getitemcount`); merged in here, cases could check what a quest gives (the letter quest's 25 credits).
+- **Many quests at once** (quest_check.py, 2026-12-22; docs/quests/README.md): every quest started from one save, all its
+  stages set, the log read. `--failed` does those that failed again. Learned on the way:
+  - `startquest` does not bring back a quest that ended; a save does.
+  - Whether a save was loaded shows only by something that was different before: an empty marker quest of the test build.
+  - Loading a save writes the binding errors of all quests again: such a line counts for the quest it names.
+  - "Cannot call X() on a None object" does not name the script; the stack under it does.
+  - Loading a save dozens of times crashes the game now and then (4 times in 396 quests, after 14 to 58 loads;
+    another time 108 loads went well): a quest
+    gets a second try in a new game before it is blamed.
 - Bleak Falls: 105 s for 10 checks at normal speed, of which about 60 s start and load. Not tried yet at higher speed.
 
 ## Next (not in this change)

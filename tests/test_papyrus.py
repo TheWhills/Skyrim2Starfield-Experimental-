@@ -78,6 +78,27 @@ class PapyrusTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"Function S2S_OnUpdate\(\)", out)), 1)
         self.assertIn("Event OnTimer(int aiTimerID)", out)
 
+    def test_an_update_asked_of_another_script(self):
+        text = ('Scriptname A extends Quest\nQuest Property Q Auto\nFunction F()\nPlain p = Q as Plain\nClock c = Q as Clock\n'
+                'p.RegisterForUpdate(5)\nc.RegisterForUpdate(6)\nGetOwningQuest().UnregisterForUpdate()\n(Q as Clock).UnregisterForUpdate()\nEndFunction\n')
+        out = self.convert("A", text, Plain="Scriptname Plain extends Quest\nint Property N Auto\n",
+                           Clock="Scriptname Clock extends Quest\nEvent OnUpdate()\nEndEvent\n")
+        self.assertIn('Skyrim:Compat.CallTime(p, "S2S_UpdateEvery", 5)', out)      # Plain has no such function
+        self.assertIn("c.S2S_UpdateEvery(6)", out)
+        self.assertIn('Skyrim:Compat.CallNone(GetOwningQuest(), "S2S_UpdateStop")', out)
+        self.assertIn("(Q as Skyrim:Clock).S2S_UpdateStop()", out)
+
+    def test_an_event_written_as_a_function(self):
+        out = self.convert("A", "Scriptname A extends ObjectReference\nFunction OnInit()\nint var = 1\nvar += 1\nEndFunction\n"
+                                "Function OnUpdate()\nEndFunction\nFunction Mine()\nEndFunction\n")
+        self.assertIn("Event OnInit()\nint S2S_var = 1\nS2S_var += 1\nEndEvent", out)
+        self.assertEqual(out.count("Function S2S_OnUpdate()"), 1)
+        self.assertIn("Function Mine()\nEndFunction", out)
+
+    def test_an_update_event_called_on_an_engine_type(self):
+        out = self.convert("A", "Scriptname A extends Quest\nFunction F(ObjectReference r)\nr.OnUpdate()\nOnUpdate()\nEndFunction\n")
+        self.assertIn('Skyrim:Compat.CallNone(r, "S2S_OnUpdate")\nS2S_OnUpdate()\n', out)
+
     def test_a_wider_event_parameter_is_cast_back(self):
         out = self.convert("A", "Scriptname A extends ReferenceAlias\nEvent OnDeath(Actor akKiller)\nakKiller.Delete()\nEndEvent\n")
         self.assertIn("Event OnDeath(ObjectReference S2S_akKiller)", out)

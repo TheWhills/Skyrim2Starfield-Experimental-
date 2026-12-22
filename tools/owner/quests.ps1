@@ -4,6 +4,8 @@
 #   powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1
 #   ... -Quest FreeformRiverwood01,<another>    ... -NoInstall (only <Work>\out)
 #   ... -Objects SkyrimBleakFalls.esm: that dungeon's gates, levers, pull chains and puzzle pillars move (docs\quests\README.md)
+#   ... -EveryQuest -Work "D:\S2S Quest Check": all quests with objectives, silent and asleep, for the quick check in the
+#       hidden copy (scripts\harness\quest_check.py). Never installed.
 param(
     [string[]]$Quest = @("FreeformRiverwood01"),
     [string]$Sky = "C:\Games\Steam\steamapps\common\Skyrim Special Edition\Data",
@@ -15,9 +17,11 @@ param(
     [string]$Objects = "",                                # a town plugin whose moving objects come along
     [string]$Calumi = "$env:USERPROFILE\Modding\sf_animation_io\sf_animation_io-master\CALUMI.Animation.dll",
     [switch]$NoInstall,
+    [switch]$EveryQuest,
     [switch]$Force                                        # install even when a quest cannot be played through
 )
 $ErrorActionPreference = "Stop"
+if ($EveryQuest) { $NoInstall = $true; $Force = $true }
 $Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $Repo
 function Fail($t) { Write-Host "FAILED: $t" -ForegroundColor Red; exit 1 }
@@ -44,12 +48,13 @@ if (-not $ff) {
         Select-Object -First 1 -ExpandProperty FullName
 }
 $voice = @()
-if ($ff -and (Test-Path $Wwise)) { $voice = @("--ffmpeg", $ff, "--wwise", $Wwise, "--lips") }
+if ($EveryQuest) { }
+elseif ($ff -and (Test-Path $Wwise)) { $voice = @("--ffmpeg", $ff, "--wwise", $Wwise, "--lips") }
 else { Write-Host "no ffmpeg / Wwise found: lines not converted before stay silent" -ForegroundColor Yellow }
 $out = if ($NoInstall) { "$Work\out" } else { "$Mods\S2S Quests" }
 $a = @("scripts\quests\convert_quest.py", "--skyrim-data", $Sky, "--starfield", $SF, "--face", $face, "--work", $Work,
        "--out", $out) + $towns + $voice
-foreach ($q in $Quest) { $a += @("--quest", $q) }
+if ($EveryQuest) { $a += @("--every-quest", "--asleep") } else { foreach ($q in $Quest) { $a += @("--quest", $q) } }
 if ($Objects) {
     if (-not (Test-Path $Calumi)) { Fail "missing $Calumi (writes the animations)" }
     $a += @("--objects", $Objects, "--calumi", $Calumi)

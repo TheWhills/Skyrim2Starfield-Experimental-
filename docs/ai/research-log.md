@@ -3,6 +3,20 @@
 New findings go here (newest first). Each entry: question, method, evidence, **status**: verified /
 supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and docs/spikes/; link, don't copy.
 
+## 2026-12-22 Claude: what stops a converted quest from starting
+- Question: which of the 396 quests with objectives start, and what do the others lack?
+- Method: scripts/harness/quest_check.py in the hidden copy, Starfield 1.16.244.
+- **Verified** in game: a quest with a needed (not optional) alias that creates its thing (ALCO) at an alias that stays
+  empty (ALCA) does not start; 17 did not, all 17 start once that alias is optional.
+- **Verified**: a script whose types include one that is missing does not link ("Unable to link types associated with
+  function") and does nothing; one script that fails to compile takes along every script that names it.
+- **Verified**: a script property that names a non-persistent reference is empty while its cell is not loaded
+  ("<nullptr form> is not the right type").
+- **Supported hypothesis**: the four crashes come from loading a save many times, not from a quest (but 108 loads in one
+  game went well once). Two dumps end at the
+  same address (0x141921965, read of null + 0x730); the two quests blamed for them passed both times they were tried again.
+- **Unresolved**: C00, C00VilkasTrainingQuest and MQ101 do not start although all their needed aliases can be filled.
+
 ## 2026-12-22 Claude: picking a dialogue answer and reading a quest's stage without input
 - Question: how does a test talk to people in the hidden copy, where nobody clicks?
 - Method: disassembly of interface/dialoguemenu.swf (AVM2) and of the console functions GetStage, GetStageDone and

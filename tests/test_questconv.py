@@ -86,14 +86,14 @@ class QuestTests(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.dir = d.name
 
-    def convert(self, names=None, **kw):
+    def convert(self, names=None, persistent=((TOWN, 0x901),), **kw):
         self.n = getattr(self, "n", 0) + 1                # Windows keeps a mapped file: a new one each time
         esm = os.path.join(self.dir, f"sky{self.n}.esm")
         skyrim(esm, **kw)
         src = Q.Source(esm)
         self.addCleanup(src.plugin.close)
         t = Q.Targets(refs={CHEST: (TOWN, 0x900)}, actors={"Giver": (TOWN, 0x901)}, voices={"Giver": "S2S_MaleNord_Giver"},
-                      persistent={(TOWN, 0x901)})
+                      persistent=set(persistent))
         c = Q.Converter(src, t, ["Starfield.esm", TOWN], names)
         return c, Q.Quest(c, QUEST).build()
 
@@ -189,6 +189,25 @@ class QuestTests(unittest.TestCase):
         _f, after, _n = walk.say(0x02000000 | YES, state, 2)
         self.assertTrue(walk.holds(has, after, 2))
 
+
+    def test_a_thing_made_where_nobody_is_does_not_stop_the_quest_from_starting(self):
+        """Starfield starts no quest whose needed alias stays empty (17 of Skyrim's, seen in game 2026-12-22)."""
+        letter = lambda c: self.subs(c, b"QUST")[[x[0] for x in self.subs(c, b"QUST")].index(b"ALCO") - 2:][:3]   # noqa: E731
+        c, q = self.convert()
+        self.assertEqual(struct.unpack("<I", dict(letter(c))[b"FNAM"])[0] & Q.OPTIONAL, 0)
+        c, q = self.convert(persistent=())
+        self.assertEqual(struct.unpack("<I", dict(letter(c))[b"FNAM"])[0] & Q.OPTIONAL, Q.OPTIONAL)
+        self.assertFalse(q.ready)
+        self.assertTrue(any("alias Letter: to be made at Chest" in n for n in c.notes))
+
+    def test_a_test_build_starts_no_quest_by_itself(self):
+        c, _q = self.convert()
+        flags = lambda c: struct.unpack_from("<I", dict(self.subs(c, b"QUST"))[b"DNAM"])[0]      # noqa: E731
+        self.assertEqual(flags(c) & Q.START_ENABLED, Q.START_ENABLED)
+        c.asleep, c.records, c.children = True, [], {}
+        Q.Quest(c, QUEST).build()
+        self.assertEqual(flags(c) & Q.START_ENABLED, 0)
+        self.assertEqual(c.src.with_objectives(), ["Letter"])
 
     def test_the_case_of_a_quest_that_ends(self):
         """scripts/harness/quest_case.py: who to speak to, what to say and the stage it must reach."""

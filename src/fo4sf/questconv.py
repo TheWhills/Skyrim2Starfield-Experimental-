@@ -39,6 +39,8 @@ QUEST_TYPES = {1: 0x475FA, 2: 0x475FD, 3: 0x475FD, 4: 0x475FD, 5: 0x475FD, 10: 0
 SIDE_QUEST = 0x47600
 START_ENABLED = 0x11                                     # Start Game Enabled + Starts Enabled
 OPTIONAL, REF_IN = 0x2, 0x8000
+MARKER = "S2SCheckMarker"                                # an empty quest of test builds: quest_check.py tells by it that
+                                                          # a save was really loaded
 NOTE_TEMPLATE = 0x06A028                                 # NH_NathanielLetter: a readable paper note
 
 
@@ -102,6 +104,10 @@ class Source:
         d = self.field(fid, b"EDID")
         return fo4land.zstring(d) if d else ""
 
+    def with_objectives(self) -> List[str]:
+        """The editor IDs of every quest the player's journal can show."""
+        return [self.edid(f) for f, (t, _o) in self.where.items() if t == b"QUST" and self.field(f, b"QOBJ") is not None]
+
     def text(self, table: str, d: Optional[bytes]) -> str:
         """A localized field: table "strings" (names), "dlstrings" (books, journal), "ilstrings" (spoken lines)."""
         if not d:
@@ -130,6 +136,7 @@ class Converter:
         self.src, self.targets, self.masters = src, targets, masters
         self.script_names = script_names                  # {script that compiled: its functions}, lower case; None: all
         self.used = {SF}
+        self.asleep = False                               # a test build: no quest starts by itself
         self.notes: List[str] = []
         self.records: List[Tuple[bytes, int, list]] = []  # (type, FormID, subs)
         self.children: Dict[int, Tuple[int, list]] = {}
@@ -178,6 +185,10 @@ class Converter:
         if t == b"QUST":
             return self.own(fid) if fid in quests or fid in self.done else None
         return self.own(fid) if self.simple(fid) else None
+
+    def marker(self):
+        self.records.append((b"QUST", self.new_id(MARKER), [
+            (b"EDID", z(MARKER)), (b"DNAM", bytes(12)), (b"NEXT", b""), (b"ANAM", bytes(4))]))
 
     def simple(self, fid: int) -> bool:
         """Records with nothing but a name and a number, made on demand under their own FormID."""
@@ -314,6 +325,11 @@ class Converter:
                 v = self.object(v, quest)
             elif p["type"] == vmad.OBJECT + 10:
                 v = [x for x in (self.object(x, quest) for x in v) if x]
+            if v and p["type"] == vmad.OBJECT:
+                there = self.targets.refs.get(p["value"][0])
+                if there and there not in self.targets.persistent and p["value"][0] not in self.placed_refs:
+                    self.note(f"{what}: {s['name']}.{p['name']} is empty in game unless its cell is loaded: {there[0]} "
+                              f"{there[1]:06X} is not persistent")
             if v is None:
                 self.note(f"{what}: {s['name']}.{p['name']} is empty: {self.src.type(p['value'][0]).decode() or '?'} "
                           f"{self.src.edid(p['value'][0]) or format(p['value'][0], '06X')} is not converted")
@@ -416,7 +432,11 @@ class Quest:
                               f"{self.src.edid(a['create'])} is not converted")
                     flags |= OPTIONAL
                 else:
-                    if at & 0xFFFF not in held and someone is not None:
+                    if at & 0xFFFF not in held and someone is None:
+                        # the game does not start a quest whose needed thing has nowhere to be (seen 2026-12-22: 17)
+                        self.need(f"alias {a['name']}: to be made at {self.alias_name(at & 0xFFFF)}, who is not there yet")
+                        flags |= OPTIONAL
+                    elif at & 0xFFFF not in held:
                         c.note(f"{what}: starts on {self.alias_name(someone)}, not in "
                                f"{self.alias_name(at & 0xFFFF)}, which is not always loaded")
                         at = someone | REF_IN << 16
@@ -461,6 +481,8 @@ class Quest:
         flags &= 0x1 | 0x4 | 0x8 | 0x100                  # the bits with one meaning in both games
         if self.starts_with_game(flags):
             flags |= START_ENABLED
+        if c.asleep:
+            flags &= ~START_ENABLED
         rec = [(b"EDID", z("Skyrim_" + self.edid))]
         v = self.vmad()
         if v:

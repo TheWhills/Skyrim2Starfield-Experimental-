@@ -54,6 +54,10 @@ UPDATE_EVENTS = {"onupdate": "S2S_OnUpdate", "onupdategametime": "S2S_OnUpdateGa
 # types Starfield replaced (Play, the only function the scripts call on it, is there too)
 TYPES = {"sound": "WwiseEvent"}
 TIMER_ID, GAME_TIMER_ID = 7001, 7002
+# words that are Starfield's own now; Skyrim's scripts could name a variable so
+NEW_WORDS = {"var", "struct", "group", "guard", "const"}
+# an argument Starfield has no use for: {function: its place} (an EncounterZone: Starfield wants a Location there)
+DROPPED = {"placeactoratme": 2}
 # events Starfield sends only after a registration, and how often: {event: (call, {0} = whose event; asks again)}
 REGISTERED = {"onhit": ("RegisterForHitEvent({0})", True),
               "onmagiceffectapply": ("RegisterForMagicEffectApplyEvent({0})", True),
@@ -230,17 +234,34 @@ class Library:
         h = self.header("sf", "scriptobject")
         return h.events.get(event.lower()) if h else None
 
+    def fits(self, mine: List[Tuple[str, str, str]], theirs: List[Tuple[str, str, str]]) -> bool:
+        """A call written for Skyrim's parameters works with Starfield's."""
+        if sum(1 for p in theirs if not p[2]) > len(mine):
+            return False
+        for (a, _n, _d), (b, _m, _e) in zip(mine, theirs):
+            a, b = a.lower(), b.lower()
+            if not (a == b or b in self.chain("sf", a) or {a, b} <= {"int", "float", "bool", "string"}
+                    or TYPES.get(a, "").lower() == b):
+                return False
+        return True
+
+    def own_only(self) -> Set[str]:
+        """Engine functions Starfield lets a script call on itself only."""
+        h = self.header("sf", "scriptobject")
+        return {f for f, v in h.functions.items() if "selfonly" in v[3]} if h else set()
+
     def missing(self) -> Dict[str, Tuple[str, str, List, str]]:
         """{function: (engine type, return type, parameters, flags)} of Skyrim's engine functions Starfield lacks."""
         out = {}
         for n in sorted(self.sky):
             if not self.is_engine(n) and n not in TYPES:
                 continue
-            have: Set[str] = set()
+            have: Dict[str, List[Tuple[str, str, str]]] = {}
             for a in self.chain("sf", TYPES.get(n, n)) + ["scriptobject"]:
-                have |= set(self.header("sf", a).functions) if self.header("sf", a) else set()
+                for f, v in (self.header("sf", a).functions if self.header("sf", a) else {}).items():
+                    have.setdefault(f, v[2])
             for k, (name, ret, ps, tail) in self.header("sky", n).functions.items():
-                if k not in have and k not in RENAMED and k not in UPDATES and "native" in tail:
+                if (k not in have or not (k in DROPPED or self.fits(ps, have[k]))) and k not in RENAMED and k not in UPDATES and "native" in tail:
                     # one function on several types (RegisterForSleep: Form, Alias, ActiveMagicEffect): any script
                     out[k] = (n if k not in out else "ScriptObject", ret, ps, tail)
         return out
@@ -316,6 +337,18 @@ def convert(name: str, lib: Library, missing: Dict, notes: Optional[List[str]] =
     ours_parent = h.parent if h.parent and lib.is_ours(h.parent) else None
     before: Dict[int, str] = {}
     extra = ""
+
+    for k in range(len(code)):
+        if low[k] in NEW_WORDS and at(k - 1) != "." and low[k] not in h.properties:
+            toks[code[k]] = "S2S_" + toks[code[k]]
+            low[k] = toks[code[k]].lower()
+        # an engine event written as a function: Skyrim calls it all the same, Starfield wants the event
+        elif low[k] == "function" and line_start[k] and is_word(k + 1) and (
+                at(k + 1) in UPDATE_EVENTS or lib.sf_event(root, at(k + 1)) is not None):
+            end = next((j for j in range(k, len(code)) if at(j) == "endfunction"), None)
+            if end is not None:
+                toks[code[k]], toks[code[end]], low[k], low[end] = "Event", "EndEvent", "event", "endevent"
+                notes.append(f"{name}: function {toks[code[k + 1]]} is an engine event: an event now")
 
     # events: the engine's list, the script's own, the update pair
     register: List[str] = []
@@ -407,6 +440,7 @@ def convert(name: str, lib: Library, missing: Dict, notes: Optional[List[str]] =
                 if low[j] == low[k] and at(j - 1) != "." and not toks[code[j]].startswith("S2S_"):
                     toks[code[j]] = "S2S_" + toks[code[j]]
 
+    own_only = lib.own_only()
     uses_update = any(x in UPDATES for x in low) or any(e in UPDATE_EVENTS for e in h.events)
     for k in range(len(code)):
         i, t = code[k], low[k]
@@ -426,10 +460,13 @@ def convert(name: str, lib: Library, missing: Dict, notes: Optional[List[str]] =
             if typed or static:
                 toks[i] = TYPES.get(t) or f"{NAMESPACE}:{toks[i]}"
                 continue
+        dotted = prev == "."
+        other = dotted and at(k - 2) not in ("self", "parent")
         if t in UPDATE_EVENTS and nxt == "(":
             toks[i] = UPDATE_EVENTS[t]
+            if other and not _ancestor_updates(lib, _type_of(lib, low, k - 2, line_start)):
+                _by_name(toks, code, k, toks[i], "CallNone")
             continue
-        dotted = prev == "."
         if nxt == "(" and t in (lib.clashes(_type_of(lib, low, k - 2, line_start)) if dotted and at(k - 2) not in (
                 "self", "parent") else lib.clashes(name)):
             toks[i] = "S2S_" + toks[i]
@@ -438,7 +475,13 @@ def convert(name: str, lib: Library, missing: Dict, notes: Optional[List[str]] =
             continue
         if nxt != "(" or (line_start[k] is False and at(k - 1) in ("function", "event")):
             continue
-        if t in ("playanimation", "playanimationandwait"):
+        if t in DROPPED:
+            _drop_argument(toks, code, k + 1, DROPPED[t])
+        if other and t in own_only and t not in UPDATES and t not in missing and t not in ("gotostate", "getstate"):
+            _by_name(toks, code, k, toks[i], "Call%d" % len(_arguments(toks, code, k + 1)))
+            notes.append(f"{name}: {toks[code[k + 1]]}...: asked by name, Starfield keeps it to the script itself: "
+                         "unproven in game")
+        elif t in ("playanimation", "playanimationandwait"):
             _wrap_first_argument(toks, code, k + 1, "Anim")
         elif t in RENAMED:
             toks[i], av = RENAMED[t]
@@ -447,8 +490,11 @@ def convert(name: str, lib: Library, missing: Dict, notes: Optional[List[str]] =
         elif t in UPDATES or (t in ("gotostate", "getstate") and dotted and at(k - 2) not in ("self", "parent")):
             fn = UPDATES.get(t) or ("S2S_GotoState" if t == "gotostate" else "S2S_GetState")
             toks[i] = fn
-            if dotted and at(k - 2) not in ("self", "parent") and not _typed_ours(lib, low, at(k - 2), line_start):
-                # the variable is an engine type (Quest, ObjectReference ...): ask by name
+            known = _typed_ours(lib, low, at(k - 2), line_start) if t not in UPDATES else (
+                dotted and _ancestor_updates(lib, _type_of(lib, low, k - 2, line_start)))
+            if dotted and at(k - 2) not in ("self", "parent") and not known:
+                # the variable is an engine type (Quest, ObjectReference ...), or a script that has no updates itself
+                # (Skyrim's registration is for the whole form, whichever of its scripts listens): ask by name
                 s = _receiver(toks, code, k - 1)
                 if s >= 0:
                     recv = "".join(toks[code[s]:code[k - 1]]).strip()
@@ -562,6 +608,8 @@ def _type_of(lib: Library, low: List[str], k: int, line_start: List[bool]) -> st
     """The converted script type of the expression ending at low[k] (a variable declared with it, or a cast), or ''."""
     if low[k] == ")" and k >= 2 and low[k - 2] == "as" and lib.is_ours(low[k - 1]):
         return low[k - 1]
+    if low[k] in (")", "]"):                              # what a call or an array gives: not known here
+        return ""
     var = low[k]
     for j in range(1, len(low)):
         if low[j] == var and not line_start[j]:
@@ -601,6 +649,41 @@ def _in_empty_state(low: List[str], kind: str, name: str) -> bool:
 
 def _is_fragment(name: str) -> bool:
     return bool(re.match(r"(tif|qf|sf|pf|prkf)_", name, re.I))
+
+
+def _arguments(toks, code, k) -> List[Tuple[int, int]]:
+    """[(first, last + 1) indexes into `code`] of the arguments in the brackets at k."""
+    end, out, at, depth = _skip(toks, code, k, +1), [], k + 1, 0
+    for j in range(k + 1, end + 1):
+        t = toks[code[j]]
+        if (t == "," and depth == 0) or j == end:
+            if j > at:
+                out.append((at, j))
+            at = j + 1
+        depth += (t in ("(", "[")) - (t in (")", "]"))
+    return out
+
+
+def _drop_argument(toks, code, k, place):
+    args = _arguments(toks, code, k)
+    if len(args) > place:
+        a, b = args[place]
+        for j in range(code[a], code[b - 1] + 1):
+            toks[j] = ""
+        toks[code[a]] = "None"
+
+
+def _by_name(toks, code, k, fn, kind):
+    """`x.F(a)`, F at k -> `Skyrim:Compat.<kind>(x, "fn", a)`."""
+    empty = not _arguments(toks, code, k + 1)
+    s = _receiver(toks, code, k - 1)
+    if s < 0:
+        return
+    recv = "".join(toks[code[s]:code[k - 1]]).strip()
+    for j in range(code[s], code[k]):
+        toks[j] = ""
+    toks[code[k]] = f"{NAMESPACE}:Compat.{kind}"
+    toks[code[k + 1]] = f'({recv}, "{fn}"' + ("" if empty else ", ")
 
 
 def _wrap_first_argument(toks, code, k, fn="AV"):
@@ -655,6 +738,15 @@ def compat_source(missing: Dict, lib: Library) -> str:
             "    args[0] = afTime", "    akOn.CallFunctionNoWait(asFunction, args)", "EndFunction",
             "Function CallText(ScriptObject akOn, string asFunction, string asText) global", "    Var[] args = new Var[1]",
             "    args[0] = asText", "    akOn.CallFunctionNoWait(asFunction, args)", "EndFunction",
+            "; a function of the engine that Starfield lets a script call on itself only",
+            "Function Call0(ScriptObject akOn, string asFunction) global", "    CallNone(akOn, asFunction)", "EndFunction",
+            "Function Call1(ScriptObject akOn, string asFunction, Var a1) global", "    Var[] args = new Var[1]",
+            "    args[0] = a1", "    akOn.CallFunctionNoWait(asFunction, args)", "EndFunction",
+            "Function Call2(ScriptObject akOn, string asFunction, Var a1, Var a2) global", "    Var[] args = new Var[2]",
+            "    args[0] = a1", "    args[1] = a2", "    akOn.CallFunctionNoWait(asFunction, args)", "EndFunction",
+            "Function Call3(ScriptObject akOn, string asFunction, Var a1, Var a2, Var a3) global",
+            "    Var[] args = new Var[3]", "    args[0] = a1", "    args[1] = a2", "    args[2] = a3",
+            "    akOn.CallFunctionNoWait(asFunction, args)", "EndFunction",
             "Function CallNone(ScriptObject akOn, string asFunction) global", "    Var[] args = new Var[0]",
             "    akOn.CallFunctionNoWait(asFunction, args)", "EndFunction",
             "string Function CallState(ScriptObject akOn, string asFunction) global", "    Var[] args = new Var[0]",
