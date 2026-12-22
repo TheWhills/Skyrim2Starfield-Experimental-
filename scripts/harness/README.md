@@ -148,6 +148,19 @@ python scripts\harness\game_case.py run --case scripts\harness\cases\bleak_falls
   fails and puts an error box (0xc0000142) on the user's screen.
 - **Never next to another Starfield:** it refuses to start, and closes its own copy when one is started during a run.
 - `--keep` leaves the game open; `run --attach` plays another case in it, saving the start.
+- **A quest's case is written, not typed** (quest_case.py, 2026-12-22): every way to every ending that the offline player
+  finds, each from one save made before the first word. Lines that do the same take turns, so each is said.
+```powershell
+python scripts\harness\quest_case.py --plugin C:\Modding\work\s2s\quests\out\SkyrimQuests.esm --source C:\Modding\work\s2s\quests\src --quest FreeformRiverwood01 --cell SKY_TamrielRiverwoodSpawn --out scripts\harness\cases\lovely_letter.case
+```
+- **Talking (bridge v3):** `answers` lists what the dialogue menu offers, `answer <n>` clicks it (the list's own
+  onEntryPress), `skip` goes to the next line. The menu ignores clicks for a moment after it opens: click until the list
+  is gone. `stage <quest>` reads the current stage and whether it runs, `stage <quest> <n>` whether that stage was reached.
+  The current stage is the highest one: a lower stage set later never shows there, so cases ask `reached`.
+- **Saves** go to the copy's own profile. The game writes none while somebody talks. `resetquest` + `startquest` do not
+  bring a quest's first lines back; a save does, in about 2 s.
+- Next: claude/headless-test-instance has a bridge (its own v2, 393c4300) whose console replies hold the printed values
+  (`getitemcount`); merged in here, cases could check what a quest gives (the letter quest's 25 credits).
 - Bleak Falls: 105 s for 10 checks at normal speed, of which about 60 s start and load. Not tried yet at higher speed.
 
 ## Next (not in this change)

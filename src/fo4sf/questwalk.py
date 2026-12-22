@@ -147,9 +147,10 @@ class Walk:
         return None, state, 0
 
     def play(self) -> Dict:
+        """routes: per ending the moves [([names of the moves that do the same], [stages it sets])]."""
         start = (frozenset(), tuple(sorted(self.holder.items())), True)
-        seen, todo = {start: []}, [start]
-        endings, dead = [], []
+        seen, todo, gained, ways = {start: []}, [start], {start: []}, {}
+        endings, dead, routes = [], [], []
         while todo:
             state = todo.pop(0)
             path = seen[state]
@@ -165,15 +166,18 @@ class Walk:
             fresh = [(n, s) for n, s in moves if s != state]
             if not state[2]:
                 endings.append((path, sorted(state[0])))
+                routes.append(gained[state])
                 continue
             if not fresh:
                 dead.append((path, sorted(state[0])))
             for name, after in fresh:
+                ways.setdefault((state, after), []).append(name)
                 if after not in seen:
                     seen[after] = path + [name]
+                    gained[after] = gained[state] + [(ways[state, after], sorted(after[0] - state[0]))]
                     todo.append(after)
         reached = set().union(*[s[0] for s in seen])
-        return {"states": len(seen), "endings": endings, "dead_ends": dead, "reached": sorted(reached),
+        return {"states": len(seen), "endings": endings, "routes": routes, "dead_ends": dead, "reached": sorted(reached),
                 "not_reached": sorted(set(self.stages) - reached), "problems": sorted(set(self.problems))}
 
     def follow(self, sc, state, nxt, name) -> List[Tuple[str, tuple]]:

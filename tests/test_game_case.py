@@ -57,6 +57,39 @@ class Game:
         return ["0 gate | " + STILL, f"1 Gate01 | 0 0 {up} | 1 0 0 0 1 0 0 0 1", "<<ok>>"]
 
 
+class Talker(Game):
+    """Somebody 2 m away who greets at first, then offers two lines; "Yes." is answered for 3 s and sets stage 10."""
+
+    def __init__(self, clock):
+        super().__init__(clock)
+        self.spoken, self.said, self.skipped, self.opened = 0, None, 0, None
+
+    def console(self, command):
+        self.spoken += command.endswith(".activate player")
+        return super().console(command)
+
+    def request(self, line):
+        if line.startswith("nodes"):
+            return [f"0 body | {2.0 if line == 'nodes 01000009' else 0.0} 0 0 | 1 0 0 0 1 0 0 0 1", "<<ok>>"]
+        self.asked.append(line)
+        over = self.said is not None and self.clock.now - self.said >= 3 - 2 * bool(self.skipped)
+        if line == "answers":
+            if self.spoken < 2 or over:
+                return ["<<no dialogue>>", "<<ok>>"]
+            self.opened = self.clock.now if self.opened is None else self.opened
+            return ["<<no answers>>", "<<ok>>"] if self.said is not None else ["0 1 Yes.", "1 1 Yes. Not now", "2 0 Buy", "<<ok>>"]
+        if line.startswith("answer "):
+            if self.clock.now - self.opened > 0.5:           # like the menu's own timer: an early click counts for nothing
+                self.said = self.clock.now
+            return ["<<picked>>", "<<ok>>"]
+        if line == "skip":
+            self.skipped += 1
+            return ["<<skipped>>", "<<ok>>"]
+        if line == "stage 01000001 10":
+            return [str(int(over)), "<<ok>>"]
+        return ["10 ended 110" if over else "0 running 111", "<<ok>>"]
+
+
 class PlanTests(unittest.TestCase):
     def test_masters_first_and_their_own_masters_before_them(self):
         with tempfile.TemporaryDirectory() as d:
@@ -93,9 +126,9 @@ class PlanTests(unittest.TestCase):
 
 
 class CaseTests(unittest.TestCase):
-    def play(self, text):
+    def play(self, text, game=Game):
         clock = Clock()
-        game = Game(clock)
+        game = game(clock)
         r = G.Run(None, game, {"b.esm": 1}, "", clock)
         r.check = lambda: None
         r.papyrus = lambda: "old line\n" + ("" if game.pulled is None else "gate Opening\n")
@@ -160,6 +193,40 @@ class CaseTests(unittest.TestCase):
                 with self.assertRaises(G.Failed):
                     r.step("floor", [str(x), "1", "0.5", "for", "2"])
         self.assertEqual(G.parse_case("floor 1 2 -3.5 for 2"), [(1, "floor", ["1", "2", "-3.5", "for", "2"])])
+
+    def test_a_talk(self):
+        go = "case a\ntalk {b.esm:9} within 20\noffered not now\nnotoffered goodbye\nsay yes.\nstage {b.esm:1} 10 within 1\nended {b.esm:1} within 1\n" \
+            "reached {b.esm:1} 10 within 1\n"
+        cases, game = self.play(go, Talker)
+        self.assertTrue(cases["a"]["ok"], cases)
+        self.assertEqual(game.spoken, 2)                    # the first time was only a greeting
+        self.assertEqual(game.asked.count("answer 0"), 2)   # the first click came too early
+        self.assertIn("answer 0", game.asked)               # the whole text goes before a part of another
+        self.assertEqual(game.skipped, 0)
+        self.assertTrue(self.play("case a\nunreached {b.esm:1} 10\n", Talker)[0]["a"]["ok"])
+        self.assertFalse(self.play(go + "unreached {b.esm:1} 10\n", Talker)[0]["a"]["ok"])
+        self.assertTrue(self.play("quick on\n" + go, Talker)[1].skipped)
+
+    def test_a_talk_that_fails(self):
+        start = "case a\ntalk {b.esm:9} within 20\n"
+        for step, why in (("say Goodbye", "0 answers"), ("say yes", "2 answers"), ("say Buy", "cannot be chosen"),
+                          ("offered Goodbye", "Yes. / Yes. Not now / Buy"), ("notoffered Buy", "offered"),
+                          ("stage {b.esm:1} 10 within 1", "stage 0 running 111, wanted 10"), ("ended {b.esm:1} within 1", "wanted ended"),
+                          ("reached {b.esm:1} 10 within 1", "stage 10 was not reached (now 0 running 111)")):
+            case = self.play(start + step + "\n", Talker)[0]["a"]
+            self.assertFalse(case["ok"], step)
+            self.assertIn(why, case["steps"][-1][2])
+        case = self.play("case a\ntalk {b.esm:9} within 3\n", Talker)[0]["a"]
+        self.assertIn("offers nothing to say", case["steps"][-1][2])
+
+    def test_a_save_that_was_not_written(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = G.Run(type("I", (), {"my_games": d}), Game(Clock()), {}, "", Clock())
+            with self.assertRaises(G.Failed):
+                r.save("x")
+            os.makedirs(os.path.join(d, "Saves"))
+            r.b.console = lambda c: open(os.path.join(d, "Saves", "x.sfs"), "w").close()
+            self.assertIn("0 bytes", r.save("x"))
 
     def test_smooth_and_log_lines(self):
         cases, _game = self.play("case smooth\nconsole {B.esm:2}.activate player\nsmooth g {B.esm:1} Gate01 0.06 for 2\n"

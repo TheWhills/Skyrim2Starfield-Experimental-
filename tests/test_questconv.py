@@ -8,6 +8,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "quests"))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "harness"))
 
 from fo4sf import questconv as Q, questwalk as W, sfplugin, vmad  # noqa: E402
 
@@ -187,6 +188,24 @@ class QuestTests(unittest.TestCase):
         self.assertFalse(walk.holds(has, state, 2))
         _f, after, _n = walk.say(0x02000000 | YES, state, 2)
         self.assertTrue(walk.holds(has, after, 2))
+
+
+    def test_the_case_of_a_quest_that_ends(self):
+        """scripts/harness/quest_case.py: who to speak to, what to say and the stage it must reach."""
+        import quest_case
+        c, q = self.convert()
+        plugin = self.written(c)
+        ends = dict(SCRIPTS, QF_Letter="Function Fragment_9()\nStop()\nEndFunction\n")
+        source = lambda n: ends[n.split(":")[1]]                                # noqa: E731
+        self.assertEqual(W.Walk(plugin, q.id, source).play()["routes"], [[(["Skyrim_Letter_AskBranch > 1"], [10])]])
+        order = c.masters + ["Quests.esm"]
+        text = quest_case.case(plugin, order, q.id, source, "Somewhere")
+        steps = [s.split("  #")[0].rstrip() for s in text.split("case ending 1: Giver 10\n")[1].splitlines()]
+        self.assertEqual(steps, ["load s2s_start", "unreached {Quests.esm:000100} 10",
+                                 "talk {%s:000901} within 60" % TOWN, "say What is it?", "say Yes.",
+                                 "reached {Quests.esm:000100} 10 within 10", "ended {Quests.esm:000100} within 10"])
+        import game_case
+        self.assertTrue(game_case.parse_case(text))
 
 
 class VmadTests(unittest.TestCase):

@@ -1,0 +1,160 @@
+# Skyrim_FreeformRiverwood01: every way to every ending. Written by scripts/harness/quest_case.py from SkyrimQuests.esm; do not edit.
+console tgm
+cell SKY_TamrielRiverwoodSpawn
+console set gamehour to 12
+wait 3
+stage {SkyrimQuests.esm:074A83} 0 within 5
+quick on
+save s2s_start
+
+case ending 1: Faendal 10, Camilla 210, Faendal 310
+load s2s_start
+unreached {SkyrimQuests.esm:074A83} 10
+unreached {SkyrimQuests.esm:074A83} 210
+unreached {SkyrimQuests.esm:074A83} 310
+talk {FO4Port.esm:000ECE} within 60          # Faendal
+say What's your problem with Sven?
+say You "hope"? You don't sound very sure...
+reached {SkyrimQuests.esm:074A83} 10 within 10
+talk {FO4Port.esm:000EEB} within 60          # Camilla
+say I have a letter for you, from Sven. (Lie)
+reached {SkyrimQuests.esm:074A83} 210 within 10
+talk {FO4Port.esm:000ECE} within 60          # Faendal
+say I don't think Camilla will be spending any more time with Sven.
+reached {SkyrimQuests.esm:074A83} 310 within 10
+ended {SkyrimQuests.esm:074A83} within 10
+
+case ending 2: Faendal 10, Camilla 220, Sven 320
+load s2s_start
+unreached {SkyrimQuests.esm:074A83} 10
+unreached {SkyrimQuests.esm:074A83} 220
+unreached {SkyrimQuests.esm:074A83} 320
+talk {FO4Port.esm:000ECE} within 60          # Faendal
+say What's your problem with Sven?
+say You're right. When have words ever inspired feelings of love?
+reached {SkyrimQuests.esm:074A83} 10 within 10
+talk {FO4Port.esm:000EEB} within 60          # Camilla
+say Faendal asked me to give you this letter, and say it was from Sven.
+reached {SkyrimQuests.esm:074A83} 220 within 10
+talk {FO4Port.esm:000EFF} within 60          # Sven
+say I don't think Camilla will be spending any more time with Faendal.
+reached {SkyrimQuests.esm:074A83} 320 within 10
+ended {SkyrimQuests.esm:074A83} within 10
+
+case ending 3: Sven 110, Camilla 230, Sven 320
+load s2s_start
+unreached {SkyrimQuests.esm:074A83} 110
+unreached {SkyrimQuests.esm:074A83} 230
+unreached {SkyrimQuests.esm:074A83} 320
+talk {FO4Port.esm:000EFF} within 60          # Sven
+say You and Faendal both like the same girl?
+say He sounds persistent. Why not do something about it?
+reached {SkyrimQuests.esm:074A83} 110 within 10
+talk {FO4Port.esm:000EEB} within 60          # Camilla
+say I have a letter from Faendal. (Lie)
+reached {SkyrimQuests.esm:074A83} 230 within 10
+talk {FO4Port.esm:000EFF} within 60          # Sven
+say I don't think Camilla will be spending any more time with Faendal.
+reached {SkyrimQuests.esm:074A83} 320 within 10
+ended {SkyrimQuests.esm:074A83} within 10
+
+case ending 4: Sven 110, Camilla 240, Faendal 310
+load s2s_start
+unreached {SkyrimQuests.esm:074A83} 110
+unreached {SkyrimQuests.esm:074A83} 240
+unreached {SkyrimQuests.esm:074A83} 310
+talk {FO4Port.esm:000EFF} within 60          # Sven
+say You and Faendal both like the same girl?
+say Yes. Two people spending time together never blossoms into courtship.
+reached {SkyrimQuests.esm:074A83} 110 within 10
+talk {FO4Port.esm:000EEB} within 60          # Camilla
+say Sven wanted to trick you into believing this letter was from Faendal.
+reached {SkyrimQuests.esm:074A83} 240 within 10
+talk {FO4Port.esm:000ECE} within 60          # Faendal
+say I don't think Camilla will be spending any more time with Sven.
+reached {SkyrimQuests.esm:074A83} 310 within 10
+ended {SkyrimQuests.esm:074A83} within 10
+
+case ending 5: Faendal 10, Sven 20, Camilla 230, Sven 320
+load s2s_start
+unreached {SkyrimQuests.esm:074A83} 10
+unreached {SkyrimQuests.esm:074A83} 20
+unreached {SkyrimQuests.esm:074A83} 230
+unreached {SkyrimQuests.esm:074A83} 320
+talk {FO4Port.esm:000ECE} within 60          # Faendal
+say What's your problem with Sven?
+say You "hope"? You don't sound very sure...
+reached {SkyrimQuests.esm:074A83} 10 within 10
+talk {FO4Port.esm:000EFF} within 60          # Sven
+say Faendal wanted me to deliver this letter to Camilla, and say it was from you.
+reached {SkyrimQuests.esm:074A83} 20 within 10
+talk {FO4Port.esm:000EEB} within 60          # Camilla
+say I have a letter from Faendal. (Lie)
+reached {SkyrimQuests.esm:074A83} 230 within 10
+talk {FO4Port.esm:000EFF} within 60          # Sven
+say I don't think Camilla will be spending any more time with Faendal.
+reached {SkyrimQuests.esm:074A83} 320 within 10
+ended {SkyrimQuests.esm:074A83} within 10
+
+case ending 6: Faendal 10, Sven 20, Camilla 240, Faendal 310
+load s2s_start
+unreached {SkyrimQuests.esm:074A83} 10
+unreached {SkyrimQuests.esm:074A83} 20
+unreached {SkyrimQuests.esm:074A83} 240
+unreached {SkyrimQuests.esm:074A83} 310
+talk {FO4Port.esm:000ECE} within 60          # Faendal
+say What's your problem with Sven?
+say You're right. When have words ever inspired feelings of love?
+reached {SkyrimQuests.esm:074A83} 10 within 10
+talk {FO4Port.esm:000EFF} within 60          # Sven
+say Faendal wanted me to deliver this letter to Camilla, and say it was from you.
+reached {SkyrimQuests.esm:074A83} 20 within 10
+talk {FO4Port.esm:000EEB} within 60          # Camilla
+say Sven wanted to trick you into believing this letter was from Faendal.
+reached {SkyrimQuests.esm:074A83} 240 within 10
+talk {FO4Port.esm:000ECE} within 60          # Faendal
+say I don't think Camilla will be spending any more time with Sven.
+reached {SkyrimQuests.esm:074A83} 310 within 10
+ended {SkyrimQuests.esm:074A83} within 10
+
+case ending 7: Sven 110, Faendal 120, Camilla 210, Faendal 310
+load s2s_start
+unreached {SkyrimQuests.esm:074A83} 110
+unreached {SkyrimQuests.esm:074A83} 120
+unreached {SkyrimQuests.esm:074A83} 210
+unreached {SkyrimQuests.esm:074A83} 310
+talk {FO4Port.esm:000EFF} within 60          # Sven
+say You and Faendal both like the same girl?
+say He sounds persistent. Why not do something about it?
+reached {SkyrimQuests.esm:074A83} 110 within 10
+talk {FO4Port.esm:000ECE} within 60          # Faendal
+say Sven wanted me to deliver this letter to Camilla, saying it was from you.
+reached {SkyrimQuests.esm:074A83} 120 within 10
+talk {FO4Port.esm:000EEB} within 60          # Camilla
+say I have a letter for you, from Sven. (Lie)
+reached {SkyrimQuests.esm:074A83} 210 within 10
+talk {FO4Port.esm:000ECE} within 60          # Faendal
+say I don't think Camilla will be spending any more time with Sven.
+reached {SkyrimQuests.esm:074A83} 310 within 10
+ended {SkyrimQuests.esm:074A83} within 10
+
+case ending 8: Sven 110, Faendal 120, Camilla 220, Sven 320
+load s2s_start
+unreached {SkyrimQuests.esm:074A83} 110
+unreached {SkyrimQuests.esm:074A83} 120
+unreached {SkyrimQuests.esm:074A83} 220
+unreached {SkyrimQuests.esm:074A83} 320
+talk {FO4Port.esm:000EFF} within 60          # Sven
+say You and Faendal both like the same girl?
+say Yes. Two people spending time together never blossoms into courtship.
+reached {SkyrimQuests.esm:074A83} 110 within 10
+talk {FO4Port.esm:000ECE} within 60          # Faendal
+say Sven wanted me to deliver this letter to Camilla, saying it was from you.
+reached {SkyrimQuests.esm:074A83} 120 within 10
+talk {FO4Port.esm:000EEB} within 60          # Camilla
+say Faendal asked me to give you this letter, and say it was from Sven.
+reached {SkyrimQuests.esm:074A83} 220 within 10
+talk {FO4Port.esm:000EFF} within 60          # Sven
+say I don't think Camilla will be spending any more time with Faendal.
+reached {SkyrimQuests.esm:074A83} 320 within 10
+ended {SkyrimQuests.esm:074A83} within 10

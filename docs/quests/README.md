@@ -4,8 +4,8 @@ Owner: "we havent touched quests and scripted events yet in our converter ... th
 First step, agreed the same day: the foundations, aimed at one small quest, "A Lovely Letter" (FreeformRiverwood01).
 
 **State: played to the end in game on 2026-12-14 (owner), one of the 8 endings:** Sven's letter, the lie to Camilla,
-back to Sven, quest completed. No error from a quest script in the Papyrus log of that session. The other 7 endings are
-checked offline only.
+back to Sven, quest completed. No error from a quest script in the Papyrus log of that session. **All 8 endings play
+through by themselves in the hidden game copy** (2026-12-22, one launch, 397 s; "To check in game" below).
 
 ## Commands
 ```powershell
@@ -51,12 +51,27 @@ It reads the towns already installed and rebuilds none of them. First run 1 min 
   answers with no convertible condition (112), aliases that search a location (107), speakers who are no alias (107).
 
 ## To check in game
-Done: Sven's side with the lie (Sven > 1, Camilla "I have a letter from Faendal. (Lie)", Sven's reward). Open:
-1. Faendal (Riverwood): "What's your problem with Sven?" shows, with his voice, then two choices.
-2. After either choice he gives the letter; the quest and its objectives show; the letter can be read.
-3. Camilla: the lie and the truth both show; either one goes on to a reward of 25 credits and the quest completes.
-4. Sven's side the same way, and telling one man about the other's letter swaps the letters.
-5. His other questions and the trade line still show next to these.
+**In the hidden copy, 2026-12-22** (owner: "Yes"): scripts/harness/cases/lovely_letter.case, written by quest_case.py from
+the offline routes, talks to the three people and picks their answers; no stage is set from outside.
+```powershell
+python scripts\harness\game_case.py run --case scripts\harness\cases\lovely_letter.case --instance-dir "D:\S2S Test Quests"
+```
+| Run | Result | Cause |
+|---|---|---|
+| first | 0 of 8 | the test clicked while the menu still ignores clicks |
+| clicks until taken | 6 of 8 | the test read the current stage, which is the highest one: 105 hid stage 20 |
+| asks whether a stage was reached | **8 of 8**, 397 s | |
+| broken on purpose: Camilla's answer script (0005C836) taken away | ending 3 fails at stage 230, ending 4 passes | as it should |
+| broken on purpose: the quest's own script taken away | ending 3 reaches 320 but fails at "ended" | as it should |
+Every one of the 14 player lines is said, every stage of each way is reached and the quest stops at each end. Lines were
+skipped as a player does by clicking, so voices are not checked. After a skipped reward the same line is offered once
+more; picking it only closes the talk. Skyrim marks no stage of this quest as completing it, so ours ends unmarked too.
+
+By the owner, 2026-12-14: Sven's side with the lie (Sven > 1, Camilla "I have a letter from Faendal. (Lie)", Sven's
+reward). What the hidden copy cannot tell:
+1. The voices, and whether the people look right while they talk.
+2. The objectives and their markers on screen; the letters' text.
+3. The 25 credits.
 
 Proven by that run: the choice action in a plugin of ours, an item created on a person and handed over by script, stages
 set by answers, the end of the quest. Not reported either way: voices, objective text and markers, the 25 credits, whether

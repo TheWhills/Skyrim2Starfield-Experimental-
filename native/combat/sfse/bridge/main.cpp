@@ -3,18 +3,32 @@
 // OCR (scripts/game) and Console Command Runner's fixed lists for scripted tests.
 //
 // Protocol (UTF-8 text, one request per line; every reply ends with a line "<<end>>"):
-//   ping               -> "pong S2SBridge v2"
+//   ping               -> "pong S2SBridge v3"
 //   console <command>  -> the console lines the command printed, then "<<ok>>", or "<<timeout>>" when the main
 //                         thread did not run it within kTimeout (a loading screen that never ends, a hang)
 //   nodes <FormID hex> -> "<depth> <name> | <world x y z> | <world rotation, 9 numbers>" per named scene node of a
 //                         loaded reference, then "<<ok>>" ("<<no 3D>>" first when it has none): where a gate or a
 //                         lever really stands
+//   stage <FormID hex> -> "<current stage> running|ended <flags, hex>" of a quest, then "<<ok>>" ("<<no such quest>>")
+//   stage <FormID hex> <n> -> "1" or "0": whether the quest has been through that stage (the current stage is the
+//                         highest one, so a lower one reached later never shows there)
+//   answers            -> the answers the dialogue menu offers now, one "<index> <1|0 can be chosen> <text>" a line;
+//                         "<<no dialogue>>" when the menu is closed, "<<no answers>>" while somebody speaks
+//   answer <index>     -> picks that answer the way a click does, then "<<picked>>"
+//   skip               -> goes on to the next line the way a click does while somebody speaks, then "<<skipped>>"
 // Pipe name: the environment variable S2S_BRIDGE_PIPE (the test instance sets one per instance), else
 // \\.\pipe\s2s_bridge.
 //
 // Running a command: Starfield's console executor is called the way Console Command Runner v1.11 calls it, read from
 // its ConsoleCommandRunner.dll (CCRUtility::ConsoleExecute, 0x18001e390): executor(*REL::ID(938528), text) with the
 // executor at REL::ID(113576). It runs on the main thread through an SFSE task.
+// Dialogue: the menu's list (interface/dialoguemenu.swf, DialogueList_mc, a BSScrollingContainer) offers everything as
+// public members: entryCount, GetDataForEntry(i) -> {sChoiceText, bCanBeChosen, uEntryID}, selectedIndex, and
+// onEntryPress, which is what a click runs. It fires ITEM_PRESS first and only then touches its event argument, so a
+// null argument ends in a script error after the answer is taken.
+// Quest stage: the console's GetStage (1.16.244, 0x140C2E4F0) reads a 16-bit number at TESQuest+0x328; GetQuestRunning
+// (0x140C2E200) wants bit 0 of the 32-bit flags at +0x114 set and bit 7 clear. CommonLibSF's QUEST_DATA at +0x108 is
+// not where this version has it. Stage done: what GetStageDone calls, REL::ID(68530) (0x140D0DBD0).
 // Capturing output: a sink on ConsoleLog's BSTEventSource<ConsoleLogAddEvent>. CommonLibSF leaves that event's layout
 // undeclared, so the sink takes the first pointer-sized field of the event that points to readable, printable text
 // (logged once with its offset, so the layout can be pinned down later).
@@ -163,6 +177,105 @@ std::vector<std::string> Nodes(const std::string& a_id) {
     return out;
 }
 
+constexpr std::size_t kQuestStage = 0x328, kQuestFlags = 0x114;
+
+std::vector<std::string> Stage(const std::string& a_id) {
+    char* end = nullptr;
+    const auto id = std::strtoul(a_id.c_str(), &end, 16);
+    auto* form = id && end && (!*end || *end == ' ') ? RE::TESForm::LookupByID(id) : nullptr;
+    if (!form || form->GetFormType() != RE::FormType::kQUST) return { "<<no such quest>>" };
+    if (*end) {
+        static REL::Relocation<bool (*)(void*, std::uint16_t)> done{ REL::ID(68530) };
+        return { done(form, static_cast<std::uint16_t>(std::strtoul(end, nullptr, 10))) ? "1" : "0" };
+    }
+    std::uint16_t stage = 0;
+    std::memcpy(&stage, reinterpret_cast<const std::byte*>(form) + kQuestStage, sizeof(stage));
+    std::uint32_t flags = 0;
+    std::memcpy(&flags, reinterpret_cast<const std::byte*>(form) + kQuestFlags, sizeof(flags));
+    return { std::format("{} {} {:x}", stage, (flags & 0x81) == 1 ? "running" : "ended", flags) };
+}
+
+using GfxValue = RE::Scaleform::GFx::Value;
+
+bool True(const GfxValue& a_value) { return a_value.IsBoolean() && a_value.GetBoolean(); }
+
+int Whole(const GfxValue& a_value) {
+    if (a_value.IsInt()) return a_value.GetInt();
+    if (a_value.IsUInt()) return static_cast<int>(a_value.GetUInt());
+    if (a_value.IsNumber()) return static_cast<int>(a_value.GetNumber());
+    return -1;
+}
+
+// The dialogue menu's list while it offers answers; else why not.
+std::string DialogueList(GfxValue& a_list, int& a_count) {
+    static const RE::BSFixedString name("DialogueMenu");
+    auto* ui = RE::UI::GetSingleton();
+    if (!ui || !ui->IsMenuOpen(name)) return "<<no dialogue>>";
+    auto menu = ui->GetMenu(name);
+    if (!menu || !menu->menuObj.IsObject()) return "<<no dialogue>>";
+    GfxValue visible, count;
+    if (!menu->menuObj.GetMember("DialogueList_mc", &a_list) || !a_list.IsObject()) return "<<no list in the menu>>";
+    if (!a_list.GetMember("visible", &visible) || !True(visible)) return "<<no answers>>";
+    if (!a_list.GetMember("entryCount", &count) || (a_count = Whole(count)) <= 0) return "<<no answers>>";
+    return {};
+}
+
+bool Entry(GfxValue& a_list, int a_index, bool& a_can, std::string& a_text) {
+    GfxValue entry, text, can;
+    const GfxValue index(static_cast<std::int32_t>(a_index));
+    if (!a_list.Invoke("GetDataForEntry", &entry, &index, 1) || !entry.IsObject()) return false;
+    a_can = entry.GetMember("bCanBeChosen", &can) && True(can);
+    a_text = entry.GetMember("sChoiceText", &text) && text.IsString() ? text.GetString() : "";
+    for (auto& c : a_text)
+        if (c == '\n' || c == '\r') c = ' ';
+    return true;
+}
+
+std::vector<std::string> Answers() {
+    GfxValue list;
+    int count = 0;
+    if (auto why = DialogueList(list, count); !why.empty()) return { why };
+    std::vector<std::string> out;
+    for (int i = 0; i < count; ++i) {
+        bool can = false;
+        std::string text;
+        if (!Entry(list, i, can, text)) return { "<<unreadable answer>>" };
+        out.push_back(std::format("{} {} {}", i, can ? 1 : 0, text));
+    }
+    return out;
+}
+
+std::vector<std::string> Answer(const std::string& a_index) {
+    GfxValue list, now;
+    int count = 0;
+    if (auto why = DialogueList(list, count); !why.empty()) return { why };
+    char* end = nullptr;
+    const auto index = static_cast<int>(std::strtol(a_index.c_str(), &end, 10));
+    bool can = false;
+    std::string text;
+    if (a_index.empty() || *end || index < 0 || index >= count || !Entry(list, index, can, text)) return { "<<no such answer>>" };
+    if (!can) return { "<<cannot be chosen>>" };
+    if (!list.SetMember("selectedIndex", GfxValue(static_cast<std::int32_t>(index))) ||
+        !list.GetMember("selectedIndex", &now) || Whole(now) != index)
+        return { "<<not selected>>" };
+    const GfxValue none(nullptr);
+    list.Invoke("onEntryPress", nullptr, &none, 1);
+    return { "<<picked>>" };
+}
+
+// The menu's own handler of the Accept key (public ProcessUserEvent): while no list is shown it skips the line.
+std::vector<std::string> Skip() {
+    GfxValue list;
+    int count = 0;
+    const auto why = DialogueList(list, count);
+    if (why.empty()) return { "<<answers wait>>" };
+    if (why != "<<no answers>>") return { why };
+    auto menu = RE::UI::GetSingleton()->GetMenu("DialogueMenu");
+    const GfxValue args[2]{ GfxValue("Accept"), GfxValue(false) };
+    if (!menu || !menu->menuObj.Invoke("ProcessUserEvent", nullptr, args, 2)) return { "<<not skipped>>" };
+    return { "<<skipped>>" };
+}
+
 // Runs `a_command` on the main thread; the console lines it printed, or nullopt on timeout.
 std::optional<std::vector<std::string>> RunConsole(const std::string& a_command) {
     struct State {
@@ -173,8 +286,13 @@ std::optional<std::vector<std::string>> RunConsole(const std::string& a_command)
     };
     auto state = std::make_shared<State>();
     SFSE::GetTaskInterface()->AddTask([state, a_command] {
-        if (a_command.rfind("\x01nodes ", 0) == 0) {                 // not a console command: read the scene
-            auto lines = Nodes(a_command.substr(7));
+        if (a_command.rfind('\x01', 0) == 0) {                      // not a console command: one of our own requests
+            const auto request = a_command.substr(1);
+            const auto space = request.find(' ');
+            const auto verb = request.substr(0, space);
+            const auto rest = space == std::string::npos ? std::string() : request.substr(space + 1);
+            auto lines = verb == "nodes" ? Nodes(rest) : verb == "stage" ? Stage(rest) : verb == "answer" ? Answer(rest) :
+                         verb == "skip"  ? Skip() : Answers();
             std::lock_guard lock(state->m);
             state->lines = std::move(lines);
             state->done = true;
@@ -207,9 +325,10 @@ std::optional<std::vector<std::string>> RunConsole(const std::string& a_command)
 std::string Reply(const std::string& a_request) {
     std::string out;
     if (a_request == "ping") {
-        out = "pong S2SBridge v2\n";
-    } else if (a_request.rfind("console ", 0) == 0 || a_request.rfind("nodes ", 0) == 0) {
-        const auto command = a_request[0] == 'n' ? "\x01" + a_request : a_request.substr(8);
+        out = "pong S2SBridge v3\n";
+    } else if (a_request.rfind("console ", 0) == 0 || a_request.rfind("nodes ", 0) == 0 ||
+               a_request.rfind("stage ", 0) == 0 || a_request == "answers" || a_request == "skip" || a_request.rfind("answer ", 0) == 0) {
+        const auto command = a_request[0] == 'c' ? a_request.substr(8) : "\x01" + a_request;
         REX::INFO(">> {}", a_request);
         if (auto lines = RunConsole(command)) {
             for (auto& l : *lines) out += l + "\n";
@@ -274,7 +393,7 @@ void OnMessage(SFSE::MessagingInterface::Message* a_msg) {
 
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* a_sfse) {
     SFSE::Init(a_sfse);
-    REX::INFO("S2SBridge v2 loading (console commands over a named pipe)");
+    REX::INFO("S2SBridge v3 loading (console commands over a named pipe)");
     SFSE::GetMessagingInterface()->RegisterListener(OnMessage);
     return true;
 }

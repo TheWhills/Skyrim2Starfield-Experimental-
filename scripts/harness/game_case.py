@@ -22,6 +22,14 @@ A case is a text file, one step a line (# comments):
     walk <ref> <metres> within <seconds>    the player walks there by themself (the game's pathing) and gets that near
     blocked <ref> <metres> for <seconds>    the player tries the same and never gets that near
     floor <x> <y> <z> for <seconds>         the player, put there (metres), lands within a metre below it and stays
+    talk <ref> within <seconds>     the player goes to them and speaks to them, until they offer something to say
+    offered <text> / notoffered <text>      among what the player can say now
+    say <text>                      picks that line (its text or a part only it has), then waits until the talk goes on or ends
+    quick on|off                    lines are skipped like a player does by clicking (off: heard to their end)
+    stage <quest> <n> within <seconds>      the quest's current stage: the highest it has reached
+    reached <quest> <n> within <seconds> / unreached <quest> <n>    whether it has been through that stage
+    ended <quest> within <seconds>          the quest no longer runs
+    save <name> / load <name>       a save of the hidden copy's own; load waits until the player stands again
     logged <text> / quiet <text>    the Papyrus log has a line with that text since the case began (3 s) / has none
     shot <file name>
 """
@@ -48,6 +56,9 @@ LOOK = 0.05                                              # seconds between two l
 REF = re.compile(r"\{([^:{}]+\.es[mpl]):([0-9A-Fa-f]{1,6})\}", re.I)
 SMALL, MEDIUM = 0x100, 0x400                             # TES4 flags of the plugins that take no full load index
 BLUEPRINT = 0x800                                        # ... and of BlueprintShips-*: loaded after every other
+TEXT_STEPS = ("console", "case", "logged", "quiet", "say", "offered", "notoffered")   # the rest of the line is one text
+NEAR = 4.0                                               # metres: near enough to speak to somebody
+SPEECH = 90.0                                            # seconds one answer may last
 LOOSE = ("meshes", "geometries", "materials", "textures", "sound", "scripts", "animtextdata")
 
 
@@ -112,6 +123,29 @@ def parse_nodes(lines: list) -> dict:
     return out
 
 
+def parse_answers(lines: list):
+    """[(index, can be chosen, text)] of an `answers` reply; None: no talk; []: somebody speaks."""
+    if any(s == "<<no dialogue>>" for s in lines):
+        return None
+    out = []
+    for line in lines:
+        m = re.match(r"(\d+) ([01]) (.*)$", line)
+        if m:
+            out.append((int(m.group(1)), m.group(2) == "1", " ".join(m.group(3).split())))
+    return out
+
+
+def pick(answers: list, text: str) -> int:
+    """The index of the one answer with that text, or with it as a part; raises ValueError."""
+    want = " ".join(text.split()).lower()
+    hits = [a for a in answers if a[2].lower() == want] or [a for a in answers if want in a[2].lower()]
+    if len(hits) != 1:
+        raise ValueError(f"{len(hits)} answers are \"{text}\"; offered: " + (" / ".join(a[2] for a in answers) or "nothing"))
+    if not hits[0][1]:
+        raise ValueError(f"\"{hits[0][2]}\" cannot be chosen")
+    return hits[0][0]
+
+
 def distance(a, b) -> float:
     return math.dist(a[0], b[0])
 
@@ -127,19 +161,22 @@ def parse_case(text: str) -> list:
     out = []
     counts = {"cell": 1, "wait": 1, "case": 1, "remember": 3, "moved": 6, "still": 6, "turned": 6, "shot": 1,
               "smooth": 6, "smoothturn": 6, "logged": 1, "quiet": 1,
-              "walk": 4, "blocked": 4, "floor": 5}
+              "walk": 4, "blocked": 4, "floor": 5, "talk": 3, "offered": 1, "notoffered": 1, "say": 1, "quick": 1,
+              "stage": 4, "ended": 3, "reached": 4, "unreached": 2, "save": 1, "load": 1}
     for n, line in enumerate(text.splitlines(), 1):
         line = line.split("#", 1)[0].strip()
         if not line:
             continue
         step, _, rest = line.partition(" ")
-        args = [rest.strip()] if step in ("console", "case", "logged", "quiet") else rest.split()
+        args = [rest.strip()] if step in TEXT_STEPS else rest.split()
         want = 1 if step == "console" else counts.get(step)
         if want is None or len(args) != want or not args[0]:
             raise ValueError(f"line {n}: {line}")
         if step in ("moved", "turned") and args[4] != "within" \
                 or step in ("still", "smooth", "smoothturn") and args[4] != "for" \
                 or step == "floor" and args[3] != "for" \
+                or step in ("talk", "ended") and args[1] != "within" or step in ("stage", "reached") and args[2] != "within" \
+                or step == "quick" and args[0] not in ("on", "off") \
                 or step in ("walk", "blocked") and args[2] != {"walk": "within", "blocked": "for"}[step]:
             raise ValueError(f"line {n}: {line}")
         out.append((n, step, args))
@@ -250,7 +287,7 @@ class Failed(Exception):
 class Run:
     def __init__(self, inst, br, index, out, clock=time):
         self.inst, self.b, self.index, self.out, self.clock = inst, br, index, out, clock
-        self.kept = {}
+        self.kept, self.quick = {}, False
         self.papyrus = lambda: papyrus_log(inst)
         self.check = lambda: make_way(inst.root)            # before every step: the owner's own game comes first
         self.seen = 0                                       # characters of the Papyrus log before this case
@@ -290,6 +327,23 @@ class Run:
             return self.walk(args[0], float(args[1]), float(args[3]), step == "walk")
         if step == "floor":
             return self.floor([float(v) for v in args[:3]], float(args[4]))
+        if step == "talk":
+            return self.talk(args[0], float(args[2]))
+        if step == "say":
+            return self.say(args[0])
+        if step in ("offered", "notoffered"):
+            return self.offered(args[0], step == "offered")
+        if step == "quick":
+            self.quick = args[0] == "on"
+            return ""
+        if step == "stage":
+            return self.stage(args[0], r"%d\b" % int(args[1]), args[1], float(args[3]))
+        if step in ("reached", "unreached"):
+            return self.reached(args[0], int(args[1]), step == "reached", float(args[3]) if step == "reached" else 0)
+        if step == "ended":
+            return self.stage(args[0], r"\d+ ended", "ended", float(args[2]))
+        if step in ("save", "load"):
+            return self.save(args[0]) if step == "save" else self.load(args[0])
         name, ref, node = args[:3]
         if step in ("smooth", "smoothturn"):
             return self.smooth(ref, node, float(args[3]), float(args[5]), step == "smoothturn")
@@ -332,6 +386,110 @@ class Run:
         if way < limit:
             raise Failed(f"{node} did not move")
         return f"{way:.2f} {unit} in steps of at most {most:.2f}"
+
+    def place(self, ref):
+        """Where somebody stands, or None while they have no 3D."""
+        found = parse_nodes(self.b.request("nodes " + resolve(ref, self.index)))
+        return next(iter(found.values()))[0] if found else None
+
+    def talk(self, ref, seconds):
+        """A passer-by walks on and may only greet: go to them and speak again every few seconds."""
+        end, who, spoke = self.clock.time() + seconds, resolve(ref, self.index), -math.inf
+        self.b.console("player.moveto " + who)
+        moved, said = self.clock.time(), 0
+        while self.clock.time() < end:
+            self.clock.sleep(0.5)
+            self.check()
+            now, them, me = self.clock.time(), self.place(ref), self.place("14")
+            offer = parse_answers(self.b.request("answers")) if said else None
+            if offer:
+                return "offers " + " / ".join(a[2] for a in offer)
+            if not them or not me or now - moved < 1.5:
+                continue
+            if math.dist(them, me) > NEAR:
+                if now - moved > 5:
+                    self.b.console("player.moveto " + who)
+                    moved = now
+            elif offer is None and now - spoke > 4:
+                self.b.console(who + ".activate player")
+                spoke, said = now, said + 1
+        raise Failed(f"{ref} offers nothing to say (spoken to {said} times)")
+
+    def say(self, text):
+        index = pick(parse_answers(self.b.request("answers")) or [], text)
+        start = self.clock.time()
+        while not self.taken(index):                        # the menu ignores clicks for a moment after it opens
+            if self.clock.time() > start + 6:
+                raise Failed("the menu does not take the answer")
+        while self.clock.time() < start + SPEECH:
+            self.clock.sleep(0.5)
+            self.check()
+            offer = parse_answers(self.b.request("answers"))
+            took = f"{self.clock.time() - start:.0f} s, then "
+            if offer is None:
+                return took + "the talk ends"
+            if offer:
+                return took + "offers " + " / ".join(a[2] for a in offer)
+            if self.quick:
+                self.b.request("skip")
+        raise Failed(f"no end of the answer in {SPEECH:g} s")
+
+    def taken(self, index):
+        """Clicks; True once the list is gone (it closes within 0.3 s when the click counts)."""
+        got = self.b.request(f"answer {index}")
+        if "<<picked>>" not in got:
+            raise Failed(" ".join(got))
+        end = self.clock.time() + 1
+        while self.clock.time() < end:
+            self.clock.sleep(0.05)
+            if not parse_answers(self.b.request("answers")):
+                return True
+        return False
+
+    def offered(self, text, wanted):
+        offer = parse_answers(self.b.request("answers")) or []
+        if any(" ".join(text.split()).lower() in a[2].lower() for a in offer) != wanted:
+            raise Failed("offered: " + (" / ".join(a[2] for a in offer) or "nothing"))
+        return ""
+
+    def stage(self, quest, pattern, wanted, seconds):
+        end = self.clock.time() + seconds
+        while True:
+            got = bridge.console_result(self.b.request("stage " + resolve(quest, self.index)))
+            if re.match(pattern, got[0] if got else ""):
+                return "stage " + got[0]
+            if self.clock.time() >= end:
+                raise Failed(f"stage {' '.join(got)}, wanted {wanted}")
+            self.clock.sleep(0.25)
+
+    def reached(self, quest, stage, wanted, seconds):
+        end = self.clock.time() + seconds
+        while True:
+            got = bridge.console_result(self.b.request(f"stage {resolve(quest, self.index)} {stage}"))
+            if got == [str(int(wanted))]:
+                return ""
+            if self.clock.time() >= end:
+                now = bridge.console_result(self.b.request("stage " + resolve(quest, self.index)))
+                raise Failed(f"stage {stage} was {'not ' if wanted else ''}reached (now {' '.join(now)})")
+            self.clock.sleep(0.25)
+
+    def save(self, name):
+        path = os.path.join(self.inst.my_games, "Saves", name + ".sfs")
+        old = os.path.getmtime(path) if os.path.exists(path) else 0
+        self.b.console("save " + name)
+        end, size = self.clock.time() + 20, -1
+        while self.clock.time() < end:
+            self.clock.sleep(1)
+            if os.path.exists(path) and os.path.getmtime(path) > old:
+                if os.path.getsize(path) == size:           # written to its end
+                    return f"{size:,} bytes"
+                size = os.path.getsize(path)
+        raise Failed("no save was written (the game refuses one during a talk)")
+
+    def load(self, name):
+        self.b.console("load " + name)
+        self.clock.sleep(2)
+        return self.arrive(f"save {name}")
 
     def walk(self, ref, near, seconds, wanted):
         """No key or mouse: the player is handed to the AI, as in Starfield's own scenes, and gets the controls back."""
@@ -384,6 +542,9 @@ class Run:
     def cell(self, edid):
         """coc, then wait until the player has 3D and the position no longer jumps (the bridge answers in between)."""
         self.b.console("coc " + edid)
+        return self.arrive(edid)
+
+    def arrive(self, where):
         end, still, last = self.clock.time() + 120, 0, None
         while self.clock.time() < end:
             self.clock.sleep(1)
@@ -395,7 +556,7 @@ class Run:
             last = root
             if still >= 3:
                 return "player at " + " ".join(f"{v:.2f}" for v in root)
-        raise Failed(f"the player never arrived in {edid}")
+        raise Failed(f"the player never arrived in {where}")
 
     def play(self, steps) -> dict:
         cases, name, ok = {}, "start", True

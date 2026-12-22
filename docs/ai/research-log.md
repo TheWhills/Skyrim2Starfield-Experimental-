@@ -3,6 +3,18 @@
 New findings go here (newest first). Each entry: question, method, evidence, **status**: verified /
 supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and docs/spikes/; link, don't copy.
 
+## 2026-12-22 Claude: picking a dialogue answer and reading a quest's stage without input
+- Question: how does a test talk to people in the hidden copy, where nobody clicks?
+- Method: disassembly of interface/dialoguemenu.swf (AVM2) and of the console functions GetStage, GetStageDone and
+  GetQuestRunning in Starfield.exe 1.16.244; then played in the hidden copy.
+- Evidence, **verified** in game: DialogueList_mc (BSScrollingContainer) has public entryCount, GetDataForEntry(i)
+  {sChoiceText, bCanBeChosen, uEntryID}, selectedIndex and onEntryPress; onEntryPress(null) takes the answer. A click counts
+  for nothing while IgnoreListInputTimer runs. ProcessUserEvent("Accept", false) skips a line.
+- TESQuest: current stage u16 at +0x328 (GetStage, 0x140C2E4F0), flags u32 at +0x114, bit 0 set and bit 7 clear = running
+  (GetQuestRunning, 0x140C2E200), bit 1 = completed (GetQuestCompleted, 0x140C2E400; read in the code, not seen set).
+  Stage done = REL::ID(68530), 0x140D0DBD0. CommonLibSF's TESQuest::data at +0x108 is wrong for this version.
+- The current stage is the highest reached: with 105 done, setting 20 leaves it at 105.
+
 ## 2026-12-22 Claude: the floor beside Bleak Falls' first portcullis is a creek bed we leave out
 - Question: why does the player fall through the floor on both sides of the first portcullis (hidden copy, 3 of 9 spots
   probed with player.setpos; the interior's reset puts them back every few seconds)?
