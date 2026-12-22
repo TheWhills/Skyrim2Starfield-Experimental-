@@ -12,7 +12,14 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   at 39.9 -116.9 -37.6): one layer 1 body, 702 triangles, 9.7 x 18 m. exterior.classify skips it as an effect
   (WATER_EFFECT_MODEL_RE knows waterfall / rapids / whitewater / water, not creek). Skyrim.esm places it 168 times
   indoors (the two bases that use it; the main one in 25 interiors) and 108 times outdoors.
-- Status: the cause **verified** offline; not fixed. Other effect models with a solid body: 19 bases, most of them fires,
+- Fixed the same day (exterior.GROUND_EFFECT_MODEL_RE: FXCreekFlatLong and FXrapidsRocks convert, indoors too) and
+  **verified** in the hidden copy: 13 spots over the creeks hold the player; the 11 compared lie within 0.07 m of Skyrim's collision
+  (cases/creek_beds.case). The barrow's rebuild adds 1 model, 12 references and 18 files; every other file is identical.
+- Not fixed: FXCreekFlatLarge.nif (8 outdoors) stays out, because its CurrentPlane helper sheets have no shader and
+  would be drawn plain grey. Seven waterfall models that already convert have such sheets too (whether they show in game:
+  **unresolved**). The outdoor world has 90 FXCreekFlatLong01 still missing until its objects are rebuilt; Markarth's
+  Understone Keep has 6 FXrapidsRocks01.
+- Status: the cause **verified** offline. Other effect models with a solid body: 19 bases, most of them fires,
   waterfalls and rapids (which convert) and spider webs.
 
 ## 2026-12-22 Claude: PlayAnimationAndWait returns at once for our gates' "Open" and "Close"

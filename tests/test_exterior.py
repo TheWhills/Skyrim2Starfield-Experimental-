@@ -56,6 +56,15 @@ class ClassifyTests(unittest.TestCase):
         for m in ("Marker_X.nif", "XMarkerHeading.nif", "Markers\\MovableMarker.nif"):
             self.assertEqual(ex.classify(ref("11", model=m))[1], "editor_marker", m)
 
+    def test_creek_beds_and_rapids_rocks_are_ground(self):
+        """2026-12-22: Bleak Falls' floor beside the first portcullis is an effect model (a creek bed with a solid body)."""
+        for m in ("Effects\\FXCreekFlatLong01.nif", "effects/fxcreekflatlong01.nif", "Effects\\FXrapidsRocks01.nif"):
+            for water in (False, True):
+                self.assertEqual(ex.classify(ref("c", t="MovableStatic", model=m), water=water)[0], "convert", m)
+        for m in ("Effects\\FXCreekFlatLarge.nif", "Effects\\FXrapids.nif", "Effects\\FXSpiderwebHitStrip01.nif",
+                  "Effects\\Ambient\\FXCreekFlatFog.nif"):
+            self.assertEqual(ex.classify(ref("c", t="MovableStatic", model=m))[1], "effect", m)
+
     def test_select_keeps_every_reference_in_one_list(self):
         export = {"schema_version": 2, "cell": "c", "refs": [ref("1"), ref("2", t="TextureSet", model=""),
                                                              ref("3", model="markers\\m.nif")],

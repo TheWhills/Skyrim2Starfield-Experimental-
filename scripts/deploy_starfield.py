@@ -224,6 +224,25 @@ def copy_new_artifact(src, dst):
             os.remove(temporary)
 
 
+def build_archives(a) -> list:
+    """The staging's archives, built into the staging folder: [paths], main first."""
+    built = [os.path.join(a.staging, ARCHIVE)]
+    build_archive(a, built[0], [d for d in MAIN_DIRS if os.path.isdir(os.path.join(a.staging, d))], "General")
+    if os.path.isdir(os.path.join(a.staging, "textures")):
+        built.append(os.path.join(a.staging, TEX_ARCHIVE))
+        build_archive(a, built[-1], ["textures"], "DDS")
+    if os.path.isdir(os.path.join(a.staging, "sound")):
+        built.append(os.path.join(a.staging, VOICE_ARCHIVE))
+        build_archive(a, built[-1], ["sound"], "General", "None")
+    return built
+
+
+def pack(a):
+    """The archives only, for the hidden test copy (scripts/harness/game_case.py build --fresh): nothing is installed."""
+    for path in build_archives(a):
+        print(f"packed: {path} ({os.path.getsize(path):,} bytes)")
+
+
 def install(a):
     build_state = os.path.join(a.staging, "build-state.json")
     if os.path.exists(build_state):
@@ -238,7 +257,6 @@ def install(a):
     esm = next((p for p in (os.path.join(a.staging, "Data", PLUGIN), os.path.join(a.staging, PLUGIN)) if os.path.exists(p)), None)
     if not esm:
         sys.exit(f"{PLUGIN} not found in staging")
-    main_dirs = [d for d in MAIN_DIRS if os.path.isdir(os.path.join(a.staging, d))]
     has_tex = os.path.isdir(os.path.join(a.staging, "textures"))
     has_voice = os.path.isdir(os.path.join(a.staging, "sound"))
     targets = [os.path.join(data, PLUGIN), os.path.join(data, ARCHIVE)] + ([os.path.join(data, TEX_ARCHIVE)] if has_tex else [])
@@ -253,14 +271,7 @@ def install(a):
     if a.dry_run:
         return
     # 1) build and validate EVERYTHING before touching the game folder
-    built = [esm, os.path.join(a.staging, ARCHIVE)]
-    build_archive(a, built[1], main_dirs, "General")
-    if has_tex:
-        built.append(os.path.join(a.staging, TEX_ARCHIVE))
-        build_archive(a, built[2], ["textures"], "DDS")
-    if has_voice:
-        built.append(os.path.join(a.staging, VOICE_ARCHIVE))
-        build_archive(a, built[-1], ["sound"], "General", "None")
+    built = [esm] + build_archives(a)
     for index, b in enumerate(built):
         with open(b, "rb") as f:
             head = f.read(4)
@@ -430,11 +441,11 @@ def uninstall(a):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("action", choices=["install", "uninstall"])
+    ap.add_argument("action", choices=["install", "uninstall", "pack"])
     ap.add_argument("--staging", default="")
     ap.add_argument("--starfield", required=True)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--plugin", default=PLUGIN, help="the staged plugin to deploy (default FO4Port.esm)")
     args = ap.parse_args()
     use_plugin(args.plugin)
-    (install if args.action == "install" else uninstall)(args)
+    {"install": install, "uninstall": uninstall, "pack": pack}[args.action](args)

@@ -134,6 +134,8 @@ cases measure.
 
 A case file (`cases/*.case`) lists what the player does and what must move; the steps are in game_case.py's docstring.
 The copy is its own, `<drive>:\S2S Test Quests`. `--plugin` takes a path too, so a build is tested before it is installed;
+a town's build goes in with `--fresh <Work>\convert\<Plugin>.esm --records-only <Plugin>.esm` after its archives are packed
+(`python scripts\deploy_starfield.py pack --staging <Work>\convert --starfield $sf --plugin <Plugin>.esm`: installs nothing).
 animated objects need SAM and S2SAnimTags as `--sfse`.
 
 ```powershell

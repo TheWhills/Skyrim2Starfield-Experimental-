@@ -111,19 +111,20 @@ python scripts\harness\game_case.py run --case scripts\harness\cases\bleak_falls
 | each way in its own input | **10 of 10**, 105 s | |
 | `Open`, `Close`, `Activate` under names of our own | 13 of 14, 144 s | the lever check's limit (20 degrees in 0.05 s) was too tight: 21.2 measured, 18.7 in Skyrim's own clip; now 28 |
 | the same with walking | **16 of 16**, 144 s | |
+| with the creek beds as floor, walking through the first gate too | **18 of 18**, 176 s; cases/creek_beds.case 6 of 6, 117 s | |
 
 Checked by measuring the parts: gates hang still when shut; a pull chain opens the first portcullis after its delay and
 closes it again; wrong pillars leave the large one shut, the right ones and the lever open it; the wall lever closes it.
 The sarcophagus lid swings open. A gate used again after 0.3 s takes the first use only and stays in step with its script.
-The player, walked by the game's own pathing, is stopped by the shut large portcullis and gets through it when open (the
-first one the same, by hand). The Sanctum's pull bar moves and comes back (cases/pull_bar.case).
+The player, walked by the game's own pathing, is stopped by the shut large portcullis and gets through it when open; the
+first one the same. The Sanctum's pull bar moves and comes back (cases/pull_bar.case).
 Gates, a pillar and the wall lever move without jumps (largest step between two looks 0.05 s apart: 0.34 m, 10 degrees).
 
 Open:
-- **Floor holes beside the first portcullis:** Skyrim's floor there is the creek bed in Effects\FXCreekFlatLong01.nif, which
-  the converter leaves out as an effect (research log 2026-12-22). Not fixed.
-- Sounds and how it looks in motion are not checked.
-- The build in MO2 since 2026-12-22 is the 10 of 10 one: a gate used twice within half a second loses step there.
+- Sounds and how it looks in motion are not checked. From the creek at 37 -101 one view shows grey gaps between the rocks
+  (creek3.png): cause not looked into.
+- Installed 2026-12-22 (owner: "install it once the tests pass"): SkyrimBleakFalls.esm with the creek beds, S2S Quests with
+  the double-use fix. The files before: C:\Modding\work\s2s\bleak_falls\before_creek, ...\quests\before_double_use.
 - Four script errors at load: the lever's refActOnFailure01-04 are the dart traps, not converted yet.
 
 ## Next

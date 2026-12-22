@@ -4,7 +4,7 @@
     python scripts/harness/game_case.py run --case scripts/harness/cases/bleak_falls.case
 
 `build` makes an instance of its own (`<drive>\\S2S Test Quests`) with everything the plugin's masters need, found by
-reading the master lists: each from its MO2 mod folder, or from the game's Data with the archives named after it. It
+reading the master lists: each from the folder of `--fresh <path>` (a build not installed), its MO2 mod folder, or from the game's Data with the archives named after it. It
 keeps what is already there and current, so a rebuild after a conversion copies only what changed. `--records-only
 <plugin>` leaves that plugin's loose files out (a town the case never enters).
 
@@ -21,6 +21,7 @@ A case is a text file, one step a line (# comments):
     smoothturn <name> <ref> <node> <degrees> for <seconds>   the same for turning
     walk <ref> <metres> within <seconds>    the player walks there by themself (the game's pathing) and gets that near
     blocked <ref> <metres> for <seconds>    the player tries the same and never gets that near
+    floor <x> <y> <z> for <seconds>         the player, put there (metres), lands within a metre below it and stays
     logged <text> / quiet <text>    the Papyrus log has a line with that text since the case began (3 s) / has none
     shot <file name>
 """
@@ -42,6 +43,7 @@ import test_instance as TI  # noqa: E402
 from fo4sf import fo4land  # noqa: E402
 
 OUT = os.path.join(REPO, "out", "harness")
+FALL = 1.0                                               # metres under a "floor" step's spot that count as fallen
 LOOK = 0.05                                              # seconds between two looks of "smooth"
 REF = re.compile(r"\{([^:{}]+\.es[mpl]):([0-9A-Fa-f]{1,6})\}", re.I)
 SMALL, MEDIUM = 0x100, 0x400                             # TES4 flags of the plugins that take no full load index
@@ -125,7 +127,7 @@ def parse_case(text: str) -> list:
     out = []
     counts = {"cell": 1, "wait": 1, "case": 1, "remember": 3, "moved": 6, "still": 6, "turned": 6, "shot": 1,
               "smooth": 6, "smoothturn": 6, "logged": 1, "quiet": 1,
-              "walk": 4, "blocked": 4}
+              "walk": 4, "blocked": 4, "floor": 5}
     for n, line in enumerate(text.splitlines(), 1):
         line = line.split("#", 1)[0].strip()
         if not line:
@@ -137,6 +139,7 @@ def parse_case(text: str) -> list:
             raise ValueError(f"line {n}: {line}")
         if step in ("moved", "turned") and args[4] != "within" \
                 or step in ("still", "smooth", "smoothturn") and args[4] != "for" \
+                or step == "floor" and args[3] != "for" \
                 or step in ("walk", "blocked") and args[2] != {"walk": "within", "blocked": "for"}[step]:
             raise ValueError(f"line {n}: {line}")
         out.append((n, step, args))
@@ -203,7 +206,7 @@ def build(a) -> int:
     if TI.running_pid(inst):
         raise SystemExit("the instance's game is running: stop it first")
     roots = [n for n in os.listdir(starfield) if os.path.isfile(os.path.join(starfield, n))]
-    fresh = [a.plugin] if os.path.dirname(a.plugin) else []
+    fresh = ([a.plugin] if os.path.dirname(a.plugin) else []) + a.fresh
     plugins = closure(os.path.basename(a.plugin), finder(a.mods, data, fresh))
     ours = [(n, p) for n, p in plugins if n.lower() not in {m.lower() for m in TI.BASE_MASTERS}]
     files = {f: os.path.join(starfield, f) for f in TI.vanilla_files(roots, os.listdir(data), [])}
@@ -285,6 +288,8 @@ class Run:
             return self.log_line(args[0], step == "logged")
         if step in ("walk", "blocked"):
             return self.walk(args[0], float(args[1]), float(args[3]), step == "walk")
+        if step == "floor":
+            return self.floor([float(v) for v in args[:3]], float(args[4]))
         name, ref, node = args[:3]
         if step in ("smooth", "smoothturn"):
             return self.smooth(ref, node, float(args[3]), float(args[5]), step == "smoothturn")
@@ -349,6 +354,21 @@ class Run:
         if not wanted and math.dist(first, here) < 0.5:
             raise Failed("the player did not walk at all, so nothing was blocked")
         return said
+
+    def floor(self, spot, seconds):
+        """Fallen counts at any look: a cell puts a player who fell out of it back at its start."""
+        for axis, v in zip("xyz", spot):
+            self.b.console(f"player.setpos {axis} {v:g}")
+        end, low, here = self.clock.time() + seconds, math.inf, None
+        while self.clock.time() < end:
+            self.clock.sleep(0.2)
+            here = next(iter(self.nodes("14").values()))[0]
+            low = min(low, here[2])
+            if low < spot[2] - FALL:
+                raise Failed(f"fell to {low:.2f}")
+        if math.dist(here[:2], spot[:2]) > FALL:
+            raise Failed(f"ended up at {here[0]:.2f} {here[1]:.2f} {here[2]:.2f}")
+        return f"stands at {here[2]:.2f}"
 
     def log_line(self, text, wanted):
         end = self.clock.time() + (3 if wanted else 0)
@@ -531,6 +551,7 @@ def main(argv=None) -> int:
     b.add_argument("--plugin", required=True, help="its name in the mods, or the path of a build not installed")
     b.add_argument("--sfse", action="append", default=[], help="an SFSE plugin DLL or Address Library bin")
     b.add_argument("--records-only", action="append", default=[], help="a plugin whose loose files stay out")
+    b.add_argument("--fresh", action="append", default=[], help="the path of another plugin's build not installed")
     b.add_argument("--instance-dir")
     b.add_argument("--ini", action="append", default=[])
     b.add_argument("--prefs-from", default=os.path.join(os.path.expanduser("~"), "Documents", "My Games", "Starfield",

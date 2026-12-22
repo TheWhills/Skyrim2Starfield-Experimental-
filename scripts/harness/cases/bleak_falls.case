@@ -113,4 +113,15 @@ console {SkyrimBleakFalls.esm:000B56}.activate player
 smoothturn s2 {SkyrimBleakFalls.esm:000B56} Lever01 28 for 5
 quiet cannot currently process
 
+# --- the first portcullis stands open now; its floor is a creek bed (creek_beds.case). 000B76: the chain behind it ---
+case the player walks through the open first portcullis
+floor 40.8 -122.5 -36.3 for 1
+walk {SkyrimBleakFalls.esm:000B76} 2.0 within 20
+
+case the shut first portcullis stops the player
+console {SkyrimBleakFalls.esm:000B75}.activate player
+wait 6
+floor 40.8 -122.5 -36.3 for 1
+blocked {SkyrimBleakFalls.esm:000B76} 2.0 for 12
+
 shot end.png

@@ -33,6 +33,21 @@ class DeploymentRollbackTests(unittest.TestCase):
             deploy.use_plugin("FO4Port.esm")
         self.assertEqual(deploy.MANIFEST, "FO4Port.deploy.json")
 
+    def test_pack_builds_the_archives_and_installs_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            staging, game = Path(tmp, "convert"), Path(tmp, "game")
+            for d in (staging / "meshes", staging / "textures", game / "Data"):
+                d.mkdir(parents=True)
+            asked = []
+
+            def archive(_a, out, folders, fmt, compression="Default"):
+                asked.append((os.path.basename(out), folders, fmt))
+                Path(out).write_bytes(b"BTDX")
+            with patch.object(deploy, "build_archive", archive), patch("builtins.print"):
+                deploy.pack(SimpleNamespace(staging=str(staging), starfield=str(game)))
+            self.assertEqual(asked, [(deploy.ARCHIVE, ["meshes"], "General"), (deploy.TEX_ARCHIVE, ["textures"], "DDS")])
+            self.assertEqual(os.listdir(game / "Data"), [])
+
     def test_uninstall_rejects_manifest_paths_outside_deployment_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

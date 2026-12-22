@@ -141,6 +141,26 @@ class CaseTests(unittest.TestCase):
         with self.assertRaises(G.Failed):                    # a player who never sets off proves no gate
             stuck.walk("{B.esm:9}", 1, 6, False)
 
+    def test_a_floor_and_a_hole(self):
+        class Spots(Game):
+            """Solid ground at 0.0, but none at x = 5: there the player drops and the cell puts them back."""
+            def request(self, line):
+                at = {a.split()[1]: float(a.split()[2]) for a in self.asked if a.startswith("player.setpos")}
+                self.asked.append(line)
+                if at["x"] != 5:
+                    return [f"0 player | {at['x']} {at['y']} 0.0 | 1 0 0 0 1 0 0 0 1", "<<ok>>"]
+                z = -9.0 if self.asked.count(line) == 3 else 0.4
+                return [f"0 player | 0 0 {z} | 1 0 0 0 1 0 0 0 1", "<<ok>>"]
+        for x, ok in ((2, True), (5, False)):
+            r = G.Run(None, Spots(Clock()), {}, "", Clock())
+            r.check = lambda: None
+            if ok:
+                self.assertEqual(r.step("floor", [str(x), "1", "0.5", "for", "2"]), "stands at 0.00")
+            else:
+                with self.assertRaises(G.Failed):
+                    r.step("floor", [str(x), "1", "0.5", "for", "2"])
+        self.assertEqual(G.parse_case("floor 1 2 -3.5 for 2"), [(1, "floor", ["1", "2", "-3.5", "for", "2"])])
+
     def test_smooth_and_log_lines(self):
         cases, _game = self.play("case smooth\nconsole {B.esm:2}.activate player\nsmooth g {B.esm:1} Gate01 0.06 for 2\n"
                                  "logged opening\nquiet closing\n"
@@ -158,7 +178,7 @@ class CaseTests(unittest.TestCase):
         self.assertAlmostEqual(G.turn(a, a), 0.0)
 
     def test_a_wrong_line_is_refused(self):
-        for bad in ("jump", "wait", "moved a b c 2 for 3", "still a b c 2 within 3", "walk a 2 for 3"):
+        for bad in ("jump", "wait", "moved a b c 2 for 3", "still a b c 2 within 3", "walk a 2 for 3", "floor 1 2 3 within 2"):
             with self.assertRaises(ValueError):
                 G.parse_case(bad)
 

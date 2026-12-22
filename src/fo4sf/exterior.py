@@ -52,6 +52,11 @@ WATER_EFFECT_MODEL_RE = re.compile(r"[\\/]fx(waterfall|rapids|whitewater|water)"
 # convert (skyrimfire.FIRE_EFFECT). 2026-11-30 (owner on Dragonsreach / the Drunken Huntsman: the fire pits were empty;
 # 77 references in Whiterun's interiors): converted, not skipped as effect meshes
 FIRE_EFFECT_MODEL_RE = re.compile(r"[\\/]fxfirewithembers", re.I)
+# Skyrim's creek beds and rapids rocks among the effect models (Effects\FXCreekFlatLong01.nif: river bed, rocks, water
+# sheet and foam with one solid body; FXrapidsRocks01.nif: six): the ground you walk on. 2026-12-22 (Bleak Falls Barrow:
+# the player fell through the floor beside the first portcullis): converted wherever they are placed, water or not.
+# FXCreekFlatLarge.nif stays out: its six CurrentPlane helper sheets (no shader) would be drawn plain grey
+GROUND_EFFECT_MODEL_RE = re.compile(r"[\\/]fx(creekflatlong|rapidsrocks)", re.I)
 
 
 def source_key(model: str, alt=None) -> str:
@@ -90,7 +95,7 @@ def classify(ref: dict, convert_types=CONVERT_TYPES, water: bool = False) -> Tup
     if MARKER_RE.search(model):
         return "skip", "editor_marker", f"editor marker model {model}"
     if EFFECTS_RE.search(model) and not (water and WATER_EFFECT_MODEL_RE.search("\\" + model)) \
-            and not FIRE_EFFECT_MODEL_RE.search("\\" + model):
+            and not FIRE_EFFECT_MODEL_RE.search("\\" + model) and not GROUND_EFFECT_MODEL_RE.search("\\" + model):
         return "skip", "effect", f"effect mesh (fog, light beam or particles) {model}"
     if WATER_RE.search(model) and not water:
         return "skip", "water", f"placed water plane {model}: no water translation yet (as a static it is an opaque sheet)"

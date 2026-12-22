@@ -63,7 +63,7 @@ Starfield must be closed while a script writes into the mods folders.
 | Lux in Skyrim (2026-12-02, the lighting reference; 121 files in `$sky`, two lines in Skyrim's plugins.txt). Undo: `python -I scripts\game\skyrim_mod.py uninstall --manifest C:\Modding\work\s2s\skyrim_mods\lux.json` (Skyrim closed) | `C:\Modding\work\s2s\skyrim_mods\lux.json` |
 | Interior batches (checklist step 11, Oct 23) | `C:\Modding\work\s2s\interiors`, `C:\Modding\work\s2s\checklist` |
 | Riverwood <-> inn door build | `C:\Modding\work\s2s\riverwood_doors` |
-| Bleak Falls Barrow (2026-12-14, `tools\owner\riverwood_doors.ps1 -Plugin SkyrimBleakFalls.esm`, no enemies yet; manifest `$sf\Data\SkyrimBleakFalls.deploy.json`) | `C:\Modding\work\s2s\bleak_falls` |
+| Bleak Falls Barrow (2026-12-14, `tools\owner\riverwood_doors.ps1 -Plugin SkyrimBleakFalls.esm`, all switches under "Working commands"; manifest `$sf\Data\SkyrimBleakFalls.deploy.json`) | `C:\Modding\work\s2s\bleak_falls` |
 | Whiterun's interiors (2026-11-29, `tools\owner\whiterun_interiors.ps1`; plugin SkyrimWhiterun.esm, manifest `$sf\Data\SkyrimWhiterun.deploy.json`) | `C:\Modding\work\s2s\whiterun_interiors` |
 | Whiterun's people (2026-11-30, `tools\owner\whiterun_npcs.ps1`: town_npcs.md, item_convert / face_fit logs) | `C:\Modding\work\s2s\whiterun_npcs` |
 | Exterior navmesh (export, survey, compare.html) | `C:\Modding\work\s2s\riverwood_doors\navmesh` |
@@ -653,6 +653,13 @@ puzzle pillars moving (works in the hidden test copy, 2026-12-22; `-NoInstall` b
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1 -Objects SkyrimBleakFalls.esm -NoInstall
+```
+
+Bleak Falls Barrow with its campfire bandits, built but not installed (2026-12-22; about 4 min; leave `-NoInstall` out to
+install, Starfield closed). The bandits come from the enemies.json of claude/bleak-enemies:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\owner\riverwood_doors.ps1 -Plugin SkyrimBleakFalls.esm -Cells "BleakFallsBarrow01,BleakFallsBarrow02" -Work C:\Modding\work\s2s\bleak_falls -Actors "MS13BanditCampfire01,MS13BanditCampfire02,MS13BanditCampfire03,MS13Arvel" -GuardFaces "C:\Modding\work\s2s\bleak_enemies\S2S Enemies\enemies.json" -NoTalk -NoVendors -Furniture -Items -NoOutdoorItems -NoOutdoorFurniture -NoOutdoorContainers -NoSpin -NoInstall
 ```
 
 Converted outfit for a test NPC (one per NPC; `--add` keeps the other outfits in the plugin):

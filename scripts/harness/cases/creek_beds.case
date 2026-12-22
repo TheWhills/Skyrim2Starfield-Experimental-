@@ -1,0 +1,45 @@
+# Bleak Falls Barrow's creek beds are floor (Effects\FXCreekFlatLong01.nif, exterior.GROUND_EFFECT_MODEL_RE; 2026-12-22).
+# Spots: Skyrim's own collision, half a metre over the creek. "only": nothing else within 3 m below holds the player.
+console tgm
+cell FO4Port_BleakFallsBarrow01
+console tdetect
+console tcai
+wait 3
+
+case beside the first portcullis, where the player fell before
+floor 41 -119 -36.2 for 3
+floor 41 -117.5 -36.2 for 3
+floor 38.5 -118 -35.9 for 3
+floor 40 -112 -36.8 for 3
+
+case the creek through the first hall, only
+floor 40.8 -122.5 -36.3 for 3
+floor 38.7 -109.3 -36.8 for 3
+floor 37 -101.1 -37.4 for 3
+floor 35.7 -86 -37.5 for 3
+
+case the creek further in, only
+floor 19.5 -77.2 -38.1 for 3
+floor -12.8 -71.6 -59.3 for 3
+
+case what it looks like
+floor 40 -110 -36.6 for 2
+console player.setangle z 180
+wait 3
+shot creek1.png
+floor 41 -122 -36.2 for 2
+console player.setangle z 0
+wait 3
+shot creek2.png
+floor 37 -101.1 -37.4 for 2
+wait 3
+shot creek3.png
+
+case the second part's creeks, only
+cell FO4Port_BleakFallsBarrow02
+console tdetect
+console tcai
+floor -110 15.9 6.1 for 3
+floor -92.1 17.9 4.4 for 3
+floor -112.8 -32.9 5.1 for 3
+shot creek4.png
