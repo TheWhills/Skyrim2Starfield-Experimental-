@@ -19,6 +19,8 @@ A case is a text file, one step a line (# comments):
     turned <name> <ref> <node> <degrees> within <seconds>    it is turned at least that much against then
     smooth <name> <ref> <node> <metres> for <seconds>        it goes no further than that between two looks 0.05 s apart
     smoothturn <name> <ref> <node> <degrees> for <seconds>   the same for turning
+    walk <ref> <metres> within <seconds>    the player walks there by themself (the game's pathing) and gets that near
+    blocked <ref> <metres> for <seconds>    the player tries the same and never gets that near
     logged <text> / quiet <text>    the Papyrus log has a line with that text since the case began (3 s) / has none
     shot <file name>
 """
@@ -122,7 +124,8 @@ def parse_case(text: str) -> list:
     """[(line number, step, [arguments])]."""
     out = []
     counts = {"cell": 1, "wait": 1, "case": 1, "remember": 3, "moved": 6, "still": 6, "turned": 6, "shot": 1,
-              "smooth": 6, "smoothturn": 6, "logged": 1, "quiet": 1}
+              "smooth": 6, "smoothturn": 6, "logged": 1, "quiet": 1,
+              "walk": 4, "blocked": 4}
     for n, line in enumerate(text.splitlines(), 1):
         line = line.split("#", 1)[0].strip()
         if not line:
@@ -132,7 +135,9 @@ def parse_case(text: str) -> list:
         want = 1 if step == "console" else counts.get(step)
         if want is None or len(args) != want or not args[0]:
             raise ValueError(f"line {n}: {line}")
-        if step in ("moved", "turned") and args[4] != "within" or step in ("still", "smooth", "smoothturn") and args[4] != "for":
+        if step in ("moved", "turned") and args[4] != "within" \
+                or step in ("still", "smooth", "smoothturn") and args[4] != "for" \
+                or step in ("walk", "blocked") and args[2] != {"walk": "within", "blocked": "for"}[step]:
             raise ValueError(f"line {n}: {line}")
         out.append((n, step, args))
     return out
@@ -278,6 +283,8 @@ class Run:
             return f"{path} brightness {level:.1f}"
         if step in ("logged", "quiet"):
             return self.log_line(args[0], step == "logged")
+        if step in ("walk", "blocked"):
+            return self.walk(args[0], float(args[1]), float(args[3]), step == "walk")
         name, ref, node = args[:3]
         if step in ("smooth", "smoothturn"):
             return self.smooth(ref, node, float(args[3]), float(args[5]), step == "smoothturn")
@@ -320,6 +327,28 @@ class Run:
         if way < limit:
             raise Failed(f"{node} did not move")
         return f"{way:.2f} {unit} in steps of at most {most:.2f}"
+
+    def walk(self, ref, near, seconds, wanted):
+        """No key or mouse: the player is handed to the AI, as in Starfield's own scenes, and gets the controls back."""
+        there = next(iter(self.nodes(ref).values()))[0]
+        self.b.console('cgf "Game.SetPlayerAIDriven" 1')
+        end, best, first, here = self.clock.time() + seconds, math.inf, None, None
+        try:
+            self.b.console(f'player.cf "Actor.PathToReference" {resolve(ref, self.index)} 1.0 1.0')
+            while self.clock.time() < end and not (wanted and best <= near):
+                self.clock.sleep(0.25)
+                self.check()
+                here = next(iter(self.nodes("14").values()))[0]
+                first = first or here
+                best = min(best, math.dist(here, there))
+        finally:
+            self.b.console('cgf "Game.SetPlayerAIDriven" 0')
+        said = f"{best:.2f} m from it at the nearest, {math.dist(first, here):.2f} m walked"
+        if (best <= near) != wanted:
+            raise Failed(said)
+        if not wanted and math.dist(first, here) < 0.5:
+            raise Failed("the player did not walk at all, so nothing was blocked")
+        return said
 
     def log_line(self, text, wanted):
         end = self.clock.time() + (3 if wanted else 0)

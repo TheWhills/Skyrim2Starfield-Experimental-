@@ -64,7 +64,7 @@ it starts on an older save. Not used by this quest and unproven: scenes that sta
 
 ## Objects that move (2026-12-21, Golden Claw, part 1)
 Owner: "yes, start on golden claw". First piece: Bleak Falls Barrow's gates, levers and puzzles. **Run in the hidden game
-copy 2026-12-22: 10 of 10 checks pass** (below); not yet seen by the owner.
+copy 2026-12-22: 16 of 16 checks pass** (below); not yet seen by the owner.
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1 -Objects SkyrimBleakFalls.esm -NoInstall
 ```
@@ -109,15 +109,20 @@ python scripts\harness\game_case.py run --case scripts\harness\cases\bleak_falls
 | as installed 2026-12-21 | pillars, levers, chain still; each gate rose once and never closed | names not on Starfield's lists |
 | with the name lists | 7 of 9 | a state's ways in shared one input: only the first worked (agx_write; the dragon had it too) |
 | each way in its own input | **10 of 10**, 105 s | |
-| `Open`, `Close`, `Activate` under names of our own | 13 of 14, 144 s | the lever check's limit (20 degrees in 0.05 s) was too tight: 21.2 measured, 18.7 in Skyrim's own clip; now 28, not rerun |
+| `Open`, `Close`, `Activate` under names of our own | 13 of 14, 144 s | the lever check's limit (20 degrees in 0.05 s) was too tight: 21.2 measured, 18.7 in Skyrim's own clip; now 28 |
+| the same with walking | **16 of 16**, 144 s | |
 
 Checked by measuring the parts: gates hang still when shut; a pull chain opens the first portcullis after its delay and
 closes it again; wrong pillars leave the large one shut, the right ones and the lever open it; the wall lever closes it.
 The sarcophagus lid swings open. A gate used again after 0.3 s takes the first use only and stays in step with its script.
+The player, walked by the game's own pathing, is stopped by the shut large portcullis and gets through it when open (the
+first one the same, by hand). The Sanctum's pull bar moves and comes back (cases/pull_bar.case).
 Gates, a pillar and the wall lever move without jumps (largest step between two looks 0.05 s apart: 0.34 m, 10 degrees).
 
 Open:
-- Walking through an open gate (the moving bodies), the pull bar, sounds and how it looks in motion are not checked.
+- **Floor holes beside the first portcullis:** Skyrim's floor there is the creek bed in Effects\FXCreekFlatLong01.nif, which
+  the converter leaves out as an effect (research log 2026-12-22). Not fixed.
+- Sounds and how it looks in motion are not checked.
 - The build in MO2 since 2026-12-22 is the 10 of 10 one: a gate used twice within half a second loses step there.
 - Four script errors at load: the lever's refActOnFailure01-04 are the dart traps, not converted yet.
 

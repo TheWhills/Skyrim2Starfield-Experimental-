@@ -1,0 +1,13 @@
+# Bleak Falls Sanctum's pull bar (2026-12-22). Skyrim's clip moves it 0.15 m, at most 0.09 m in 0.05 s, and back.
+cell FO4Port_BleakFallsBarrow02
+console player.moveto {SkyrimBleakFalls.esm:001A16}
+wait 3
+case the pull bar moves smoothly and comes back
+remember bar {SkyrimBleakFalls.esm:001A16} Handle01
+console {SkyrimBleakFalls.esm:001A16}.activate player
+smooth b {SkyrimBleakFalls.esm:001A16} Handle01 0.13 for 4
+wait 3
+still bar {SkyrimBleakFalls.esm:001A16} Handle01 0.05 for 1
+console {SkyrimBleakFalls.esm:001A16}.activate player
+smooth b {SkyrimBleakFalls.esm:001A16} Handle01 0.13 for 4
+quiet cannot currently process

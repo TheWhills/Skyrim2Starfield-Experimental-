@@ -35,17 +35,24 @@ class Game:
 
     def __init__(self, clock):
         self.clock, self.pulled, self.asked = clock, None, []
+        self.walks = None                                    # the player walks 1 m a second along x, up to a wall at 3 m
+        self.stuck = False
 
     def console(self, command):
         self.asked.append(command)
         if command.endswith(".activate player"):
             self.pulled = self.clock.now
+        if "PathToReference" in command and not self.stuck:
+            self.walks = self.clock.now
         return []
 
     def request(self, line):
         self.asked.append(line)
         if line == "nodes 14":
-            return ["0 player | " + STILL, "<<ok>>"]
+            x = 0.0 if self.walks is None else min(3.0, self.clock.now - self.walks)
+            return [f"0 player | {x} 0 0 | 1 0 0 0 1 0 0 0 1", "<<ok>>"]
+        if line == "nodes 01000009":
+            return ["0 lever | 5.0 0 0 | 1 0 0 0 1 0 0 0 1", "<<ok>>"]
         up = 0.0 if self.pulled is None else min(3.0, self.clock.now - self.pulled)
         return ["0 gate | " + STILL, f"1 Gate01 | 0 0 {up} | 1 0 0 0 1 0 0 0 1", "<<ok>>"]
 
@@ -122,6 +129,18 @@ class CaseTests(unittest.TestCase):
         with self.assertRaises(G.OwnersGame):                # not a failed check: the whole run ends
             r.play([(1, "wait", ["1"])])
 
+    def test_walking(self):
+        text = "case {0}\n{0} {{B.esm:9}} {1} {2} 6\n"
+        for step, near, word, ok in (("walk", 2.5, "within", True), ("walk", 1, "within", False),
+                                     ("blocked", 1, "for", True), ("blocked", 2.5, "for", False)):
+            cases, game = self.play(text.format(step, near, word))
+            self.assertEqual(cases[step]["ok"], ok, (step, near))
+            self.assertTrue(game.asked[-1].endswith("AIDriven\" 0"))      # the controls come back either way
+        stuck = G.Run(None, Game(Clock()), {"b.esm": 1}, "", Clock())
+        stuck.check, stuck.b.stuck = (lambda: None), True
+        with self.assertRaises(G.Failed):                    # a player who never sets off proves no gate
+            stuck.walk("{B.esm:9}", 1, 6, False)
+
     def test_smooth_and_log_lines(self):
         cases, _game = self.play("case smooth\nconsole {B.esm:2}.activate player\nsmooth g {B.esm:1} Gate01 0.06 for 2\n"
                                  "logged opening\nquiet closing\n"
@@ -139,7 +158,7 @@ class CaseTests(unittest.TestCase):
         self.assertAlmostEqual(G.turn(a, a), 0.0)
 
     def test_a_wrong_line_is_refused(self):
-        for bad in ("jump", "wait", "moved a b c 2 for 3", "still a b c 2 within 3"):
+        for bad in ("jump", "wait", "moved a b c 2 for 3", "still a b c 2 within 3", "walk a 2 for 3"):
             with self.assertRaises(ValueError):
                 G.parse_case(bad)
 

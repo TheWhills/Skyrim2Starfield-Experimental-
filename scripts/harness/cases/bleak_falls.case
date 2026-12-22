@@ -15,6 +15,9 @@ still small0 {SkyrimQuests.esm:02AD21} RuinsGate01 0.05 for 3
 still large0 {SkyrimQuests.esm:03B9F1} RuinsGate01 0.05 for 3
 
 # --- the first portcullis: both pull chains are its activate parents, 1.5 s later ---
+case the shut large portcullis stops the player
+blocked {SkyrimBleakFalls.esm:000B56} 2.5 for 12
+
 case pull chain opens the first portcullis
 remember small {SkyrimQuests.esm:02AD21} RuinsGate01
 console {SkyrimBleakFalls.esm:000B75}.activate player
@@ -63,6 +66,9 @@ console {SkyrimBleakFalls.esm:000B55}.activate player
 moved large2 {SkyrimQuests.esm:03B9F1} RuinsGate01 2.0 within 12
 
 # --- the lever by the large portcullis (its other activate parent) closes it again ---
+case the player walks through the open large portcullis
+walk {SkyrimBleakFalls.esm:000B56} 2.5 within 20
+
 case the wall lever moves and closes the large portcullis
 wait 6
 remember large3 {SkyrimQuests.esm:03B9F1} RuinsGate01

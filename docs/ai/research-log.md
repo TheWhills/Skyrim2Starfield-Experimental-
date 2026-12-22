@@ -3,6 +3,18 @@
 New findings go here (newest first). Each entry: question, method, evidence, **status**: verified /
 supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and docs/spikes/; link, don't copy.
 
+## 2026-12-22 Claude: the floor beside Bleak Falls' first portcullis is a creek bed we leave out
+- Question: why does the player fall through the floor on both sides of the first portcullis (hidden copy, 3 of 9 spots
+  probed with player.setpos; the interior's reset puts them back every few seconds)?
+- Method: rays down through Skyrim's own collision of every exported reference near it; the cell's REFRs in Skyrim.esm
+  against the export; collision of the missing model; all MSTT placements in Skyrim.esm.
+- Evidence: no exported object has a floor at those spots. The missing one is Effects\FXCreekFlatLong01.nif (MSTT 0236DE
+  at 39.9 -116.9 -37.6): one layer 1 body, 702 triangles, 9.7 x 18 m. exterior.classify skips it as an effect
+  (WATER_EFFECT_MODEL_RE knows waterfall / rapids / whitewater / water, not creek). Skyrim.esm places it 168 times
+  indoors (the two bases that use it; the main one in 25 interiors) and 108 times outdoors.
+- Status: the cause **verified** offline; not fixed. Other effect models with a solid body: 19 bases, most of them fires,
+  waterfalls and rapids (which convert) and spider webs.
+
 ## 2026-12-22 Claude: PlayAnimationAndWait returns at once for our gates' "Open" and "Close"
 - Question: why does a gate used twice within half a second stay open while its script holds it for closed?
 - Method: anim_events.xtbl (Starfield - Animations.ba2) for every event of the 207 Skyrim object graphs that convert;
