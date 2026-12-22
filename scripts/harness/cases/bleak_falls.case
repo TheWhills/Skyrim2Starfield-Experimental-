@@ -1,0 +1,78 @@
+# Bleak Falls Barrow's gates, levers and pillars (docs/quests/README.md, "Objects that move"; 2026-12-22).
+# References keep their number in SkyrimBleakFalls.esm; the two gates it left out are SkyrimQuests.esm's own.
+console tgm
+cell FO4Port_BleakFallsBarrow01
+console tdetect
+console tcai
+wait 5
+shot arrived.png
+
+# --- at rest: closed gates hang still (default2StateActivator plays "close" on a closed gate) ---
+case gates stay closed at rest
+remember small0 {SkyrimQuests.esm:02AD21} RuinsGate01
+remember large0 {SkyrimQuests.esm:03B9F1} RuinsGate01
+still small0 {SkyrimQuests.esm:02AD21} RuinsGate01 0.05 for 3
+still large0 {SkyrimQuests.esm:03B9F1} RuinsGate01 0.05 for 3
+
+# --- the first portcullis: both pull chains are its activate parents, 1.5 s later ---
+case pull chain opens the first portcullis
+remember small {SkyrimQuests.esm:02AD21} RuinsGate01
+console {SkyrimBleakFalls.esm:000B75}.activate player
+still small {SkyrimQuests.esm:02AD21} RuinsGate01 0.05 for 1
+moved small {SkyrimQuests.esm:02AD21} RuinsGate01 2.5 within 12
+
+case pulling the chain again closes it
+wait 4
+remember smallb {SkyrimQuests.esm:02AD21} RuinsGate01
+console {SkyrimBleakFalls.esm:000B75}.activate player
+moved smallb {SkyrimQuests.esm:02AD21} RuinsGate01 2.5 within 12
+
+# --- the puzzle, wrong first: the pillars show 1 3 1, the answer is 2 2 3 ---
+case wrong pillars leave the large portcullis shut
+remember large {SkyrimQuests.esm:03B9F1} RuinsGate01
+console {SkyrimBleakFalls.esm:000B55}.activate player
+still large {SkyrimQuests.esm:03B9F1} RuinsGate01 0.05 for 4
+
+case pillar 1 turns once
+remember p1 {SkyrimBleakFalls.esm:000B52} Pillar01
+console {SkyrimBleakFalls.esm:000B52}.activate player
+turned p1 {SkyrimBleakFalls.esm:000B52} Pillar01 100 within 10
+
+case pillar 2 turns twice
+remember p2 {SkyrimBleakFalls.esm:000B53} Pillar01
+console {SkyrimBleakFalls.esm:000B53}.activate player
+turned p2 {SkyrimBleakFalls.esm:000B53} Pillar01 100 within 10
+wait 4
+remember p2b {SkyrimBleakFalls.esm:000B53} Pillar01
+console {SkyrimBleakFalls.esm:000B53}.activate player
+turned p2b {SkyrimBleakFalls.esm:000B53} Pillar01 100 within 10
+
+case pillar 3 turns twice
+remember p3 {SkyrimBleakFalls.esm:000B54} Pillar01
+console {SkyrimBleakFalls.esm:000B54}.activate player
+turned p3 {SkyrimBleakFalls.esm:000B54} Pillar01 100 within 10
+wait 4
+remember p3b {SkyrimBleakFalls.esm:000B54} Pillar01
+console {SkyrimBleakFalls.esm:000B54}.activate player
+turned p3b {SkyrimBleakFalls.esm:000B54} Pillar01 100 within 10
+wait 4
+
+case right pillars and their lever open the large portcullis
+remember large2 {SkyrimQuests.esm:03B9F1} RuinsGate01
+console {SkyrimBleakFalls.esm:000B55}.activate player
+moved large2 {SkyrimQuests.esm:03B9F1} RuinsGate01 2.0 within 12
+
+# --- the lever by the large portcullis (its other activate parent) closes it again ---
+case the wall lever moves and closes the large portcullis
+wait 6
+remember large3 {SkyrimQuests.esm:03B9F1} RuinsGate01
+remember lever {SkyrimBleakFalls.esm:000B56} Lever01
+console {SkyrimBleakFalls.esm:000B56}.activate player
+moved large3 {SkyrimQuests.esm:03B9F1} RuinsGate01 2.0 within 12
+turned lever {SkyrimBleakFalls.esm:000B56} Lever01 20 within 6
+
+case the sarcophagus lid swings open
+remember lid {SkyrimBleakFalls.esm:000A46} Sarcophagus_TopVert01
+console {SkyrimBleakFalls.esm:000A46}.activate player
+turned lid {SkyrimBleakFalls.esm:000A46} Sarcophagus_TopVert01 60 within 6
+shot end.png

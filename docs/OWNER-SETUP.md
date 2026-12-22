@@ -648,8 +648,8 @@ Each step says what to send back. A: read-only, Starfield may stay open; B: buil
 ## Working commands
 
 Skyrim quests (2026-12-14, docs\quests\README.md; Starfield closed; then enable "S2S Quests" and SkyrimQuests.esm in MO2,
-below the town plugins). With Bleak Falls Barrow's gates, levers and puzzle pillars moving (2026-12-21, not yet run in
-game; `-NoInstall` builds into C:\Modding\work\s2s\quests\out only):
+below the town plugins; SkyrimQuests.esm after SkyrimBleakFalls.esm, SAM on). With Bleak Falls Barrow's gates, levers and
+puzzle pillars moving (works in the hidden test copy, 2026-12-22; `-NoInstall` builds into C:\Modding\work\s2s\quests\out only):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1 -Objects SkyrimBleakFalls.esm -NoInstall

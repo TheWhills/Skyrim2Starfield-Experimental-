@@ -5,13 +5,14 @@ import os
 import struct
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from fo4sf import nif, questobjects as QO, sfnif, skyrimconvert, skyrimobject as O  # noqa: E402
+from fo4sf import agx_write, nif, questobjects as QO, sfnif, skyrimconvert, skyrimobject as O  # noqa: E402
 
 GATE = 70.0 * 2                                           # the gate rises 2 m (140 game units) in 1 s
 
@@ -69,6 +70,13 @@ class StarfieldSideTests(unittest.TestCase):
         self.assertIn((0, 2, {"event": "Open", "blend": 0.0}), g["links"])
         self.assertIn((1, 3, {"event": "Opened", "blend": 0.0}), g["links"])   # from anywhere but itself
         self.assertNotIn((3, 3, {"event": "Opened", "blend": 0.0}), g["links"])
+
+    def test_every_way_into_a_state_has_its_own_input(self):
+        """The game takes only the first link of an input (Bleak Falls' gates rose and never reached Opened)."""
+        root = ET.fromstring(agx_write.write(self.sf["graph"]))
+        opened = root.findall("node")[3].findall("input")
+        self.assertEqual([len(i.findall("link")) for i in opened], [1] * 4)      # Opening, and Opened from three states
+        self.assertEqual([i.findtext("idx") for i in opened], ["0", "1", "2", "3"])
 
     def test_a_state_without_a_clip_is_refused(self):
         m = portcullis()

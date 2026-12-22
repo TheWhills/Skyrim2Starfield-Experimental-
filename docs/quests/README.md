@@ -63,8 +63,8 @@ set by answers, the end of the quest. Not reported either way: voices, objective
 it starts on an older save. Not used by this quest and unproven: scenes that start scenes (deeper trees), timers.
 
 ## Objects that move (2026-12-21, Golden Claw, part 1)
-Owner: "yes, start on golden claw". First piece: Bleak Falls Barrow's gates, levers and puzzles, offline. **Not yet run
-in game.**
+Owner: "yes, start on golden claw". First piece: Bleak Falls Barrow's gates, levers and puzzles. **Run in the hidden game
+copy 2026-12-22: 10 of 10 checks pass** (below); not yet seen by the owner.
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1 -Objects SkyrimBleakFalls.esm -NoInstall
 ```
@@ -94,10 +94,30 @@ clips read back within tolerance. Not covered yet: traps (blades, darts, oil, sw
 hidden cave door (Gamebryo controller sequence, no graph), webs, the word wall, 174 of 381 Skyrim object graphs whose
 states have no clip (Gamebryo sequences, magic).
 
-To check in game, after the owner's yes: the pillars turn when activated and the lever opens the gate when they match;
-the pull chains open the first portcullis after 1.5 s; the lever opens the large portcullis; nothing is in the way when
-open (the moving bodies); Papyrus log: no `Skyrim:` errors and no hang in default2StateActivator's OnLoad (it plays
-`close` while already closed: a **supported hypothesis** that this event is just ignored).
+- **Names:** Starfield plays only clip tags and events on its own lists. Those it lacks go to
+  `AnimTextData\Fragments\S2SQuests\tables` (src/fo4sf/animnames.py), which **SAM** adds to the game: SAM must be on, and
+  S2SAnimTags (in "S2S Creatures") for moving loops.
+
+In the hidden game copy (scripts/harness/README.md "Cases"; owner: "Yes", 2026-12-22):
+```powershell
+python scripts\harness\game_case.py run --case scripts\harness\cases\bleak_falls.case --instance-dir "D:\S2S Test Quests"
+```
+| Run | Result | Cause |
+|---|---|---|
+| as installed 2026-12-21 | pillars, levers, chain still; each gate rose once and never closed | names not on Starfield's lists |
+| with the name lists | 7 of 9 | a state's ways in shared one input: only the first worked (agx_write; the dragon had it too) |
+| each way in its own input | **10 of 10**, 105 s | |
+
+Checked by measuring the parts: gates hang still when shut; a pull chain opens the first portcullis after its delay and
+closes it again; wrong pillars leave the large one shut, the right ones and the lever open it; the wall lever closes it.
+By hand in the same game: the sarcophagus lid swings 90 degrees (in the case since, not rerun).
+
+Open:
+- **A gate used twice within half a second** stays open while its script holds it for closed (Skyrim ignores the second
+  use). PlayAnimationAndWait("Open", ...) comes back at once with "cannot currently process event", although the gate
+  moves. `Open` and `Close` are the only events of ours Starfield lists as "Graph Event" instead of "Both": probably why.
+- Walking through an open gate (the moving bodies), the pull bar, sounds and how it looks in motion are not checked.
+- Four script errors at load: the lever's refActOnFailure01-04 are the dart traps, not converted yet.
 
 ## Next
 1. The scripted events, on Golden Claw (MS13): objects that move (part 1, above), then traps, triggers, ambushes, the

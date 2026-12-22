@@ -82,3 +82,31 @@ target("test_grass_covers")
     set_kind("binary")
     add_files("../tests/test_grass_covers.cpp")
     add_includedirs("../include")
+
+-- S2SClock: game-speed log for the headless test instance (fps, GameHour, speed against real time, one line per
+-- second). Not built by a plain `xmake`: `xmake build S2SClock`.
+target("S2SClock")
+    set_default(false)
+    add_rules("commonlibsf.plugin", {
+        name = "S2SClock",
+        author = "Skyrim2Starfield",
+        description = "Game-speed log for tests"
+    })
+
+    add_files("clock/**.cpp")
+    add_includedirs("src")
+    set_pcxxheader("src/pch.h")
+
+-- S2SBridge: console commands over a named pipe, with their console output (scripts/harness/bridge.py is the
+-- client). For the headless test instance. Not built by a plain `xmake`: `xmake build S2SBridge`.
+target("S2SBridge")
+    set_default(false)
+    add_rules("commonlibsf.plugin", {
+        name = "S2SBridge",
+        author = "Skyrim2Starfield",
+        description = "Console commands over a named pipe for tests"
+    })
+
+    add_files("bridge/**.cpp")
+    add_includedirs("src")
+    set_pcxxheader("src/pch.h")

@@ -892,3 +892,20 @@ Read-only over Skyrim.esm, Starfield.esm, both games' script sources and the Cre
 - Playing an event the current state has no transition for (default2StateActivator's OnLoad `close` while Closed) is
   ignored and PlayAnimationAndWait does not hang: **supported hypothesis**, to check in the Papyrus log.
 - None of this is run in game yet: **unresolved**.
+
+## 2026-12-22: Bleak Falls' moving objects in the hidden game copy (Claude)
+- A graph node plays nothing when its TagName is in neither anim_actions.xtbl nor anim_states.xtbl, and an event missing
+  from anim_events.xtbl fires no transition: **verified** in game on objects (pillars, levers and chain still without a
+  SAM fragment naming them, moving with it; same build otherwise). Creatures showed the same on 2026-12-16.
+- The game takes only the first link of a state's <input>; every shipped graph has one link per input: **verified** (7 of 9
+  cases before, 10 of 10 after; the dragon branch found it on 2026-12-17).
+- Vanilla objects have no per-set tables (animationfiledata, animationoffsets) for their clips, only lines in
+  animationfiles.txt; ours play without either: **verified** (hash lookup of 6 objects; in game).
+- The BGSAnimationGraph_Component of our activators equals the shipped one (ANAM, BNAM, CNAM; 267 ACTI): **verified**.
+- BlueprintShips-* plugins (TES4 flag 0x800) load after every other full plugin: **verified** (ShatteredSpace is 01).
+- Correction to 2026-12-21: an event the state has no transition for is refused with a Papyrus error line, and
+  PlayAnimationAndWait returns at once, without a hang: **verified** (default2StateActivator's OnLoad `Close`).
+- `Open` / `Close` move the gate but PlayAnimationAndWait reports them refused and does not wait: **verified**; that their
+  kind "Graph Event" causes it: **supported hypothesis**.
+- A hidden Starfield started while Steam is closed starts Steam on the hidden desktop, where it fails with 0xc0000142 and
+  its error box shows on the user's screen: **verified** (event log 10:30:48). game_case checks Steam first.

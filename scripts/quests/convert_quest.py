@@ -193,7 +193,7 @@ def main(argv=None):
     def files(objects):
         import build_objects
         bounds, paths, bad = build_objects.build(objects, build_objects.converter(sky, stage, a.starfield, a.texconv),
-                                                 stage, a.calumi)
+                                                 stage, a.calumi, build_objects.shipped_names(a.starfield))
         problems.extend(bad)
         return bounds, paths
     c, quests, objects, tail = convert(src, t, [m for m in order if m in first.used], a.quest,

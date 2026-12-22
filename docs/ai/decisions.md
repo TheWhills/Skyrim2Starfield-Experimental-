@@ -3519,3 +3519,14 @@ pose, events from .afx); Starfield has no activate-parent field on REFR that we 
 own door and gate models (look different, other events); one generic open/close graph (loses levers with mid
 positions and puzzle states); hand-written scripts per object; placing everything and letting what is missing fail
 (a claw door with no claw would block the barrow).
+
+## 2026-12-22: Skyrim's names stay in object graphs, declared through SAM (Claude)
+**Decision:** the object build writes the clip tags and events Starfield does not list into a SAM fragment (S2SQuests);
+only a tag that would play the wrong way (loop / once) is renamed. **Why:** Skyrim's scripts name these events, so they
+need no change; the creatures already need SAM. **Alternatives:** map every name to one of Starfield's (each script call
+and property would need the same map); a loader of our own (SAM does it).
+
+## 2026-12-22: quests are tested in a hidden copy of the game, by case files (Claude; owner: "Yes")
+**Decision:** scripts/harness/game_case.py plays a case (what a player does, what must move) in its own copy, "D:\S2S Test
+Quests", through the S2SBridge pipe, and measures scene nodes. **Why:** four runs found and fixed two faults that every
+offline check had passed. **Alternatives:** the owner testing each build by hand; offline checks only.

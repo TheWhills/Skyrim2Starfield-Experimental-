@@ -1,0 +1,145 @@
+"""scripts/harness/game_case.py: test cases for the hidden Starfield, on made-up plugins and a made-up game."""
+import os
+import struct
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, "scripts", "harness"), os.path.join(ROOT, "src")]
+
+import game_case as G  # noqa: E402
+
+STILL = "0.0 0.0 0.0 | 1 0 0 0 1 0 0 0 1"
+
+
+def plugin(path, masters=(), flags=1):
+    data = b"".join(b"MAST" + struct.pack("<H", len(m) + 1) + m.encode() + b"\0" for m in masters)
+    with open(path, "wb") as fh:
+        fh.write(struct.pack("<4sIII", b"TES4", len(data), flags, 0) + bytes(8) + data)
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
+
+
+class Game:
+    """A bridge whose gate rises 1 m a second from the moment its lever is activated."""
+
+    def __init__(self, clock):
+        self.clock, self.pulled, self.asked = clock, None, []
+
+    def console(self, command):
+        self.asked.append(command)
+        if command.endswith(".activate player"):
+            self.pulled = self.clock.now
+        return []
+
+    def request(self, line):
+        self.asked.append(line)
+        if line == "nodes 14":
+            return ["0 player | " + STILL, "<<ok>>"]
+        up = 0.0 if self.pulled is None else min(3.0, self.clock.now - self.pulled)
+        return ["0 gate | " + STILL, f"1 Gate01 | 0 0 {up} | 1 0 0 0 1 0 0 0 1", "<<ok>>"]
+
+
+class PlanTests(unittest.TestCase):
+    def test_masters_first_and_their_own_masters_before_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, ms in (("Starfield.esm", ()), ("Hair.esm", ("Starfield.esm",)),
+                             ("Town.esm", ("Starfield.esm", "Hair.esm")), ("Quests.esm", ("Town.esm",))):
+                plugin(os.path.join(d, name), ms)
+            find = lambda n: next((os.path.join(d, f) for f in os.listdir(d) if f.lower() == n.lower()), None)  # noqa: E731
+            self.assertEqual([n for n, _p in G.closure("Quests.esm", find)],
+                             ["Starfield.esm", "Hair.esm", "Town.esm", "Quests.esm"])
+            plugin(os.path.join(d, "Bad.esm"), ("Gone.esm",))
+            with self.assertRaises(SystemExit):
+                G.closure("Bad.esm", find)
+
+    def test_small_and_medium_plugins_take_no_index(self):
+        flags = {"A.esm": 1, "Ships.esm": 1 | G.BLUEPRINT, "Medium.esm": 1 | G.MEDIUM, "Small.esm": 1 | G.SMALL, "B.esm": 1}
+        index = G.load_index(list(flags), flags.get)
+        self.assertEqual(index, {"a.esm": 0, "b.esm": 1, "ships.esm": 2})
+        self.assertEqual(G.resolve("{B.esm:00ABC}.activate player", index), "01000ABC.activate player")
+        with self.assertRaises(ValueError):
+            G.resolve("{Small.esm:1}", index)
+
+    def test_files_of_a_mod_and_of_the_games_data(self):
+        with tempfile.TemporaryDirectory() as d:
+            for f in ("data/Town.esm", "data/Town - Main.ba2", "data/Other - Main.ba2", "data/meshes/x.nif",
+                      "mod/Hair.esm", "mod/meshes/h.nif", "mod/meta.ini", "mod/SFSE/p.dll", "face/Face.esm",
+                      "face/meshes/f.nif"):
+                os.makedirs(os.path.dirname(os.path.join(d, f)), exist_ok=True)
+                open(os.path.join(d, f), "w").close()
+            plugins = [("Town.esm", os.path.join(d, "data", "Town.esm")), ("Hair.esm", os.path.join(d, "mod", "Hair.esm")),
+                       ("Face.esm", os.path.join(d, "face", "Face.esm"))]
+            got = G.wanted_files(plugins, os.path.join(d, "data"), ["face.esm"])
+            self.assertEqual(sorted(got), sorted(["Town.esm", "Town - Main.ba2", "Hair.esm",
+                                                  os.path.join("meshes", "h.nif"), "Face.esm"]))
+
+
+class CaseTests(unittest.TestCase):
+    def play(self, text):
+        clock = Clock()
+        game = Game(clock)
+        r = G.Run(None, game, {"b.esm": 1}, "", clock)
+        out = sys.stdout
+        sys.stdout = open(os.devnull, "w")
+        try:
+            return r.play(G.parse_case(text)), game
+        finally:
+            sys.stdout.close()
+            sys.stdout = out
+
+    def test_a_gate_that_opens_and_one_that_does_not(self):
+        cases, game = self.play("cell Barrow\n"
+                                "case at rest\nremember g {B.esm:1} Gate01\nstill g {B.esm:1} Gate01 0.05 for 3\n"
+                                "case shut without a lever\nmoved g {B.esm:1} Gate01 2 within 5\nconsole never\n"
+                                "case opens\nconsole {B.esm:2}.activate player\nmoved g {B.esm:1} Gate01 2 within 5\n"
+                                "case does not hold still\nremember h {B.esm:1} Gate01\nstill h {B.esm:1} Gate01 0.05 for 1\n"
+                                "case no such part\nremember n {B.esm:1} Nothing\n")
+        self.assertEqual({k: c["ok"] for k, c in cases.items()},
+                         {"start": True, "at rest": True, "shut without a lever": False, "opens": True,
+                          "does not hold still": False, "no such part": False})
+        self.assertNotIn("never", game.asked)               # a failed case ends there; the next one still runs
+        self.assertIn("01000002.activate player", game.asked)
+
+    def test_turning(self):
+        a = ((0, 0, 0), (1, 0, 0, 0, 1, 0, 0, 0, 1))
+        b = ((0, 0, 0), (0, 1, 0, -1, 0, 0, 0, 0, 1))
+        self.assertAlmostEqual(G.turn(a, b), 90.0)
+        self.assertAlmostEqual(G.turn(a, a), 0.0)
+
+    def test_a_wrong_line_is_refused(self):
+        for bad in ("jump", "wait", "moved a b c 2 for 3", "still a b c 2 within 3"):
+            with self.assertRaises(ValueError):
+                G.parse_case(bad)
+
+    def test_only_our_scripts_errors_once(self):
+        log = ("[12/22] error: Cannot call X on a None object\n[1] stack: [gate].Skyrim:NorLever01SCRIPT error\n"
+               "[2] stack: [gate].Skyrim:NorLever01SCRIPT error\n[3] vanilla error\n")
+        self.assertEqual(len(G.script_errors(log)), 1)
+
+
+
+class FinderTests(unittest.TestCase):
+    def test_a_build_by_path_goes_before_the_installed_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            for folder in ("mods/Quests", "out", "data"):
+                os.makedirs(os.path.join(d, folder))
+            for at in ("mods/Quests/Quests.esm", "out/Quests.esm"):
+                open(os.path.join(d, at), "wb").close()
+            mods, data, fresh = (os.path.join(d, *x.split("/")) for x in ("mods", "data", "out/Quests.esm"))
+            self.assertEqual(G.finder(mods, data)("Quests.esm"), os.path.join(mods, "Quests", "Quests.esm"))
+            self.assertEqual(G.finder(mods, data, [fresh])("quests.esm"), fresh)
+
+
+if __name__ == "__main__":
+    unittest.main()

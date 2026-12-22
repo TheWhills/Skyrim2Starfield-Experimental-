@@ -132,11 +132,17 @@ def _graph_body(g: Dict, ids: _Ids, ind: str) -> List[str]:
                   f"{ind}\t<use_color_2>False</use_color_2>", f"{ind}\t<user_id>{i}</user_id>",
                   f"{ind}\t<collapsed>True</collapsed>", f"{ind}\t<guid>{ids.guid()}</guid>"]
         in_names = n.get("inputs") or [""]
+        groups = [[x for x in incoming[i] if x[2].get("input", 0) == k] for k in range(len(in_names))]
+        trans = [x for x in incoming[i] if not x[2].get("data")]
+        if trans and not n.get("inputs"):
+            # a state's incoming transitions each get their own input: no shipped graph puts two links in one input
+            # (verified 2026-12-17 on all 6,539 inputs), and in game only the first link of ours took effect (the
+            # dragon's Glide -> Flap, second on Flap's input, was refused; Flap -> Glide, first, worked)
+            groups = [[x] for x in trans]
+            in_names = [""] * len(groups)
         for k, iname in enumerate(in_names):
             lines.append(f"{ind}\t<input> <name>{_esc(iname)}</name> <id>{ids.next()}</id> <idx>{k}</idx>")
-            for a, slot, props in incoming[i]:
-                if props.get("input", 0) != k:
-                    continue
+            for a, slot, props in groups[k]:
                 lines += ["", f"{ind}\t\t<link>",                       # source = 1-based index among siblings
                           f"{ind}\t\t\t<node>{a + 1}</node> <output>{slot}</output> <hidden>False</hidden>"]
                 if not props.get("data"):

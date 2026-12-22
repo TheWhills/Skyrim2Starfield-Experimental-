@@ -2,7 +2,8 @@
 docs/quests/README.md "Objects that move"). Used by convert_quest.py --objects.
 
 Into <stage>\\meshes\\: the model skyrim\\<Skyrim's path>_moving.nif, skyrim\\animated\\<name>\\ (skeleton.rig, one .af /
-.afx per state) and AnimTextData\\Tables\\Graphs\\S2S_<name>.agx; its meshes and materials beside it.
+.afx per state) and AnimTextData\\Tables\\Graphs\\S2S_<name>.agx; its meshes and materials beside it. The tags and events
+the game does not list go into AnimTextData\\Fragments\\S2SQuests\\tables (fo4sf.animnames; needs SAM in the game).
 """
 import argparse
 import os
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 sys.path.insert(0, os.path.join(REPO, "scripts", "terrain"))
 
 SUFFIX = "_moving"
+FRAGMENT = "S2SQuests"                                      # SAM reads Fragments\<this>\tables
 
 
 def converter(sky, stage, starfield, texconv):
@@ -79,11 +81,19 @@ def difference(back, bones, clip, np) -> float:
     return worst
 
 
-def build(objects, conv, stage, calumi):
-    """({base: bounds}, {base: model path}, [problems])."""
-    bounds, paths, problems = {}, {}, []
+def shipped_names(starfield):
+    from fo4sf import animnames, ba2
+    arc = ba2.Ba2(os.path.join(starfield, "Data", "Starfield - Animations.ba2"))
+    return animnames.known(lambda key: arc.read(key) if arc.find(key) is not None else None)
+
+
+def build(objects, conv, stage, calumi, names):
+    """({base: bounds}, {base: model path}, [problems]). names: shipped_names."""
+    from fo4sf import animnames
+    bounds, paths, problems, made = {}, {}, [], []
     for base in objects.bases():
         m = objects.models[base]
+        animnames.settle(m.starfield, names)
         r = conv.convert_nif(m.path, out_suffix=SUFFIX, rig=m.starfield)
         if not r["ok"]:
             problems.append(f"{m.edid}: {r['reason']}")
@@ -94,4 +104,12 @@ def build(objects, conv, stage, calumi):
         print(f"  {m.edid}: {rep['moving_shapes']} moving and {rep['still_shapes']} still shapes, "
               f"{rep['bodies']} bodies ({', '.join(rep['moving_bodies']) or 'none'} moving), "
               f"{len(m.starfield['clips'])} states" + (f"; {', '.join(m.model['problems'])}" if m.model["problems"] else ""))
-    return bounds, paths, problems
+        made.append(m.starfield)
+    add, bad = animnames.missing(made, names)
+    for rel, data in animnames.fragment(FRAGMENT, add).items():
+        at = os.path.join(stage, *rel.split("/"))
+        os.makedirs(os.path.dirname(at), exist_ok=True)
+        with open(at, "wb") as fh:
+            fh.write(data)
+    print("  names the game does not know: " + ", ".join(f"{len(v)} in {t}" for t, v in add.items()))
+    return bounds, paths, problems + bad
