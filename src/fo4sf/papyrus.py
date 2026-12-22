@@ -11,6 +11,7 @@ tokens, a few are replaced, everything else is copied as it stands.
 * Functions Starfield renamed: GetAV / SetAV ... (a name in a string) -> GetValue / SetValue ... (an ActorValue form,
   Skyrim:Compat.AV), GetActorBase -> GetLeveledActorBase, HasLOS -> HasDetectionLOS.
 * RegisterForUpdate / OnUpdate (and the game-time pair) -> timers: OnUpdate becomes S2S_OnUpdate, called by OnTimer.
+* PlayAnimation and PlayAnimationAndWait take the event by the name our graphs have for it (Skyrim:Compat.Anim).
 * Functions with no twin (shouts, training menu ...) -> Skyrim:Compat, which logs the call (compat_source).
 * Events whose parameters grew take Starfield's list (a wider type is cast back inside); a script's own events become
   functions (Starfield lets only the engine's scripts declare new ones).
@@ -23,6 +24,8 @@ tokens, a few are replaced, everything else is copied as it stands.
 import os
 import re
 from typing import Dict, List, Optional, Set, Tuple
+
+from . import animnames
 
 NAMESPACE = "Skyrim"
 TOKEN = re.compile(r""";/.*?/;|;[^\n]*|\{[^}]*\}|"(?:\\.|[^"\\])*"|[A-Za-z_]\w*(?::[A-Za-z_]\w*)*"""
@@ -435,7 +438,9 @@ def convert(name: str, lib: Library, missing: Dict, notes: Optional[List[str]] =
             continue
         if nxt != "(" or (line_start[k] is False and at(k - 1) in ("function", "event")):
             continue
-        if t in RENAMED:
+        if t in ("playanimation", "playanimationandwait"):
+            _wrap_first_argument(toks, code, k + 1, "Anim")
+        elif t in RENAMED:
             toks[i], av = RENAMED[t]
             if av:
                 _wrap_first_argument(toks, code, k + 1)
@@ -598,7 +603,7 @@ def _is_fragment(name: str) -> bool:
     return bool(re.match(r"(tif|qf|sf|pf|prkf)_", name, re.I))
 
 
-def _wrap_first_argument(toks, code, k):
+def _wrap_first_argument(toks, code, k, fn="AV"):
     """( "Health", 5 ) -> ( Skyrim:Compat.AV("Health"), 5 ); k: code index of the '('."""
     end = _skip(toks, code, k, +1)
     if end < 0:
@@ -610,7 +615,7 @@ def _wrap_first_argument(toks, code, k):
         if t == "," and depth == 0:
             last = j
             break
-    toks[code[k]] = f"({NAMESPACE}:Compat.AV("
+    toks[code[k]] = f"({NAMESPACE}:Compat.{fn}("
     toks[code[last]] = ")" + toks[code[last]]
 
 
@@ -640,6 +645,11 @@ def compat_source(missing: Dict, lib: Library) -> str:
         out += [f"    {'If' if i == 0 else 'ElseIf'} asName == \"{n}\"", f"        Return {e}"]
     out += ["    EndIf", '    Debug.Trace("S2S: actor value " + asName + " has no twin in Starfield yet", 1)',
             "    Return None", "EndFunction", "",
+            "; an animation event by the name our graphs know it by (fo4sf.animnames.SCRIPT_EVENTS)",
+            "string Function Anim(string asEvent) global"]
+    for i, (n, e) in enumerate(animnames.SCRIPT_EVENTS.items()):
+        out += [f"    {'If' if i == 0 else 'ElseIf'} asEvent == \"{n}\"", f"        Return \"{e}\""]
+    out += ["    EndIf", "    Return asEvent", "EndFunction", "",
             "; a converted script's function, called on an object the caller knows only by its engine type",
             "Function CallTime(ScriptObject akOn, string asFunction, float afTime) global", "    Var[] args = new Var[1]",
             "    args[0] = afTime", "    akOn.CallFunctionNoWait(asFunction, args)", "EndFunction",

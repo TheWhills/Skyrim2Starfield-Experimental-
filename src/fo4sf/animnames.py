@@ -20,6 +20,12 @@ TABLES = "meshes/animtextdata/tables/"
 FRAGMENTS = "meshes/animtextdata/fragments/"
 ACTIONS, STATES, EVENTS = "anim_actions.xtbl", "anim_states.xtbl", "anim_events.xtbl"
 NOT_FOR_GRAPHS = {"game event", "special"}                  # kinds the engine sends or handles itself
+# Skyrim's script events that Starfield lists as "Graph Event" only: our graphs take them, but PlayAnimationAndWait called
+# them refused and returned at once, so a gate used twice quickly lost step with its script (measured in game; why is
+# open: research log 2026-12-22). All there are in the 207 Skyrim object graphs that convert (Open in 90, Close in 57,
+# Activate in 1). In our graphs they have a name of their own, "Both" like the rest, and the converted scripts ask
+# Skyrim:Compat.Anim for it (papyrus.py).
+SCRIPT_EVENTS = {"open": "S2SOpen", "close": "S2SClose", "activate": "S2SActivate"}
 
 
 class Known(NamedTuple):
@@ -49,7 +55,15 @@ def held(clip: Dict) -> bool:
 
 def settle(sf: Dict, k: Known) -> None:
     """Rename (in place) the tags the game would play the wrong way: a list is global and says how its tags play, so a
-    moving loop is <tag>_Loop and a move played once whose name is one of Starfield's looping tags <tag>_Once."""
+    moving loop is <tag>_Loop and a move played once whose name is one of Starfield's looping tags <tag>_Once. The events
+    of SCRIPT_EVENTS get their own names on the links (one a clip of the object sends itself keeps its own as well)."""
+    sent = {e.lower() for c in sf["clips"] for _f, e in c["events"]}
+    links = []
+    for a, b, p in sf["graph"]["links"]:
+        own = SCRIPT_EVENTS.get(p["event"].lower())
+        links += [(a, b, p)] if not own or p["event"].lower() in sent else []
+        links += [(a, b, dict(p, event=own))] if own else []
+    sf["graph"]["links"] = links
     used = {c["tag"].lower() for c in sf["clips"]}
     for c in sf["clips"]:
         if held(c):
@@ -84,6 +98,9 @@ def missing(sfs: Iterable[Dict], k: Known) -> Tuple[Dict[str, List[str]], List[s
                 add[EVENTS].setdefault(e.lower(), e)
             elif kind.lower() in NOT_FOR_GRAPHS:
                 problems.append(f"{sf['graph']['name']}: Starfield keeps the event {e} for itself ({kind})")
+            elif kind.lower() != "both" and e.lower() not in {x.lower() for c in sf["clips"] for _f, x in c["events"]}:
+                problems.append(f"{sf['graph']['name']}: a script cannot wait for the event {e} ({kind}): it needs a name "
+                                "in animnames.SCRIPT_EVENTS")
     return {t: sorted(v.values(), key=str.lower) for t, v in add.items()}, sorted(set(problems))
 
 

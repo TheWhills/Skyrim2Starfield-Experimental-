@@ -35,11 +35,21 @@ class AnimNamesTests(unittest.TestCase):
         self.k = A.known(SHIPPED.get)
 
     def test_only_unlisted_names_are_added(self):
-        sf = gate(clip("OPEN", True, events=[(2, "Opening")]), clip("Side01", False, loop=True), events=["open", "Trigger01"])
+        sf = gate(clip("OPEN", True, events=[(2, "Opening")]), clip("Side01", False, loop=True), events=["Opened", "Trigger01"])
         A.settle(sf, self.k)
         add, bad = A.missing([sf, sf], self.k)
-        self.assertEqual(add, {A.ACTIONS: ["Side01"], A.STATES: [], A.EVENTS: ["Opening", "Trigger01"]})
+        self.assertEqual(add, {A.ACTIONS: ["Side01"], A.STATES: [], A.EVENTS: ["Opened", "Opening", "Trigger01"]})
         self.assertEqual(bad, [])
+
+    def test_a_script_event_the_game_does_not_wait_for_gets_a_name_of_ours(self):
+        sf = gate(clip("OPEN", True), events=["Open"])
+        A.settle(sf, self.k)
+        self.assertEqual([p["event"] for _a, _b, p in sf["graph"]["links"]], ["S2SOpen"])
+        self.assertEqual(A.missing([sf], self.k), ({A.ACTIONS: [], A.STATES: [], A.EVENTS: ["S2SOpen"]}, []))
+        self.assertEqual(len(A.missing([gate(clip("Open", True), events=["Open"])], self.k)[1]), 1)     # not settled
+        sends = gate(clip("OPEN", True, events=[(2, "Open")]), events=["Open"])                        # a clip needs it too
+        A.settle(sends, self.k)
+        self.assertEqual([p["event"] for _a, _b, p in sends["graph"]["links"]], ["Open", "S2SOpen"])
 
     def test_a_tag_plays_the_way_its_list_says(self):
         sf = gate(clip("Spin", True), clip("Wheel", True, loop=True), clip("Opened", False, loop=True))

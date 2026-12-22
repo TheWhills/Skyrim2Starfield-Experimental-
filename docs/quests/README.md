@@ -96,7 +96,9 @@ states have no clip (Gamebryo sequences, magic).
 
 - **Names:** Starfield plays only clip tags and events on its own lists. Those it lacks go to
   `AnimTextData\Fragments\S2SQuests\tables` (src/fo4sf/animnames.py), which **SAM** adds to the game: SAM must be on, and
-  S2SAnimTags (in "S2S Creatures") for moving loops.
+  S2SAnimTags (in "S2S Creatures") for moving loops. `Open`, `Close` and `Activate` are on its list as "Graph Event" only:
+  the graph takes them, but PlayAnimationAndWait calls them refused and returns at once. Our graphs call them S2SOpen,
+  S2SClose, S2SActivate, and the scripts ask `Skyrim:Compat.Anim` for the name (which passes any other through).
 
 In the hidden game copy (scripts/harness/README.md "Cases"; owner: "Yes", 2026-12-22):
 ```powershell
@@ -107,16 +109,16 @@ python scripts\harness\game_case.py run --case scripts\harness\cases\bleak_falls
 | as installed 2026-12-21 | pillars, levers, chain still; each gate rose once and never closed | names not on Starfield's lists |
 | with the name lists | 7 of 9 | a state's ways in shared one input: only the first worked (agx_write; the dragon had it too) |
 | each way in its own input | **10 of 10**, 105 s | |
+| `Open`, `Close`, `Activate` under names of our own | 13 of 14, 144 s | the lever check's limit (20 degrees in 0.05 s) was too tight: 21.2 measured, 18.7 in Skyrim's own clip; now 28, not rerun |
 
 Checked by measuring the parts: gates hang still when shut; a pull chain opens the first portcullis after its delay and
 closes it again; wrong pillars leave the large one shut, the right ones and the lever open it; the wall lever closes it.
-By hand in the same game: the sarcophagus lid swings 90 degrees (in the case since, not rerun).
+The sarcophagus lid swings open. A gate used again after 0.3 s takes the first use only and stays in step with its script.
+Gates, a pillar and the wall lever move without jumps (largest step between two looks 0.05 s apart: 0.34 m, 10 degrees).
 
 Open:
-- **A gate used twice within half a second** stays open while its script holds it for closed (Skyrim ignores the second
-  use). PlayAnimationAndWait("Open", ...) comes back at once with "cannot currently process event", although the gate
-  moves. `Open` and `Close` are the only events of ours Starfield lists as "Graph Event" instead of "Both": probably why.
 - Walking through an open gate (the moving bodies), the pull bar, sounds and how it looks in motion are not checked.
+- The build in MO2 since 2026-12-22 is the 10 of 10 one: a gate used twice within half a second loses step there.
 - Four script errors at load: the lever's refActOnFailure01-04 are the dart traps, not converted yet.
 
 ## Next

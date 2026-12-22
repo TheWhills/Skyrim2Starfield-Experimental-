@@ -63,6 +63,13 @@ class PapyrusTests(unittest.TestCase):
         self.assertIn('a.GetValue(Skyrim:Compat.AV("Health"))', out)
         self.assertIn('; a.GetAV("Health")', out)
 
+    def test_animation_events_go_by_our_graphs_names(self):
+        out = self.convert("A", 'Scriptname A extends ObjectReference\nString Property openAnim = "open" Auto\nFunction F()\n'
+                                'PlayAnimationAndWait(openAnim, "Opening")\nself.PlayAnimation("Close")\nEndFunction\n')
+        self.assertIn('PlayAnimationAndWait(Skyrim:Compat.Anim(openAnim), "Opening")', out)
+        self.assertIn('self.PlayAnimation(Skyrim:Compat.Anim("Close"))', out)
+        self.assertIn('If asEvent == "open"\n        Return "S2SOpen"', self.compat)
+
     def test_update_becomes_a_timer(self):
         out = self.convert("A", "Scriptname A extends Quest\nEvent OnInit()\nRegisterForUpdate(5)\nEndEvent\n"
                                 "Event OnUpdate()\nSetStage(10)\nEndEvent\n")

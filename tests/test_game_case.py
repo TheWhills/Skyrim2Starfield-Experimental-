@@ -90,6 +90,8 @@ class CaseTests(unittest.TestCase):
         clock = Clock()
         game = Game(clock)
         r = G.Run(None, game, {"b.esm": 1}, "", clock)
+        r.check = lambda: None
+        r.papyrus = lambda: "old line\n" + ("" if game.pulled is None else "gate Opening\n")
         out = sys.stdout
         sys.stdout = open(os.devnull, "w")
         try:
@@ -110,6 +112,25 @@ class CaseTests(unittest.TestCase):
                           "does not hold still": False, "no such part": False})
         self.assertNotIn("never", game.asked)               # a failed case ends there; the next one still runs
         self.assertIn("01000002.activate player", game.asked)
+
+    def test_the_owners_game_comes_first(self):
+        images = {4: "", 7: r"D:\S2S Test\Starfield.exe", 8: r"D:\Steam\Starfield\Starfield.exe", 9: r"C:\MO2\ModOrganizer.exe"}
+        self.assertEqual(G.other_games(r"D:\S2S Test", images), [8])
+        clock = Clock()
+        r = G.Run(None, Game(clock), {}, "", clock)
+        r.check = lambda: G.make_way("x", lambda root: [8])
+        with self.assertRaises(G.OwnersGame):                # not a failed check: the whole run ends
+            r.play([(1, "wait", ["1"])])
+
+    def test_smooth_and_log_lines(self):
+        cases, _game = self.play("case smooth\nconsole {B.esm:2}.activate player\nsmooth g {B.esm:1} Gate01 0.06 for 2\n"
+                                 "logged opening\nquiet closing\n"
+                                 "case later\nquiet opening\nlogged old line\n"
+                                 "case jumps\nconsole {B.esm:2}.activate player\nsmooth g {B.esm:1} Gate01 0.01 for 2\n"
+                                 "case stands\nwait 5\nsmooth g {B.esm:1} Gate01 0.06 for 1\n")
+        self.assertEqual({k: c["ok"] for k, c in cases.items()},
+                         {"start": True, "smooth": True, "later": False, "jumps": False, "stands": False})
+        self.assertEqual(len(cases["later"]["steps"]), 2)      # only lines since the case began: the second one fails
 
     def test_turning(self):
         a = ((0, 0, 0), (1, 0, 0, 0, 1, 0, 0, 0, 1))

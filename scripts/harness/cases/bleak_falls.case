@@ -75,4 +75,36 @@ case the sarcophagus lid swings open
 remember lid {SkyrimBleakFalls.esm:000A46} Sarcophagus_TopVert01
 console {SkyrimBleakFalls.esm:000A46}.activate player
 turned lid {SkyrimBleakFalls.esm:000A46} Sarcophagus_TopVert01 60 within 6
+
+# --- Skyrim's gate is busy while it moves: a second use within that second does nothing ---
+case a gate used twice quickly takes the first use only
+remember twice {SkyrimQuests.esm:02AD21} RuinsGate01
+console {SkyrimQuests.esm:02AD21}.activate player
+wait 0.3
+console {SkyrimQuests.esm:02AD21}.activate player
+logged 02AD21)>] Busy
+wait 4
+logged 02AD21)>] Opened
+quiet 02AD21)>] Closing
+moved twice {SkyrimQuests.esm:02AD21} RuinsGate01 2.8 within 1
+console {SkyrimQuests.esm:02AD21}.activate player
+wait 4
+still twice {SkyrimQuests.esm:02AD21} RuinsGate01 0.05 for 1
+quiet cannot currently process
+
+case the gates move smoothly
+console {SkyrimQuests.esm:02AD21}.activate player
+smooth g1 {SkyrimQuests.esm:02AD21} RuinsGate01 0.4 for 3
+console {SkyrimQuests.esm:03B9F1}.activate player
+smooth g2 {SkyrimQuests.esm:03B9F1} RuinsGate01 0.4 for 3
+quiet cannot currently process
+
+case a pillar and the wall lever turn smoothly
+console {SkyrimBleakFalls.esm:000B52}.activate player
+smoothturn s1 {SkyrimBleakFalls.esm:000B52} Pillar01 20 for 3
+console {SkyrimBleakFalls.esm:000B56}.activate player
+# Skyrim's own clip swings this lever up to 18.7 degrees in 0.05 s
+smoothturn s2 {SkyrimBleakFalls.esm:000B56} Lever01 28 for 5
+quiet cannot currently process
+
 shot end.png

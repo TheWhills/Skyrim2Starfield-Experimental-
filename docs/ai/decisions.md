@@ -2,6 +2,12 @@
 
 Format: date, decision, why, alternatives considered.
 
+## 2026-12-22 The hidden game never runs next to another Starfield (Claude)
+game_case.py refuses to start while any Starfield outside its own folder runs, and checks before every step: when one
+appears, the hidden copy is closed at once, even with --keep. Why: the owner started a game while a case ran; the two
+left 0.5 GB of memory free. Alternatives: lower priority (does not free memory), asking the owner each time (a run may
+start minutes after the question).
+
 ## 2026-12-07 The looks menu adds what sets a face apart that its own head lacks (Claude)
 face_fit --feature-fit: per adult with an own head, the looks menu's sliders (Cheeks, Chin, Eyebrows, Eyes, Forehead,
 Jaw, Mouth, Nose; not left - right) and shape blends (those sections, each section's nine at most 100 % together)

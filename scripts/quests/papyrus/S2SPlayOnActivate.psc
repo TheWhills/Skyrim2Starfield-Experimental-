@@ -5,5 +5,5 @@ Written by fo4sf.questobjects.}
 String Property Animation Auto Const
 
 Event OnActivate(ObjectReference akActionRef)
-	PlayAnimation(Animation)
+	PlayAnimation(Skyrim:Compat.Anim(Animation))
 EndEvent

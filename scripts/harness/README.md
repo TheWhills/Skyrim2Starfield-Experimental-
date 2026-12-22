@@ -144,6 +144,7 @@ python scripts\harness\game_case.py run --case scripts\harness\cases\bleak_falls
 
 - **Steam must be running** (checked first): with Steam closed the hidden game starts it on the hidden desktop, where it
   fails and puts an error box (0xc0000142) on the user's screen.
+- **Never next to another Starfield:** it refuses to start, and closes its own copy when one is started during a run.
 - `--keep` leaves the game open; `run --attach` plays another case in it, saving the start.
 - Bleak Falls: 105 s for 10 checks at normal speed, of which about 60 s start and load. Not tried yet at higher speed.
 

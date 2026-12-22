@@ -17,6 +17,9 @@ A case is a text file, one step a line (# comments):
     moved <name> <ref> <node> <metres> within <seconds>      it is that far from there (and stays); rotation: turned
     still <name> <ref> <node> <metres> for <seconds>         it never gets further than that from there
     turned <name> <ref> <node> <degrees> within <seconds>    it is turned at least that much against then
+    smooth <name> <ref> <node> <metres> for <seconds>        it goes no further than that between two looks 0.05 s apart
+    smoothturn <name> <ref> <node> <degrees> for <seconds>   the same for turning
+    logged <text> / quiet <text>    the Papyrus log has a line with that text since the case began (3 s) / has none
     shot <file name>
 """
 import argparse
@@ -37,6 +40,7 @@ import test_instance as TI  # noqa: E402
 from fo4sf import fo4land  # noqa: E402
 
 OUT = os.path.join(REPO, "out", "harness")
+LOOK = 0.05                                              # seconds between two looks of "smooth"
 REF = re.compile(r"\{([^:{}]+\.es[mpl]):([0-9A-Fa-f]{1,6})\}", re.I)
 SMALL, MEDIUM = 0x100, 0x400                             # TES4 flags of the plugins that take no full load index
 BLUEPRINT = 0x800                                        # ... and of BlueprintShips-*: loaded after every other
@@ -117,17 +121,18 @@ def turn(a, b) -> float:
 def parse_case(text: str) -> list:
     """[(line number, step, [arguments])]."""
     out = []
-    counts = {"cell": 1, "wait": 1, "case": 1, "remember": 3, "moved": 6, "still": 6, "turned": 6, "shot": 1}
+    counts = {"cell": 1, "wait": 1, "case": 1, "remember": 3, "moved": 6, "still": 6, "turned": 6, "shot": 1,
+              "smooth": 6, "smoothturn": 6, "logged": 1, "quiet": 1}
     for n, line in enumerate(text.splitlines(), 1):
         line = line.split("#", 1)[0].strip()
         if not line:
             continue
         step, _, rest = line.partition(" ")
-        args = [rest.strip()] if step in ("console", "case") else rest.split()
+        args = [rest.strip()] if step in ("console", "case", "logged", "quiet") else rest.split()
         want = 1 if step == "console" else counts.get(step)
         if want is None or len(args) != want or not args[0]:
             raise ValueError(f"line {n}: {line}")
-        if step in ("moved", "turned") and args[4] != "within" or step == "still" and args[4] != "for":
+        if step in ("moved", "turned") and args[4] != "within" or step in ("still", "smooth", "smoothturn") and args[4] != "for":
             raise ValueError(f"line {n}: {line}")
         out.append((n, step, args))
     return out
@@ -238,7 +243,9 @@ class Run:
     def __init__(self, inst, br, index, out, clock=time):
         self.inst, self.b, self.index, self.out, self.clock = inst, br, index, out, clock
         self.kept = {}
-        self.log = []
+        self.papyrus = lambda: papyrus_log(inst)
+        self.check = lambda: make_way(inst.root)            # before every step: the owner's own game comes first
+        self.seen = 0                                       # characters of the Papyrus log before this case
 
     def nodes(self, ref):
         lines = bridge.console_result(self.b.request("nodes " + resolve(ref, self.index)))
@@ -255,17 +262,25 @@ class Run:
 
     def step(self, step, args):
         """What it did, for the report; raises Failed."""
+        self.check()
         if step == "console":
             return " / ".join(self.b.console(resolve(args[0], self.index)))
         if step == "wait":
-            self.clock.sleep(float(args[0]))
+            end = self.clock.time() + float(args[0])
+            while (left := end - self.clock.time()) > 0:
+                self.clock.sleep(min(left, 2.0))
+                self.check()
             return ""
         if step == "cell":
             return self.cell(args[0])
         if step == "shot":
             path, level = TI.shot(self.inst, os.path.join(self.out, args[0]))
             return f"{path} brightness {level:.1f}"
+        if step in ("logged", "quiet"):
+            return self.log_line(args[0], step == "logged")
         name, ref, node = args[:3]
+        if step in ("smooth", "smoothturn"):
+            return self.smooth(ref, node, float(args[3]), float(args[5]), step == "smoothturn")
         if step == "remember":
             self.kept[name] = self.part(ref, node)
             return "at " + " ".join(f"{v:.2f}" for v in self.kept[name][0])
@@ -289,12 +304,41 @@ class Run:
             return f"at most {most:.2f} m"
         raise Failed(f"{node}: {most:.2f} {unit} in {seconds:g} s, wanted {limit:g}")
 
+    def smooth(self, ref, node, limit, seconds, turning):
+        """The largest step between two looks; a look that came late may show as many steps as it missed."""
+        measure, unit = (turn, "degrees") if turning else (distance, "m")
+        last, at = self.part(ref, node), self.clock.time()
+        end, most, way = at + seconds, 0.0, 0.0
+        while self.clock.time() < end:
+            self.clock.sleep(LOOK)
+            now, t = self.part(ref, node), self.clock.time()
+            step = measure(last, now)
+            most, way = max(most, step / max(1.0, (t - at) / LOOK)), way + step
+            last, at = now, t
+        if most > limit:
+            raise Failed(f"{node} jumped {most:.2f} {unit} (of {way:.2f} in all)")
+        if way < limit:
+            raise Failed(f"{node} did not move")
+        return f"{way:.2f} {unit} in steps of at most {most:.2f}"
+
+    def log_line(self, text, wanted):
+        end = self.clock.time() + (3 if wanted else 0)
+        while True:
+            hit = next((s for s in self.papyrus()[self.seen:].splitlines() if text.lower() in s.lower()), None)
+            if hit or self.clock.time() >= end:
+                break
+            self.clock.sleep(0.25)
+        if bool(hit) != wanted:
+            raise Failed(f"in the Papyrus log: {hit}" if hit else f"not in the Papyrus log: {text}")
+        return hit or ""
+
     def cell(self, edid):
         """coc, then wait until the player has 3D and the position no longer jumps (the bridge answers in between)."""
         self.b.console("coc " + edid)
         end, still, last = self.clock.time() + 120, 0, None
         while self.clock.time() < end:
             self.clock.sleep(1)
+            self.check()
             lines = self.b.request("nodes 14")
             here = parse_nodes(lines)
             root = next(iter(here.values()))[0] if here else None
@@ -309,7 +353,7 @@ class Run:
         cases[name] = {"ok": True, "steps": []}
         for n, step, args in steps:
             if step == "case":
-                name, ok = args[0], True
+                name, ok, self.seen = args[0], True, len(self.papyrus())
                 cases[name] = {"ok": True, "steps": []}
                 continue
             if not ok:
@@ -324,6 +368,33 @@ class Run:
             if name == "start" and not ok:
                 break
         return cases
+
+
+class OwnersGame(bridge.BridgeError):
+    """Another Starfield runs: two do not fit in this PC's memory (0.5 GB was left, 2026-12-22), and it may be played."""
+
+
+def other_games(root: str, images=None) -> list:
+    """Pids of every Starfield that does not run from the folder `root`."""
+    if images is None:
+        images = {pid: hidden_launch.process_image(pid) for pid in process_ids()}
+    return sorted(pid for pid, image in images.items() if image and not hidden_launch.under(image, root)
+                  and re.split(r"[\\\\/]", image)[-1].lower() == "starfield.exe")
+
+
+def process_ids() -> list:
+    import ctypes
+    from ctypes import wintypes
+    ids, got = (wintypes.DWORD * 8192)(), wintypes.DWORD()
+    if not ctypes.WinDLL("psapi").EnumProcesses(ids, ctypes.sizeof(ids), ctypes.byref(got)):
+        raise OSError("the running programs could not be listed")
+    return [p for p in ids[:got.value // ctypes.sizeof(wintypes.DWORD)] if p]
+
+
+def make_way(root: str, others=other_games):
+    pids = others(root)
+    if pids:
+        raise OwnersGame(f"another Starfield is running (pid {', '.join(map(str, pids))}): the hidden copy makes way")
 
 
 def steam_ready() -> bool:
@@ -345,6 +416,7 @@ def connect(inst, timeout: float):
         try:
             return bridge.Bridge(bridge.instance_pipe(inst.root), 0)
         except bridge.BridgeError:
+            make_way(inst.root)
             if not TI.running_pid(inst):
                 raise bridge.BridgeError("the game quit before its data was loaded")
             if time.time() > end:
@@ -380,11 +452,13 @@ def run(a) -> int:
     os.makedirs(out, exist_ok=True)
     if not steam_ready():
         raise SystemExit("Steam is not running and signed in: start it first (the game would only start it and quit)")
+    if other_games(inst.root):
+        raise SystemExit("another Starfield is running: close it first (the hidden copy never runs next to it)")
     before = {p: TI.file_state(p) for p in TI.player_profile_files()}
     started = time.time()
     if not a.attach:
         TI.launch(inst)
-    cases, crashed, trouble = {}, False, ""
+    cases, crashed, trouble, way = {}, False, "", False
     try:
         with connect(inst, a.timeout) as b:
             print(f"bridge after {time.time() - started:.0f} s: {b.ping()}")
@@ -393,11 +467,11 @@ def run(a) -> int:
             r = Run(inst, b, state["index"], out)
             cases = r.play(steps)
     except (bridge.BridgeError, OSError) as err:
-        trouble = str(err)
+        trouble, way = str(err), isinstance(err, OwnersGame)
         print("run broken off:", trouble)
     finally:
         crashed = not TI.running_pid(inst)
-        if not a.keep:
+        if way or not a.keep:
             TI.stop(inst)
     log = papyrus_log(inst)
     with open(os.path.join(out, "papyrus.log"), "w", encoding="utf-8") as fh:

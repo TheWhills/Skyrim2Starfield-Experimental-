@@ -3,6 +3,17 @@
 New findings go here (newest first). Each entry: question, method, evidence, **status**: verified /
 supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and docs/spikes/; link, don't copy.
 
+## 2026-12-22 Claude: PlayAnimationAndWait returns at once for our gates' "Open" and "Close"
+- Question: why does a gate used twice within half a second stay open while its script holds it for closed?
+- Method: anim_events.xtbl (Starfield - Animations.ba2) for every event of the 207 Skyrim object graphs that convert;
+  the gates' two events renamed to names listed as "Both"; the barrow played in the hidden copy before and after.
+- Evidence: `Open`, `Close`, `Activate` are the only ones of kind "Graph Event" (90, 57 and 1 graphs), none sent by a clip.
+  Before: "cannot currently process event" in the Papyrus log at every gate use, although the gate moves. After: no such
+  line, the second use finds the script's state Busy, the gate opens once and closes on the next use
+  (`game_case.py run --case scripts/harness/cases/bleak_falls.case`, out/harness/bleak_falls/result.json).
+- Status: the rename cures it **verified** (in game, hidden copy); why it does **unresolved**: the kind
+  fits all three names, but Starfield's own scripts wait on "Open" and "Close" once each (whether that waits: unknown).
+
 ## 2026-11-24 Claude: which grass model paths Starfield loads
 - Question: why does a grass model load only at a path the game ships (owner's 2026-11-23 tests)?
 - Method: Starfield.exe in Ghidra (ghidra_query.py): FUN_140625d40 (grass model load), FUN_140621660
