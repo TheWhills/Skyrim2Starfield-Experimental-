@@ -132,7 +132,9 @@ What it found and what became of it:
 - **One record per person:** a town no longer copies people to give them schedules and factions; a role per placed person
   in its quest `S2S_Schedules_<Town>` does (653 people). Two records of one person crash the game when a save is loaded after
   a script changed them (docs/ai/research-log.md, 2026-12-23).
-- **Tested in the hidden copy, not installed:** 8 launches with 3 loads each and all 396 quests without a crash; people's
+- **Installed 2026-12-23** (owner: "Back up and install"): 26 places in the game's Data and S2SFaceTest.esm in "S2S Face
+  Test", the same bytes as tested. Before: C:\Modding\work\s2s\towns_before_finish (manifest.json says where each goes).
+- **Tested in the hidden copy:** 8 launches with 3 loads each and all 396 quests without a crash; people's
   packages fit the hour at 8:00, 11:48 and 23:00 (246 people of four cities); essential and protected people go down and
   live; Riverwood's shops trade; the barrow (18 + 6 + the pull bar) and all 8 endings of the letter quest pass again.
   Not run: a complete town build with this step at its end; beds and sandboxing by eye; places other than those named.
