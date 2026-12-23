@@ -31,6 +31,7 @@ SAVE = "s2s_check"
 CELL = "CityNewAtlantisLodgeInt"                          # Starfield's own, small, none of our people in it
 SHUT_DOWN = 0x4                                           # a stage that ends the quest: set last
 START, SET, SETTLE, QUIET = 6.0, 1.0, 6.0, 0.75           # seconds: to start, for a stage to count, for scripts to end
+LOADING = 20.0                                            # ... for a place a stage sends the player to
 
 
 def quests(plugin: str) -> list:
@@ -157,8 +158,15 @@ class Check:
         self.quiet()                                      # loading writes the start errors of every quest again
 
     def set(self, form, n) -> bool:
-        self.b.console(f"setstage {form} {n}")
-        return self.until(SET, lambda: self.ask(f"stage {form} {n}") == "1")
+        """Again and again while the quest runs: the game drops a setstage while it loads the place an earlier stage sent
+        the player to (DA15, 2026-12-23)."""
+        end = self.clock.time() + LOADING
+        while True:
+            self.b.console(f"setstage {form} {n}")
+            if self.until(SET, lambda: self.ask(f"stage {form} {n}") == "1"):
+                return True
+            if self.clock.time() >= end or not self.running(form):
+                return False
 
     def quest(self, name, local, stages) -> dict:
         form, began = f"{self.top:02X}{local:06X}", self.clock.time()

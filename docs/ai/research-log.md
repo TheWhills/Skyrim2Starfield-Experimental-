@@ -3,6 +3,38 @@
 New findings go here (newest first). Each entry: question, method, evidence, **status**: verified /
 supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and docs/spikes/; link, don't copy.
 
+## 2026-12-23 Claude: the crash on loading a save, second part: people whose record is in two plugins
+- Question: yesterday's fix (next entry) avoided two script calls; with Skyrim's "unique" mark back on our people the full
+  check crashed 6 times again (+1921965 and +1919632, a person whose base record is blank). Why only our people?
+- Method: hidden copy, Starfield 1.16.244. A script flips "protected" on the base record of 246 people of four towns, then
+  a save is loaded; the plugins are varied. **It depends on the launch, not on the number of loads**: 20 clean loads in one
+  launch said nothing, so a variant counts only over several launches.
+- **Verified**:
+
+| Where a person's NPC_ record is | Launches | Loads |
+|---|---|---|
+| S2SFaceTest.esm and a copy (override) in the town, as built | 1 of 1 crashes; 6 crashes in 7 launches of the check of all quests | on the 1st |
+| the same, every NPC_ compressed as in Starfield.esm (7,131 of 7,131) | 1 of 1 crashes | on the 1st |
+| the same, copies without packages and factions | 1 of 1 crashes | on the 1st |
+| the copy in a plugin of its own right after the town | 3 of 5 crash (2 of them in the check of all quests) | one launch had 20 clean loads |
+| no copy at all | 0 of 8 | 24 |
+| no copy; schedules and factions from a role in a town quest | 0 of 8 | 24 |
+- **Verified in the code** (disassembly, Starfield.exe+60DBE0, +609D20): the load goes through a hash table of plugins keyed
+  by each plugin's address in memory, reads the changed records of one plugin after the other, and only then sets the
+  records up, in the order they were read. The order of the plugins thus differs at every start of the game.
+- **Supported hypothesis**: a person is set up while the copy of their record has been emptied and not yet completed. Not
+  followed to the end: it does not explain why a copy in the town itself crashed in every launch.
+- Starfield's own people did not crash when copied in a later plugin (45 people, 12 loads), but in one launch only: not
+  settled. Not the cause: compression, packages, factions, the header's ONAM list, quest roles marked "essential" (DA02
+  alone: 13 loads clean).
+- Fix: townfinish.give_roles. The town's copies go; a quest of the town that starts with the game holds a role per placed
+  person with the same packages and factions, as Starfield's own quests do (ALFR + ALFC + ALPC). In game: 193 of 193
+  people are in their town faction; 238 of 246 run a package of their town, the other 8 Starfield's 0000268B, which is the
+  last of their own list; the same after a load. At 8:00, 11:48 and 23:00 no one runs a package of another hour; 130 of 246
+  do something else at 23:00 than at 8:00. Damage of 99,999: 3 essential and 2 protected people go down at health -30 and
+  live, 3 ordinary ones die. The check of all 396 quests: one launch, no crash; Riverwood's three shopkeepers still open
+  the trade window (cases/riverwood_shops.case). Yesterday's script rules stay.
+
 ## 2026-12-22 Claude: why loading a save after certain quests crashed the game
 - Question: what in C03, DA11 and dunAnsilvundQST does it (the entry below)?
 - Method: crash dumps (objects on the crashed stack, disassembly with dumpbin); then single actions and single stages in the

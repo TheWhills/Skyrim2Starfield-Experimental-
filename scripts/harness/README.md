@@ -157,6 +157,10 @@ python scripts\harness\quest_case.py --plugin C:\Modding\work\s2s\quests\out\Sky
   onEntryPress), `skip` goes to the next line. The menu ignores clicks for a moment after it opens: click until the list
   is gone. `stage <quest>` reads the current stage and whether it runs, `stage <quest> <n>` whether that stage was reached.
   The current stage is the highest one: a lower stage set later never shows there, so cases ask `reached`.
+- `menu <name>` says whether that menu is open (`BarterMenu`: the trade window); 2026-12-23.
+- **The clock:** `set gamehour to 12` and `set timescale to 1` on the console change nothing in the hidden copy (hour 8.1
+  after both; the letter quest's case has such a line, without effect). A script's SetValue on the globals does: TimeScale
+  (0000003A) 1500 passes 15 hours in 36 s, then back to 1; people change their packages on the way (2026-12-23).
 - **Saves** go to the copy's own profile. The game writes none while somebody talks. `resetquest` + `startquest` do not
   bring a quest's first lines back; a save does, in about 2 s.
 - Next: claude/headless-test-instance has a bridge (its own v2, 393c4300) whose console replies hold the printed values

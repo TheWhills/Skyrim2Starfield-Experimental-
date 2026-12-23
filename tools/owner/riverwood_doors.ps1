@@ -418,6 +418,11 @@ Run dotnet run --project dotnet\PluginSpike -- $staging (Join-Path $staging "man
 $rc = $LASTEXITCODE
 Remove-Item Env:EXTERIOR_DIR, Env:EXTERIOR_DOORS, Env:EXTERIOR_NAVMESH, Env:ACTORS, Env:FURNITURE, Env:ITEMS, Env:CONTAINERS, Env:VENDORS, Env:VENDOR_VOICE, Env:TALK, Env:TALK_VOICE, Env:SPIN_PARTS, Env:PLUGIN_NAME -ErrorAction SilentlyContinue
 if ($rc -ne 0) { Fail "PluginSpike (paste its output: compile errors name the Mutagen property)" }
+# what quests need of a town (2026-12-23, docs\quests\README.md): the objects Skyrim keeps loaded stay loaded, and its
+# people are unique / essential / protected as in Skyrim. Ids stay; a second. The town's copies of people become
+# roles in a quest of its own: such copies crash the game when a save is loaded
+Run python -I scripts\interior\finish_town.py --skyrim "$SKY\Skyrim.esm" --plugin "$staging\$Plugin|$staging\source_map.json"
+if ($LASTEXITCODE -ne 0) { Fail "finish_town" }
 
 if ($Navmesh) {
     Step "3b. compare the navmesh in $Plugin with Skyrim's"

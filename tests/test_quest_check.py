@@ -15,11 +15,11 @@ from test_game_case import Clock  # noqa: E402
 
 
 class Game:
-    """Quest 5 starts; its stage 20 never counts, 30 writes an error half a second later, 40 crashes the game."""
+    """Quest 5 starts; its stage 20 never counts, 25 sends the player away (4 s of loading), 30 writes an error half a second later, 40 crashes the game."""
 
     def __init__(self, clock, log):
         self.clock, self.log, self.on, self.done, self.late, self.asked = clock, log, False, set(), None, []
-        self.marked, self.loaded = False, None
+        self.marked, self.loaded, self.away = False, None, 0.0
 
     def console(self, line):
         self.asked.append(line)
@@ -33,8 +33,9 @@ class Game:
             n = int(line.split()[2])
             if n == 40:
                 raise bridge.BridgeError("pipe closed")
-            if self.on:
+            if self.on and self.clock.now >= self.away:
                 self.done |= {n} - {20}
+                self.away = self.clock.now + 4 if n == 25 else self.away
             self.on = self.on and n != 35                    # 35 ends the quest
             if n == 30:
                 self.late = self.clock.now + 0.5
@@ -74,6 +75,11 @@ class QuestCheckTests(unittest.TestCase):
         self.assertEqual(C.verdict(r), "stage missing")
         self.assertEqual(C.verdict({**r, "missed": []}), "script errors")
         self.assertEqual(C.verdict({**r, "missed": [], "errors": []}), "clean")
+
+    def test_a_stage_set_while_a_place_loads_is_set_again(self):
+        self.assertEqual(self.check.quest("A", 5, [10, 25, 50, 60])["missed"], [])
+        self.assertGreater(self.game.asked.count("setstage 02000005 50"), 1)
+        self.assertEqual(self.game.asked.count("setstage 02000005 60"), 1)
 
     def test_what_a_script_did_not_find_counts_for_the_quest_it_ran_for(self):
         log = ("[12/22/2026 - 01:00:00PM] error: Cannot call Enable() on a None object, aborting function call\nstack:\n"

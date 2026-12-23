@@ -29,6 +29,7 @@ A case is a text file, one step a line (# comments):
     stage <quest> <n> within <seconds>      the quest's current stage: the highest it has reached
     reached <quest> <n> within <seconds> / unreached <quest> <n>    whether it has been through that stage
     ended <quest> within <seconds>          the quest no longer runs
+    menu <name> within <seconds>            that menu opens (BarterMenu: the trade window)
     save <name> / load <name>       a save of the hidden copy's own; load waits until the player stands again
     logged <text> / quiet <text>    the Papyrus log has a line with that text since the case began (3 s) / has none
     shot <file name>
@@ -162,7 +163,8 @@ def parse_case(text: str) -> list:
     counts = {"cell": 1, "wait": 1, "case": 1, "remember": 3, "moved": 6, "still": 6, "turned": 6, "shot": 1,
               "smooth": 6, "smoothturn": 6, "logged": 1, "quiet": 1,
               "walk": 4, "blocked": 4, "floor": 5, "talk": 3, "offered": 1, "notoffered": 1, "say": 1, "quick": 1,
-              "stage": 4, "ended": 3, "reached": 4, "unreached": 2, "save": 1, "load": 1}
+              "stage": 4, "ended": 3, "reached": 4, "unreached": 2, "save": 1, "load": 1,
+              "menu": 3}
     for n, line in enumerate(text.splitlines(), 1):
         line = line.split("#", 1)[0].strip()
         if not line:
@@ -175,7 +177,7 @@ def parse_case(text: str) -> list:
         if step in ("moved", "turned") and args[4] != "within" \
                 or step in ("still", "smooth", "smoothturn") and args[4] != "for" \
                 or step == "floor" and args[3] != "for" \
-                or step in ("talk", "ended") and args[1] != "within" or step in ("stage", "reached") and args[2] != "within" \
+                or step in ("talk", "ended", "menu") and args[1] != "within" or step in ("stage", "reached") and args[2] != "within" \
                 or step == "quick" and args[0] not in ("on", "off") \
                 or step in ("walk", "blocked") and args[2] != {"walk": "within", "blocked": "for"}[step]:
             raise ValueError(f"line {n}: {line}")
@@ -342,6 +344,8 @@ class Run:
             return self.reached(args[0], int(args[1]), step == "reached", float(args[3]) if step == "reached" else 0)
         if step == "ended":
             return self.stage(args[0], r"\d+ ended", "ended", float(args[2]))
+        if step == "menu":
+            return self.menu(args[0], float(args[2]))
         if step in ("save", "load"):
             return self.save(args[0]) if step == "save" else self.load(args[0])
         name, ref, node = args[:3]
@@ -451,6 +455,14 @@ class Run:
         if any(" ".join(text.split()).lower() in a[2].lower() for a in offer) != wanted:
             raise Failed("offered: " + (" / ".join(a[2] for a in offer) or "nothing"))
         return ""
+
+    def menu(self, name, seconds):
+        end = self.clock.time() + seconds
+        while bridge.console_result(self.b.request("menu " + name)) != ["open"]:
+            if self.clock.time() >= end:
+                raise Failed(f"{name} does not open within {seconds:g} s")
+            self.clock.sleep(0.25)
+        return "open"
 
     def stage(self, quest, pattern, wanted, seconds):
         end = self.clock.time() + seconds

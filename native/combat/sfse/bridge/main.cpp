@@ -276,6 +276,11 @@ std::vector<std::string> Skip() {
     return { "<<skipped>>" };
 }
 
+std::vector<std::string> Menu(const std::string& a_name) {
+    auto ui = RE::UI::GetSingleton();
+    return { ui && ui->IsMenuOpen(a_name.c_str()) ? "open" : "closed" };
+}
+
 // Runs `a_command` on the main thread; the console lines it printed, or nullopt on timeout.
 std::optional<std::vector<std::string>> RunConsole(const std::string& a_command) {
     struct State {
@@ -292,7 +297,7 @@ std::optional<std::vector<std::string>> RunConsole(const std::string& a_command)
             const auto verb = request.substr(0, space);
             const auto rest = space == std::string::npos ? std::string() : request.substr(space + 1);
             auto lines = verb == "nodes" ? Nodes(rest) : verb == "stage" ? Stage(rest) : verb == "answer" ? Answer(rest) :
-                         verb == "skip"  ? Skip() : Answers();
+                         verb == "skip"  ? Skip() : verb == "menu" ? Menu(rest) : Answers();
             std::lock_guard lock(state->m);
             state->lines = std::move(lines);
             state->done = true;
@@ -327,7 +332,8 @@ std::string Reply(const std::string& a_request) {
     if (a_request == "ping") {
         out = "pong S2SBridge v3\n";
     } else if (a_request.rfind("console ", 0) == 0 || a_request.rfind("nodes ", 0) == 0 ||
-               a_request.rfind("stage ", 0) == 0 || a_request == "answers" || a_request == "skip" || a_request.rfind("answer ", 0) == 0) {
+               a_request.rfind("stage ", 0) == 0 || a_request == "answers" || a_request == "skip" || a_request.rfind("answer ", 0) == 0 ||
+               a_request.rfind("menu ", 0) == 0) {
         const auto command = a_request[0] == 'c' ? a_request.substr(8) : "\x01" + a_request;
         REX::INFO(">> {}", a_request);
         if (auto lines = RunConsole(command)) {

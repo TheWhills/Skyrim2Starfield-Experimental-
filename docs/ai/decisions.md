@@ -3536,3 +3536,13 @@ and property would need the same map); a loader of our own (SAM does it).
 **Decision:** scripts/harness/game_case.py plays a case (what a player does, what must move) in its own copy, "D:\S2S Test
 Quests", through the S2SBridge pipe, and measures scene nodes. **Why:** four runs found and fixed two faults that every
 offline check had passed. **Alternatives:** the owner testing each build by hand; offline checks only.
+
+## 2026-12-23: schedules and factions come from roles in a town quest, not from copies of people (Claude; owner: "Yes")
+**Decision:** the finishing step of a town build (scripts/interior/finish_town.py, townfinish.give_roles) removes the town's
+overrides of people and gives each placed person a role in the quest S2S_Schedules_<Town> (starts with the game, priority
+0, FormID FFFF00) with the same packages and factions. **Why:** a person whose record is in two plugins crashes the game
+when a save is loaded after a script changed them (docs/ai/research-log.md, 2026-12-23). A person now has one record, so a
+new face, outfit or voice in S2SFaceTest.esm also reaches the towns without refreshing them. A converted quest of a higher
+priority takes a person over from their day, as in Skyrim. **Alternatives:** the copies in a plugin of their own (tried:
+still crashes in some launches); people as new records of each town (voice lines and scripts name the shared record);
+leaving the marks out (hides the crash, does not remove it). A faction rank below 0 ("no member yet") is left out.

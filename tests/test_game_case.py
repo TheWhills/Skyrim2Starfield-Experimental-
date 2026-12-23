@@ -85,6 +85,8 @@ class Talker(Game):
         if line == "skip":
             self.skipped += 1
             return ["<<skipped>>", "<<ok>>"]
+        if line.startswith("menu "):
+            return ["open" if over and line == "menu BarterMenu" else "closed", "<<ok>>"]
         if line == "stage 01000001 10":
             return [str(int(over)), "<<ok>>"]
         return ["10 ended 110" if over else "0 running 111", "<<ok>>"]
@@ -206,6 +208,8 @@ class CaseTests(unittest.TestCase):
         self.assertTrue(self.play("case a\nunreached {b.esm:1} 10\n", Talker)[0]["a"]["ok"])
         self.assertFalse(self.play(go + "unreached {b.esm:1} 10\n", Talker)[0]["a"]["ok"])
         self.assertTrue(self.play("quick on\n" + go, Talker)[1].skipped)
+        self.assertTrue(self.play(go + "menu BarterMenu within 2\n", Talker)[0]["a"]["ok"])
+        self.assertIn("does not open", self.play(go + "menu Other within 2\n", Talker)[0]["a"]["steps"][-1][2])
 
     def test_a_talk_that_fails(self):
         start = "case a\ntalk {b.esm:9} within 20\n"

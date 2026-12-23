@@ -85,18 +85,22 @@ quest can be played.
 powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1 -EveryQuest -Work "D:\S2S Quest Check"
 python scripts\harness\quest_check.py --plugin "D:\S2S Quest Check\out\SkyrimQuests.esm" --instance-dir "D:\S2S Quest Check\game"
 ```
-| Result | First check | With controllers, rewards and the player's role |
-|---|---|---|
-| clean | 68 | 96 |
-| starts and reaches every stage, but a script used somebody or something that is not there | 289 | 270 |
-| starts and reaches every stage, other script errors | 32 | 24 |
-| one stage not reached | 4 | 2 (CWMission03 205, DA15 10) |
-| does not start | 3 | 4 (C00VilkasTrainingQuest, CR13; MQ101 and TGRGF did when tried again) |
-| crashes the game (twice, the second time in a new game) | 0 | 0 |
-| log lines about something that is not there | 4,842 | 3,902 |
+| Result | First check | With controllers, rewards and the player's role | With finished towns (2026-12-23) |
+|---|---|---|---|
+| clean | 68 | 96 | 100 |
+| starts and reaches every stage, but a script used somebody or something that is not there | 289 | 270 | 277 |
+| starts and reaches every stage, other script errors | 32 | 24 | 15 |
+| one stage not reached | 4 | 2 (CWMission03 205, DA15 10) | 0 (3 in the full run; see below) |
+| does not start | 3 | 4 (C00VilkasTrainingQuest, CR13; MQ101 and TGRGF did when tried again) | 4 (C00, C00VilkasTrainingQuest, CR13, MQ101) |
+| crashes the game (twice, the second time in a new game) | 0 | 0 | 0 |
+| log lines about something that is not there | 4,842 | 3,902 | 3,799 |
 
 First check: put together from three runs of one day (47 min for all, then the failed ones and those whose logs were
 lost); its first count did not see the "None object" errors, whose line does not name the script. Second: one run, 43 min.
+Third: one run, one launch, 41 min, no crash (the run before, with two records per person, crashed 6 times); no property
+of our scripts is left unbound any more (the log's 3,360 such lines are Starfield's own quests). CWMission03, DA15 and FreeformRiften17 missed stages in it: a stage sends the
+player somewhere, and the game drops every setstage until that place is loaded. The check now repeats it; run again, the
+three reach every stage (counted so in the table).
 C00 started in one of three tries, MQ101 in two: starting is not reliable for them, cause unknown.
 
 **Loading a save after certain quests crashed the game** (C03, DA11, dunAnsilvundQST; fixed by general rules in papyrus.py,
@@ -105,8 +109,7 @@ evidence in docs/ai/research-log.md, 2026-12-22):
 - `SetRace` never passes on "no race", which a race that is not converted yet is (Aela as a werewolf): the person keeps theirs.
 - "Essential" and "protected" are set on the person, not on their base record. A script that names only the base record finds
   the person through Starfield's `GetUniqueActor`, and most of our people lack Skyrim's "unique" mark (ACBS flags 0 or 5
-  in S2SFaceTest.esm): for them nothing is set, and the log says "S2S: the person of ... is not known". Open: the marks
-  unique and essential on the people themselves, which needs the town plugins rebuilt (they copy these records).
+  in S2SFaceTest.esm): for them nothing was set. Since 2026-12-23 the people have Skyrim's marks (next section).
 - Checked in the hidden copy: 60 loads after the stages that crashed (C03, DA11 and dunAnsilvundQST), then the quick check of 30 quests (those that crashed and those whose own scripts changed) in one
   launch: no crash, the same results as in the table. The other 366 were not run again.
 
@@ -115,12 +118,24 @@ What it found and what became of it:
 |---|---|---|
 | A thing the quest needs is made at somebody who is not in the world: Starfield does not start the quest at all | 17 | fixed: the thing stays away, the quest starts |
 | 40 scripts did not compile, and every script that names one of them failed with it | not counted | 39 fixed by general rules (papyrus.py: updates asked of another script, events written as functions, self-only functions, parameters that no longer fit, `var` as a name); left: DLC2MQ06MiraakBossBattle |
-| References a script needs exist only while their cell is loaded (23: statues, levers, stands) | 10 | open: the town builds must make them persistent, as Skyrim does |
+| References a script needs exist only while their cell is loaded (23: statues, levers, stands) | 10 | fixed 2026-12-23: the towns keep them loaded (below); an indoor reference only |
 | An update that nobody listens to, in Skyrim either | 20 | harmless |
 | The same, but a second script on that person does listen (SwapJobAliasScript) | Favor255, Favor258 | open: the call must reach every script of the form |
 | Quests without objectives that hold others together were left out (465 empty script properties) | not counted | fixed: they come along (below) |
 | Reward lists, gold and items were left out | not counted | fixed for what has an item (below) |
 | The player as a unique person (NPC 000007) | 11 | fixed: the forced reference 000014 |
+
+### What quests need of the towns (2026-12-23, owner: "Yes")
+`scripts/interior/finish_town.py` is the last step of a town build (src/fo4sf/townfinish.py; about a second, IDs stay):
+- **Kept loaded:** what Skyrim keeps loaded indoors (levers, chests, stands, beds: 2,185 references in 23 of 26 places).
+- **Marks:** our people are unique, essential and protected as in Skyrim (458 records in S2SFaceTest.esm).
+- **One record per person:** a town no longer copies people to give them schedules and factions; a role per placed person
+  in its quest `S2S_Schedules_<Town>` does (653 people). Two records of one person crash the game when a save is loaded after
+  a script changed them (docs/ai/research-log.md, 2026-12-23).
+- **Tested in the hidden copy, not installed:** 8 launches with 3 loads each and all 396 quests without a crash; people's
+  packages fit the hour at 8:00, 11:48 and 23:00 (246 people of four cities); essential and protected people go down and
+  live; Riverwood's shops trade; the barrow (18 + 6 + the pull bar) and all 8 endings of the letter quest pass again.
+  Not run: a complete town build with this step at its end; beds and sandboxing by eye; places other than those named.
 
 ### What comes along with a quest (2026-12-22, owner: "Yes")
 - **Controllers** (`questconv.controllers`): every quest that the scripts or conditions of a quest name, and those they
@@ -209,6 +224,6 @@ Open:
 ## Next
 1. The scripted events, on Golden Claw (MS13): objects that move (part 1, above), then traps, triggers, ambushes, the
    claw door with the quest.
-2. From the quick check, what opens most quests for the least work: persistent
-   references in the towns, scenes, map markers; then the controllers' dialogue and the items' own models.
+2. From the quick check, what opens most quests for the least work: scenes, map markers (the towns' persistent references
+   are done, above); then the controllers' dialogue and the items' own models.
 3. The small quests that are ready on paper, then the four blockers above by how many quests each opens.

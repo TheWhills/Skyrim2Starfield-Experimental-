@@ -1,0 +1,24 @@
+# Riverwood's three shopkeepers trade (2026-12-23). The game knows a trader by their faction, which since then comes from
+# a role in the town's quest S2S_Schedules_FO4Port and no longer from a copy of the person.
+console tgm
+cell FO4Port_RiverwoodRiverwoodTrader
+wait 3
+quick on
+save s2s_shops
+
+case Lucan trades
+talk {FO4Port.esm:000EF2} within 60
+say What have you got for trade?
+menu BarterMenu within 15
+
+case Alvor trades
+load s2s_shops
+talk {FO4Port.esm:000EB8} within 60
+say What have you got for trade?
+menu BarterMenu within 15
+
+case Orgnar trades
+load s2s_shops
+talk {FO4Port.esm:000E66} within 60
+say What have you got for trade?
+menu BarterMenu within 15

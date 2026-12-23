@@ -288,6 +288,9 @@ foreach ($n in (($ShapeNpcs -join ",").Split(",") | Where-Object { $_.Trim() }))
     --voice-lines $voiceDir --races-plugin $Races `
     --texconv C:\Modding\tools\texconv.exe @skyargs
 if ($LASTEXITCODE -ne 0) { Fail "face_fit" }
+# unique / essential / protected as in Skyrim (2026-12-23); the town builds do the same for the people they place
+& python -I scripts\interior\finish_town.py --skyrim "$SKY\Skyrim.esm" --plugin "$face\S2SFaceTest.esm"
+if ($LASTEXITCODE -ne 0) { Fail "finish_town" }
 
 $guardFaces = ""
 $guards = @($allPlans | ForEach-Object { @($_.guards) } | Select-Object -Unique)
