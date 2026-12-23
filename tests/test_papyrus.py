@@ -166,6 +166,53 @@ class PapyrusTests(unittest.TestCase):
                             "    Return 1\n  EndFunction\nEndProperty\n")
         self.assertIn("int Function Get()", prop)               # a property's accessor, not the engine's Get
 
+    def test_a_kept_stage_script_is_a_quest_until_it_is_used(self):
+        stages = "Scriptname QF_K_01 extends Quest Hidden\nbool Property Done Auto\nFunction Check()\nEndFunction\n"
+        out = self.convert("Key", "Scriptname Key extends ReferenceAlias\nQuest Property Q Auto\n"
+                           "QF_K_01 Property Mine Auto Hidden\nEvent OnDeath(Actor a)\n  Mine = Q as QF_K_01\n"
+                           "  Mine.Done = True\n  self.Mine.Check()\n  F(Mine)\nEndEvent\n"
+                           "Function F(QF_K_01 x)\n  x.Check()\nEndFunction\n"
+                           "Function G()\n  QF_K_01 Mine = Q as QF_K_01\n  Mine.Check()\nEndFunction\n", QF_K_01=stages)
+        self.assertIn("Quest Property Mine Auto Hidden", out)
+        self.assertIn("  Mine = Q as Skyrim:QF_K_01\n", out)
+        self.assertIn("  (Mine as Skyrim:QF_K_01).Done = True\n", out)
+        self.assertIn("  (Mine as Skyrim:QF_K_01).Check()\n", out)
+        self.assertIn("  F((Mine as Skyrim:QF_K_01))\n", out)
+        self.assertIn("Function F(Skyrim:QF_K_01 x)\n  x.Check()", out)         # only what a script keeps
+        self.assertIn("  Skyrim:QF_K_01 Mine = Q as Skyrim:QF_K_01\n  Mine.Check()", out)
+        self.assertTrue(any("Mine" in n for n in self.notes))
+
+    def test_a_kept_script_of_another_kind_stays(self):
+        out = self.convert("Key", "Scriptname Key extends ReferenceAlias\nBoss Property B Auto\nEvent OnDeath(Actor a)\n"
+                           "  B.Go()\nEndEvent\n", Boss="Scriptname Boss extends Quest\nFunction Go()\nEndFunction\n")
+        self.assertIn("Skyrim:Boss Property B Auto", out)
+        self.assertIn("  B.Go()", out)
+
+    def test_a_race_is_never_set_to_none(self):
+        out = self.convert("W", "Scriptname W extends Actor\nRace Property Wolf Auto\nReferenceAlias Property A Auto\n"
+                           "Function F(ObjectReference r)\n  (r as Actor).SetRace(Wolf)\n  A.GetActorRef().SetRace()\n"
+                           "  SetRace(Wolf)\nEndFunction\n")
+        self.assertIn("  Skyrim:Compat.SetRace((r as Actor), Wolf)\n", out)
+        self.assertIn("  Skyrim:Compat.SetRace(A.GetActorRef())\n", out)
+        self.assertIn("  Skyrim:Compat.SetRace(Self, Wolf)\n", out)
+        body = self.compat.split("Function SetRace(")[1].split("EndFunction")[0]
+        self.assertEqual(body.count(".SetRace("), 1)
+        self.assertIn("If own && own != akOn.GetRace()\n        akOn.SetRace(own)", body)
+
+    def test_essential_is_said_to_the_person_not_to_the_base_record(self):
+        out = self.convert("E", "Scriptname E extends Actor\nActorBase Property B Auto\nReferenceAlias Property A Auto\n"
+                           "Function F(ObjectReference r)\n  A.GetActorRef().GetActorBase().SetEssential(false)\n"
+                           "  (r as Actor).GetLeveledActorBase().SetProtected()\n  GetActorBase().SetEssential()\n"
+                           "  B.SetEssential(false)\n  B.SetProtected()\n  Actor x = r as Actor\n"
+                           "  ((x.GetBaseObject())as ActorBase).SetEssential(false)\nEndFunction\n")
+        self.assertIn("  A.GetActorRef().SetEssential(false)\n", out)
+        self.assertIn("  (r as Actor).SetProtected(True)\n", out)
+        self.assertIn("  SetEssential(True)\n", out)
+        self.assertIn("  Skyrim:Compat.SetEssential(B, false)\n", out)
+        self.assertIn("  Skyrim:Compat.SetProtected(B)\n", out)
+        self.assertIn("  Actor x = r as Actor\n  Skyrim:Compat.SetEssential(((x.GetBaseObject())as ActorBase), false)\n", out)
+        self.assertNotIn("akBase.Set", self.compat)
+
     def test_sound_is_a_wwise_event(self):
         out = self.convert("A", "Scriptname A extends Quest\nSound Property Boom Auto\n")
         self.assertIn("WwiseEvent Property Boom Auto", out)

@@ -329,8 +329,10 @@ def _receiver(toks, code, k) -> int:
             j = _skip(toks, code, j, -1)
             if j < 0:
                 return -1
-            if j > 0 and WORD.match(toks[code[j - 1]]) and toks[code[j - 1]].lower() not in KEYWORDS - {"self", "parent"}:
-                j -= 1
+            if j > 0 and WORD.match(toks[code[j - 1]]) and toks[code[j - 1]].lower() not in KEYWORDS - {
+                    "self", "parent"} and not any(x == "\n" or "\n" in x and x[0] not in ";{\\"
+                                                  for x in toks[code[j - 1] + 1:code[j]]):
+                j -= 1                                    # the function's name, not the last word of the line before
         if j > 0 and toks[code[j - 1]] == ".":
             j -= 2
             continue
@@ -338,12 +340,55 @@ def _receiver(toks, code, k) -> int:
     return -1
 
 
+def loosen(text: str, lib: Library, name: str = "", notes: Optional[List[str]] = None) -> str:
+    """A variable or property that keeps a quest's stage script (type QF_..., any script the Creation Kit makes for
+    fragments) gets the engine type below it (Quest) and is cast where it is used. While Starfield loads a save it lets go
+    of such a type before the scripts that still name it, then reads it and crashes: Starfield.exe+BE17BF, 2026-12-22,
+    dunAnsilvundKeyAliasScript.myQuestScript, the only one in the 1,900 scripts of the 396 quests."""
+    toks = tokens(text)
+    code = code_only(toks)
+    low = [toks[i].lower() for i in code]
+    first = [k == 0 or any("\n" in toks[i] and toks[i][0] != "\\" for i in range(code[k - 1] + 1, code[k]))
+             for k in range(len(code))]
+    kept: Dict[str, str] = {}
+    spans, inside = [], None                             # the functions and events: (first, last) of `code`
+    for k, t in enumerate(low):
+        if t in ("function", "event") and (first[k] or (t == "function" and k and first[k - 1]) or (
+                t == "function" and low[k - 1] == "]")):
+            inside = k
+            line = next((j for j in range(k + 1, len(code)) if first[j]), len(code))
+            if "native" in low[k:line]:
+                inside = None
+        elif t in ("endfunction", "endevent") and inside is not None:
+            spans.append((inside, k))
+            inside = None
+        elif inside is None and first[k] and _is_fragment(t) and lib.is_ours(t) and k + 1 < len(low):
+            v = k + 2 if low[k + 1] == "property" else k + 1
+            if v < len(low) and WORD.match(low[v]) and lib.engine_root(t):
+                kept[low[v]] = toks[code[k]]
+                toks[code[k]] = lib.engine_root(t).capitalize()
+                if notes is not None:
+                    notes.append(f"{name}: {toks[code[v]]} keeps a {toks[code[k]]}, cast to {kept[low[v]]} where it is used")
+    if not kept:
+        return text
+    for a, b in spans:
+        own = {low[j] for j in range(a + 1, b) if WORD.match(low[j - 1]) and not first[j]
+               and low[j - 1] not in KEYWORDS - {"int", "float", "bool", "string"}}
+        for j in range(a + 1, b):
+            if low[j] in kept and low[j] not in own and not (low[j - 1] == "." and low[j - 2] != "self") and not (
+                    low[j + 1] == "=" and (first[j] or low[j - 1] == ".")):
+                if low[j - 1] == ".":
+                    toks[code[j - 2]] = toks[code[j - 1]] = ""
+                toks[code[j]] = f"({toks[code[j]]} as {kept[low[j]]})"
+    return "".join(toks)
+
+
 def convert(name: str, lib: Library, missing: Dict, notes: Optional[List[str]] = None) -> str:
     """The Starfield source of the Skyrim script `name`."""
     notes = notes if notes is not None else []
     h = lib.header("sky", name)
     root = lib.engine_root(name)
-    toks = tokens(lib.read(lib.sky[name.lower()]))
+    toks = tokens(loosen(lib.read(lib.sky[name.lower()]), lib, name, notes))
     code = code_only(toks)
     low = [toks[i].lower() for i in code]
     at = lambda k: low[k] if 0 <= k < len(low) else ""                                           # noqa: E731
@@ -501,6 +546,17 @@ def convert(name: str, lib: Library, missing: Dict, notes: Optional[List[str]] =
                          "unproven in game")
         elif t in ("playanimation", "playanimationandwait"):
             _wrap_first_argument(toks, code, k + 1, "Anim")
+        elif t == "setrace":
+            _to_compat(toks, code, k, "SetRace")
+        elif t in ("setessential", "setprotected") and dotted:
+            # only a base record has these in Skyrim; x.GetActorBase().SetEssential(...) names the person: said to them
+            if low[max(k - 3, 0):k - 1] == ["(", ")"] and at(k - 4) in ("getactorbase", "getleveledactorbase"):
+                for j in range(k - 4, k):
+                    toks[code[j]] = ""
+                if at(k + 2) == ")":
+                    toks[code[k + 1]] = "(True"
+            else:
+                _to_compat(toks, code, k, "SetEssential" if t == "setessential" else "SetProtected")
         elif t in RENAMED:
             toks[i], av = RENAMED[t]
             if av:
@@ -704,6 +760,20 @@ def _by_name(toks, code, k, fn, kind):
     toks[code[k + 1]] = f'({recv}, "{fn}"' + ("" if empty else ", ")
 
 
+def _to_compat(toks, code, k, fn):
+    """`x.F(a)` or `F(a)`, F at k -> `Skyrim:Compat.fn(x, a)`, `Skyrim:Compat.fn(Self, a)`."""
+    empty, recv = not _arguments(toks, code, k + 1), "Self"
+    if toks[code[k - 1]] == ".":
+        s = _receiver(toks, code, k - 1)
+        if s < 0:
+            return
+        recv = "".join(toks[code[s]:code[k - 1]]).strip()
+        for j in range(code[s], code[k]):
+            toks[j] = ""
+    toks[code[k]] = f"{NAMESPACE}:Compat.{fn}"
+    toks[code[k + 1]] = f"({recv}" + ("" if empty else ", ")
+
+
 def _wrap_first_argument(toks, code, k, fn="AV"):
     """( "Health", 5 ) -> ( Skyrim:Compat.AV("Health"), 5 ); k: code index of the '('."""
     end = _skip(toks, code, k, +1)
@@ -751,6 +821,22 @@ def compat_source(missing: Dict, lib: Library) -> str:
     for i, (n, e) in enumerate(animnames.SCRIPT_EVENTS.items()):
         out += [f"    {'If' if i == 0 else 'ElseIf'} asEvent == \"{n}\"", f"        Return \"{e}\""]
     out += ["    EndIf", "    Return asEvent", "EndFunction", "",
+            "; SetRace() and SetRace(None) mean the original race in both games, but after one Starfield crashes when a save",
+            "; is loaded (Starfield.exe+1919632: a person without a race). A race not converted yet is None too: no change",
+            "Function SetRace(Actor akOn, Race akRace = None) global", "    If !akOn", "        Return", "    EndIf",
+            "    Race own = akRace", "    If !own", "        own = akOn.GetLeveledActorBase().GetRace()", "    EndIf",
+            "    If own && own != akOn.GetRace()", "        akOn.SetRace(own)", "    ElseIf !akRace",
+            '        Debug.Trace("S2S: SetRace without a race on " + akOn + ": it keeps its own")', "    EndIf", "EndFunction", "",
+            "; the base record of a person changed by a script: Starfield reads the record again when a save is loaded, and a",
+            "; person it sets up before that is done has no race: the game crashes, now and then. Said to the person instead",
+            "Function SetEssential(ActorBase akBase, bool abOn = true) global", "    Actor who = Person(akBase)", "    If who",
+            "        who.SetEssential(abOn)", "    EndIf", "EndFunction",
+            "Function SetProtected(ActorBase akBase, bool abOn = true) global", "    Actor who = Person(akBase)", "    If who",
+            "        who.SetProtected(abOn)", "    EndIf", "EndFunction",
+            "Actor Function Person(ActorBase akBase) global", "    If !akBase", "        Return None", "    EndIf",
+            "    Actor who = akBase.GetUniqueActor()", "    If !who",
+            '        Debug.Trace("S2S: the person of " + akBase + " is not known: essential / protected not set", 1)', "    EndIf",
+            "    Return who", "EndFunction", "",
             "; a converted script's function, called on an object the caller knows only by its engine type",
             "Function CallTime(ScriptObject akOn, string asFunction, float afTime) global", "    Var[] args = new Var[1]",
             "    args[0] = afTime", "    akOn.CallFunctionNoWait(asFunction, args)", "EndFunction",

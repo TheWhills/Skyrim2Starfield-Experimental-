@@ -3,6 +3,25 @@
 New findings go here (newest first). Each entry: question, method, evidence, **status**: verified /
 supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and docs/spikes/; link, don't copy.
 
+## 2026-12-22 Claude: why loading a save after certain quests crashed the game
+- Question: what in C03, DA11 and dunAnsilvundQST does it (the entry below)?
+- Method: crash dumps (objects on the crashed stack, disassembly with dumpbin); then single actions and single stages in the
+  hidden copy, Starfield 1.16.244, each followed by loads.
+- **Verified**, two causes. (1) Starfield.exe+BE17BF: a script variable whose type is a quest's stage script
+  (dunAnsilvundKeyAliasScript.myQuestScript, QF_dunAnsilvundQST_0003D721); in the dump that type is already freed when the
+  variable is cleared. Any stage whose fragment has finished does it. (2) +1919632 and +1921965: a person without a race is
+  read or set up (Aela 26003D3A, Verulus 19000D14); in one dump the base record is blank at that moment.
+- Actions, up to 12 times with a load after each. Crashed at the 3rd load: ActorBase.SetProtected on Verulus, Actor.SetRace(None)
+  on Aela. Clean: ActorBase.SetEssential on Verulus, Actor.SetEssential + SetProtected on Verulus, SetRace to a real race on
+  Aela, kill, addtofaction; the first two on Starfield's own people (Sarah: SetEssential, SetRace(None); CF_Delgado:
+  SetProtected, SetRace(None)).
+- **Supported hypothesis**: a script's change to a base record (or to no race) makes the game read the record again during
+  the load, and a person set up before that is done has no race; it depends on timing.
+- **Unresolved**: why only our people and not Starfield's own; SetEssential on a base is replaced as a precaution only.
+- Fix (papyrus.py, general): such a variable is a Quest, cast where used; SetRace never passes None; essential / protected
+  is said to the person. After it: 60 loads after the same quests and stages, no crash; quest_check of 30
+  quests in one launch, no crash, results as before.
+
 ## 2026-12-22 Claude: loading a save after certain quests crashes the game
 - Question: are the crashes of the quick check caused by many loads (the entry below) or by quests?
 - Method: quest_check.py with C02, C03, C04, DA11, DA11Intro, dunAnsilvundQST, dunBleakFallsBarrowQST only; then each stage of
@@ -23,7 +42,7 @@ supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and d
   function") and does nothing; one script that fails to compile takes along every script that names it.
 - **Verified**: a script property that names a non-persistent reference is empty while its cell is not loaded
   ("<nullptr form> is not the right type").
-- **Supported hypothesis**: the four crashes come from loading a save many times, not from a quest (but 108 loads in one
+- **Wrong, corrected above**: the four crashes come from loading a save many times, not from a quest (but 108 loads in one
   game went well once). Two dumps end at the
   same address (0x141921965, read of null + 0x730); the two quests blamed for them passed both times they were tried again.
 - **Unresolved**: C00, C00VilkasTrainingQuest and MQ101 do not start although all their needed aliases can be filled.

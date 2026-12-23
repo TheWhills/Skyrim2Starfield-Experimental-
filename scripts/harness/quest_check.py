@@ -5,8 +5,8 @@ stage it has, and write down what went wrong. It says a quest's records and scri
         --instance-dir <its hidden copy> [--quest <name> ...] [--again] [--limit N] [--minutes M]
 
 Every quest starts from the same save, so one quest cannot spoil the next. After a crash the game is started again and the
-quest gets a second try, first in the new game: loading a save dozens of times crashes the game too (2026-12-22, 4 times in
-396 quests), and that is no quest's fault. A second crash is written down with the stage that was being set. The answers so far are in
+quest gets a second try, first in the new game: a crash while a save is loaded comes from what an earlier quest did (docs/ai/
+research-log.md, 2026-12-22), so the quest it hits need not be the one to blame. A second crash is written down with the stage that was being set. The answers so far are in
 out/harness/quest_check/result.json; a later run does only what is missing there (--again: all, --quest: those).
 """
 import argparse

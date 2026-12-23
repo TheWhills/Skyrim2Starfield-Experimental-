@@ -99,10 +99,16 @@ First check: put together from three runs of one day (47 min for all, then the f
 lost); its first count did not see the "None object" errors, whose line does not name the script. Second: one run, 43 min.
 C00 started in one of three tries, MQ101 in two: starting is not reliable for them, cause unknown.
 
-**Loading a save after certain quests crashes the game** (open; C03, DA11 and dunAnsilvundQST: the same three places in the
-full run and in a run of only those quests, so it is not the number of loads as first thought). Every stage of C03 alone,
-each followed by a load, is fine; dunAnsilvundQST crashed on the load after stage 1, DA11 after stage 60. Dumps end at
-Starfield.exe+BE17BF, +1919632 and +1921965, all reads of null. A player who loads a save at such a point may meet it too.
+**Loading a save after certain quests crashed the game** (C03, DA11, dunAnsilvundQST; fixed by general rules in papyrus.py,
+evidence in docs/ai/research-log.md, 2026-12-22):
+- A script that keeps a quest's stage script in a variable keeps the quest instead (5 of Skyrim's 14,228 scripts).
+- `SetRace` never passes on "no race", which a race that is not converted yet is (Aela as a werewolf): the person keeps theirs.
+- "Essential" and "protected" are set on the person, not on their base record. A script that names only the base record finds
+  the person through Starfield's `GetUniqueActor`, and most of our people lack Skyrim's "unique" mark (ACBS flags 0 or 5
+  in S2SFaceTest.esm): for them nothing is set, and the log says "S2S: the person of ... is not known". Open: the marks
+  unique and essential on the people themselves, which needs the town plugins rebuilt (they copy these records).
+- Checked in the hidden copy: 60 loads after the stages that crashed (C03, DA11 and dunAnsilvundQST), then the quick check of 30 quests (those that crashed and those whose own scripts changed) in one
+  launch: no crash, the same results as in the table. The other 366 were not run again.
 
 What it found and what became of it:
 | Found | Quests | |
@@ -203,6 +209,6 @@ Open:
 ## Next
 1. The scripted events, on Golden Claw (MS13): objects that move (part 1, above), then traps, triggers, ambushes, the
    claw door with the quest.
-2. From the quick check, what opens most quests for the least work: the crash when a save is loaded after some quests,
-   persistent references in the towns, scenes, map markers; then the controllers' dialogue and the items' own models.
+2. From the quick check, what opens most quests for the least work: persistent
+   references in the towns, scenes, map markers; then the controllers' dialogue and the items' own models.
 3. The small quests that are ready on paper, then the four blockers above by how many quests each opens.
