@@ -51,8 +51,9 @@ UPDATES = {"registerforsingleupdate": "S2S_UpdateOnce", "registerforupdate": "S2
            "unregisterforupdate": "S2S_UpdateStop", "registerforsingleupdategametime": "S2S_GameUpdateOnce",
            "registerforupdategametime": "S2S_GameUpdateEvery", "unregisterforupdategametime": "S2S_GameUpdateStop"}
 UPDATE_EVENTS = {"onupdate": "S2S_OnUpdate", "onupdategametime": "S2S_OnUpdateGameTime"}
-# types Starfield replaced (Play, the only function the scripts call on it, is there too)
-TYPES = {"sound": "WwiseEvent"}
+# types Starfield replaced (Play, the only function the scripts call on a Sound, is there too) or knows without having
+# a record of that kind: our ingredients are food, our soul gems plain things (questconv.ITEMS)
+TYPES = {"sound": "WwiseEvent", "ingredient": "Potion", "soulgem": "MiscObject"}
 TIMER_ID, GAME_TIMER_ID = 7001, 7002
 # words that are Starfield's own now; Skyrim's scripts could name a variable so
 NEW_WORDS = {"var", "struct", "group", "guard", "const"}
@@ -283,6 +284,21 @@ class Library:
             self._h[k] = own & engine - {"get", "set"}             # a full property's accessors
         return self._h[k]
 
+    def taken(self, name: str) -> Set[str]:
+        """Properties (lower case) with the name of one of Starfield's own scripts that the script reaches into
+        (MS01Script.MarkarthMarket): Starfield's compiler takes that for the script. Renamed S2S_..., in the plugin
+        too (questconv.Converter.renamed). A property only filled and passed on keeps its name: that compiles."""
+        k = ("taken", name.lower())
+        if k not in self._h:
+            h = self.header("sky", name)
+            mine = {p for p in h.properties if p in self.sf and p not in self.sky} if h else set()
+            if mine:
+                toks = tokens(self.read(self.sky[name.lower()]))
+                low = [toks[i].lower() for i in code_only(toks)]
+                mine = {p for p in mine if any(a == p and b == "." and z != "." for z, a, b in zip(low, low[1:], low[2:]))}
+            self._h[k] = mine
+        return self._h[k]
+
     def references(self, name: str) -> Set[str]:
         """The other converted scripts a script names (its parent, types, static calls)."""
         toks = tokens(self.read(self.sky[name.lower()]))
@@ -336,10 +352,12 @@ def convert(name: str, lib: Library, missing: Dict, notes: Optional[List[str]] =
                   for k in range(len(code))]
     ours_parent = h.parent if h.parent and lib.is_ours(h.parent) else None
     before: Dict[int, str] = {}
-    extra = ""
+    extra, taken = "", lib.taken(name)
 
     for k in range(len(code)):
         if low[k] in NEW_WORDS and at(k - 1) != "." and low[k] not in h.properties:
+            toks[code[k]] = "S2S_" + toks[code[k]]
+        elif low[k] in taken and (at(k - 1) != "." or at(k - 2) == "self"):
             toks[code[k]] = "S2S_" + toks[code[k]]
             low[k] = toks[code[k]].lower()
         # an engine event written as a function: Skyrim calls it all the same, Starfield wants the event

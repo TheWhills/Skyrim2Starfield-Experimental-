@@ -38,8 +38,8 @@ def quests(plugin: str) -> list:
     out = []
     for _t, _h, subs, fid in sfplugin.records(plugin, [b"QUST"]):
         name = next((fo4land.zstring(d) for s, d in subs if s == b"EDID"), "")
-        if name == questconv.MARKER:
-            continue
+        if name == questconv.MARKER or not any(s == b"QOBJ" for s, _d in subs):
+            continue                                      # the others only work behind the quests of the journal
         rows = [struct.unpack_from("<HB", d) for s, d in subs if s == b"INDX"]
         order = [n for n, f in rows if not f & SHUT_DOWN] + [n for n, f in rows if f & SHUT_DOWN]
         out.append((name[7:] if name.startswith("Skyrim_") else name, fid & 0xFFFFFF, order))

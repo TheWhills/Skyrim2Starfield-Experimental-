@@ -3,6 +3,17 @@
 New findings go here (newest first). Each entry: question, method, evidence, **status**: verified /
 supported hypothesis / unresolved. Older research lives in docs/JOURNAL.md and docs/spikes/; link, don't copy.
 
+## 2026-12-22 Claude: loading a save after certain quests crashes the game
+- Question: are the crashes of the quick check caused by many loads (the entry below) or by quests?
+- Method: quest_check.py with C02, C03, C04, DA11, DA11Intro, dunAnsilvundQST, dunBleakFallsBarrowQST only; then each stage of
+  the three alone, followed by a load.
+- **Verified** in the hidden copy: the game went at the load after C03, after DA11 and after dunAnsilvundQST, in the full run
+  and again in the short one. Alone: dunAnsilvundQST stage 1 (moves the player to nothing, shows an objective), DA11 stage
+  60; no single stage of C03. This **corrects** "repeated save loading" below.
+- Dumps: reads of null at Starfield.exe+BE17BF, +1919632, +1921965. **Unresolved**: what in those quests does it.
+- **Verified**: Starfield.esm has no INGR, SLGM or SCRL record; a LVLI entry is level, item, count and a chance byte (12
+  bytes), LVLD a float.
+
 ## 2026-12-22 Claude: what stops a converted quest from starting
 - Question: which of the 396 quests with objectives start, and what do the others lack?
 - Method: scripts/harness/quest_check.py in the hidden copy, Starfield 1.16.244.

@@ -85,17 +85,24 @@ quest can be played.
 powershell -ExecutionPolicy Bypass -File tools\owner\quests.ps1 -EveryQuest -Work "D:\S2S Quest Check"
 python scripts\harness\quest_check.py --plugin "D:\S2S Quest Check\out\SkyrimQuests.esm" --instance-dir "D:\S2S Quest Check\game"
 ```
-| Result | Quests |
-|---|---|
-| clean | 68 |
-| starts and reaches every stage, but a script used somebody or something that is not there | 289 |
-| starts and reaches every stage, other script errors (22 unheard updates, 10 references not loaded) | 32 |
-| one stage not reached | 4 |
-| does not start | 3 |
-| crashes the game (twice, the second time in a new game) | 0 |
+| Result | First check | With controllers, rewards and the player's role |
+|---|---|---|
+| clean | 68 | 96 |
+| starts and reaches every stage, but a script used somebody or something that is not there | 289 | 270 |
+| starts and reaches every stage, other script errors | 32 | 24 |
+| one stage not reached | 4 | 2 (CWMission03 205, DA15 10) |
+| does not start | 3 | 4 (C00VilkasTrainingQuest, CR13; MQ101 and TGRGF did when tried again) |
+| crashes the game (twice, the second time in a new game) | 0 | 0 |
+| log lines about something that is not there | 4,842 | 3,902 |
 
-Put together from three runs of one day (47 min for all, then the failed ones and those whose logs were lost): the first
-count did not see the "None object" errors, whose line does not name the script.
+First check: put together from three runs of one day (47 min for all, then the failed ones and those whose logs were
+lost); its first count did not see the "None object" errors, whose line does not name the script. Second: one run, 43 min.
+C00 started in one of three tries, MQ101 in two: starting is not reliable for them, cause unknown.
+
+**Loading a save after certain quests crashes the game** (open; C03, DA11 and dunAnsilvundQST: the same three places in the
+full run and in a run of only those quests, so it is not the number of loads as first thought). Every stage of C03 alone,
+each followed by a load, is fine; dunAnsilvundQST crashed on the load after stage 1, DA11 after stage 60. Dumps end at
+Starfield.exe+BE17BF, +1919632 and +1921965, all reads of null. A player who loads a save at such a point may meet it too.
 
 What it found and what became of it:
 | Found | Quests | |
@@ -105,13 +112,28 @@ What it found and what became of it:
 | References a script needs exist only while their cell is loaded (23: statues, levers, stands) | 10 | open: the town builds must make them persistent, as Skyrim does |
 | An update that nobody listens to, in Skyrim either | 20 | harmless |
 | The same, but a second script on that person does listen (SwapJobAliasScript) | Favor255, Favor258 | open: the call must reach every script of the form |
-| Not started: C00, C00VilkasTrainingQuest, MQ101 | 3 | open, cause unknown |
-| One stage not reached: CWResolution01 205, DA15 10 (both passed in another run), FreeformRiften20 250, TG02B 200 | 4 | open, cause unknown |
+| Quests without objectives that hold others together were left out (465 empty script properties) | not counted | fixed: they come along (below) |
+| Reward lists, gold and items were left out | not counted | fixed for what has an item (below) |
+| The player as a unique person (NPC 000007) | 11 | fixed: the forced reference 000014 |
 
-What the scripts miss most, by empty script properties (offline report): quests without objectives that hold others
-together (465: DarkBrotherhood, CW, DialogueFavorGeneric, TGRShell ...), placed references (1,069), leveled lists and
-misc items, rewards among them (218), scenes (125). By quests that need them: Nazir 22, the player as a unique person 11
-(Starfield's player is the forced reference 14), Tolfdir 11, Astrid 11, the Thieves Guild's safe 10, Esbern 10.
+### What comes along with a quest (2026-12-22, owner: "Yes")
+- **Controllers** (`questconv.controllers`): every quest that the scripts or conditions of a quest name, and those they
+  name in turn: 158 behind the 396. Their stages, roles and scripts convert, their dialogue does not yet (noted with the
+  number of lines). Those that Skyrim starts with the game start with it, in the test build too.
+- **Items** (`Converter.item`): the one a town, weapon or clothes plugin already has (--items); an enchanted one is given
+  as its plain form; other plain things, keys, ingredients and potions are made under Skyrim's name, value and weight but
+  **look like a plain Starfield item** (137 in all quests: dragon claws, house keys ...) until their models convert.
+  Not converted: armour and weapons no plugin has (Thieves Guild and Dark Brotherhood armour, amulets, staves), arrows,
+  scrolls. Each town plugin has its own copy of an item, so a quest that counts ingredients only knows one of them (open).
+- **Reward lists** (`Converter.levelled`): Skyrim's levels, counts and chances; entries with no item yet are left out. Gold is
+  Starfield's credits 1:1, as in the shops.
+- **Names:** a script property named like one of Starfield's own scripts and reached into (MS01Script) becomes S2S_<name>,
+  in the plugin too. Ingredient is Potion in scripts, SoulGem is MiscObject: the kinds our items have.
+- Building all quests takes 54 s instead of 31. The letter quest names no controller and gives no new item: its plugin comes out byte for byte as
+  the installed one.
+
+What is missing most now: placed people and things (Enable on nothing in 168 quests, map markers 92), scenes (87),
+armour, aliases filled by a place's own people (ALFA, ALFL).
 
 ## Objects that move (2026-12-21, Golden Claw, part 1)
 Owner: "yes, start on golden claw". First piece: Bleak Falls Barrow's gates, levers and puzzles. **Run in the hidden game
@@ -181,6 +203,6 @@ Open:
 ## Next
 1. The scripted events, on Golden Claw (MS13): objects that move (part 1, above), then traps, triggers, ambushes, the
    claw door with the quest.
-2. From the quick check, what opens most quests for the least work: quests without objectives, rewards (gold, items,
-   leveled lists), the player as a unique person, persistent references in the towns; then scenes.
+2. From the quick check, what opens most quests for the least work: the crash when a save is loaded after some quests,
+   persistent references in the towns, scenes, map markers; then the controllers' dialogue and the items' own models.
 3. The small quests that are ready on paper, then the four blockers above by how many quests each opens.

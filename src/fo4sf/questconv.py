@@ -18,7 +18,7 @@ import os
 import re
 import struct
 import zlib
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from . import fo4land, papyrus, skyrimdialog, vmad
 
@@ -42,6 +42,12 @@ OPTIONAL, REF_IN = 0x2, 0x8000
 MARKER = "S2SCheckMarker"                                # an empty quest of test builds: quest_check.py tells by it that
                                                           # a save was really loaded
 NOTE_TEMPLATE = 0x06A028                                 # NH_NathanielLetter: a readable paper note
+# what an item becomes in Starfield, which has no INGR, SLGM or SCRL (counted: 0 in Starfield.esm)
+ITEMS = {b"MISC": b"MISC", b"KEYM": b"KEYM", b"SLGM": b"MISC", b"ALCH": b"ALCH", b"INGR": b"ALCH", b"WEAP": b"WEAP",
+         b"ARMO": b"ARMO", b"AMMO": b"AMMO", b"SCRL": None}
+# a plain item of Starfield's to copy where no plugin built has the item yet: its looks stay, name / value / weight change
+ITEM_TEMPLATES = {b"MISC": 0x00000A, b"KEYM": 0x005ED6, b"ALCH": 0x003A1F}  # Digipick, a keycard, an onion
+BASE_ITEM = {b"WEAP": b"CNAM", b"ARMO": b"TNAM"}         # an enchanted item names the plain one it is made from
 
 
 def z(text: str) -> bytes:
@@ -55,7 +61,7 @@ def u32(v: int) -> bytes:
 class Source:
     """Skyrim.esm, indexed once: records by FormID, a topic's answers, a quest's branches and topics, its strings."""
     TYPES = {b"QUST", b"DLBR", b"DIAL", b"INFO", b"NPC_", b"VTYP", b"BOOK", b"GLOB", b"KYWD", b"FACT", b"REFR", b"ACHR",
-             b"MISC", b"ACTI", b"FURN"}
+             b"ACTI", b"FURN", b"LVLI"} | set(ITEMS)
 
     def __init__(self, esm: str, strings: Optional[Dict[str, Dict[int, str]]] = None):
         self.plugin = fo4land.Plugin(esm)
@@ -121,11 +127,11 @@ class Targets:
     """Where Skyrim's people and things are in the plugins already built. refs: {Skyrim local FormID: (plugin, local)}
     of placed references; actors: {NPC EditorID: (plugin, local)} of placed people; bases: {NPC EditorID: (plugin,
     local)} of their NPC_; voices: {NPC EditorID: Starfield voice type}; persistent: the placed (plugin, local) that are
-    always loaded."""
+    always loaded; items: {item EditorID, lower case: (plugin, local, Starfield record type)}."""
 
-    def __init__(self, refs=None, actors=None, bases=None, voices=None, persistent=None):
+    def __init__(self, refs=None, actors=None, bases=None, voices=None, persistent=None, items=None):
         self.refs, self.actors, self.bases = refs or {}, actors or {}, bases or {}
-        self.voices, self.persistent = voices or {}, persistent or set()
+        self.voices, self.persistent, self.items = voices or {}, persistent or set(), items or {}
 
 
 class Converter:
@@ -136,6 +142,7 @@ class Converter:
         self.src, self.targets, self.masters = src, targets, masters
         self.script_names = script_names                  # {script that compiled: its functions}, lower case; None: all
         self.used = {SF}
+        self.renamed = lambda script: set()               # properties whose name changes (papyrus.Library.taken)
         self.asleep = False                               # a test build: no quest starts by itself
         self.notes: List[str] = []
         self.records: List[Tuple[bytes, int, list]] = []  # (type, FormID, subs)
@@ -184,17 +191,84 @@ class Converter:
             return self.other(at) if at else None
         if t == b"QUST":
             return self.own(fid) if fid in quests or fid in self.done else None
+        if t in ITEMS:
+            return self.item(fid)
         return self.own(fid) if self.simple(fid) else None
 
     def marker(self):
         self.records.append((b"QUST", self.new_id(MARKER), [
             (b"EDID", z(MARKER)), (b"DNAM", bytes(12)), (b"NEXT", b""), (b"ANAM", bytes(4))]))
 
+    def item(self, fid: int, listed: bool = False) -> Optional[int]:
+        """An item: the one a plugin already built has (its model, its body), an enchanted one's plain form, else a
+        copy of a plain Starfield item under Skyrim's name. listed: in a levelled list any record type will do; a
+        script's property only takes its own (the first bows were made MISC)."""
+        t, e = self.src.type(fid), self.src.edid(fid)
+        at = self.targets.items.get(e.lower())
+        if at and (listed or at[2] == ITEMS[t]):
+            return self.other(at[:2])
+        base = self.src.link(fid, BASE_ITEM[t]) if t in BASE_ITEM else 0
+        if base and base != fid and self.src.type(base) == t:
+            got = self.item(base, listed)
+            if got:
+                self.note(f"item {self.src.edid(base)}: also stands for its enchanted forms, enchantments are not converted yet")
+            return got
+        made = ITEMS[t]
+        if made not in ITEM_TEMPLATES:
+            return None
+        if fid not in self.done:
+            self.done[fid] = True
+            self.records.append((made, self.own(fid), [(b"EDID", z("Skyrim_" + e)), ("item", fid)]))
+            self.note(f"item {e}: no plugin built has it; it looks like a plain Starfield item for now")
+        return self.own(fid)
+
+    def item_fields(self, fid: int) -> Dict[bytes, bytes]:
+        """What a copied template takes from Skyrim's item: name, value, weight."""
+        t, data = self.src.type(fid), self.src.field(fid, b"DATA") or b""
+        name = z(self.src.text("strings", self.src.field(fid, b"FULL")))
+        if ITEMS[t] == b"ALCH":                           # weight and value lie apart there
+            if t == b"INGR":
+                value, weight = data[:4], data[4:8]
+            else:
+                value, weight = (self.src.field(fid, b"ENIT") or b"")[:4], data[:4]
+            return {b"FULL": name, b"DATA": weight.ljust(4, b"\0"), b"ENIT": value.ljust(4, b"\0")}
+        return {b"FULL": name, b"DATA": data[:8].ljust(8, b"\0")}
+
+    def levelled(self, fid: int) -> bool:
+        """A levelled list with every entry there is something for; False when that is none."""
+        e, subs = self.src.edid(fid), self.src.subs(fid)
+        self.done[fid] = True                             # a list may come back to itself
+        rows, lost = [], 0
+        for s, d in subs:
+            if s != b"LVLO":
+                continue
+            level, what, count = struct.unpack("<HxxIHxx", d[:12])
+            new = self.item(what, True) if self.src.type(what) in ITEMS and what not in SAME else self.ref(what)
+            if new:
+                rows.append((b"LVLO", struct.pack("<HxxIHBx", level, new, count, 0)))
+            else:
+                lost += 1
+        if lost:
+            self.note(f"list {e}: {lost} of its {lost + len(rows)} entries are not converted yet")
+        if lost and not rows:                             # some are empty in Skyrim too: those stay so
+            self.done[fid] = False
+            return False
+        chance = (self.src.field(fid, b"LVLD") or b"\0")[0]
+        flags = (self.src.field(fid, b"LVLF") or b"\0")[0] & 0x7
+        glob = self.ref(self.src.link(fid, b"LVLG"))
+        self.records.append((b"LVLI", self.own(fid), [
+            (b"EDID", z("Skyrim_" + e)), (b"OBND", bytes(24)), (b"ODTY", bytes(4)), (b"LVLD", struct.pack("<f", chance)),
+            (b"LVLM", b"\0"), (b"LVLF", struct.pack("<H", flags))] + ([(b"LVLG", u32(glob))] if glob else [])
+            + [(b"LLCT", bytes([len(rows)]))] + rows + [(b"FLLD", u32(1))]))
+        return True
+
     def simple(self, fid: int) -> bool:
         """Records with nothing but a name and a number, made on demand under their own FormID."""
         if fid in self.done:
             return self.done[fid]
         t, e = self.src.type(fid), self.src.edid(fid)
+        if t == b"LVLI":
+            return self.levelled(fid)
         name = [(b"EDID", z("Skyrim_" + e))]
         if t == b"GLOB":
             self.records.append((t, self.own(fid), name + [(b"FLTV", self.src.field(fid, b"FLTV") or bytes(4))]))
@@ -334,7 +408,8 @@ class Converter:
                 self.note(f"{what}: {s['name']}.{p['name']} is empty: {self.src.type(p['value'][0]).decode() or '?'} "
                           f"{self.src.edid(p['value'][0]) or format(p['value'][0], '06X')} is not converted")
                 continue
-            props.append({**p, "value": v})
+            name = ("S2S_" if p["name"].lower() in self.renamed(s["name"]) else "") + p["name"]
+            props.append({**p, "name": name, "value": v})
         return {"name": f"{papyrus.NAMESPACE}:{s['name']}", "flags": s["flags"], "properties": props}
 
     def fragments(self, script: str, rows: List[Tuple], what: str) -> List[Tuple]:
@@ -351,11 +426,43 @@ class Converter:
         return (new, v[1]) if new else None
 
 
-class Quest:
-    """One quest's conversion into a Converter."""
+def controllers(src: Source, quests: List[int]) -> List[int]:
+    """The quests behind these that the journal never shows (the Dark Brotherhood's, the civil war's ...): named by
+    their scripts or conditions, or by those of a quest so found. Only their own stages, roles and scripts come along,
+    so what their dialogue names does not count."""
+    asks = {f for f, row in CONDITIONS.items() if row[1] == "form"}
+    found, todo, given = [], list(quests), set(quests)
 
-    def __init__(self, conv: Converter, fid: int):
-        self.c, self.src, self.fid = conv, conv.src, fid
+    def named(fid: int, sig: bytes) -> Iterator[int]:
+        raw = src.field(fid, b"VMAD")
+        if raw:
+            v = vmad.parse(raw, sig)
+            for s in list(v["scripts"]) + [s for _i, ss in v.get("aliases", []) for s in ss]:
+                for p in s["properties"]:
+                    if p["type"] == vmad.OBJECT:
+                        yield p["value"][0]
+                    elif p["type"] == vmad.OBJECT + 10:
+                        yield from (x[0] for x in p["value"])
+        for s, d in src.subs(fid):
+            if s == b"CTDA" and struct.unpack_from("<H", d, 8)[0] in asks:
+                yield struct.unpack_from("<I", d, 12)[0]
+    while todo:
+        q = todo.pop(0)
+        names = list(named(q, b"QUST"))
+        if q in given:
+            names += [x for t in src.topics.get(q, []) for i in src.infos.get(t, []) for x in named(i, b"INFO")]
+        for x in names:
+            if x not in given and x not in found and src.type(x) == b"QUST":
+                found.append(x)
+                todo.append(x)
+    return found
+
+
+class Quest:
+    """One quest's conversion into a Converter. controller: one that only works behind others (controllers())."""
+
+    def __init__(self, conv: Converter, fid: int, controller: bool = False):
+        self.c, self.src, self.fid, self.controller = conv, conv.src, fid, controller
         self.edid = self.src.edid(fid)
         conv.done[fid] = True
         self.id = conv.own(fid)
@@ -369,7 +476,7 @@ class Quest:
     def need(self, text: str):
         """Something without which the quest cannot be played through."""
         self.ready = False
-        self.c.note(f"{self.edid}: NOT PLAYABLE: {text}")
+        self.c.note(f"{self.edid}: {'(behind the scenes) ' if self.controller else 'NOT PLAYABLE: '}{text}")
 
     # --- aliases ---
     def _aliases(self) -> List[Dict]:
@@ -398,6 +505,10 @@ class Quest:
                 cur["level"], = struct.unpack("<I", d)
             elif s not in (b"VTCK", b"CTDA"):
                 cur["fill"].append(s.decode("latin-1"))
+        for a in out:
+            if a.get("unique") == PLAYER:                 # one person in both games, placed as 000014
+                del a["unique"]
+                a["forced"] = PLAYER_REF
         return out
 
     def alias_subs(self) -> List[Tuple[bytes, bytes]]:
@@ -466,7 +577,7 @@ class Quest:
         if ev is None:
             self.c.note(f"{self.edid}: started by another quest or script")
             return False
-        if ev[:4] == b"CLOC":
+        if ev[:4] == b"CLOC" and not self.controller:
             self.c.note(f"{self.edid}: starts with the game (in Skyrim: when the player reaches its location)")
             return True
         self.need(f"started by the story event {ev[:4].decode('latin-1')}, not converted yet")
@@ -481,7 +592,7 @@ class Quest:
         flags &= 0x1 | 0x4 | 0x8 | 0x100                  # the bits with one meaning in both games
         if self.starts_with_game(flags):
             flags |= START_ENABLED
-        if c.asleep:
+        if c.asleep and not self.controller:
             flags &= ~START_ENABLED
         rec = [(b"EDID", z("Skyrim_" + self.edid))]
         v = self.vmad()
@@ -499,7 +610,12 @@ class Quest:
         rec.append((b"ANAM", src.field(self.fid, b"ANAM") or bytes(4)))
         rec += al
         c.records.append((b"QUST", self.id, rec))
-        self.dialogue()
+        if self.controller:
+            lines = sum(len(src.infos.get(t, [])) for t in src.topics.get(self.fid, []))
+            if lines:
+                c.note(f"{self.edid}: (behind the scenes) its {lines} lines of dialogue are not converted yet")
+        else:
+            self.dialogue()
         return self
 
     def stages(self, subs) -> List[Tuple[bytes, bytes]]:

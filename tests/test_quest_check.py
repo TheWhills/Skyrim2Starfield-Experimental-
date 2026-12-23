@@ -117,8 +117,10 @@ class QuestCheckTests(unittest.TestCase):
         idx = lambda n, f: (b"INDX", struct.pack("<HBB", n, f, 0))                      # noqa: E731
         path = os.path.join(os.path.dirname(self.path), "q.esm")
         with open(path, "wb") as fh:
-            fh.write(sfplugin.build([(b"QUST", bytes(24), [(b"EDID", b"Skyrim_A\0"), idx(5, 4), idx(10, 2), idx(20, 0)],
-                                      0x01000005), (b"QUST", bytes(24), [(b"EDID", b"S2SCheckMarker\0")], 0x01000009)], {"hedr_version": 0.96, "form_version": 581}, masters=("Starfield.esm",)))
+            fh.write(sfplugin.build([(b"QUST", bytes(24), [(b"EDID", b"Skyrim_A\0"), idx(5, 4), idx(10, 2), idx(20, 0),
+                                       (b"QOBJ", bytes(2))], 0x01000005),
+                                     (b"QUST", bytes(24), [(b"EDID", b"Skyrim_Behind\0"), idx(1, 0)], 0x01000006),
+                                     (b"QUST", bytes(24), [(b"EDID", b"S2SCheckMarker\0")], 0x01000009)], {"hedr_version": 0.96, "form_version": 581}, masters=("Starfield.esm",)))
         self.assertEqual(C.quests(path), [("A", 5, [10, 20, 5])])
         self.assertEqual(C.marker(path), 9)
 

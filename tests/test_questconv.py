@@ -200,6 +200,75 @@ class QuestTests(unittest.TestCase):
         self.assertFalse(q.ready)
         self.assertTrue(any("alias Letter: to be made at Chest" in n for n in c.notes))
 
+    def rewards(self):
+        """A converter over a made-up Skyrim of items, lists and quests that name one another."""
+        self.n = getattr(self, "n", 0) + 1
+        esm = os.path.join(self.dir, f"items{self.n}.esm")
+        rec = lambda t, f, e, *s: (t, bytes(24), [(b"EDID", Q.z(e)), *s], f)                       # noqa: E731
+        lvlo = lambda level, what, n: (b"LVLO", struct.pack("<HxxIHxx", level, what, n))           # noqa: E731
+        names = lambda q: (b"VMAD", vmad.write(b"QUST", [{"name": "S", "flags": 0, "properties": [   # noqa: E731
+            {"name": "Q", "type": 1, "flags": 1, "value": (q, -1)}]}], None, [], [], 0))
+        recs = [rec(b"MISC", 0x301, "Claw", (b"FULL", b"Claw\0"), (b"DATA", struct.pack("<If", 200, 0.5))),
+                rec(b"KEYM", 0x302, "HouseKey", (b"FULL", b"Key\0"), (b"DATA", bytes(8))),
+                rec(b"INGR", 0x303, "Root", (b"FULL", b"Root\0"), (b"DATA", struct.pack("<If", 30, 0.25))),
+                rec(b"WEAP", 0x304, "Sword"), rec(b"WEAP", 0x305, "EnchSword", (b"CNAM", u32(0x304))),
+                rec(b"WEAP", 0x306, "Bow"), rec(b"ARMO", 0x307, "Boots"),
+                rec(b"LVLI", 0x310, "Gold", (b"LVLD", b"\x19"), (b"LVLF", b"\x0b"), lvlo(1, 0xF, 500), lvlo(20, 0xF, 1000)),
+                rec(b"LVLI", 0x311, "Arms", (b"LVLD", b"\0"), (b"LVLF", b"\0"), lvlo(1, 0x305, 1), lvlo(1, 0x306, 1),
+                    lvlo(1, 0x307, 1), lvlo(1, 0x311, 1)),
+                rec(b"LVLI", 0x312, "Shoes", (b"LVLD", b"\0"), (b"LVLF", b"\0"), lvlo(1, 0x307, 1)),
+                rec(b"QUST", 0x320, "Shown", (b"DNAM", bytes(12)), (b"QOBJ", bytes(2)), names(0x321),
+                    (b"ALST", u32(0)), (b"ALID", b"You\0"), (b"FNAM", bytes(4)), (b"ALUA", u32(7)), (b"ALED", b"")),
+                rec(b"QUST", 0x321, "Behind", (b"DNAM", struct.pack("<H", 1) + bytes(10)), names(0x322)),
+                rec(b"QUST", 0x322, "Deeper", (b"DNAM", bytes(12)), (b"ENAM", b"CLOC"), names(0x320)),
+                rec(b"QUST", 0x323, "Apart", (b"DNAM", bytes(12)))]
+        with open(esm, "wb") as fh:
+            fh.write(sfplugin.build(recs, {"hedr_version": 1.7, "form_version": 44}, masters=()))
+        src = Q.Source(esm)
+        self.addCleanup(src.plugin.close)
+        return Q.Converter(src, Q.Targets(items={"sword": (TOWN, 0x50, b"WEAP"), "bow": (TOWN, 0x51, b"MISC")}),
+                           ["Starfield.esm", TOWN])
+
+    def test_items(self):
+        c, own = self.rewards(), 2 << 24
+        self.assertEqual(c.ref(0xF), 0xF)                                     # gold: Starfield's credits
+        self.assertEqual(c.ref(0x304), 1 << 24 | 0x50)                        # a plugin built has it
+        self.assertEqual(c.ref(0x305), 1 << 24 | 0x50)                        # enchanted: the plain one
+        self.assertIsNone(c.ref(0x306))                                       # a script's Weapon cannot be a MISC
+        self.assertIsNone(c.ref(0x307))
+        self.assertEqual([c.ref(f) for f in (0x301, 0x302, 0x303, 0x301)], [own | 0x301, own | 0x302, own | 0x303, own | 0x301])
+        self.assertEqual([(t, s[1]) for t, _f, s in c.records],
+                         [(b"MISC", ("item", 0x301)), (b"KEYM", ("item", 0x302)), (b"ALCH", ("item", 0x303))])
+        self.assertEqual(c.item_fields(0x301), {b"FULL": b"Claw\0", b"DATA": struct.pack("<If", 200, 0.5)})
+        self.assertEqual(c.item_fields(0x303), {b"FULL": b"Root\0", b"DATA": struct.pack("<f", 0.25), b"ENIT": u32(30)})
+
+    def test_reward_lists(self):
+        c = self.rewards()
+        self.assertEqual(c.ref(0x310), 2 << 24 | 0x310)
+        gold = self.subs(c, b"LVLI")
+        self.assertEqual([d for s, d in gold if s == b"LVLO"], [struct.pack("<HxxIHBx", 1, 0xF, 500, 0),
+                                                                struct.pack("<HxxIHBx", 20, 0xF, 1000, 0)])
+        self.assertEqual((dict(gold)[b"LVLD"], dict(gold)[b"LVLF"], dict(gold)[b"LLCT"]), (struct.pack("<f", 25), b"\3\0", b"\2"))
+        c = self.rewards()
+        c.ref(0x311)                                      # a list that names itself; what is missing is left out
+        self.assertEqual([struct.unpack_from("<I", d, 4)[0] for s, d in self.subs(c, b"LVLI") if s == b"LVLO"],
+                         [1 << 24 | 0x50, 1 << 24 | 0x51, 2 << 24 | 0x311])
+        self.assertIn("list Arms: 1 of its 4 entries are not converted yet", c.notes)
+        self.assertIsNone(c.ref(0x312))                   # nothing left of it
+
+    def test_the_quests_behind_a_quest_come_along(self):
+        c = self.rewards()
+        self.assertEqual(Q.controllers(c.src, [0x320]), [0x321, 0x322])
+        c.done.update({0x320: True, 0x321: True, 0x322: True})
+        c.asleep = True
+        Q.Quest(c, 0x320).build()
+        for f in (0x321, 0x322):
+            Q.Quest(c, f, controller=True).build()
+        flags = {f & 0xFFF: struct.unpack_from("<H", dict(s)[b"DNAM"])[0] & Q.START_ENABLED for _t, f, s in c.records}
+        self.assertEqual(flags, {0x320: 0, 0x321: Q.START_ENABLED, 0x322: 0})   # those that start with the game do
+        self.assertIn((b"ALFR", u32(Q.PLAYER_REF)), self.subs(c, b"QUST"))      # the player as a unique person
+        self.assertFalse(any("is empty" in n for n in c.notes))
+
     def test_a_test_build_starts_no_quest_by_itself(self):
         c, _q = self.convert()
         flags = lambda c: struct.unpack_from("<I", dict(self.subs(c, b"QUST"))[b"DNAM"])[0]      # noqa: E731

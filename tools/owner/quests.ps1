@@ -40,8 +40,12 @@ foreach ($d in Get-ChildItem $S2S -Directory | Where-Object { $_.Name -in "river
         Where-Object { Test-Path $_ } | Select-Object -First 1
     if ($at) { $towns += @("--town", "$at|$($d.FullName)\convert") }
 }
+# Skyrim's weapons and clothes, for rewards (a plugin only becomes a master when something of it is used)
+foreach ($p in "$Mods\S2S Skyrim Weapons\S2SSkyrimWeapons.esm", "$Mods\S2S Clothes\S2SClothes.esm") {
+    if (Test-Path $p) { $towns += @("--items", $p) }
+}
 if (-not $towns) { Fail "no town plugin installed (tools\owner\riverwood_doors.ps1 first)" }
-Write-Host "towns: $($towns.Count / 2)"
+Write-Host "towns: $(@($towns -eq '--town').Count)"
 $ff = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
 if (-not $ff) {
     $ff = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe" -ErrorAction SilentlyContinue |

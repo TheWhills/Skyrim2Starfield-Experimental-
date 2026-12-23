@@ -15,6 +15,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import struct
 import sys
@@ -47,6 +48,17 @@ def scan(path, types):
                         first.setdefault(s, bytes(d))
                     out[it[3] & 0xFFFFFF] = (it[0], it[2], first)
     return masters, out
+
+
+def items(plugins):
+    """{Skyrim item EditorID, lower case: (plugin, local, record type)}: the first plugin that has it wins."""
+    out = {}
+    for path in plugins:
+        for local, (typ, _f, d) in scan(path, set(questconv.ITEMS.values()) - {None})[1].items():
+            m = re.match(r"S2S_(?:Item_|Weapon_)?(\w+)$", fo4land.zstring(d.get(b"EDID", b"")))
+            if m:
+                out.setdefault(m[1].lower(), (os.path.basename(path), local, typ))
+    return out
 
 
 def targets(face, towns):
@@ -82,10 +94,10 @@ def targets(face, towns):
     return t
 
 
-def load_order(face, towns):
+def load_order(face, towns, more=()):
     """Every plugin that may be a master, each after its own masters."""
     out = []
-    for p in [x for x, _b in towns] + [face]:
+    for p in [x for x, _b in towns] + [face, *more]:
         with open(p, "rb") as fh:
             n = struct.unpack_from("<I", fh.read(24), 4)[0]
             mine = [fo4land.zstring(d) for s, d in fo4land.iter_subrecords(fh.read(n)) if s == b"MAST"]
@@ -95,11 +107,13 @@ def load_order(face, towns):
     return sorted(out, key=lambda m: m.lower() != "starfield.esm")
 
 
-def convert(src, t, masters, quests, names=None, town=None, mesh=None, files=None, form_version=None, asleep=False):
+def convert(src, t, masters, quests, names=None, town=None, mesh=None, files=None, form_version=None, asleep=False,
+            renamed=None):
     """(converter, quests, objects or None, their CELL groups). town: the plugin whose gates and levers are to move;
     files(objects) -> (bounds, model paths) by base: their models, made (or None: only names)."""
     c = questconv.Converter(src, t, masters, names)
     c.asleep = asleep
+    c.renamed = renamed or c.renamed
     if asleep:
         c.marker()
     ids = {src.edid(f).lower(): f for f, (ty, _o) in src.where.items() if ty == b"QUST"}
@@ -108,6 +122,8 @@ def convert(src, t, masters, quests, names=None, town=None, mesh=None, files=Non
             raise SystemExit(f"no quest {q} in Skyrim.esm")
     for q in quests:
         c.done[ids[q.lower()]] = True
+    behind = questconv.controllers(src, [ids[q.lower()] for q in quests])
+    c.done.update({f: True for f in behind})
     objects, tail = None, (b"", 0, [])
     if town is not None:
         objects = questobjects.Objects(c, town, mesh)
@@ -116,13 +132,16 @@ def convert(src, t, masters, quests, names=None, town=None, mesh=None, files=Non
         bounds, paths = files(objects) if files else ({}, {b: "" for b in objects.bases()})
         objects.keep(paths)
         tail = objects.build(bounds, paths)
-    return c, [questconv.Quest(c, ids[q.lower()]).build() for q in quests], objects, tail
+    built = [questconv.Quest(c, ids[q.lower()]).build() for q in quests]
+    for f in behind:
+        questconv.Quest(c, f, controller=True).build()
+    return c, built, objects, tail
 
 
 def plugin_bytes(c, starfield_esm, tail=(b"", 0, [])):
     info = sfplugin.header_info(starfield_esm)
     head = bytes(20) + struct.pack("<HH", info["form_version"], 0)
-    note = None
+    note, plain = None, {}
 
     def finish(typ, fid, subs):
         nonlocal note
@@ -133,6 +152,15 @@ def plugin_bytes(c, starfield_esm, tail=(b"", 0, [])):
                     note = next(r for r in sfplugin.records(starfield_esm, [b"BOOK"]) if r[3] == questconv.NOTE_TEMPLATE)
                 name, text = c.book_text(d)
                 subs_ = sfplugin.edit(note[2], {b"EDID": subs[0][1], b"FULL": questconv.z(name), b"DESC": questconv.z(text)})
+            elif s == "item":
+                if typ not in plain:
+                    plain[typ] = next(r for r in sfplugin.records(starfield_esm, [typ])
+                                      if r[3] == questconv.ITEM_TEMPLATES[typ])[2]
+                new = {b"EDID": subs[0][1], **c.item_fields(d)}
+                if b"ENIT" in new:                        # only its first field, the value, is Skyrim's
+                    new[b"ENIT"] += next(x for y, x in plain[typ] if y == b"ENIT")[4:]
+                    new[b"DESC"] = b"\0"
+                subs_ = sfplugin.edit(plain[typ], new)
         return typ, head_, subs_, fid
     recs = sorted(c.records, key=lambda r: r[0] == b"QUST")
     kids = {f: (g, [finish(x, i, s) for x, i, s in rows]) for f, (g, rows) in c.children.items()}
@@ -147,6 +175,7 @@ def main(argv=None):
     ap.add_argument("--starfield", required=True)
     ap.add_argument("--face", required=True)
     ap.add_argument("--town", action="append", default=[], required=True)
+    ap.add_argument("--items", action="append", default=[], help="a plugin with Skyrim items (weapons, clothes) besides the towns")
     ap.add_argument("--quest", action="append", default=[])
     ap.add_argument("--every-quest", action="store_true", help="every quest with objectives, for quest_check.py")
     ap.add_argument("--asleep", action="store_true", help="a test build: no quest starts by itself")
@@ -170,8 +199,9 @@ def main(argv=None):
     if a.every_quest:
         a.quest = src.with_objectives()
     t = targets(a.face, towns)
-    order = load_order(a.face, towns)
-    print(f"people placed: {len(t.actors)}, references known: {len(t.refs)}")
+    t.items = items([p for p, _b in towns] + a.items)
+    order = load_order(a.face, towns, a.items)
+    print(f"people placed: {len(t.actors)}, references known: {len(t.refs)}, items known: {len(t.items)}")
 
     town = None
     if a.objects:
@@ -207,7 +237,7 @@ def main(argv=None):
                                        {n: set(lib.header("sky", n).functions) for n in built if lib.header("sky", n)},
                                        town, sky.mesh, files,
                                        sfplugin.header_info(os.path.join(a.starfield, "Data", "Starfield.esm"))["form_version"],
-                                       a.asleep)
+                                       a.asleep, lib.taken)
     data = plugin_bytes(c, os.path.join(a.starfield, "Data", "Starfield.esm"), tail)
     if objects:
         print(f"objects that move: {len(objects.refs)} placed, {len(objects.bases())} kinds; "

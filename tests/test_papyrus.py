@@ -57,6 +57,21 @@ class PapyrusTests(unittest.TestCase):
         self.assertIn("Scriptname Skyrim:MQ106Script extends Quest", out)
         self.assertIn("Skyrim:MQ106Script Property MQ106Script Auto", out)      # the property keeps its name
 
+    def test_a_property_named_like_starfields_script_is_renamed_when_reached_into(self):
+        """Starfield's compiler takes `MQ106Script.x` for its own script of that name (MS01Script, 2026-12-22)."""
+        out = self.convert("A", "Scriptname A extends Quest\nB Property MQ106Script Auto\nFunction F()\n"
+                                "MQ106Script.Market = 1\nEndFunction\n",
+                           B="Scriptname B extends Quest\nint Property Market Auto\n")
+        self.assertIn("Skyrim:B Property S2S_MQ106Script Auto", out)
+        self.assertIn("\nS2S_MQ106Script.Market = 1", out)
+
+    def test_ingredients_are_food_and_soul_gems_plain_things(self):
+        out = self.convert("A", "Scriptname A extends Quest\nIngredient Property Root Auto\nSoulGem Property Gem Auto\n",
+                           Ingredient="Scriptname Ingredient extends Form Hidden\n",
+                           SoulGem="Scriptname SoulGem extends Form Hidden\n")
+        self.assertIn("Potion Property Root Auto", out)
+        self.assertIn("MiscObject Property Gem Auto", out)
+
     def test_actor_values_by_name_become_forms_and_comments_stay(self):
         out = self.convert("A", 'Scriptname A extends Quest\nFunction F(Actor a)\n; a.GetAV("Health")\n'
                                 'float x = a.GetAV("Health")\nEndFunction\n')
